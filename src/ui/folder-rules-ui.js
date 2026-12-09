@@ -148,7 +148,7 @@ export async function openFollowCard(sid) {
 /**
  * The card in the chat, above the composer: the first time a Code chat starts in a folder nobody has answered for. One card, up to two answers (F12):
  * question 1 "Follow its instruction files?" (only when the folder has some; it goes through FOLDER-RULES' own Follow card, which shows the text and sends its shas),
- * question 2 "Run in Auto here?" (only when `auto` is given: a git folder, Smart, the check on). Not on a device (the answers are the PC's).
+ * question 2 "Run in Auto here?" (only when `auto` is given: a folder, Smart, the check on). Not on a device (the answers are the PC's).
  */
 export function trustCard({ sid, view, onAnswered, device = false, auto = null }) {
   const waiting = view.files.filter((f) => f.state === 'waiting');
@@ -171,7 +171,7 @@ export function trustCard({ sid, view, onAnswered, device = false, auto = null }
     const q = el('div', { className: 'fr-q', id: 'fr-auto-q' });
     q.append(el('b', { textContent: 'Run in Auto here?' }),
       el('p', { className: 'fr-p', textContent: "Commands and changes run without asking you, unless Bunny's check stops them or a rule asks." }),
-      el('p', { className: 'fr-p', textContent: 'A second model checks each risky action before it runs, and Bunny asks you when it cannot. This is a git folder, so changes can be undone. You can change this any time in Settings, under Trusted folders.' }),
+      el('p', { className: 'fr-p', textContent: 'A second model checks each risky action before it runs, and Bunny asks you when it cannot. You can change this any time in Settings, under Trusted folders.' }),
       el('div', { className: 'fr-acts' },
         btn('Trust this folder for Auto', { className: 'btn btn-primary', onclick: async () => { try { await sendJSON('/api/folder-trust', 'PUT', { folder: auto.folder, auto: true }); q.remove(); answered(false, false); } catch (err) { q.append(el('span', { className: 'modal-sub', textContent: err.message })); } } }),
         btn('Not now, ask me each time', { className: 'btn btn-ghost', onclick: () => { q.remove(); answered(false, false); } })));

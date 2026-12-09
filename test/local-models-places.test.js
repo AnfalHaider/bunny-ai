@@ -46,7 +46,7 @@ async function service(t) {
   const launched = [];
   let lm;
   const places = createPlaces({ dataDir: d('data'), rules, home: d('home'), curatedTemplates: () => new Map(), memory: async () => ({ freeRam: 12 * GB, freeVram: null, gpu: false }) });
-  const store = createStore({ dataDir: d('data'), places, rules, lock: async () => true });
+  const store = createStore({ dataDir: d('data'), places, rules });
   lm = createRealLocalModels({
     dataDir: d('data'), list: LIST, pins: PINS, fetchImpl: hub, trial: async () => true, gpuInfo: async () => null, rules, places, store, home: d('home'),
     pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }),

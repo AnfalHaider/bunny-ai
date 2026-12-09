@@ -3873,8 +3873,8 @@ function bindPushToTalk() {
 // Chat / Cowork / Code switch and the permission-mode menu
 
 const MODE_LABELS = { smart: 'Smart', auto: 'Auto', ask: 'Manual', accept: 'Accept edits', plan: 'Plan' };
-// F12: what Smart does here, in words (the chip's tooltip). Smart is Auto only in a trusted git folder with the check on; otherwise it asks.
-const SMART_TIP = "Smart: runs in Auto in a git folder you trusted, with a second model checking each risky action. Everywhere else it asks. Smart starts in Ask while Bunny's check is off or can't be reached.";
+// F12: what Smart does here, in words (the chip's tooltip). Smart is Auto only in a trusted folder with the check on; otherwise it asks.
+const SMART_TIP = "Smart: runs in Auto in a folder you trusted, with a second model checking each risky action. Everywhere else it asks. Smart starts in Ask while Bunny's check is off or can't be reached.";
 const WORK_MODES = ['chat', 'code'];
 const MODE_HINTS = {
   chat: { placeholder: 'Send a message…', empty: 'Type below to start.' }, // a model is always in effect (Auto or the one chosen), so the empty chat does not ask for one
@@ -4117,10 +4117,10 @@ async function showTrustCard(force = false) {
   const nFiles = view.enabled && view.chatSwitch !== false ? view.files.filter((f) => f.state !== 'off').length : 0;
   if (frCounts.get(state.sessionId) !== nFiles) { frCounts.set(state.sessionId, nFiles); renderComposerHeader(); }
   const needFollow = view.enabled && view.chatSwitch !== false && !view.trusted && view.files.some((f) => f.state === 'waiting');
-  // F12 question 2: Smart in a git folder nobody has answered for, with the check on (the PC's window only: a device never sees or answers it)
+  // F12 question 2: Smart in a folder nobody has answered for, with the check on (the PC's window only: a device never sees or answers it)
   let auto = null;
   if (($('permission-mode')?.value ?? '') === 'smart' && !isDevicePage()) {
-    try { const t = await getJSON(`/api/folder-trust?folder=${encodeURIComponent(session.folder)}`); if (t.git && t.judgeOn && t.auto === null) auto = { folder: t.folder ?? session.folder }; } catch { /* no answer: Smart asks, the safe side */ }
+    try { const t = await getJSON(`/api/folder-trust?folder=${encodeURIComponent(session.folder)}`); if (t.judgeOn && t.auto === null) auto = { folder: t.folder ?? session.folder }; } catch { /* no answer: Smart asks, the safe side */ }
   }
   if (!needFollow && !auto) return;
   const card = trustCard({ sid: state.sessionId, view: needFollow ? view : { ...view, files: [] }, auto, device: isDevicePage(), onAnswered: (followed) => { if (!followed) trustDismissed.add(state.sessionId); showTrustCard(true); renderComposerHeader(); } });

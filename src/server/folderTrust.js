@@ -80,12 +80,11 @@ export function createFolderTrust({ file }) {
  * What Smart does for this chat: 'auto' only when every condition holds, otherwise 'ask' (never anything looser). Pure.
  * `why` names the first reason it stayed in Ask, for the chip's tooltip.
  */
-export function smartMode({ device = false, folderOk = false, git = false, trust = null, judgeOn = false, judgeDown = false } = {}) {
+export function smartMode({ device = false, folderOk = false, trust = null, judgeOn = false, judgeDown = false } = {}) {
   if (device) return { mode: 'ask', why: 'Smart asks on a phone or another device.' };
   if (!folderOk) return { mode: 'ask', why: 'Smart asks until the chat has a folder.' };
   if (!judgeOn) return { mode: 'ask', why: "Smart starts in Ask while Bunny's check is off or can't be reached." };
   if (judgeDown) return { mode: 'ask', why: "Smart starts in Ask while Bunny's check is off or can't be reached." };
-  if (!git) return { mode: 'ask', why: 'Smart asks outside a git folder.' };
   if (trust?.auto !== true) return { mode: 'ask', why: 'Smart asks in a folder you have not trusted for Auto.' };
   return { mode: 'auto', why: 'Smart runs in Auto here, with the check on.' };
 }

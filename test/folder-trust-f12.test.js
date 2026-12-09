@@ -10,21 +10,21 @@ import http from 'node:http';
 import { WINDOW_ONLY_SETTING_KEYS } from '../src/server/windowOnly.js';
 import { isWindowOnlyRoute } from '../src/server/windowOnly.js';
 
-// AGENT-FLOW F12: Smart is Auto only in a trusted git folder with the check on, on the window; everything else is Ask. Trust is by real path and kept apart from any other answer.
+// AGENT-FLOW F12 (W5: git is no longer a condition): Smart is Auto only in a trusted folder with the check on, on the window; everything else is Ask. Trust is by real path and kept apart from any other answer.
 const jsonH = { 'content-type': 'application/json' };
-const ok = { device: false, folderOk: true, git: true, judgeOn: true, trust: { auto: true } };
+const ok = { device: false, folderOk: true, judgeOn: true, trust: { auto: true } };
 
 test('smartMode: Auto only when every condition holds; each missing one is Ask, with its own words', () => {
   assert.equal(smartMode(ok).mode, 'auto');
   assert.equal(smartMode({ ...ok, device: true }).mode, 'ask');
   assert.equal(smartMode({ ...ok, folderOk: false }).mode, 'ask');
   assert.equal(smartMode({ ...ok, judgeOn: false }).mode, 'ask');
-  assert.equal(smartMode({ ...ok, git: false }).mode, 'ask');
+  assert.equal(smartMode({ ...ok, git: false }).mode, 'auto', 'W5: a folder that is not git is Auto when it is trusted and the check is on');
   assert.equal(smartMode({ ...ok, trust: { auto: null } }).mode, 'ask');
   assert.equal(smartMode({ ...ok, trust: { auto: false } }).mode, 'ask');
   assert.equal(smartMode({ ...ok, trust: null }).mode, 'ask');
   assert.equal(smartMode({}).mode, 'ask', 'nothing known is Ask');
-  assert.match(smartMode({ ...ok, git: false }).why, /git folder/);
+  assert.doesNotMatch(smartMode({ ...ok, trust: null }).why, /git/i, 'no reason mentions git any more');
 });
 
 test('the store: by real path, the two answers kept apart, forgotten on request, never-asked is null', async () => {
@@ -64,7 +64,7 @@ test('the routes are the window\'s alone and the list is a window-only route', (
 });
 
 // ---- in the real app: a stand-in provider asks to run one command; a stand-in judge answers (or is down) ----
-test('Smart in the real app: untrusted or non-git folders ask; a trusted git folder is Auto; the check off is Ask; PUT trust refuses a non-git folder', async (t) => {
+test('Smart in the real app: untrusted folders ask; a trusted folder is Auto, git or not (W5); the check off is Ask; PUT trust accepts a folder that is not git', async (t) => {
   const { createServer } = await import('node:http');
   const seen = [];
   const sse = (delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`;
@@ -92,7 +92,6 @@ test('Smart in the real app: untrusted or non-git folders ask; a trusted git fol
   await writeFile(join(repo, 'a.txt'), 'a');
 
   const put = (body) => fetch(`${base}/api/folder-trust`, { method: 'PUT', headers: jsonH, body: JSON.stringify(body) });
-  assert.equal((await put({ folder: plain, auto: true })).status, 400, 'a folder that is not git cannot be trusted for Auto');
   assert.equal((await put({ folder: repo, auto: 'yes' })).status, 400);
   await fetch(`${base}/api/settings`, { method: 'PUT', headers: jsonH, body: JSON.stringify({ autoJudgeEnabled: true }) }); // the suites' app starts with the check off (test/helpers.js); this one is about it
   const asked = await (await fetch(`${base}/api/folder-trust?folder=${encodeURIComponent(repo)}`)).json();
@@ -121,6 +120,11 @@ test('Smart in the real app: untrusted or non-git folders ask; a trusted git fol
   const before = seen.length;
   const trusted = await cardFor(repo);
   assert.equal(trusted.card, null, 'a trusted git folder runs in Auto: no card');
+  assert.equal((await put({ folder: plain, auto: true })).status, 200, 'W5: a folder that is not git can be trusted for Auto');
+  const plainBefore = seen.length;
+  assert.equal((await cardFor(plain)).card, null, 'a trusted folder that is not git runs in Auto: no card');
+  assert.ok(seen.slice(plainBefore).some((b) => String(b.messages?.[0]?.content ?? '').startsWith('You check one action')), 'and the check looked at it');
+  await fetch(`${base}/api/folder-trust`, { method: 'DELETE', headers: jsonH, body: JSON.stringify({ folder: plain }) });
   assert.ok(seen.slice(before).some((b) => String(b.messages?.[0]?.content ?? '').startsWith('You check one action')), 'and the check looked at it');
 
   assert.equal((await fetch(`${base}/api/settings`, { method: 'PUT', headers: jsonH, body: JSON.stringify({ autoJudgeEnabled: false }) })).status, 200);

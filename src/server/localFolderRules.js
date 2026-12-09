@@ -27,7 +27,6 @@ export const MESSAGES = Object.freeze({
   profile: "Bunny can't use your whole user folder. Choose a folder inside it.",
   moved: 'This folder has moved. Choose it again.',
   overlap: 'This folder overlaps your download folder. Choose a separate folder.',
-  removable: 'Pick a folder on a drive that stays in this PC.',
   place: 'Pick a folder only you use for models.',
   missing: 'Folder not found',
   tooMany: 'Bunny lists up to 20 folders.',
@@ -110,7 +109,6 @@ export function createFolderRules({
     if (norm(r).split('\\').some((seg) => seg === '$recycle.bin' || seg === 'system volume information' || seg === '.git')) refuse('system', MESSAGES.system);
     if (isProtected(r)) refuse('system', MESSAGES.system);
     if (kind === 'download') {
-      if (type === 'Removable') refuse('removable', MESSAGES.removable); // LF-22
       const known = await knownFolders();
       for (const p of [known?.desktop, known?.downloads, wp.join(home, 'Downloads'), wp.join(home, 'Desktop')].filter(Boolean)) if (isInside(r, p)) refuse('place', MESSAGES.place); // LF-23
       for (const p of projectFolders()) if (insideOrContains(r, p)) refuse('place', MESSAGES.place);

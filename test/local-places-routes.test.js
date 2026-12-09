@@ -23,7 +23,7 @@ async function app(t) {
   for (const p of ['data', 'home', 'win', 'models']) await mkdir(d(p), { recursive: true });
   const rules = createFolderRules({ dataDir: d('data'), home: d('home'), env: { SystemRoot: d('win') }, driveType: async () => 'Fixed', knownFolders: async () => ({}) });
   const places = createPlaces({ dataDir: d('data'), rules, home: d('home') });
-  const store = createStore({ dataDir: d('data'), places, rules, lock: async () => true });
+  const store = createStore({ dataDir: d('data'), places, rules });
   const localModels = createRealLocalModels({ dataDir: d('data'), rules, places, store, home: d('home'), pc: async () => ({ totalRam: 16e9, freeRam: 12e9, vram: null, freeVram: null, gpu: false, freeDisk: 1e11, gpuName: null }) });
   const started = await startApp(t, { dataDir: d('data'), localModels });
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }));
@@ -92,7 +92,7 @@ test('QA: in the real window (the window-only lock on) a plain read of the place
   for (const p of ['data', 'home', 'win']) await mkdir(d(p), { recursive: true });
   const rules = createFolderRules({ dataDir: d('data'), home: d('home'), env: { SystemRoot: d('win') }, driveType: async () => 'Fixed', knownFolders: async () => ({}) });
   const places = createPlaces({ dataDir: d('data'), rules, home: d('home') });
-  const store = createStore({ dataDir: d('data'), places, rules, lock: async () => true });
+  const store = createStore({ dataDir: d('data'), places, rules });
   const localModels = createRealLocalModels({ dataDir: d('data'), rules, places, store, home: d('home') });
   const { app, base } = await startApp(t, { dataDir: d('data'), localModels, folderPickerOnly: true, localGuard: true, apiToken: 'tok-test-0000000000' });
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }));
