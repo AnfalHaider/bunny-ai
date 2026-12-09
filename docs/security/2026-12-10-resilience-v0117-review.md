@@ -39,3 +39,17 @@ No route, guard or window-only entry changes.
 | e2e (`local-places.spec.js`) | Not run by me. The gate runs it. |
 
 ## Verdict at 75f345e4: PASS
+
+## Re-check at d69c0c1b, which supersedes 75f345e4
+
+Two changes in `chat.js` (Tech Lead's N1 and N2), and longer waits in two engine tests:
+
+- **N1:** the closing report is now retried by the same rules as any round.
+  - That round sends no tools. Its body is the conversation plus Bunny's fixed "Stop using tools" line, so a retry can't run anything.
+  - The limits are unchanged: 3 tries at most, stops on Stop, no retry after text is shown.
+- **N2:** the size of the offered tool list is taken off the context budget, which never drops below 8,000 characters.
+  - This changes only how much older history gets shortened.
+- **Tests:** at d69c0c1b, in an invented profile, 114 of 114 pass. The run covers resilience-v0117 (unit and route), w6-12-tasks, chat*, auto-judge*, local-folder-rules, local-places*, engine-rules and engine-switch.
+- **Unchanged:** the folder-rule cache in c958d406.
+
+**Verdict at d69c0c1b: PASS.**
