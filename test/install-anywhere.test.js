@@ -190,7 +190,7 @@ test('Plan mode refuses an install, and a scheduled run gets the fixed line and 
   const plan = await runApp(t, [install()], { mode: 'plan' });
   assert.equal(plan.cards.length, 0);
   const sched = await runApp(t, [install()], { mode: 'auto', extra: { scheduledTask: 'nightly' } });
-  assert.equal(sched.cards.length, 0); assert.match(sched.all, /Installing needs you; nobody is here to ask/);
+  assert.equal(sched.cards.length, 0); assert.match(sched.all, /"status":"denied"/); // not offered to a scheduled run (S-H1)
 });
 
 test('a device cannot install: install_skill is on the device deny-list too (F10-3)', () => {
