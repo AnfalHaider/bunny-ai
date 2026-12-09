@@ -123,7 +123,7 @@ The switch already has a path back to Bunny's engine, with a handover built from
 | | Bunny's own first look-up and retry (`4594-4620`) | |
 | | the first-search notice (`4597-4602`) | |
 | | the bar's tool list (`4620`) | |
-| Bar-only, in Electron | `quick-ask-answer.js`: `pcFlag` (`85`), the PC retry body (`131`), the notice relay (`160`), and its own sentences for Search this PC being off (`185-188`) | |
+| Bar-only, in Electron | `quick-ask-answer.js`: `pcFlag` (`85`), the PC retry body (`131`), the notice relay (`160`), and its own sentences for Search this PC being off (`187-188`) | |
 | | `quick-ask-logic.js:18`, the + menu entry | |
 | | about 75 lines of `quick-ask/bar.js` | |
 | Settings | `pcSearchEnabled`, `pcSearchAfter`, `pcSearchExcluded` and `pcSearchNoticeShown` | all window-only |
@@ -151,7 +151,10 @@ The switch already has a path back to Bunny's engine, with a handover built from
 - If a title changes, the rule silently weakens.
 - This is the same "errors recognised by their wording" class as R4 in my 2026-11-28 review.
 
-**B1:** I couldn't find a B1 about Search this PC at 228b1702. The only B1 in the history is LOCAL-MODELS' CDN regex (00963961), so B1 is UNKNOWN to me. If the Chief of Staff sends the reference, I'll add it.
+**The bar keeps its own copy of the default (B1, v0.1.15).**
+- Search this PC is on unless the person saved "off" (4c92af41, F8). The bar's own check, in the main process, still read "on only if saved as true", so the bar refused PC search for everyone who never touched the switch.
+- The fix was 065b7e4f, which changed `!== true` to `=== false`, now at `quick-ask-answer.js:187`.
+- It's another case of the bar repeating a rule the server already holds. Without PC search in the bar, the check at `quick-ask-answer.js:187-188` goes, with nothing to drift.
 
 ### The options
 
@@ -175,7 +178,7 @@ The switch already has a path back to Bunny's engine, with a handover built from
 4. **A simpler Quick ask path.** Once the bar has no PC search, it has only `web_search` and `read_url`. Removed:
    - `barPc` (`app.js:2990`), the "chose" line (`3042`), the PC retry (`4594-4620`) and the bar's PC tools (`4620`);
    - the bar's rule that turns web look-ups off (`4081`);
-   - in Electron: `pcFlag`, the PC retry body, the notice relay and the "off" sentences (`quick-ask-answer.js:85, 131, 160, 185-188`);
+   - in Electron: `pcFlag`, the PC retry body, the notice relay and the "off" sentences (`quick-ask-answer.js:85, 131, 160, 187-188`);
    - the + menu entry (`quick-ask-logic.js:18`) and the `pcSearchBarAuto` setting.
    - The bar then simply never runs a local action.
 5. **The first-search notice in one place:** it becomes a chat card only. `pcSearchNoticeShown` stays.
