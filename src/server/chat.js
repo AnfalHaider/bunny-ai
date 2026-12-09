@@ -61,6 +61,7 @@ export async function* streamChat({
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
   onReplyEnd = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
+  onRetry = null, retryWaits = RETRY_WAITS, sleep = abortableSleep,
 }) {
   if (fake) {
     // PV-3: with tools offered and a [[call tool {json}]] line in the person's message, the stand-in calls those tools through the real loop
@@ -128,7 +129,7 @@ export async function* streamChat({
     try {
       first = yield* streamRound({
         baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools,
-      });
+      }, round > 0 ? { onRetry, retryWaits, sleep } : null);
     } catch (err) {
       // Two kinds of refusal can come back on the first request, each answered once: PV-1 (the tools) and W4-13b (the thinking field). Either, or both in turn.
       let refused = err;
@@ -324,7 +325,21 @@ export function shrinkConversation(conversation, budget) {
     const m = conversation[i];
     if (Array.isArray(m.content)) m.content = m.content.filter((p) => p.type !== 'image_url').map((p) => p.text ?? '').join(' ') || '(picture left out)';
   }
+  // Pass 4 (A2): a small window cannot hold sixteen whole messages. Still over: older tool results inside the protected tail go too, keeping only the last four whole.
+  for (let i = 0; i < conversation.length - 4 && size() > budget; i += 1) {
+    const m = conversation[i];
+    if (m.role === 'tool' && typeof m.content === 'string' && m.content.length > 600) m.content = `${clip(m.content, 600)}\n(older result shortened; read the file again if you need it)`;
+  }
   return true;
+}
+
+/** The Retry-After header as milliseconds: seconds, or a date; 0 when absent or unreadable. */
+export function retryAfterMs(value, now = Date.now()) {
+  if (value === null || value === undefined || value === '') return 0;
+  const secs = Number(value);
+  if (Number.isFinite(secs)) return Math.max(0, Math.round(secs * 1000));
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - now) : 0;
 }
 
 /**
@@ -357,10 +372,59 @@ const MARKERS = ['<tool_call', '<function='];
 const MARKUP_START = /<tool_call|<function=/;
 
 /**
+ * A2: how many characters of conversation a model can take, from its real context window (tokens) where the provider says; about 3 characters a token, 60% of it,
+ * so the reply and the tools' answers have room. Unknown: 240,000 in a folder (as before) and 100,000 elsewhere. Never below 12,000.
+ */
+export function contextCharsFor(contextTokens, workspace = false) {
+  const n = Number(contextTokens);
+  if (!Number.isFinite(n) || n <= 0) return workspace ? 240_000 : 100_000;
+  return Math.max(12_000, Math.min(1_000_000, Math.floor(n * 3 * 0.6)));
+}
+
+/**
  * One round of streaming.
  * @returns {AsyncGenerator<string, {text: string, toolCalls: object[]}>}
  */
-async function* streamRound({ baseUrl, headers, body, signal, fetchImpl, firstByteMs = DEFAULT_STALL_MS, gapMs = DEFAULT_GAP_MS, onThinking = null, hideMarkup = false }) {
+/** A1: waits between tries of one round (milliseconds), growing; a provider's Retry-After replaces the wait when it asks for longer (up to MAX_RETRY_WAIT_MS). */
+export const RETRY_WAITS = [1_000, 3_000, 8_000];
+const MAX_RETRY_WAIT_MS = 60_000;
+/** Only what can change by itself: a busy provider (429, 5xx), a stall, an unreachable address. Auth, 400, a missing model and the rest are never retried. */
+export function retryable(err) {
+  if (err?.code === 'chat.stalled' || err?.code === 'chat.unreachable') return true;
+  return err?.code === 'chat.http' && (err.status === 429 || (err.status >= 500 && err.status <= 599));
+}
+function abortableSleep(ms, signal) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) { resolve(); return; }
+    const done = () => { clearTimeout(t); signal?.removeEventListener('abort', done); resolve(); };
+    const t = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+
+/**
+ * One round, tried again when the provider is only busy (A1): after the first step of a job a temporary error no longer ends it.
+ * Up to retryWaits.length more tries; nothing is retried once text of this round has been shown (it would show twice) or after Stop.
+ * `retry` is null for the first round (the caller has its own answers there).
+ */
+async function* streamRound(args, retry = null) {
+  if (!retry) return yield* streamRoundOnceGen(args);
+  let shownAny = false;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const gen = streamRoundOnceGen(args);
+      for (;;) { const r = await gen.next(); if (r.done) return r.value; shownAny = true; yield r.value; }
+    } catch (err) {
+      const wait = Math.min(Math.max(err?.retryAfter ?? 0, retry.retryWaits[attempt] ?? 0), MAX_RETRY_WAIT_MS);
+      if (!retryable(err) || shownAny || args.signal?.aborted || attempt >= retry.retryWaits.length || (err?.retryAfter ?? 0) > MAX_RETRY_WAIT_MS) throw err;
+      if (typeof retry.onRetry === 'function') { try { retry.onRetry({ attempt: attempt + 1, of: retry.retryWaits.length, waitMs: wait, code: err.code, status: err.status }); } catch { /* a notice only */ } }
+      await retry.sleep(wait, args.signal);
+      if (args.signal?.aborted) throw err; // Stop pressed while waiting: no new call to the provider
+    }
+  }
+}
+
+async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, firstByteMs = DEFAULT_STALL_MS, gapMs = DEFAULT_GAP_MS, onThinking = null, hideMarkup = false }) {
   // The provider can accept the request and then never send a byte. Without a
   // watchdog the chat spins forever, so silence longer than stallMs is an
   // error, not a wait. The person's own stop signal still cuts in first.
@@ -401,7 +465,10 @@ async function* streamRound({ baseUrl, headers, body, signal, fetchImpl, firstBy
       // The provider usually says why in the body. Throwing that away leaves
       // the person with "the provider answered 404" and nothing to act on.
       const detail = await errorDetail(res);
-      throw new ConnectError('chat.http', `The provider answered ${res.status}${detail ? `: ${detail}` : ''}`);
+      const failed = new ConnectError('chat.http', `The provider answered ${res.status}${detail ? `: ${detail}` : ''}`);
+      failed.status = res.status;
+      failed.retryAfter = retryAfterMs(res.headers?.get?.('retry-after'));
+      throw failed;
     }
     if (!res.body) throw new ConnectError('chat.empty', 'The provider returned no stream');
 

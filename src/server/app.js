@@ -55,7 +55,7 @@ import { listTools as httpListTools, callTool as httpCallTool, connectorTools, m
 import { createLocalMcp, checkProposedCommand } from './mcpLocal.js';
 import { createComputerStore } from './computer.js';
 import { createTerminalStore } from './terminal.js';
-import { streamChat as streamChatRaw, stripToolMarkup, asksPermissionToContinue, statesDoneOrBlocked, goesThenStops as typedStop, fitResult } from './chat.js';
+import { streamChat as streamChatRaw, stripToolMarkup, asksPermissionToContinue, statesDoneOrBlocked, goesThenStops as typedStop, fitResult, contextCharsFor } from './chat.js';
 import { clip } from './clip.js';
 import { validWaitSeconds } from './waitLimits.js';
 import { resolveArtifact, htmlDocument } from '../ui/artifact-content.js';
@@ -4648,7 +4648,9 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
               send('working', { step: round + 1 });
               return true;
             },
-            contextChars: workspace ? 240_000 : 0,
+            contextChars: contextCharsFor(session.contextLimit, Boolean(workspace)), // A2: from the model's own window, in every chat
+            // A1: a busy provider after the first step is asked again (up to 3 times); the person sees one quiet line
+            onRetry: ({ attempt, of, waitMs }) => send('tool', { tool: 'Provider busy, trying again…', status: 'done', result: `The provider was busy or did not answer. Trying again in ${Math.max(1, Math.round(waitMs / 1000))} s (${attempt} of ${of}).` }),
             tokenBudget: replyCaps.tokens,
             // PV-1: this model refused tools, so the reply goes on without them; the person is told once
             onToolsRefused: (_message, stage) => {
@@ -4682,7 +4684,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
             onReplyEnd: ({ text }) => {
               // Only while the plan still has open steps: an offer after a finished job ("want me to also...?") is not a permission question.
               const open = currentTasks.filter((t) => !t.done).length;
-              if (!workspace || permissionMode === 'plan' || permissionNudges >= 3) return null;
+              if (textOnly || permissionMode === 'plan' || permissionNudges >= 3) return null; // A4: the open-steps nudge runs in every chat, with the same cap of 3
               // W6-12: the reply stops with open steps and no question to the person, and does not say it is finished or blocked: carry on.
               if (open && !taskNudged && !asksPermissionToContinue(text) && !askedThisReply && !/\?\s*$/.test(String(text ?? '').trim()) && !statesDoneOrBlocked(text)) {
                 permissionNudges += 1;
@@ -4690,7 +4692,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
                 // the step texts are not quoted back here: they are the model's own earlier words, and this message is the app's voice
                 return `Your task list still has ${open} open step${open === 1 ? '' : 's'}. Carry on with the first open step and finish them all; mark each done with update_tasks. If you are finished or blocked, say so plainly.`;
               }
-              if (!asksPermissionToContinue(text)) return null;
+              if (!workspace || !asksPermissionToContinue(text)) return null; // the permission-question branch stays for folders
               // No plan at all: a model that stops mid-job without one is asked to say whether it is finished (W6-3b).
               if (!currentTasks.length) {
                 permissionNudges += 1;

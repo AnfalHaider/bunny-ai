@@ -184,3 +184,12 @@ test('W6-12 (review): sessions.append keeps 40 steps, not 41', async (t) => {
   const saved = await c.app.sessions.get(made.id);
   assert.equal(saved.messages.find((m) => m.role === 'assistant').tasks.length, 40);
 });
+
+test('A4 (v0.1.17): in an ordinary chat with no folder, a reply that stops with open steps is nudged once too, and a closing offer with no steps is not', async (t) => {
+  const c = await chat(t, { workMode: 'chat', folder: false, scripts: [[{ name: 'update_tasks', args: { tasks: LIST } }, 'The folders are in place.', 'More.']] });
+  const requests = await c.send('research this and finish it');
+  const nudges = requests.filter((b) => /Your task list still has/.test(String(b.messages.at(-1)?.content ?? '')));
+  assert.equal(nudges.length, 1, 'one nudge in a chat with no folder');
+  const d = await chat(t, { workMode: 'chat', folder: false, scripts: [['Here is the answer. Want me to also check the sources?']] });
+  assert.equal((await d.send('what is it?')).length, 1, 'no steps, no nudge');
+});
