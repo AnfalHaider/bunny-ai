@@ -16,7 +16,7 @@ export function createTerminalStore() {
   const terminals = new Map();
 
   /** Create a new terminal running the given shell. */
-  function create({ shell = 'powershell.exe', cwd = process.cwd(), rows = 40, cols = 120 } = {}) {
+  function create({ shell = 'powershell.exe', cwd = process.cwd(), rows = 40, cols = 120, owner = null } = {}) {
     const id = randomUUID();
     const proc = spawn(shell, [], {
       cwd,
@@ -29,7 +29,7 @@ export function createTerminalStore() {
     proc.stderr.on('data', (chunk) => { buffer.push(chunk.toString()); });
     proc.on('close', () => { buffer.push('[process exited]'); });
 
-    terminals.set(id, { id, proc, buffer, rows, cols, cwd });
+    terminals.set(id, { id, proc, buffer, rows, cols, cwd, owner });
     return { id };
   }
 
@@ -72,5 +72,19 @@ export function createTerminalStore() {
     return [...terminals.keys()];
   }
 
-  return { create, write, read, resize, kill, list };
+  /** W3: every terminal a chat opened ends with the chat. */
+  function killOwned(owner) {
+    let n = 0;
+    for (const [id, t] of [...terminals]) if (owner && t.owner === owner) { kill(id); n += 1; }
+    return n;
+  }
+
+  /** W3: the server closing leaves no terminal process behind. Returns the pids it ended. */
+  function stopAll() {
+    const pids = [];
+    for (const [id, t] of [...terminals]) { if (t.proc?.pid) pids.push(t.proc.pid); kill(id); }
+    return pids;
+  }
+
+  return { create, write, read, resize, kill, killOwned, stopAll, list };
 }
