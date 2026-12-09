@@ -53,3 +53,10 @@ Two changes in `chat.js` (Tech Lead's N1 and N2), and longer waits in two engine
 - **Unchanged:** the folder-rule cache in c958d406.
 
 **Verdict at d69c0c1b: PASS.**
+
+## Re-check at 7336088a, which supersedes d69c0c1b
+
+- **Test-only:** d69c0c1b..7336088a changes only `test/engine-rules.test.js` and `test/engine-switch.test.js`, swapping fixed waits for waits on events. No source change.
+- **Tests:** engine-rules, engine-switch and resilience-v0117 at 7336088a, in an invented profile: 37 of 37 pass.
+
+**Verdict at 7336088a: PASS.**
