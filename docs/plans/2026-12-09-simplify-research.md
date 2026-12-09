@@ -13,3 +13,14 @@
 | Every Bunny guard mapped to the Claude app's: keep, simplify or remove | Security | docs/reviews/2026-12-09-security-guards-vs-claude.md |
 
 Removing a security control is HIGH and needs the owner's go, row by row.
+
+## The owner's go on the order (2026-12-09, typed in the Chief of Staff's chat)
+
+- Question asked: "Should I start in the recommended order (retries first, then the simpler guards, then the browser, then removing the engines), or do you want to pick which parts go ahead?" The summary is docs/reviews/2026-12-09-simplify-summary.md, section 5.
+- Answer: "Yes, in that order".
+- That approves the plan and its order:
+  1. **v0.1.17 resilience:** retry with backoff, context sized per model, the open-steps nudge in every chat, plus the held v0.1.17 carry-overs.
+  2. **Guards:** Security's Remove and Simplify rows, Claude's block-by-default list in the Auto check, and the autonomy review's N1, P2, P3, S1 and S-H1.
+  3. **Browser:** a CDP driver modelled on Playwright MCP, per-site first-visit permission, a high-risk site block, page reading through a hidden view, and an in-browser search fallback.
+  4. **Engines out:** hidden in one release, deleted in the next; Search this PC comes out of the Quick ask bar.
+- The HIGH items (guards, engines) still go through spec, then Design's drawing for anything a person sees, then Security's review, the gate and sign-offs. The owner sees each drawing before it is built (O3), and the release word stays the owner's.
