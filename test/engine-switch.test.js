@@ -38,7 +38,7 @@ async function world(t, script = null) {
 }
 async function downloaded(base, id) {
   assert.equal((await post(base, `/api/engines/${id}/download`, {})).status, 202);
-  for (let i = 0; i < 100; i += 1) { const s = (await json(base, '/api/engines')).body.engines.find((e) => e.id === id); if (s.downloaded) return s; await new Promise((r) => setTimeout(r, 50)); }
+  for (let i = 0; i < 600; i += 1) { const s = (await json(base, '/api/engines')).body.engines.find((e) => e.id === id); if (s.downloaded) return s; await new Promise((r) => setTimeout(r, 50)); }
   throw new Error('the download did not finish');
 }
 async function say(base, id, content) {
@@ -47,7 +47,7 @@ async function say(base, id, content) {
 }
 async function signedIn(base) { // the stand-in sign-in (it writes its flag a moment later)
   assert.equal((await post(base, '/api/engines/claude-code/signin', {})).status, 202);
-  for (let i = 0; i < 100; i += 1) { if ((await json(base, '/api/engines')).body.engines.find((e) => e.id === 'claude-code').signedIn === true) return; await new Promise((r) => setTimeout(r, 50)); }
+  for (let i = 0; i < 600; i += 1) { if ((await json(base, '/api/engines')).body.engines.find((e) => e.id === 'claude-code').signedIn === true) return; await new Promise((r) => setTimeout(r, 50)); }
   throw new Error('the stand-in sign-in did not show');
 }
 const get = async (base, id) => (await json(base, `/api/sessions/${id}`)).body;
@@ -203,11 +203,15 @@ test('1: the route refuses what it must: an unknown engine, the same engine, a C
   await downloaded(w.base, 'claude-code');
   const running = new AbortController();
   const pending = fetch(`${w.base}/api/sessions/${code.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: running.signal, body: JSON.stringify({ content: 'go', providerId: 'openai', model: 'test-model-1', workMode: 'code' }) }).catch(() => null);
-  await new Promise((r) => setTimeout(r, 300));
+  // read the reply's stream until its first 'working' or 'delta' event: the reply is running now, however slow this PC is
+  const res = await pending; assert.ok(res, 'the reply started');
+  { const reader = res.body.getReader(); const dec = new TextDecoder(); let got = ''; const until = Date.now() + 20_000;
+    while (!/event: (working|delta)/.test(got) && Date.now() < until) { const { value, done } = await reader.read(); if (done) break; got += dec.decode(value); }
+    assert.match(got, /event: (working|delta)/, 'the reply began'); reader.releaseLock(); }
   const busy = await switchTo(w.base, code.id, 'claude-code');
   assert.equal(busy.status, 409);
   assert.equal(busy.body.code, 'chat.busy');
-  running.abort(); await pending;
+  running.abort();
 });
 
 // ------------------------------------------------------------------------------ 2: the record, 5: resume, 7: checkpoints

@@ -187,7 +187,7 @@ async function appOff(t, script) {
 }
 async function downloadedEngine(base, id) {
   await post(base, `/api/engines/${id}/download`, {});
-  for (let i = 0; i < 100; i += 1) { if ((await json(base, '/api/engines')).body.engines.find((e) => e.id === id).downloaded) return; await new Promise((r) => setTimeout(r, 50)); }
+  for (let i = 0; i < 600; i += 1) { if ((await json(base, "/api/engines")).body.engines.find((e) => e.id === id).downloaded) return; await new Promise((r) => setTimeout(r, 50)); }
   throw new Error('no download');
 }
 async function chat(base, sessionId, content) {
@@ -227,12 +227,12 @@ test('with the option off a question the engine asks reaches the person: no answ
   await put(base, '/api/settings', { engine: 'claude-code', useBunnyEngine: false });
   const made = (await post(base, '/api/sessions', { title: 'asks', workMode: 'code', folder })).body;
   // nobody answers the card within the test: use Auto-less, short wait by aborting the request after the card appears
-  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 2500);
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 20_000); // a safety limit only: the read below stops as soon as the card's text has arrived
   const seen = [];
   try {
     const res = await fetch(`${base}/api/sessions/${made.id}/messages`, { method: 'POST', signal: ctrl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'push', providerId: 'openai', model: 'test-model-1', workMode: 'code' }) });
     const reader = res.body.getReader(); const dec = new TextDecoder();
-    for (;;) { const { value, done } = await reader.read(); if (done) break; seen.push(dec.decode(value)); }
+    for (;;) { const { value, done } = await reader.read(); if (done) break; seen.push(dec.decode(value)); if (/Claude Code asks: Run: git push/.test(seen.join(''))) { ctrl.abort(); break; } }
   } catch { /* aborted: nobody answered */ }
   clearTimeout(timer);
   const text = seen.join('');
