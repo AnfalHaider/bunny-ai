@@ -393,6 +393,23 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
   const customTools = createCustomTools({ dir: join(dataDir, 'tools') });
   const checkpoints = createCheckpoints({ dir: join(dataDir, 'checkpoints') });
   const replyingChats = new Set(); // ENGINE-SWITCH: chats with a reply running (a switch waits for it)
+  // W3 (S1): Stop reaches everything a chat started. A reply's own abort, and one for each background helper (it has no page connection to close), by chat id.
+  const replyAborts = new Map(); // chat id -> AbortController of the reply running in it
+  const helperAborts = new Map(); // child chat id -> { controller, parentId } of a background helper
+  /** Stop one chat's work: its reply and, when it is a background helper, the helper. Returns whether anything was running. */
+  const stopChatWork = (chatId) => {
+    let any = false;
+    const reply = replyAborts.get(chatId); if (reply) { reply.abort(); any = true; }
+    const helper = helperAborts.get(chatId); if (helper) { helper.controller.abort(); any = true; }
+    return any;
+  };
+  /** Delete or close: the chat's own work, every background helper it started (and theirs), its programs and its terminals. */
+  const stopEverythingOf = async (chatId) => {
+    const family = new Set([chatId]);
+    for (let grew = true; grew;) { grew = false; for (const [child, h] of helperAborts) if (family.has(h.parentId) && !family.has(child)) { family.add(child); grew = true; } }
+    for (const c of family) stopChatWork(c);
+    for (const c of family) { await stopChatProcesses(c).catch(() => {}); terminals.killOwned(c); }
+  };
   const engines = createEngineService({ dataDir }); // CLI-ENGINES: Claude Code and Codex, downloaded on the person's click (src/server/engines)
   // W2-9: a chat's own copy of its project (ADR-002)
   const worktrees = createWorktrees({ dataDir });
@@ -1836,6 +1853,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           cwd: String(body.cwd ?? process.cwd()),
           rows: Number(body.rows ?? 40),
           cols: Number(body.cols ?? 120),
+          owner: typeof body.sessionId === 'string' && /^[a-f0-9-]{36}$/.test(body.sessionId) ? body.sessionId : null, // W3: a terminal opened for a chat ends with it
         });
         return sendJson(res, 200, result);
       } catch (err) {
@@ -2411,11 +2429,18 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         return sendJson(res, 404, { code: err.code ?? 'session.failed', message: err.message });
       }
     }
+    // W3 (S1): Stop for one chat, whatever started its work: a reply, or a background helper that has no page connection to close
+    const stopMatch = path.match(/^\/api\/sessions\/([a-f0-9-]{36})\/stop$/);
+    if (stopMatch && method === 'POST') {
+      if (!(await sessions.get(stopMatch[1]))) return sendJson(res, 404, { code: 'session.notFound', message: 'No such chat' });
+      return sendJson(res, 200, { ok: true, stopped: stopChatWork(stopMatch[1]) });
+    }
     if (sessionMatch && method === 'DELETE') {
       await rm(join(dataDir, 'made', sessionMatch[1]), { recursive: true, force: true }).catch(() => {}); // OFFICE-MAKE: the files made in this chat go with it
       // W2-9: a chat with its own copy never loses work silently. Default: what is uncommitted becomes one commit, the copy goes, the branch stays.
       // ?worktree=discard (asked twice by the screen) removes the copy and the branch too. A clean copy with nothing of its own goes with its branch.
       const doomed = await sessions.get(sessionMatch[1]);
+      await stopEverythingOf(sessionMatch[1]); // W3: its reply, its background helpers, its programs and its terminals end first
       let kept = null;
       if (doomed?.worktree) {
         try {
@@ -3512,6 +3537,9 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           agent: background ? 'chat' : 'helper', agentStatus: 'working', workMode: workspace ? 'code' : 'chat',
         });
         await sessions.append(child.id, { role: 'user', content: String(task) });
+        // W3 (S1): a background helper has no page connection to close, so it gets its own abort, found by its chat id (the stop route, chat delete). A foreground helper keeps the parent's signal.
+        const ownAbort = background ? new AbortController() : null;
+        if (ownAbort) helperAborts.set(child.id, { controller: ownAbort, parentId: id });
         const allowed = (d) => {
           const n = d.function.name;
           if (HELPER_NEVER.has(n) || isBrowserTool(n) || n.startsWith('computer_')) return false;
@@ -3535,7 +3563,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         const once = () => (async () => {
           for await (const delta of streamChat({ waitSeconds: settings.firstReplyWaitSeconds,
             baseUrl: use.provider.baseUrl, apiKey: use.apiKey ?? undefined, model: use.model, messages: helperHistory, fake: fake && !use.provider.custom,
-            signal: background ? undefined : controller.signal,
+            signal: ownAbort ? ownAbort.signal : controller.signal,
             tools: [...toolDefinitions, ...[...deferredTools.values()].map((x) => x.def)].filter((d) => d.function.name !== 'find_tools').filter(allowed).filter((d) => !(req.bunnyRemote && remoteToolBlocked(d.function.name))), runTool, maxTokens, maxToolRounds: Math.max(8, maxToolRounds), // F7: a helper is sent every tool it may use, not this reply's deferred list
             // OpenRouter's reasoning setting belongs to this chat's provider only.
             extraBody: use.providerId === providerId ? extraBody : null, auth: use.provider.auth ?? null, parallel: (n) => n === 'run_subagent',
@@ -3547,13 +3575,14 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           } catch (err) {
             // The chosen model failed before doing anything: the helper goes on with this chat's model.
             if (use.providerId === providerId && use.model === model) throw err;
-            if (text.trim() || controller.signal.aborted) throw err;
+            if (text.trim() || controller.signal.aborted || ownAbort?.signal.aborted) throw err;
             fellBack = `${use.model} did not answer (${err.message.slice(0, 120)}), so this chat's model took over`;
             use = { ...parentModel() };
             await once();
           }
         };
         const finish = async (ok, err) => {
+          helperAborts.delete(child.id);
           if (!ok) text = text.trim() ? `${text}\n\n(The helper stopped: ${err.message})` : `The helper could not finish: ${err.message}`;
           await sessions.append(child.id, { role: 'assistant', content: text.trim() || '(The helper sent no report.)', model: use.model, providerId: use.providerId });
           await sessions.update(child.id, { agentStatus: ok ? 'done' : 'failed', providerId: use.providerId, model: use.model });
@@ -4463,6 +4492,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       // already arrived is kept, so a stopped reply is still a reply.
       const controller = new AbortController();
       let clientGone = false;
+      replyAborts.set(id, controller); // W3: the stop route and chat delete reach this reply
+      res.once('close', () => { if (replyAborts.get(id) === controller) replyAborts.delete(id); });
       replyingChats.add(id);
       replying.add(id); // REWIND: the chat is busy until this reply is over
       res.on('finish', () => replyingChats.delete(id)); // (before the person's page has even read the end: a switch right after a reply must not meet a stale "busy")
@@ -5145,7 +5176,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
   server.on('listening', () => registerOwnPort(server.address().port));
 
   // Programs the model left running stop with the server.
-  server.on('close', () => { processes.stopAll().catch(() => {}); localMcp.stopAll().catch(() => {}); });
+  server.on('close', () => { processes.stopAll().catch(() => {}); terminals.stopAll(); localMcp.stopAll().catch(() => {}); });
 
   return {
     server, registry, localModels, processes, localMcp, sessions, projects, artifacts, memory, mcp, schedules, hooks, skills, usage,
