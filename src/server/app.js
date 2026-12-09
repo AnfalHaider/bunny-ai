@@ -648,10 +648,21 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     };
   }
 
+  // S-H1: one run at a time per schedule, and one pass at a time: a slow run is not started a second time by the next tick
+  const schedulesInFlight = new Set();
+  const scheduledSkips = new Map(); // run chat id -> what the run could not do because nobody was there to answer
+  let schedulePass = false;
   async function runDueSchedules() {
+    if (schedulePass) return [];
+    schedulePass = true;
+    try { return await runDuePass(); } finally { schedulePass = false; }
+  }
+  async function runDuePass() {
     const due = await schedules.due();
     const results = [];
     for (const schedule of due) {
+      if (schedulesInFlight.has(schedule.id)) continue;
+      schedulesInFlight.add(schedule.id);
       try {
         const providerId = schedule.providerId ?? settings.providerId;
         const model = schedule.model ?? settings.model;
@@ -681,8 +692,10 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           const done = await sessions.get(run.id);
           const text = done.messages.filter((m) => m.role === 'assistant' && m.kind !== 'tool_call').at(-1)?.content ?? '';
           if (failed && !text) throw new Error(JSON.parse(failed[1]).message ?? 'the run failed');
-          await schedules.markRun(schedule.id, text.slice(0, 500));
-          results.push({ schedule: schedule.id, session: run.id, text });
+          const skipped = scheduledSkips.get(run.id) ?? []; scheduledSkips.delete(run.id);
+          const skippedText = skipped.map((x) => `Skipped: ${x}. It needed your answer; nobody was there.`).join('\n');
+          await schedules.markRun(schedule.id, skippedText ? `${text.slice(0, 300)}\n${skippedText}` : text.slice(0, 500));
+          results.push({ schedule: schedule.id, session: run.id, text, skipped });
           continue;
         }
         const session = await sessions.create({ title: schedule.name, providerId, model });
@@ -705,6 +718,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         results.push({ schedule: schedule.id, session: session.id, text: assembled });
       } catch (err) {
         await schedules.markRun(schedule.id, `failed: ${err.message}`);
+      } finally {
+        schedulesInFlight.delete(schedule.id);
       }
     }
     return results;
@@ -3211,6 +3226,10 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           if (n && checkToolName(toolRules, toolKey(n, toolIndex.get(n)))?.effect === 'deny') toolDefinitions.splice(i, 1);
         }
       }
+      // S-H1: a scheduled run is never offered a tool that always asks (nobody is there to answer): installs, new tools and connectors, new schedules, capability requests, the computer and the browser
+      const SCHEDULED_NEVER = new Set(['create_tool', 'install_from_github', 'install_plugin', 'install_skill', 'add_connector', 'add_skill', 'schedule_task', 'request_capability']);
+      const notForScheduled = (n) => Boolean(scheduledTask) && (SCHEDULED_NEVER.has(n) || isBrowserTool(n) || String(n).startsWith('computer_'));
+      if (scheduledTask) for (let i = toolDefinitions.length - 1; i >= 0; i -= 1) if (notForScheduled(toolDefinitions[i].function?.name)) toolDefinitions.splice(i, 1);
       // AGENT-FLOW F7 (it replaces PV-2's two meta-tools): over 40 tools or 30,000 characters, the connector, Google, GitHub, chat-search and built tools are named in one line and their
       // definitions are sent only after find_tools loads them. The quick bar is never deferred. What can be found is exactly what would have been sent: these are the definitions that
       // already passed the mode, scope and capability filters above, and the device filter (remoteToolBlocked) keeps a blocked tool out of the names.
@@ -3260,6 +3279,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const askPermission = (summary, detail, opts = {}) => new Promise((resolveAnswer) => {
         // Nobody is there to answer once the reply has ended (a background chat): that is a no.
         if (res.writableEnded || res.destroyed) { resolveAnswer(false); return; }
+        // S-H1: nobody is there in a scheduled run: no at once, and the run's result says what it skipped
+        if (scheduledTask) { const list = scheduledSkips.get(id) ?? []; if (list.length < 20) list.push(String(summary ?? '').replace(/\s+/g, ' ').slice(0, 160)); scheduledSkips.set(id, list); resolveAnswer(false); return; }
         const pid = randomUUID();
         // W6-25: not denied by itself: it waits for the person, and the window is nudged after a while
         const timer = waitNudges({ kind: 'permission', title: summary });
@@ -4127,7 +4148,7 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         }
         // One check for every path: a tool that was not offered to the model in this reply never runs, whatever
         // it is (a hallucinated call, or text in a file telling it to). Plan mode relies on this.
-        if (!toolDefinitions.some((d) => d.function?.name === name) && !(agentScope.getStore() && deferredTools.has(name))) {
+        if (notForScheduled(name) || (!toolDefinitions.some((d) => d.function?.name === name) && !(agentScope.getStore() && deferredTools.has(name)))) {
           send('tool', { tool: name, status: 'denied' });
           return `${name} is not available in this reply, so it was not run.`;
         }

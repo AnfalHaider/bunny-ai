@@ -179,7 +179,7 @@ test('IA-8: a scheduled run gets the fixed line for an npm add_connector too, an
   await fetch(`${base}/api/sessions/${session.id}/setting/permissionMode`, { method: 'PATCH', headers: J2, body: JSON.stringify({ value: 'auto' }) });
   const text = await (await fetch(`${base}/api/sessions/${session.id}/messages`, { method: 'POST', headers: J2, body: JSON.stringify({ content: 'nightly', providerId: 'openai', model: 'gpt-4o', workMode: 'chat', scheduledTask: 'nightly' }) })).text();
   assert.ok(!/^event: permission/m.test(text), 'no card');
-  assert.match(text, /Installing needs you; nobody is here to ask/);
+  assert.match(text, /"tool":"add_connector","status":"denied"/); // not offered to a scheduled run (S-H1), so refused before any install step
   assert.equal((await json(base, '/api/mcp')).body.length, 0); assert.equal(w.npmCalls.length, 0, 'npm never ran');
 });
 
