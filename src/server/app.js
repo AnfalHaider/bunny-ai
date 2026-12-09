@@ -1096,7 +1096,6 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       }
       if (!checked.ok) return sendJson(res, 400, { code: 'folder.notFound', message: checked.reason });
       if (typeof body?.auto !== 'boolean') return sendJson(res, 400, { code: 'folderTrust.bad', message: 'Trust is yes or no.' });
-      if (body.auto && !(await isGitWorkTree(checked.folder))) return sendJson(res, 400, { code: 'folderTrust.notGit', message: 'Auto is only for a git folder, so changes can be undone.' });
       await folderTrust.set(checked.folder, { auto: body.auto });
       return sendJson(res, 200, { ...(await folderTrust.get(checked.folder)), folders: await folderTrust.list() });
     }
@@ -2783,7 +2782,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const folder = await effectiveRoot(session);
       // F12: Smart is Auto only in a trusted git folder with the check on, on this computer's window; in every other case it is Ask (never looser)
       const smart = storedMode === 'smart'
-        ? smartMode({ device: Boolean(req.bunnyRemote || req.bunnyDevice), folderOk: Boolean(folder?.ok) && workMode === 'code', judgeOn: settings.autoJudgeEnabled !== false, judgeDown: Date.now() < judgeDownUntil, git: folder?.ok ? await isGitWorkTree(folder.folder) : false, trust: folder?.ok ? await folderTrust.get(folder.folder) : null })
+        ? smartMode({ device: Boolean(req.bunnyRemote || req.bunnyDevice), folderOk: Boolean(folder?.ok) && workMode === 'code', judgeOn: settings.autoJudgeEnabled !== false, judgeDown: Date.now() < judgeDownUntil, trust: folder?.ok ? await folderTrust.get(folder.folder) : null })
         : null;
       let permissionMode = smart ? smart.mode : storedMode; // changes only when the person answers a leave_plan_mode card (W4-14b)
       if (folder?.gone && workMode !== 'chat') return sendJson(res, 409, { code: 'worktree.gone', message: folder.reason });

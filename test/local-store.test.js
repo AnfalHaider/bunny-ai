@@ -1,6 +1,6 @@
 /**
  * LOCAL-MODELS LF-17 to LF-24 and LF-26: the download folder, the records, the fingerprint before a start, delete, Remove Bunny local and Move.
- * An invented tree, an injected folder lock and drive types, stand-in hosts. Never the real drives.
+ * An invented tree, injected drive types, stand-in hosts. Never the real drives.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,11 +26,11 @@ async function world(t, o = {}) {
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const d = (...p) => join(root, ...p);
   for (const p of ['data', 'app', 'home', 'win', 'drive-a', 'drive-b', 'project']) await mkdir(d(p), { recursive: true });
-  const types = { default: 'Fixed' }; const locked = []; let lockOk = true; let free = Infinity;
+  const types = { default: 'Fixed' }; let free = Infinity;
   const rules = createFolderRules({ dataDir: d('data'), installDirs: [d('app')], home: d('home'), env: { SystemRoot: d('win') }, driveType: async (l) => types[l] ?? types.default, knownFolders: async () => ({}), projectFolders: () => [d('project')] });
   const places = createPlaces({ dataDir: d('data'), rules, home: d('home') });
-  const store = createStore({ dataDir: d('data'), places, rules, lock: async (dir) => { locked.push(dir); return lockOk; }, freeBytes: async () => free, ...o });
-  return { root, d, rules, places, store, types, locked, setLock: (v) => { lockOk = v; }, setFree: (v) => { free = v; } };
+  const store = createStore({ dataDir: d('data'), places, rules, freeBytes: async () => free, ...o });
+  return { root, d, rules, places, store, types, setFree: (v) => { free = v; } };
 }
 /** Put a recorded download in place without the network. */
 async function place(w, e, bytes = BYTES, rootDir = null) {
@@ -41,17 +41,12 @@ async function place(w, e, bytes = BYTES, rootDir = null) {
   return f;
 }
 
-test('LF-17: choosing a folder creates only `Bunny models` inside it and locks it; if the lock fails the folder is not used; a link or a busy download is refused', async (t) => {
+test('LF-17: choosing a folder creates only `Bunny models` inside it (W5: no permission lock any more); a link or a busy download is refused', async (t) => {
   const w = await world(t);
   const r = await w.store.setDownloadFolder(w.d('drive-a'));
   assert.equal(r.root.toLowerCase(), join(w.d('drive-a'), BUNNY_DIR).toLowerCase());
-  assert.deepEqual(w.locked, [r.root]);
   assert.deepEqual(await readdir(w.d('drive-a')), [BUNNY_DIR]);
   assert.equal((await w.store.root()).toLowerCase(), r.root.toLowerCase());
-  w.setLock(false);
-  await assert.rejects(w.store.setDownloadFolder(w.d('drive-b')), (e) => e.code === 'place.perms');
-  assert.equal(w.places.state().downloadFolder.real.toLowerCase(), w.d('drive-a').toLowerCase(), 'the old setting is kept');
-  w.setLock(true);
   await symlink(w.d('drive-b'), w.d('link-b'), 'junction');
   await assert.rejects(w.store.setDownloadFolder(w.d('link-b')), (e) => e.code === 'link');
   await assert.rejects(w.store.setDownloadFolder(w.d('drive-b'), { busy: true }), (e) => e.code === 'place.busy' && /Wait for the download to finish or cancel it/.test(e.message));
@@ -232,20 +227,4 @@ test('the record store keeps only paths and numbers, in the data folder; a chose
   assert.ok(saved.downloads.rec.real && saved.downloads.rec.sha256 === e.sha256);
   assert.deepEqual((await readdir(w.d('drive-a', BUNNY_DIR, 'Acme__Tiny-GGUF', 'a'.repeat(40)))), ['rec.gguf']);
   assert.ok(stat && copyFile);
-});
-
-test('Security M-1: the lock reads the permissions back: an extra explicit entry on a folder that already existed, or a child with its own entry, is refused (real icacls, Windows only)', { skip: process.platform !== 'win32' }, async (t) => {
-  const { lockFolder } = await import('../src/server/localStore.js');
-  const { execFileSync } = await import('node:child_process');
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'bunny-acl-')));
-  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
-  const icacls = (...a) => execFileSync(join(process.env.SystemRoot, 'System32', 'icacls.exe'), a, { windowsHide: true });
-  const clean = join(root, 'clean'); await mkdir(clean);
-  assert.equal(await lockFolder(clean), true, 'a new folder locks and reads back clean');
-  const dirty = join(root, 'dirty'); await mkdir(dirty);
-  icacls(dirty, '/grant', '*S-1-5-32-545:(OI)(CI)M'); // BUILTIN\Users: Modify, explicit
-  assert.equal(await lockFolder(dirty), false, 'an extra explicit entry is refused');
-  const child = join(root, 'child'); await mkdir(child); await mkdir(join(child, 'sub'));
-  icacls(join(child, 'sub'), '/grant', '*S-1-5-32-545:(OI)(CI)M');
-  assert.equal(await lockFolder(child), false, 'a child with its own entry is refused');
 });

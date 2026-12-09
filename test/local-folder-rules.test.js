@@ -118,10 +118,13 @@ test('LF-19: the download folder and the model folders may not overlap, in eithe
   assert.equal((await rules.checkFolder(d('dl'), { kind: 'download', models: [d('models-a')] })).type, 'Fixed');
 });
 
-test('LF-22: a removable drive is refused as the download folder, and allowed as a model folder', async (t) => {
+test('LF-22 (W5: the refusal is gone): a removable drive is accepted as the download folder and as a model folder; network, unknown and CD drives are still refused', async (t) => {
   const { d, rules, types } = await tree(t);
   types.default = 'Removable';
-  await assert.rejects(rules.checkFolder(d('dl'), { kind: 'download' }), (e) => code('removable')(e) && e.message === MESSAGES.removable);
+  assert.equal((await rules.checkFolder(d('dl'), { kind: 'download' })).type, 'Removable');
+  types.default = 'CDRom';
+  await assert.rejects(rules.checkFolder(d('dl'), { kind: 'download' }), (e) => code('drive')(e));
+  types.default = 'Removable';
   assert.equal((await rules.checkFolder(d('models-a'), { kind: 'model' })).type, 'Removable');
 });
 

@@ -64,12 +64,12 @@ test('the chip starts on Smart and says in words what Smart does', async ({ page
   await request.put('/api/settings', { data: { defaultPermissionMode: 'smart' } }); // an earlier spec may have left another default: this one does not depend on the order
   await open(page);
   await expect(page.locator('#mode-label')).toHaveText('Smart');
-  await expect(page.locator('#mode-button')).toHaveAttribute('title', /runs in Auto in a git folder you trusted/);
+  await expect(page.locator('#mode-button')).toHaveAttribute('title', /runs in Auto in a folder you trusted/);
   await page.locator('#mode-button').click();
-  await expect(page.locator('#mode-menu [data-mode="smart"]')).toContainText('git folder you trusted');
+  await expect(page.locator('#mode-menu [data-mode="smart"]')).toContainText('folder you trusted');
 });
 
-test('the first message in a git folder shows the trust card once; yes lists it in Settings; Remove asks again; a plain folder never asks', async ({ page, request }) => {
+test('the first message in a git folder shows the trust card once; yes lists it in Settings; Remove asks again; a folder that is not git asks the same way (W5)', async ({ page, request }) => {
   const repo = gitRepo();
   await open(page);
   await useFolder(page, repo);
@@ -93,18 +93,18 @@ test('the first message in a git folder shows the trust card once; yes lists it 
   await list.getByRole('button', { name: /Stop trusting/ }).first().click();
   await expect.poll(async () => (await (await request.get(`/api/folder-trust?folder=${encodeURIComponent(repo)}`)).json()).auto).toBe(null);
 
-  // a plain folder is never asked
+  // W5: a folder that is not git is asked the same way: git is no longer a condition
   const plain = mkdtempSync(join(tmpdir(), 'bunny-f12-e2e-plain-'));
   await open(page); await useFolder(page, plain);
   await page.locator('#input').fill('hello'); await page.locator('#send').click();
-  await expect(page.getByRole('group', { name: 'Trust this folder?' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Trust this folder?' })).toBeVisible();
 });
 
 test('Settings: Smart is the recommended default, the check is on, and the Trusted folders row explains itself', async ({ page }) => {
   await page.goto('/src/ui/settings.html?embed=1&section=code');
   await expect(page.locator('#default-permission')).toHaveValue('smart');
   await expect(page.locator('#auto-judge-row input')).toBeChecked();
-  await expect(page.locator('#trusted-folders-row')).toContainText('Smart runs in Auto only in these git folders');
+  await expect(page.locator('#trusted-folders-row')).toContainText('Smart runs in Auto only in these folders');
 });
 
 test('Follow them stays disabled until every instruction file has been read, and the card\'s buttons are 44 px tall on a phone', async ({ page }) => {
