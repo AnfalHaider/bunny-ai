@@ -203,11 +203,15 @@ test('1: the route refuses what it must: an unknown engine, the same engine, a C
   await downloaded(w.base, 'claude-code');
   const running = new AbortController();
   const pending = fetch(`${w.base}/api/sessions/${code.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: running.signal, body: JSON.stringify({ content: 'go', providerId: 'openai', model: 'test-model-1', workMode: 'code' }) }).catch(() => null);
-  await new Promise((r) => setTimeout(r, 300));
+  // read the reply's stream until its first 'working' or 'delta' event: the reply is running now, however slow this PC is
+  const res = await pending; assert.ok(res, 'the reply started');
+  { const reader = res.body.getReader(); const dec = new TextDecoder(); let got = ''; const until = Date.now() + 20_000;
+    while (!/event: (working|delta)/.test(got) && Date.now() < until) { const { value, done } = await reader.read(); if (done) break; got += dec.decode(value); }
+    assert.match(got, /event: (working|delta)/, 'the reply began'); reader.releaseLock(); }
   const busy = await switchTo(w.base, code.id, 'claude-code');
   assert.equal(busy.status, 409);
   assert.equal(busy.body.code, 'chat.busy');
-  running.abort(); await pending;
+  running.abort();
 });
 
 // ------------------------------------------------------------------------------ 2: the record, 5: resume, 7: checkpoints

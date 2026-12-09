@@ -227,12 +227,12 @@ test('with the option off a question the engine asks reaches the person: no answ
   await put(base, '/api/settings', { engine: 'claude-code', useBunnyEngine: false });
   const made = (await post(base, '/api/sessions', { title: 'asks', workMode: 'code', folder })).body;
   // nobody answers the card within the test: use Auto-less, short wait by aborting the request after the card appears
-  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 2500);
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 20_000); // a safety limit only: the read below stops as soon as the card's text has arrived
   const seen = [];
   try {
     const res = await fetch(`${base}/api/sessions/${made.id}/messages`, { method: 'POST', signal: ctrl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'push', providerId: 'openai', model: 'test-model-1', workMode: 'code' }) });
     const reader = res.body.getReader(); const dec = new TextDecoder();
-    for (;;) { const { value, done } = await reader.read(); if (done) break; seen.push(dec.decode(value)); }
+    for (;;) { const { value, done } = await reader.read(); if (done) break; seen.push(dec.decode(value)); if (/Claude Code asks: Run: git push/.test(seen.join(''))) { ctrl.abort(); break; } }
   } catch { /* aborted: nobody answered */ }
   clearTimeout(timer);
   const text = seen.join('');
