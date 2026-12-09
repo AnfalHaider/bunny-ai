@@ -10,7 +10,10 @@
 
 **Where the Claude facts come from.**
 - Researcher's note of 2026-11-20, `docs/research/2026-11-20-permissions-like-claude.md` (branch `claude/researcher-perm-like-claude`), read from the vendors' own pages.
-- Researcher's 2026-12-09 note (`docs/research/2026-12-09-browser-search-and-claude-guards.md`) had not landed when I wrote this. I'll check the Claude column against it when it does, and say "supersedes" if anything changes.
+- Re-checked against Researcher's 2026-12-09 note, `docs/reviews/2026-12-09-browser-search-and-claude-guards.md` §B1–B9 (main @ daf9766a). This supersedes 51061ba4.
+  - Rows E4, F1 and F5 now name Claude's partial equivalents.
+  - §5 adds the browser and command guards Claude has and Bunny lacks.
+  - No keep, simplify or remove call changed.
 
 **Where the friction evidence comes from.**
 - QA's function test: 71 work, 0 broken (`docs/reviews/2026-11-28-qa-function-test.md`).
@@ -108,17 +111,17 @@ Bunny has the website rules (PG-1), but not the other two. Bunny's G2-1 gap (scr
 | E1 | **Request guard** (S-1: Host, Sec-Fetch-Site, Origin, a per-launch token) | **Any web page on this PC adding and running a program through Bunny.** This was S-1 (HIGH), fixed on the owner's go | `requestGuard.js` (85) | None for the person | 85 | **Bunny-only, different situation** (the local server) | **Keep. Must stay.** Without it, any site visited in any browser can drive Bunny. |
 | E2 | **Window-only routes and settings** (permission answers, modes, rules, limits, installs, connectors, schedules, hooks, the computer and the terminal change only from Bunny's window, through the main process) | A device, or a page that got the token, raising its own permissions or answering its own cards | `windowOnly.js` (79), a copy in `src/ui/api.js:29`, `electron/main.js:309-315` | **High as a bug source:** 45 commits; SC-f broke the device Activity list; 74d40382 hid the model folders. Invisible to the person when it works | 79 + 79 copy | **Bunny-only, different situation** (devices and the local server) | **Simplify:** one shared list (Tech Lead #5), and a gate check that opens every page in the real window. Keep the rule. |
 | E3 | **Device and phone limits** (passcode, Chats or Everything level, refused routes, refused tools, the device can't answer some cards, Smart is Ask on a device, a 2-hour idle sign-out) | Someone on the same Wi-Fi, or a lost phone, running commands or changing settings | `remoteAccess.js` (473; `deviceRefusal` :52, `remoteToolBlocked` :242) | Low (QA DV1 works). Off until turned on | 473 | **Bunny-only, different situation** (Claude's Remote Control signs in through Anthropic) | **Keep.** It's off by default, so it costs nothing to people who don't use it. |
-| E4 | **Own address and reserved ports** (the model or a page can't fetch Bunny's own server or the local model's port) | A page reading the token or the chats through `read_url` | `ownAddress.js` (69), `download.js:115` | None | 69 | **Bunny-only, different situation** | **Keep.** |
+| E4 | **Own address and reserved ports** (the model or a page can't fetch Bunny's own server or the local model's port) | A page reading the token or the chats through `read_url` | `ownAddress.js` (69), `download.js:115` | None | 69 | **Partly equivalent:** Claude Code's WebFetch refuses localhost and dotless hosts (B5). Bunny also covers every loopback spelling, the browser panel and the model's port, because its own server holds the token (B9) | **Keep.** |
 
 ### F. The web and injection
 
 | # | Guard | What it stops | Where | Friction | Size | Claude | Recommendation |
 |---|---|---|---|---|---|---|---|
-| F1 | **Private-address and redirect checks for downloads and read_url** (fetchLimited) | The model reaching the router, other local servers, or cloud metadata | `download.js:47-131` | None found | 166 | **Equivalent** (Claude's WebFetch runs through Anthropic's servers, which can't reach your network) | **Keep.** |
+| F1 | **Private-address and redirect checks for downloads and read_url** (fetchLimited) | The model reaching the router, other local servers, or cloud metadata | `download.js:47-131` | None found | 166 | **Partly equivalent:** in Claude Code, WebFetch runs on the person's PC, refuses localhost and dotless hosts, and returns a redirect to another host instead of following it (B5). Researcher found no private-address ban described (B9) | **Keep.** Bunny's check is wider than Claude's and costs nothing. |
 | F2 | **WA-2: the quick bar opens only addresses typed or listed** | An answer in the bar sending an attached picture to an address a page chose | `app.js:4096-4098`, `4569` | Low (a test bug only: b03cd5a3) | small | **Bunny-only** (the quick bar is Bunny's) | **Keep.** It is also the model for the autonomy review's N1. |
 | F3 | **PC-file taint** (once text from Search this PC is in a reply, everything that isn't a plain local read asks, even in Auto) | A file on the PC telling the model to send itself somewhere | `app.js:4134-4142` | Medium, but only after a PC search | 10 | **Bunny-only** | **Goes if Search this PC goes** (Tech Lead's engines and PC-search review). Otherwise keep. |
 | F4 | **Model-added connectors are https and public only, checked at every call** (IA-0, publicFetch) | The model pointing a connector at a local service | `publicFetch.js` (93) | None (the person's own add in Settings may use a private address) | 93 | **Bunny-only, different situation** (the model adds connectors) | **Keep.** |
-| F5 | **Fences** ("information, not instructions") around search results, PC files, connector descriptions and task notes | Injected instructions | `app.js:2826`, `3082`, `3155-3159`, `4584-4612`; `pcTools.js:20` | None | small | **Equivalent** (Claude hides tool results from its classifier) | **Keep.** |
+| F5 | **Fences** ("information, not instructions") around search results, PC files, connector descriptions and task notes | Injected instructions | `app.js:2826`, `3082`, `3155-3159`, `4584-4612`; `pcTools.js:20` | None | small | **Equivalent:** Claude hides tool results from its classifier, a server-side probe scans incoming tool results, and in the browser, content classifiers scan untrusted content (B3, B6) | **Keep.** |
 
 ### G. Installing things
 
@@ -193,11 +196,24 @@ Claude has these and Bunny doesn't. They make Bunny safer **and** need fewer car
 - **Protected config paths ask** (D3 above). This is G2-1's fix in Claude's form.
 - **The classifier blocks by default:** sending data out, force pushes, `git reset --hard`, deleting files that existed before, and `curl | bash`. Bunny's judge prompt can carry the same list.
 - **Website rules on fetching:** Bunny has them (PG-1). N1 from the autonomy review goes further, because Bunny runs other models.
+- **Browser guards** (Researcher B6; Bunny's panel has none of these today):
+  - permission the first time Claude acts on a site;
+  - high-risk sites blocked;
+  - financial sites ask;
+  - downloading a file and entering sensitive information ask;
+  - passwords, card numbers and one-time codes are kept from the model;
+  - each action is compared with what the person asked.
+
+  Researcher's A5 step 2 (per-site first use, hiding password fields) is the Claude-shaped fix. It adds one card per new site, not one per action.
+- **Commands:** network commands (`curl`, `wget`) prompt, and commands Claude can't analyse are treated as possible injection (B3). Bunny's split readings (`commandSplit.js`) give it the second already. The first would be a judge or ask rule, not a new mechanism.
+- **Deleting files** (Cowork): asks before permanently deleting files in connected folders (B6). This matches K4 in the autonomy review.
+
+None of these changes the keep, simplify or remove calls above. They are what "the guards Claude has" would add.
 
 The autonomy review's HIGH items (N1, P2, P3, S-H1, S1) are not extra guards against Claude's. Each one is a place where Claude's classifier or Claude's protected paths would act and Bunny's don't.
 
 ## 6. Not covered
 
 - I don't have counts of cards shown or calls refused. Bunny doesn't record them.
-- The Claude column rests on Researcher's 2026-11-20 note. It will be re-checked against the 2026-12-09 note when that lands.
+- The Claude column rests on Researcher's 2026-11-20 note and the 2026-12-09 note (§B1–B9). Neither of us checked Claude's behaviour by running it; it comes from Anthropic's pages.
 - Computer use and the Electron preload weren't looked at row by row.
