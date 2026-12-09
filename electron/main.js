@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createApp } from '../src/server/app.js';
-import { isWindowOnlyRoute } from '../src/server/windowOnly.js';
+import { isWindowOnlyRoute } from '../src/shared/windowOnly.js';
 import { panelAllows } from '../src/server/pgRules.js';
 import { controlFrame } from './browserAgent.js';
 import { createBrowserViews, senderAllowed } from './browserViews.js';

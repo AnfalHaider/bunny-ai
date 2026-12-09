@@ -4886,6 +4886,10 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
       return;
     }
 
+    if (path === '/src/shared/windowOnly.js') { // the window-only list, the same module the server and Electron use (an exact path: nothing else of src/shared is exposed)
+      try { res.writeHead(200, { 'content-type': TYPES['.js'] ?? 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); res.end(await readFile(join(ROOT, 'src', 'shared', 'windowOnly.js'))); } catch { if (!res.headersSent) res.writeHead(404); res.end('not found'); }
+      return;
+    }
     if (!path.startsWith('/src/ui/')) {
       res.writeHead(404).end('not found');
       return;
