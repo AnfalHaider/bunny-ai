@@ -18,9 +18,35 @@ const j = { 'content-type': 'application/json' };
 const put = (base, path, body, headers = {}) => json(base, path, { method: 'PUT', headers: { ...j, ...headers }, body: JSON.stringify(body) });
 const patch = (base, path, body) => json(base, path, { method: 'PATCH', headers: j, body: JSON.stringify(body) });
 
+import * as shared from '../src/shared/windowOnly.js';
+import { readFileSync } from 'node:fs';
+test('W4: there is ONE window-only list: the page, the server and Electron take the same module, and src/ui/api.js holds no list of its own', () => {
+  // the same objects, not equal copies: nothing can drift
+  assert.equal(ui.WINDOW_ONLY_ROUTES, shared.WINDOW_ONLY_ROUTES); assert.equal(WINDOW_ONLY_ROUTES, shared.WINDOW_ONLY_ROUTES);
+  assert.equal(ui.WINDOW_ONLY_SETTING_KEYS, shared.WINDOW_ONLY_SETTING_KEYS); assert.equal(WINDOW_ONLY_SETTING_KEYS, shared.WINDOW_ONLY_SETTING_KEYS);
+  assert.equal(ui.WINDOW_ONLY_SESSION_SETTINGS, shared.WINDOW_ONLY_SESSION_SETTINGS); assert.equal(WINDOW_ONLY_SESSION_SETTINGS, shared.WINDOW_ONLY_SESSION_SETTINGS);
+  assert.equal(ui.isWindowOnlyRoute, shared.isWindowOnlyRoute); assert.equal(isWindowOnlyRoute, shared.isWindowOnlyRoute);
+  const api = readFileSync(new URL('../src/ui/api.js', import.meta.url), 'utf8');
+  assert.ok(!/WINDOW_ONLY_[A-Z_]+\s*=\s*\[/.test(api), 'api.js declares no list');
+  assert.ok(!/\^\/api\//.test(api), 'api.js carries no route pattern of its own');
+  assert.ok(!/function isWindowOnlyRoute|const isWindowOnlyRoute/.test(api), 'api.js has no matcher of its own');
+  assert.match(api, /from '\.\.\/shared\/windowOnly\.js'/, 'it takes the shared file');
+  const main = readFileSync(new URL('../electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /from '\.\.\/src\/shared\/windowOnly\.js'/, "Electron's main process takes the same file");
+  const shim = readFileSync(new URL('../src/server/windowOnly.js', import.meta.url), 'utf8').trim().split('\n').filter((l) => !l.startsWith('//'));
+  assert.deepEqual(shim, ["export * from '../shared/windowOnly.js';"], 'the server path only re-exports');
+  assert.ok(!/^import\s/m.test(readFileSync(new URL('../src/shared/windowOnly.js', import.meta.url), 'utf8')), 'the shared file has no imports (the pages load it)');
+});
+
+test('W4: the server hands the pages that one file, and only it, from src/shared', async (t) => {
+  const { base } = await startApp(t, {});
+  const ok = await fetch(`${base}/src/shared/windowOnly.js`);
+  assert.equal(ok.status, 200); assert.match(ok.headers.get('content-type'), /javascript/);
+  assert.match(await ok.text(), /export const WINDOW_ONLY_ROUTES/);
+  for (const other of ['/src/shared/', '/src/shared/other.js', '/src/shared/../server/app.js', '/src/server/app.js']) assert.notEqual((await fetch(`${base}${other}`)).status, 200, other);
+});
+
 test('the page and the server agree on which writes are window-only', () => {
-  assert.deepEqual(ui.WINDOW_ONLY_SETTING_KEYS, WINDOW_ONLY_SETTING_KEYS);
-  assert.deepEqual(ui.WINDOW_ONLY_SESSION_SETTINGS, WINDOW_ONLY_SESSION_SETTINGS);
   const id = '11111111-1111-1111-1111-111111111111';
   for (const [m, p, b] of [
     ['PUT', '/api/permission-rules', {}], ['put', '/api/permission-rules', {}], ['PUT', '/api/settings', { defaultPermissionMode: 'auto' }], ['PUT', '/api/settings', { permissionRules: {} }],
