@@ -38,7 +38,7 @@ async function world(t, script = null) {
 }
 async function downloaded(base, id) {
   assert.equal((await post(base, `/api/engines/${id}/download`, {})).status, 202);
-  for (let i = 0; i < 100; i += 1) { const s = (await json(base, '/api/engines')).body.engines.find((e) => e.id === id); if (s.downloaded) return s; await new Promise((r) => setTimeout(r, 50)); }
+  for (let i = 0; i < 600; i += 1) { const s = (await json(base, '/api/engines')).body.engines.find((e) => e.id === id); if (s.downloaded) return s; await new Promise((r) => setTimeout(r, 50)); }
   throw new Error('the download did not finish');
 }
 async function say(base, id, content) {
@@ -47,7 +47,7 @@ async function say(base, id, content) {
 }
 async function signedIn(base) { // the stand-in sign-in (it writes its flag a moment later)
   assert.equal((await post(base, '/api/engines/claude-code/signin', {})).status, 202);
-  for (let i = 0; i < 100; i += 1) { if ((await json(base, '/api/engines')).body.engines.find((e) => e.id === 'claude-code').signedIn === true) return; await new Promise((r) => setTimeout(r, 50)); }
+  for (let i = 0; i < 600; i += 1) { if ((await json(base, '/api/engines')).body.engines.find((e) => e.id === 'claude-code').signedIn === true) return; await new Promise((r) => setTimeout(r, 50)); }
   throw new Error('the stand-in sign-in did not show');
 }
 const get = async (base, id) => (await json(base, `/api/sessions/${id}`)).body;

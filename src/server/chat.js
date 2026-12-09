@@ -98,7 +98,8 @@ export async function* streamChat({
       if (!more) break;
     }
     // A long job must not outgrow the model's window: older results and big arguments are shortened, the newest kept whole.
-    if (contextChars) shrinkConversation(conversation, contextChars);
+    // N2: the offered tools take room in the window too (many connectors can be tens of thousands of characters)
+    if (contextChars) shrinkConversation(conversation, Math.max(8_000, contextChars - (offerTools ? JSON.stringify(activeTools ?? []).length : 0)));
     // Limits that need a person: a token budget for the reply, the same step three times in a row, no new step in 25 rounds.
     // The caller asks them (ask_user); "keep going" resets the counters, anything else ends the work with a report.
     if (typeof onLimit === 'function' && round > 0) {
@@ -284,7 +285,7 @@ export async function* streamChat({
     };
     if (maxTokens) body.max_tokens = maxTokens;
     if (extraBody) Object.assign(body, extraBody);
-    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true });
+    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep }); // N1: a busy provider does not lose the closing report
   }
 }
 

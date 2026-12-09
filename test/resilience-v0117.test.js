@@ -103,3 +103,19 @@ test('A2: the conversation is sized to the model\'s window: a small window gets 
   const full = 12 * big.length;
   assert.ok(last < full / 2, `the last request (${last} chars) is far smaller than all twelve answers whole (${full})`);
 });
+
+test('N1: the closing report (out of steps) is asked again when the provider is busy, so a long job keeps its summary', async (t) => {
+  const p = await provider(t, [{ tool: true }, 429, { text: 'summary of the job' }]);
+  const out = await run({ baseUrl: p.baseUrl, maxToolRounds: 1 });
+  assert.equal(out, 'summary of the job');
+  assert.equal(p.seen.length, 3, 'the step, the busy closing report, the retry');
+});
+
+test('N2: the tool list counts against the window: many tools leave less room for the conversation', async (t) => {
+  const big = 'x'.repeat(30_000);
+  const many = Array.from({ length: 40 }, (_, i) => ({ type: 'function', function: { name: `tool_${i}`, description: 'd'.repeat(2_000), parameters: { type: 'object', properties: {} } } }));
+  const steps = [...Array(12).fill({ tool: true }), { text: 'done' }];
+  const size = async (tools) => { const p = await provider(t, steps); await run({ baseUrl: p.baseUrl, tools, runTool: async () => big, maxToolRounds: 20, contextChars: 100_000 }); return JSON.stringify(p.seen.at(-1).messages).length; };
+  const withFew = await size(TOOL); const withMany = await size(many);
+  assert.ok(withMany < withFew, `with 40 tools the conversation is kept smaller (${withMany} < ${withFew})`);
+});

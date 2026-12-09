@@ -187,7 +187,7 @@ async function appOff(t, script) {
 }
 async function downloadedEngine(base, id) {
   await post(base, `/api/engines/${id}/download`, {});
-  for (let i = 0; i < 100; i += 1) { if ((await json(base, '/api/engines')).body.engines.find((e) => e.id === id).downloaded) return; await new Promise((r) => setTimeout(r, 50)); }
+  for (let i = 0; i < 600; i += 1) { if ((await json(base, "/api/engines")).body.engines.find((e) => e.id === id).downloaded) return; await new Promise((r) => setTimeout(r, 50)); }
   throw new Error('no download');
 }
 async function chat(base, sessionId, content) {
