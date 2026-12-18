@@ -79,6 +79,8 @@
     "write-excel-file": "4.1.1"
   },
   "overrides": {
-    "image-size": "2.0.3"
+    "image-size": "2.0.3",
+    "cross-spawn": "7.1.2",
+    "tar": "8.1.9"
   }
 }
