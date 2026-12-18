@@ -2,7 +2,7 @@ part('wd', 'W5', 'Words only: Smart and its help',
   'Smart no longer needs a git folder, because Rewind and checkpoints work without git. Only the sentences change.',
   pair(
     line('<b>Smart:</b> Runs on its own in a git folder you trusted, with a check on each risky action; asks elsewhere.') + line('<b>Help:</b> Auto needs a git folder.'),
-    line('<b>Smart:</b> Works on its own in folders you trust. Asks when it isn’t sure.') + line('<b>Help:</b> Smart works in any folder you trust. If a change is wrong, Rewind undoes it, with or without git.'),
+    line('<b>Smart:</b> Works on its own in folders you trust. Asks when it isn’t sure.') + line('<b>Help:</b> Smart works in any folder you trust. Rewind undoes Bunny’s file edits, with or without git; it can’t undo what a command did.'),
     '', 'Words for Security and the Chief to confirm.', false));
 
 var dx = [
