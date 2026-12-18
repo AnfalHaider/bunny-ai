@@ -20,6 +20,9 @@ for (const [label, size] of [['desktop', { width: 1280, height: 800 }], ['phone'
         await page.emulateMedia({ colorScheme: scheme });
         await page.setViewportSize(size);
         await page.goto('/');
+        // The page's startup is still running when it first becomes clickable: its last steps draw the chip again (renderPicker) and give the message box the focus (input.focus()).
+        // A picker opened before that is wiped, or loses the focus. The message box holding the focus is the page's own "startup is over", so wait for it before the first click.
+        await expect(page.locator('#input')).toBeFocused();
       });
 
       test('closed: the chip is in the button row, before Send, and the row under the box no longer holds it', async ({ page }) => {
