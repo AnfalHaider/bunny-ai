@@ -363,3 +363,92 @@ For each branch:
 - for W2-1 and W2-4, I'll check the ways around them: junction and short-name spellings, a redirect to an unlisted host, a query split across parameters, and an address in a file the model wrote.
 
 The sign-off goes per branch, then on the integration sha with its gate.
+
+---
+
+## Update 2026-12-18: the owner's wave-2 decisions and the approved drawing
+
+**Sources.** The owner's five decisions and approval of the drawing are recorded at d61ed050 (`docs/plans/2026-12-09-simplify-research.md`). Each was answered with the recommended option. The drawing is Design @ 4b2d2a6b (`docs/design/review-guards/`).
+
+The spec above already matches decisions 1 (mode names), 2 (one trust card), 3 (three buttons; "for this chat" kept only for computer use and browser clicks) and 5 (addresses and memory ask in every mode).
+
+The changes below bring it in line with decision 4 and with the drawing. **Where this section and the text above disagree, this section wins.**
+
+### W2-1: protected files
+
+- **Package scripts always ask** (decision 4: "hooks, CI, editor tasks, connector settings, package scripts and shell profiles always ask, even in Do it all"). So `package.json` moves from "scripts that run later" to the protected list, but only for the parts that run code:
+  - an edit that changes its `scripts` field;
+  - an edit that changes `bin`;
+  - an edit that adds or changes an install lifecycle (`preinstall`, `install`, `postinstall`, `prepare`).
+
+  Each is a **card in every mode**. The judge can't allow it, and an Allow rule can't unlock it, like the rest of the list. The card shows the changed lines, as drawn.
+
+  Any other `package.json` edit (dependencies, version, metadata) goes to the judge in Do it all, as before.
+- **Scripts that run later** stay as written, and go to the judge with their new text: `Makefile`, `*.ps1`, `*.psm1`, `*.bat`, `*.cmd`, `pyproject.toml`, `setup.py`, `setup.cfg`, `Dockerfile`, `docker-compose*.yml`. When a script is too long for the judge to see, it's a card, which is the drawing's "The check could not read all of this script" card.
+- **The full list** is the table above. The drawing's chip list is a short form of it; `.gitlab-ci.yml`, `lefthook.yml`, `.pre-commit-config.yaml` and `.yarnrc*` stay in.
+- **Tests added:** a `scripts` change in `package.json` asks in Do it all, and the fake judge never sees it. A dependency-only change in `package.json` goes to the judge.
+
+### W2-2: three buttons
+
+- After "Don't ask again", one line shows: "Allowed `<pattern>`. Rule saved: Allow `<pattern>` in `<folder>` · Undo". Undo removes that rule.
+- In Settings › Permissions, the rule shows "from a card, `<date>`".
+- The pattern on the middle button is exactly what `allowKinds` makes under the F9 limits. The drawing's "`npm run *`" is only an example of the "too broad for Do it all" line, and doesn't widen what may be offered. When the pattern is broad (F11-6), the card says: "A rule this wide is not used in Do it all: the check still looks at each command."
+
+### W2-3: one trust card (the drawing's note on git versus plain folders)
+
+- The card says when the folder isn't a git folder: "Not a git folder: Bunny asks again if they change."
+- **A changed instruction file later:**
+
+  | Folder | What shows |
+  |---|---|
+  | git folder | No card. An information note in the chat shows the change ("AGENTS.md changed in `<folder>`. It is a git folder: the change shows in Changes and the new text is followed. · View the change"). The note always shows, so a change never goes unseen. |
+  | plain folder | A note that waits for the answer ("… which is not a git folder. Follow the new version? · View · Follow · Not now"). Until Follow, the old version is followed. That's today's freeze-by-content (FG-2). |
+
+- **From a phone:** the card reads "Answer this on the PC. A phone cannot trust a folder", with no buttons. The server already refuses a device (403).
+- **Settings › Trusted folders:** one row per folder, with three tags ("Works on its own in Smart", "Instructions followed · N files", "Folder mark on") and Remove trust.
+
+### W2-4: addresses
+
+- **A long or secret-looking address** (query over 200 characters, or flagged by `looksSecret`) is always a card **with no "Always allow"**, as drawn.
+- **Other unlisted addresses** offer "Always allow `<site>`", which saves a PG-1 website rule shown in Settings › Permissions.
+
+### W2-6: schedule words (words only)
+
+- Use the drawing's words: "Only looks. It cannot change files." and "May change files in `<folder>`."
+- The interval is shown in plain words ("Every day, 08:00", "Every 2 hours"), not in minutes.
+- The card shows in every mode.
+
+### W2-7: mode control
+
+- **Menu order:** Smart, Ask first, Accept edits, Do it all, Plan.
+- **Heading:** "How much should Bunny ask?", the same in Settings.
+- **Do it all** is amber.
+- **Security asks for one accuracy change in Do it all's line** (words only, for the Chief to confirm). The drawn line, "Runs without asking. A second model still checks risky actions, and sending always asks.", is no longer true once W2-1 and W2-4 land. Proposed: **"Runs most things without asking. A second model checks risky actions; protected files, new addresses and sending still ask."**
+
+### W2-8: Smart · asking (the drawing's note on the popover)
+
+- One line shows at a time, with its button.
+- `smartMode` has **four** reasons, not three. The drawing shows three; the fourth needs words:
+
+  | Reason | Line |
+  |---|---|
+  | Folder not trusted | "This folder isn't trusted yet · Trust it" |
+  | Check off or unreachable | "Bunny's check is off · Turn it on". When it's on but can't be reached: "Bunny's check can't be reached right now", with no button. |
+  | On a phone | "On a phone, Smart asks." |
+  | No folder yet (the drawing doesn't show this) | "This chat has no folder yet · Choose a folder". Design confirms the words. |
+
+### W2-9: Stop
+
+- The sidebar line reads "Working in the background: N helpers · N schedules running · Stop all background work".
+- After Stop, one line says what it ended.
+
+### W5 words (the drawing's note: words only)
+
+- **Smart:** "Works on its own in folders you trust. Asks when it isn't sure." Accepted.
+- **The help line needs one fix for accuracy.** The drawn line is "If a change is wrong, Rewind undoes it, with or without git". Rewind restores Bunny's file edits only (`checkpoints.js`: file tools), not what a command did. Proposed: **"Smart works in any folder you trust. Rewind undoes Bunny's file edits, with or without git; it can't undo what a command did."**
+
+### Unchanged
+
+- The build order and the review are as above.
+- Wave 2 is built after v0.1.17 is released (d61ed050).
+- Every item is HIGH and needs Security's review per branch, the gate, and sign-offs.
