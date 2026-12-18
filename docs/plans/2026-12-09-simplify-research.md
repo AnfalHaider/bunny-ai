@@ -24,3 +24,16 @@ Removing a security control is HIGH and needs the owner's go, row by row.
   3. **Browser:** a CDP driver modelled on Playwright MCP, per-site first-visit permission, a high-risk site block, page reading through a hidden view, and an in-browser search fallback.
   4. **Engines out:** hidden in one release, deleted in the next; Search this PC comes out of the Quick ask bar.
 - The HIGH items (guards, engines) still go through spec, then Design's drawing for anything a person sees, then Security's review, the gate and sign-offs. The owner sees each drawing before it is built (O3), and the release word stays the owner's.
+
+## Guards wave 2: the owner's decisions and approval of the drawing (2026-12-18, typed in the Chief of Staff's chat)
+
+The drawing is design @ 4b2d2a6b (docs/design/review-guards/), https://claude.ai/artifact/HJYA37Q5aNmLTgjMfdPgCZ.
+
+1. **Mode names.** Asked: "should Bunny's five modes be called Ask first, Accept edits, Smart, Do it all and Plan?" Answer: "Yes, new names (Recommended)".
+2. **One trust card.** Asked: should one "Trust this folder?" card cover Smart, the instruction files and confinement? Answer: "One card (Recommended)". HIGH.
+3. **Card buttons.** Asked: should cards be Allow once / Don't ask again here / Don't? Answer: "Three buttons (Recommended)". "Allow for this chat" stays only for computer and browser clicks.
+4. **Protected files.** Asked: should edits to hooks, CI, editor tasks, connector settings, package scripts and shell profiles always ask, even in Do it all? Answer: "Always ask (Recommended)". The second-model check can't approve them. HIGH.
+5. **Addresses and memory.** Asked: should Bunny ask before opening an address nobody typed and no search listed, and before saving a memory you didn't ask for, in every mode? Answer: "Ask in every mode (Recommended)". HIGH.
+6. **The drawing.** Asked: "do you approve the wave-2 drawing as drawn, so it can be built (each change still reviewed by Security, gated and signed)?" Answer: "Approve as drawn (Recommended)".
+
+Wave 2 is built after v0.1.17 is released.
