@@ -248,9 +248,9 @@ const placeCall = async (event, title, props, filters, run, chooser) => {
   startFolders.remember(chooser, result.filePaths[0], { isDirectory: props.includes('openDirectory') });
   try { return { ok: true, ...(await run(result.filePaths[0])) }; } catch (err) { return { ok: false, code: err.code ?? 'local.failed', message: err.message ?? 'That did not work.' }; }
 };
-ipcMain.handle('local:choose-download-folder', (event) => placeCall(event, 'Choose where Bunny saves models', ['openDirectory', 'createDirectory'], null, async (path) => ({ places: await bunnyApp.localModels.chooseDownloadFolder(path) })), 'download-folder'));
-ipcMain.handle('local:add-model-folder', (event) => placeCall(event, 'Choose a folder of model files', ['openDirectory'], null, async (path) => ({ places: await bunnyApp.localModels.addModelFolder(path) })), 'model-folder'));
-ipcMain.handle('local:pick-model-file', (event) => placeCall(event, 'Add a model from this PC', ['openFile'], [{ name: 'GGUF model files', extensions: ['gguf'] }], async (path) => ({ card: await bunnyApp.localModels.inspectFile({ dialogPath: path }) })), 'model-file'));
+ipcMain.handle('local:choose-download-folder', (event) => placeCall(event, 'Choose where Bunny saves models', ['openDirectory', 'createDirectory'], null, async (path) => ({ places: await bunnyApp.localModels.chooseDownloadFolder(path) }), 'download-folder'));
+ipcMain.handle('local:add-model-folder', (event) => placeCall(event, 'Choose a folder of model files', ['openDirectory'], null, async (path) => ({ places: await bunnyApp.localModels.addModelFolder(path) }), 'model-folder'));
+ipcMain.handle('local:pick-model-file', (event) => placeCall(event, 'Add a model from this PC', ['openFile'], [{ name: 'GGUF model files', extensions: ['gguf'] }], async (path) => ({ card: await bunnyApp.localModels.inspectFile({ dialogPath: path }) }), 'model-file'));
 ipcMain.handle('remote:tray-event', (event, raw) => { // window-only, fixed fields only
   if (!isOwn(event.senderFrame?.url ?? '')) return { ok: false };
   trayEvent = cleanTrayEvent(raw);
