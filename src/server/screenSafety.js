@@ -60,11 +60,15 @@ export function createScreenGuard() {
   let panelWall = null; // a wall the browser panel's last page showed
   let lastPage = null; // the browser panel's last page: its address and numbered elements
   let lastLines = []; // the last screenshot's text lines, at the centre of each, in the picture's pixels
+  let round = null; // the model's reply this call belongs to (the loop numbers them); null when not known
+  let pageRound = null; // the reply in which lastPage was made
   let scale = null; // the last screenshot's picture width over the real width (per run: never shared with another chat's run)
   return {
     /** The real screen's pixel for a point read off the picture (the picture may be smaller than the screen). */
     scaled(v) { return Math.round(Number(v) / (scale ?? 1)); },
     get scale() { return scale; },
+    /** The tool loop says which reply of the model the next call belongs to. */
+    beginCall(r) { round = Number.isFinite(Number(r)) ? Number(r) : null; },
     setScale(v) { scale = Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null; },
     /** A computer_screenshot was taken; `lines` are its text lines ({ text }) or a plain string. */
     sawScreen(lines) {
@@ -79,7 +83,7 @@ export function createScreenGuard() {
     /** The browser panel answered with a page (browser_open / browser_read / a click that moved it). */
     sawPage(page) {
       panelWall = page ? detectWall(page) : null;
-      if (page) lastPage = page;
+      if (page) { lastPage = page; pageRound = round; }
       return panelWall;
     },
     /** A computer_click, key press or scroll was done: the screen may differ now. */
@@ -95,6 +99,12 @@ export function createScreenGuard() {
           + (name === 'computer_click' || name === 'computer_scroll' ? 'A position that was not read off a screenshot is a guess, and a guess can click the wrong thing.' : 'The screen may not be what you think it is.');
       }
       if (screenWall) return wallMessage(screenWall, 'the screen');
+      if (name === 'computer_click' || name === 'computer_scroll') {
+        const px = Number(args.x); const py = Number(args.y); const sw = Number(shown?.width); const sh = Number(shown?.height);
+        if (Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(sw) && Number.isFinite(sh) && (px < 0 || py < 0 || px >= sw || py >= sh)) {
+          return `Nothing was done. ${Math.round(px)}, ${Math.round(py)} is outside the screen picture (${sw} by ${sh}). Bunny sees only the main screen, so it does not act anywhere else. Use a position from the last computer_screenshot.`;
+        }
+      }
       if (name === 'computer_click') {
         const x = Number(args.x); const y = Number(args.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return 'Nothing was done. Say where to click, from the last computer_screenshot.';
@@ -108,6 +118,12 @@ export function createScreenGuard() {
     checkPanel(name, args = {}) {
       if (name !== 'browser_click' && name !== 'browser_type') return null;
       if (panelWall) return wallMessage(panelWall, 'the page in the browser panel');
+      // Stale numbers: the numbers on a page are valid only for the page as the model last SAW it. A page made in this very reply
+      // (an earlier click or read in the same turn) has not been seen yet, and a page never read has no numbers at all.
+      if (round !== null) {
+        if (!lastPage) return 'Nothing was done. No page has been read in this chat yet, so there are no element numbers. Use browser_read (or browser_open), then use the numbers it gives.';
+        if (pageRound !== null && pageRound >= round) return 'Nothing was done. The page changed in this same step (an earlier click, typing or read), so the element numbers you have are out of date and may now be a different button. Read the page again with browser_read, then use the new numbers, one action at a time.';
+      }
       if (name === 'browser_type') {
         const el = (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(args.ref));
         const secret = el?.sensitive || (/\(password\)/i.test(String(el?.kind ?? '')) ? 'password' : '');
