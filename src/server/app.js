@@ -39,6 +39,7 @@ import { normaliseAttachments, prepareAttachments, safeName, toModelMessage } fr
 import { parseImport } from './import.js';
 import { createUsageStore } from './usage.js';
 import { createUnavailableStore, modelSpecificFailure, affordableTokens, notProvisioned, failureKind, cooldownFor } from './unavailable.js';
+const ADD_CREDITS = ' Add credits at that provider, or choose another model.'; // LT-2: what to do next when the answer was about credits
 import { appVersion, checkForUpdate, RELEASES_FEED } from './updates.js';
 import { WEBAPP_PUBLIC_PATHS, isWebappPath, webappResponse } from './webapp.js';
 import { suggestMemories } from './suggestions.js';
@@ -4850,13 +4851,14 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
           if (shape) await unavailable.mark(providerId, model, err.message);
           const { scope, reason } = failureKind(err, Boolean(shape));
           // W6-5: a rate or usage refusal puts the provider on a cool-down that lasts across messages.
-          const coolMs = reason === 'rate-limit' ? cooldownFor(err.message) : 0;
+          const coolMs = reason === 'rate-limit' || reason === 'credits' ? cooldownFor(err.message) : 0;
           // A spent usage allowance rests the whole provider; a busy answer rests only that model.
           const wholeProvider = coolMs >= 60 * 60_000;
           const coolingUntil = coolMs ? unavailable.cool(providerId, coolMs, wholeProvider ? null : model) : 0;
+          const credits = reason === 'credits' ? ADD_CREDITS : '';
           send('error', {
             code: err.code ?? 'chat.failed',
-            message: err.message,
+            message: err.message + credits,
             modelUnavailable: Boolean(shape),
             coolingUntil: coolingUntil || undefined,
             coolingScope: coolingUntil ? (wholeProvider ? 'provider' : 'model') : undefined,
@@ -4871,7 +4873,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
           // W3-8: the words that arrived before the model failed are kept (as a reply that was cut off), so the model that takes over carries on from them
           const cutOff = stripToolMarkup(stepsTaken.length ? sinceStep : assembled);
           if (cutOff.trim()) await sessions.append(id, { role: 'assistant', content: cutOff, kind: 'partial', ...undoInfo() }).catch(() => {});
-          await sessions.append(id, { role: 'assistant', kind: 'error', content: `${model} could not finish: ${err.message}`, model, providerId }).catch(() => {});
+          await sessions.append(id, { role: 'assistant', kind: 'error', content: `${model} could not finish: ${err.message}${credits}`, model, providerId }).catch(() => {});
           break;
         }
       }

@@ -1,0 +1,76 @@
+/**
+ * LT-2: a billing answer (HTTP 402, "exceeds your available credits", "insufficient credits") is a model-level failure with its own reason, "credits":
+ * the page moves Auto on to the next model, the model rests for a while, and when nothing is left the note says what to do next.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+
+import { startApp, post } from './helpers.js';
+import { failureKind, cooldownFor, outOfCredits } from '../src/server/unavailable.js';
+
+const j = { 'content-type': 'application/json' };
+const sse = (delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
+const OPENROUTER = "The provider answered 402: This request's maximum cost exceeds your available credits. Add credits, or lower max_tokens or prompt size.";
+
+test('LT-2: the billing answers are recognised in the words the providers use, and ordinary failures are not', () => {
+  for (const m of [OPENROUTER, 'The provider answered 402: Payment Required', 'Insufficient credits', 'insufficient balance on this key', 'You are out of credits', 'You have no credits left', 'You exceeded... Please add more credits', 'This request requires more credits']) assert.ok(outOfCredits(m), m);
+  for (const m of ['The provider answered 429: Rate limit exceeded', 'The provider answered 500: upstream exploded', 'The provider answered 404: model not found', 'The model sent back an empty reply.']) assert.equal(outOfCredits(m), false, m);
+  assert.deepEqual(failureKind({ code: 'chat.http', message: OPENROUTER }), { scope: 'model', reason: 'credits' });
+  assert.equal(failureKind({ code: 'chat.http', message: 'The provider answered 429: Rate limit exceeded' }).reason, 'rate-limit', 'a rate limit stays a rate limit');
+});
+
+test('LT-2: a request too big for the credits rests that model for half an hour; credits gone altogether rest the provider for an hour', () => {
+  assert.equal(cooldownFor(OPENROUTER), 30 * 60_000);
+  assert.equal(cooldownFor('The provider answered 402: Insufficient credits'), 60 * 60_000);
+  assert.equal(cooldownFor('The provider answered 429: Rate limit exceeded'), 2 * 60_000, 'unchanged');
+});
+
+async function app(t) {
+  const hits = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      if (req.url.endsWith('/models')) { res.writeHead(200, j); res.end(JSON.stringify({ data: ['rich', 'cheap'].map((id) => ({ id })) })); return; }
+      const body = JSON.parse(raw);
+      hits.push(body.model);
+      if (body.model === 'rich') { res.writeHead(402, j); res.end('{"error":{"message":"This request\'s maximum cost exceeds your available credits. Add credits, or lower max_tokens or prompt size."}}'); return; }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(`${sse({ content: 'hello from cheap' })}data: [DONE]\n\n`);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const { base } = await startApp(t, { fake: false });
+  await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
+  const { body: s } = await post(base, '/api/sessions', { title: 'lt2', providerId: 'openai', model: 'rich' });
+  return { base, id: s.id, hits };
+}
+const say = async (base, id, model, extra = {}) => (await fetch(`${base}/api/sessions/${id}/messages`, {
+  method: 'POST', headers: j, body: JSON.stringify({ content: 'hello', providerId: 'openai', model, workMode: 'chat', ...extra }),
+})).text();
+const errorEvent = (stream) => JSON.parse(/event: error\ndata: (.*)/.exec(stream)?.[1] ?? 'null');
+
+test('LT-2: a 402 says it is the model that cannot pay (reason credits), rests that model, says what to do next; the next model then answers', async (t) => {
+  const { base, id } = await app(t);
+  const err = errorEvent(await say(base, id, 'rich', { auto: true, attemptsLeft: 1 }));
+  assert.deepEqual([err.scope, err.reason, err.coolingScope], ['model', 'credits', 'model']);
+  assert.ok(err.coolingUntil > Date.now() + 25 * 60_000, 'rests about half an hour');
+  assert.match(err.message, /exceeds your available credits/);
+  assert.match(err.message, /Add credits at that provider, or choose another model/);
+  // the page then asks the next model (retry: true): it answers, and no "could not finish" note is left
+  const ok = await say(base, id, 'cheap', { retry: true, auto: true, attemptsLeft: 0, fellBackFrom: 'rich', fellBackReason: 'credits', fellBackTries: 1 });
+  assert.match(ok, /hello from cheap/);
+  const messages = (await (await fetch(`${base}/api/sessions/${id}`)).json()).messages;
+  assert.equal(messages.filter((m) => m.kind === 'error').length, 0);
+  const answer = messages.findLast((m) => m.role === 'assistant');
+  assert.deepEqual([answer.model, answer.fellBackFrom, answer.fellBackReason], ['cheap', 'rich', 'credits']);
+});
+
+test('LT-2: when no model is left the saved note carries the same next step', async (t) => {
+  const { base, id } = await app(t);
+  await say(base, id, 'rich', { auto: true, attemptsLeft: 0 });
+  const note = (await (await fetch(`${base}/api/sessions/${id}`)).json()).messages.findLast((m) => m.kind === 'error');
+  assert.match(note.content, /^rich could not finish: .*exceeds your available credits.*Add credits at that provider, or choose another model\.$/);
+});
