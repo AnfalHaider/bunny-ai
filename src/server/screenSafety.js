@@ -98,9 +98,15 @@ export function createScreenGuard() {
       return null;
     },
     /** Before browser_click / browser_type. */
-    checkPanel(name) {
+    checkPanel(name, args = {}) {
       if (name !== 'browser_click' && name !== 'browser_type') return null;
-      return panelWall ? wallMessage(panelWall, 'the page in the browser panel') : null;
+      if (panelWall) return wallMessage(panelWall, 'the page in the browser panel');
+      if (name === 'browser_type') {
+        const el = (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(args.ref));
+        const secret = el?.sensitive || (/\(password\)/i.test(String(el?.kind ?? '')) ? 'password' : '');
+        if (secret) return `Nothing was done. Element ${args.ref} is a ${secret} field. Bunny never types passwords, card numbers or one-time codes, and does not press Enter on them. Tell the person, in plain words, to type it themselves in the panel, then carry on.`;
+      }
+      return null;
     },
     /**
      * What an action is aimed at, in words, for the card the person sees and for the check: the element's role and label and the page's
