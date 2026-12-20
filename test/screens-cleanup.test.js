@@ -45,7 +45,7 @@ test('LT-3g: app.js prunes at startup, removes a deleted chat\'s pictures, and a
   const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
   assert.match(app, /pruneScreens\(screensDir\)\.catch/);
   assert.match(app, /await removeScreens\(screensDir, screenIdsOf\(doomed\?\.messages\)\)/);
-  assert.match(app, /try \{ lines = await readScreenLines\(cap\.fullPath\); \} finally \{ await rm\(cap\.fullPath/);
+  assert.match(app, /try \{ lines = await \(readScreenOverride \?\? readScreenLines\)\(cap\.fullPath\); \} finally \{ await rm\(cap\.fullPath/);
   const computer = readFileSync(new URL('../src/server/computer.js', import.meta.url), 'utf8');
   assert.match(computer, /try \{ await unlink\(path\); \}/);
   assert.equal(computer.includes('Buffer.alloc(0)'), false, 'the empty file is no longer left behind');
