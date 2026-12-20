@@ -23,6 +23,15 @@ const PATTERNS = [
 /** A tool step that reads such things by its nature: an .env file, the environment, a key store. */
 const RISKY_STEP = /(^|[\/\s])\.env(\.|\b)|\bprintenv\b|\bGet-ChildItem\s+Env:|\$env:|(^|\s)set\s*$|\bid_rsa\b|\.pem\b|\.pfx\b|credentials|\.npmrc|\.netrc|secrets?\b/i;
 
+/** Provider error words (a message the provider sent back) with anything key-shaped hidden, safe to show, save in a note, a task result or a step. Keeps the sentence; hides only the secret. */
+const GLOBAL = PATTERNS.map((p) => new RegExp(p.source, p.flags.includes('g') ? p.flags : `${p.flags}g`));
+export function redactSecrets(text) {
+  let s = String(text ?? '');
+  if (s.length > 4000) s = `${s.slice(0, 4000)}…`; // an error line is a sentence: a long one is cut before it is scanned
+  for (const re of GLOBAL) s = s.replace(re, '[hidden]');
+  return looksSecret(s) ? 'The provider answered with words that looked like a secret, so Bunny hid them.' : s;
+}
+
 export function looksSecret(text, step = '') {
   if (RISKY_STEP.test(String(step))) return true;
   // Fail closed: a result too big to scan is treated as secret (it is never kept or saved), not scanned in part.

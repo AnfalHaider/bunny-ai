@@ -7,7 +7,10 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 
 import { startApp, post } from './helpers.js';
-import { failureKind, cooldownFor, outOfCredits, modelSpecificFailure } from '../src/server/unavailable.js';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { failureKind, cooldownFor, outOfCredits, modelSpecificFailure, httpStatusOf } from '../src/server/unavailable.js';
 
 const j = { 'content-type': 'application/json' };
 const sse = (delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
@@ -183,4 +186,66 @@ test('LT-2: when an engine\'s tool list is refused (Codex or Claude Code through
   assert.equal(toolListCheck('full')(['exec_command']), true, 'the check itself is as strict as before');
   const claude = await import('../src/server/engines/claude-code.js');
   assert.ok(claude.EXPECTED_TOOLS.full.includes('Read'));
+});
+
+test('LT-2 (Security N2): the rest for a down model reads the provider\'s status, not digits in a model name', () => {
+  const named = (status, model) => `The provider answered ${status}: model ${model} said something`;
+  for (const model of ['llama-405b', 'qwen-500', 'model-503b', 'gpt-5.1-codex-max', 'x-408-y', 'v-404']) {
+    assert.equal(cooldownFor(named(429, model)), 2 * 60_000, `${model}: still the 429 rest`);
+    assert.equal(cooldownFor(`The provider answered 400: bad request for ${model}`), 0, `${model}: a 400 stays no rest`);
+    assert.equal(cooldownFor(`${model} could not finish`), 0, `${model} alone is no status`);
+  }
+  assert.equal(httpStatusOf('The provider answered 502: Bad Gateway'), 502);
+  assert.equal(httpStatusOf('Something answered 502'), 0);
+  assert.equal(cooldownFor('The provider answered 502: Bad Gateway'), 3 * 60_000);
+  assert.equal(cooldownFor('The provider answered 404: Not Found'), 10 * 60_000);
+});
+
+test('LT-2 (Security N1): saving or replacing a provider\'s key ends the rest the old key\'s rejection caused; a credits rest stays', async (t) => {
+  const { createUnavailableStore } = await import('../src/server/unavailable.js');
+  const store = createUnavailableStore({ file: join(await mkdtemp(join(tmpdir(), 'bunny-unav-')), 'u.json') });
+  store.cool('openai', 10 * 60_000, null, 'key');
+  store.cool('other', 60 * 60_000, null, 'credits');
+  assert.ok(store.coolingUntil('openai') > Date.now());
+  assert.equal(store.clearKeyRest('other'), false, 'a credits rest is not a key rest');
+  assert.ok(store.coolingUntil('other') > Date.now());
+  assert.equal(store.clearKeyRest('openai'), true);
+  assert.equal(store.coolingUntil('openai'), 0);
+  // through the app: a 401 rests the provider; connecting with a new key ends it
+  const server = createServer((req, res) => { req.resume(); req.on('end', () => { if (req.url.endsWith('/models')) { res.writeHead(200, j); res.end('{"data":[{"id":"m"}]}'); return; } res.writeHead(401, j); res.end('{"error":{"message":"bad key"}}'); }); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const { base } = await startApp(t, { fake: false });
+  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+  await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl });
+  const { body: s } = await post(base, '/api/sessions', { title: 'k', providerId: 'openai', model: 'm' });
+  const first = errorEvent(await say(base, s.id, 'm', { auto: true, attemptsLeft: 0 }));
+  const firstOpenai = async () => (await (await fetch(`${base}/api/models`)).json()).find((m) => m.providerId === 'openai');
+  const listed0 = await firstOpenai();
+  assert.ok(first.coolingUntil > Date.now() && listed0.coolingUntil > Date.now(), 'rested after the 401');
+  await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-111111111111', baseUrl });
+  assert.equal((await firstOpenai()).coolingUntil, null, 'the provider is no longer resting after the key was replaced');
+});
+
+test('LT-2 (Security, pre-existing): a provider error that holds a key is hidden before it is shown, saved in the chat note, or written into a task result', async (t) => {
+  const leak = 'sk-abcdefghijklmnopqrstuvwxyz012345';
+  const server = createServer((req, res) => { req.resume(); req.on('end', () => { if (req.url.endsWith('/models')) { res.writeHead(200, j); res.end('{"data":[{"id":"m"}]}'); return; } res.writeHead(400, j); res.end(JSON.stringify({ error: { message: `Incorrect API key provided: ${leak}. Visit https://x.test?api_key=abcdefgh12345678 to fix it.` } })); }); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const { app, base } = await startApp(t, { fake: false });
+  await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
+  const { body: s } = await post(base, '/api/sessions', { title: 'k', providerId: 'openai', model: 'm' });
+  const stream = await say(base, s.id, 'm', { auto: true, attemptsLeft: 0 });
+  const err = errorEvent(stream);
+  assert.match(err.message, /Incorrect API key provided: \[hidden\]/, 'the sentence is kept');
+  const everything = JSON.stringify(await (await fetch(`${base}/api/sessions/${s.id}`)).json()) + stream;
+  assert.ok(!everything.includes(leak) && !everything.includes('abcdefgh12345678'), 'the key is nowhere in the stream or the saved chat');
+  await post(base, '/api/schedules', { name: 'nightly', prompt: 'report', everyMinutes: 1, providerId: 'openai', model: 'm', permissionMode: 'plan' });
+  await app.runDueSchedules();
+  const row = (await (await fetch(`${base}/api/schedules`)).json())[0];
+  assert.ok(!JSON.stringify(row).includes(leak) && !JSON.stringify(row).includes('abcdefgh12345678'), 'nor in the task result');
+  assert.match(row.lastResult, /^failed: /);
+  const { redactSecrets } = await import('../src/server/secretLike.js');
+  assert.equal(redactSecrets('plain words, no secret'), 'plain words, no secret');
+  assert.match(redactSecrets('x'.repeat(200_000)), /^x+…$/);
 });

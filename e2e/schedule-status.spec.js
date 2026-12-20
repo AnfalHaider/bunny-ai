@@ -28,3 +28,11 @@ for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1100, 'light'], [1
     if (process.env.BUNNY_SHOTS) await page.locator('#schedule-list').screenshot({ path: join(process.env.BUNNY_SHOTS, `schedule-status-${width}-${theme}.png`) });
   });
 }
+
+test('a task whose own model did not answer shows which model ran it (LT-2), on its own status line', async ({ page, request }) => {
+  await resetProfile(request);
+  const ran = { ...base, id: '33333333-3333-4333-8333-333333333333', name: 'Report', enabled: true, failures: 0, lastFailed: false, lastResult: 'Ran on openai/gpt-4o-mini; openai/gpt-4o failed: credits. This task\'s own model did not answer: choose another model for it if that stays so.\nthe report', noticeSeen: true };
+  await page.route('**/api/schedules', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: [ran] }) : route.continue()));
+  await page.goto('/src/ui/automation.html');
+  await expect(page.locator('#schedule-list .tr-status')).toContainText('Ran on openai/gpt-4o-mini; openai/gpt-4o failed: credits');
+});
