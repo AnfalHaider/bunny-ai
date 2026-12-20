@@ -4738,7 +4738,7 @@ async function boot() {
       if (got?.ok === false) { $('error').textContent = got.message ?? 'Bunny could not open the file chooser.'; return; }
       if (got?.skipped?.length) $('error').textContent = `${got.skipped.join('. ')}.`;
       if (got?.files?.length) await addFiles(got.files.map((f) => new File([f.bytes], f.name, { type: f.mime })));
-    } catch { $('file-input').click(); } // the window's chooser did not answer: the page's own input still works
+    } catch { $('error').textContent = "The file chooser didn't open; try again."; } // no click after an await (a browser may refuse it): say so
   });
   bindPushToTalk();
   bindUpdates();
