@@ -138,10 +138,11 @@ test('Plan: a command the model asks for anyway is refused', { todo: 'Q2-1: src/
 // The Auto computer-use case is NOT driven here: allowing it would click this computer's real screen.
 const COMPUTER = { aiComputerUse: true };
 for (const mode of ['ask', 'accept']) {
-  test(`Computer use granted, ${mode === 'ask' ? 'Manual' : 'Accept edits'}: a click asks (and is denied here, so nothing is clicked)`, { skip: process.platform !== 'win32' && 'computer tools are Windows only' }, async (t) => {
+  test(`Computer use granted, ${mode === 'ask' ? 'Manual' : 'Accept edits'}: a click before any screenshot is refused up front (LT-3), so no card and nothing is clicked`, { skip: process.platform !== 'win32' && 'computer tools are Windows only' }, async (t) => {
     const base = await setup(t);
     const r = await run(base, mode, 'computer_click', { answer: false, settings: COMPUTER });
-    assert.equal(r.asked.length, 1);
+    assert.equal(r.asked.length, 0); // LT-3: it was a guess at 5,5; the person is not asked about a blind click
+    assert.equal(r.status, 'denied');
   });
 }
 for (const mode of ['ask', 'accept']) {

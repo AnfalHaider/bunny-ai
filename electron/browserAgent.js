@@ -20,6 +20,27 @@ export function pageScript(action, args) {
   };
   const clean = (t, n = 80) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
   const byRef = (ref) => document.querySelector(`[data-bunny-ref="${Number(ref)}"]`);
+  // LT-3 F1: what an icon-only button is called (aria-label, title, test id, the icon's own name and title), and the text next to a button with no label
+  function hintOf(el) {
+    const cls = (n) => String(n?.className?.baseVal ?? n?.className ?? '');
+    const parts = [el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('data-testid'), el.getAttribute('data-icon')];
+    const icon = el.querySelector?.('svg,i,img,[class*=icon]');
+    if (icon) parts.push(icon.getAttribute?.('aria-label'), icon.getAttribute?.('data-icon'), icon.getAttribute?.('data-testid'), icon.getAttribute?.('alt'), cls(icon), icon.querySelector?.('title')?.textContent);
+    if (el.tagName.toLowerCase() !== 'a') parts.push(cls(el));
+    return clean(parts.filter(Boolean).join(' '), 120);
+  }
+  // LT-3: a field Bunny never types into: a password, a card number or CVC, a one-time or verification code (by type, autocomplete and name)
+  function sensitiveOf(el) {
+    const tag = el.tagName.toLowerCase();
+    if (tag !== 'input' && tag !== 'textarea' && !el.isContentEditable) return '';
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    const named = `${el.getAttribute('name') || ''} ${el.id || ''}`.toLowerCase();
+    if (type === 'password' || /password/.test(ac) || /passw(or)?d|passwd/.test(named)) return 'password';
+    if (/\bcc-/.test(ac) || /card.?(number|num|no)\b|cardnumber|ccnum|cc-?number|\bcvc\b|\bcvv\b|\bcsc\b|cardcode|cc-?csc/.test(named)) return 'card';
+    if (/one-time-code/.test(ac) || /\botp\b|totp|\b2fa\b|\bmfa\b|verif\w*.?code|one.?time|passcode|sms.?code|security.?code|auth\w*.?code/.test(named)) return 'code';
+    return '';
+  }
   function kindOf(el) {
     const tag = el.tagName.toLowerCase();
     const type = (el.getAttribute('type') || '').toLowerCase();
@@ -43,7 +64,12 @@ export function pageScript(action, args) {
         || el.getAttribute('title') || el.querySelector?.('img[alt]')?.alt || el.getAttribute('name') || el.value);
       const secret = (el.getAttribute('type') || '').toLowerCase() === 'password';
       const value = kind.startsWith('field') && !secret && el.value ? clean(el.value, 60) : el.checked ? 'checked' : '';
-      elements.push({ ref: n, kind, label, value });
+      const sensitive = sensitiveOf(el);
+      const hint = hintOf(el);
+      const near = label ? '' : clean(el.parentElement?.innerText, 60);
+      const tag = el.tagName.toLowerCase();
+      const editable = el.isContentEditable ? 'contenteditable' : tag === 'textarea' ? 'textarea' : '';
+      elements.push({ ref: n, kind, label, value, ...(sensitive ? { sensitive } : {}), ...(hint && hint !== label ? { hint } : {}), ...(near ? { near } : {}), ...(editable ? { editable } : {}) });
       n += 1;
     }
     const text = String(document.body?.innerText ?? '').split('\n').map((l) => l.trim()).filter(Boolean).join('\n').slice(0, 7000);
@@ -131,6 +157,7 @@ export function pageScript(action, args) {
     const tag = el.tagName.toLowerCase();
     const editable = el.isContentEditable || tag === 'textarea' || (tag === 'input' && !['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'file'].includes((el.type || '').toLowerCase()));
     if (!editable) return { error: `Element ${args.ref} cannot be typed into.` };
+    if (sensitiveOf(el)) return { error: `Element ${args.ref} is a ${sensitiveOf(el)} field. Bunny never types passwords, card numbers or codes. Nothing was typed: tell the person to type it themselves.` };
     el.scrollIntoView({ block: 'center' });
     el.focus();
     const text = String(args.text ?? '');

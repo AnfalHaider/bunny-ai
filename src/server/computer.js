@@ -14,8 +14,46 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { powershellPath } from './safeExec.js';
 
-/** A live computer-use session: tracks the last screenshot and state. */
-export function createComputerStore() {
+/**
+ * S-K1: the key names a model may press. Everything else is refused before any PowerShell runs: a key name was once put,
+ * unescaped, into the script text, so a name with a quote in it ran as PowerShell.
+ */
+export const KEY_CODES = Object.freeze({
+  enter: '{ENTER}', return: '{ENTER}', tab: '{TAB}', esc: '{ESC}', escape: '{ESC}',
+  space: ' ', backspace: '{BACKSPACE}', delete: '{DELETE}',
+  up: '{UP}', down: '{DOWN}', left: '{LEFT}', right: '{RIGHT}',
+  home: '{HOME}', end: '{END}', pageup: '{PGUP}', pagedown: '{PGDN}',
+  f1: '{F1}', f2: '{F2}', f3: '{F3}', f4: '{F4}', f5: '{F5}', f6: '{F6}', f7: '{F7}', f8: '{F8}', f9: '{F9}', f10: '{F10}', f11: '{F11}', f12: '{F12}',
+  ctrl: '^', alt: '%', shift: '+', // no win: SendKeys has no Windows key, so it is refused in words (below) and never sent
+});
+const MODIFIERS = new Set(['ctrl', 'alt', 'shift']);
+export const MAX_KEYS = 6;
+export const MAX_TYPED = 20_000; // a typed text travels in an environment variable (the whole block is limited to about 32,000 characters)
+export const ALLOWED_KEYS_TEXT = `Allowed keys: ${Object.keys(KEY_CODES).join(', ')}, a single letter a-z, a single digit 0-9. At most ${MAX_KEYS} keys, e.g. ["ctrl","s"].`;
+
+/** The SendKeys string for a list of key names, or throws an Error that names the allowed keys. Pure: runs nothing. */
+export function keysToSendKeys(keys) {
+  if (!Array.isArray(keys) || !keys.length) throw new Error(`Say which keys to press. ${ALLOWED_KEYS_TEXT}`);
+  if (keys.length > MAX_KEYS) throw new Error(`Too many keys (${keys.length}). ${ALLOWED_KEYS_TEXT}`);
+  const codes = keys.map((k) => {
+    const name = typeof k === 'string' ? k.trim().toLowerCase() : '';
+    if (name === 'win' || name === 'windows' || name === 'super' || name === 'meta' || name === 'cmd') throw new Error(`The Windows key can't be pressed from Bunny. Open things by clicking them, or use another key. ${ALLOWED_KEYS_TEXT}`);
+    if (Object.hasOwn(KEY_CODES, name)) return { name, code: KEY_CODES[name] };
+    if (/^[a-z0-9]$/.test(name)) return { name, code: name };
+    throw new Error(`"${String(k).replace(/[^\x20-\x7e]/g, '?').slice(0, 20)}" is not a key Bunny presses. ${ALLOWED_KEYS_TEXT}`);
+  });
+  // modifiers go first and only before a last key that is not itself a modifier
+  const last = codes[codes.length - 1];
+  const front = codes.slice(0, -1);
+  if (front.some((c) => !MODIFIERS.has(c.name)) ) throw new Error(`Only ctrl, alt and shift may come before the last key. ${ALLOWED_KEYS_TEXT}`);
+  return front.map((c) => c.code).join('') + last.code;
+}
+
+/** A live computer-use session: tracks the last screenshot and state. `run` is the PowerShell runner (a test passes a stub). */
+export function createComputerStore({ run = null } = {}) {
+  const runPowerShellOut = run ?? realPowerShellOut;
+  const runPowerShell = (script, env) => runPowerShellOut(script, env).then(() => undefined);
+  const num = (v, what) => { const n = Number(v); if (!Number.isFinite(n)) throw new Error(`${what} must be a number.`); return Math.round(n); };
   const sessions = new Map();
 
   async function getSession(id) {
@@ -39,15 +77,15 @@ $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $bitmap = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
 $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 $graphics.CopyFromScreen($screen.Left, $screen.Top, 0, 0, $screen.Size)
-$bitmap.Save('${path}', [System.Drawing.Imaging.ImageFormat]::Png)
+$bitmap.Save($env:BUNNY_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
 $graphics.Dispose()
 $bitmap.Dispose()
 `;
-    await runPowerShell(ps);
+    await runPowerShell(ps, { BUNNY_OUT: path });
     const data = await readFile(path);
-    try { await writeFile(path, Buffer.alloc(0)); } catch { /* best effort cleanup */ }
+    try { await unlink(path); } catch { /* best effort cleanup */ } // LT-3: it used to be emptied and left behind
     const sess = await getSession(sessionId);
-    sess.lastScreenshot = path;
+    sess.lastScreenshot = null; // the file is gone: nothing may point at it
     sess.lastScreenshotTime = Date.now();
     return {
       path,
@@ -69,7 +107,7 @@ $bitmap.Dispose()
     const ps = `
 ${DPI_AWARE}
 Add-Type -AssemblyName System.Windows.Forms
-$cursor = New-Object System.Drawing.Point(${Math.round(x)},${Math.round(y)})
+$cursor = New-Object System.Drawing.Point(${num(x, 'x')},${num(y, 'y')})
 [System.Windows.Forms.Cursor]::Position = $cursor
 Add-Type -TypeDefinition @"
 using System;
@@ -93,7 +131,7 @@ ${Array.from({ length: Math.max(1, Math.min(3, Number(count) || 1)) },
     await runPowerShell(`
 ${DPI_AWARE}
 Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${Math.round(x)},${Math.round(y)})
+[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${num(x, 'x')},${num(y, 'y')})
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -107,43 +145,25 @@ public class BunnyWheel { [DllImport("user32.dll")] public static extern void mo
   /** Type text at the current cursor position. */
   async function typeText(sessionId, { text }) {
     // SendKeys reads + ^ % ~ ( ) { } [ ] as commands: wrap each in braces so it is typed as itself.
-    const escaped = String(text ?? '').replace(/[+^%~(){}[\]]/g, '{$&}').replace(/\r?\n/g, '{ENTER}').replace(/'/g, "''");
+    // S-K1: the text goes in an environment variable, never into the script
+    const escaped = String(text ?? '').replace(/\u0000/g, '').replace(/[+^%~(){}[\]]/g, '{$&}').replace(/\r?\n/g, '{ENTER}');
+    if (escaped.length > MAX_TYPED) throw new Error(`Type at most ${MAX_TYPED} characters at a time.`);
     const ps = `
 Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.SendKeys]::SendWait('${escaped}')
+[System.Windows.Forms.SendKeys]::SendWait($env:BUNNY_KEYS)
 `;
-    await runPowerShell(ps);
+    await runPowerShell(ps, { BUNNY_KEYS: escaped });
     return { ok: true, text };
   }
 
-  /** Press a key or hotkey. */
+  /** Press a key or hotkey. S-K1: the names are checked against the allow-list first, and the keys travel in an environment variable. */
   async function key(sessionId, { keys }) {
-    const map = {
-      'enter': '{ENTER}', 'tab': '{TAB}', 'esc': '{ESC}', 'escape': '{ESC}',
-      'space': ' ', 'backspace': '{BACKSPACE}', 'delete': '{DELETE}',
-      'up': '{UP}', 'down': '{DOWN}', 'left': '{LEFT}', 'right': '{RIGHT}',
-      'home': '{HOME}', 'end': '{END}', 'pageup': '{PGUP}', 'pagedown': '{PGDN}',
-      'f1': '{F1}', 'f2': '{F2}', 'f3': '{F3}', 'f4': '{F4}', 'f5': '{F5}',
-      'f6': '{F6}', 'f7': '{F7}', 'f8': '{F8}', 'f9': '{F9}', 'f10': '{F10}',
-      'f11': '{F11}', 'f12': '{F12}',
-      'ctrl': '^', 'alt': '%', 'shift': '+', 'win': '{LWIN}',
-    };
-    const keyCode = keys.map((k) => map[k.toLowerCase()] ?? k);
-    let ps;
-    if (keyCode.length > 1) {
-      const modifiers = keyCode.slice(0, -1).join('');
-      const last = keyCode[keyCode.length - 1];
-      ps = `
+    const sendKeys = keysToSendKeys(keys); // throws (and nothing runs) for any name that is not allowed
+    const ps = `
 Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.SendKeys]::SendWait('${modifiers}${last}')
+[System.Windows.Forms.SendKeys]::SendWait($env:BUNNY_KEYS)
 `;
-    } else {
-      ps = `
-Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.SendKeys]::SendWait('${keyCode[0]}')
-`;
-    }
-    await runPowerShell(ps);
+    await runPowerShell(ps, { BUNNY_KEYS: sendKeys });
     return { ok: true, keys };
   }
 
@@ -180,17 +200,17 @@ $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $bmp = New-Object System.Drawing.Bitmap($s.Width, $s.Height)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($s.Left, $s.Top, 0, 0, $s.Size)
-$bmp.Save('${full}', [System.Drawing.Imaging.ImageFormat]::Png)
-$scale = [Math]::Min(1.0, ${maxWidth} / $s.Width)
+$bmp.Save($env:BUNNY_FULL, [System.Drawing.Imaging.ImageFormat]::Png)
+$scale = [Math]::Min(1.0, [double]$env:BUNNY_MAXW / $s.Width)
 $w = [int]($s.Width * $scale); $h = [int]($s.Height * $scale)
 $sm = New-Object System.Drawing.Bitmap($w, $h)
 $g2 = [System.Drawing.Graphics]::FromImage($sm)
 $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
 $g2.DrawImage($bmp, 0, 0, $w, $h)
-$sm.Save('${small}', [System.Drawing.Imaging.ImageFormat]::Png)
+$sm.Save($env:BUNNY_SMALL, [System.Drawing.Imaging.ImageFormat]::Png)
 $g.Dispose(); $bmp.Dispose(); $g2.Dispose(); $sm.Dispose()
 Write-Output ("SIZE " + $s.Width + " " + $s.Height + " " + $w + " " + $h)
-`);
+`, { BUNNY_FULL: full, BUNNY_SMALL: small, BUNNY_MAXW: String(num(maxWidth, 'maxWidth')) });
     const m = /SIZE (\d+) (\d+) (\d+) (\d+)/.exec(out);
     if (!m) throw new Error('The screen could not be captured.');
     const [width, height, shownWidth, shownHeight] = m.slice(1).map(Number);
@@ -209,21 +229,17 @@ public class BunnyDpi { [DllImport("user32.dll")] public static extern bool SetP
 "@
 [BunnyDpi]::SetProcessDPIAware() | Out-Null`;
 
-/** Run a script from a file (no quoting trouble) and return what it printed. */
-async function runPowerShellOut(script) {
+/** Run a script from a file (no quoting trouble) and return what it printed. `env`: values the script reads as $env:NAME (never put model-given text in the script itself). */
+async function realPowerShellOut(script, env = {}) {
   const file = join(os.tmpdir(), `bunny-ps-${randomUUID()}.ps1`);
   await writeFile(file, `﻿${script}`, 'utf8');
   try {
     return await new Promise((resolve, reject) => {
       execFile(powershellPath() ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file],
-        { timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true },
+        { timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true, env: { ...process.env, ...env } },
         (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
     });
   } finally {
     await unlink(file).catch(() => {});
   }
-}
-
-function runPowerShell(script) {
-  return runPowerShellOut(script).then(() => undefined);
 }

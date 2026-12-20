@@ -88,7 +88,7 @@ export async function* streamChat({
   // The limit may rise during the reply (Code mode switched on part-way), so it is read each round.
   const roundLimit = () => (typeof maxToolRounds === 'function' ? maxToolRounds() : maxToolRounds);
   let cutOffCalls = 0;
-  let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = '';
+  let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
   const seenCalls = new Set();
   for (let round = 0; ; round += 1) {
     // W6-2: out of steps is not the end of the job. The caller may grant more (up to its own cap) and the work goes on.
@@ -227,6 +227,7 @@ export async function* streamChat({
 
     // Run what the model asked for and put the answers back into the
     // conversation, so the model can finish its answer.
+    toolRound += 1;
     conversation.push({ role: 'assistant', content: text || null, tool_calls: toolCalls.map(({ unoffered, ...c }) => c) });
     let fresh = false;
     for (const c of toolCalls) {
@@ -243,7 +244,7 @@ export async function* streamChat({
     const runOne = async (call) => {
       if (call.unoffered) return `There is no tool called ${call.function.name} here. The tools you have: ${[...offeredNames].join(', ')}.`;
       try {
-        return await runTool({ name: call.function.name, arguments: call.function.arguments });
+        return await runTool({ name: call.function.name, arguments: call.function.arguments, round: toolRound });
       } catch (err) {
         return `The tool failed: ${err.message}`;
       }
