@@ -8,7 +8,7 @@ import { createCodexDriver, loadSchema } from '../src/server/engines/codex.js';
 
 test('checkEvent accepts every kind of event with the fields it needs and refuses a bad one with a plain sentence', () => {
   const good = [{ type: 'text', delta: 'a' }, { type: 'thinking', delta: 'b' }, { type: 'tool-start', callId: 'c', name: 'read_file', input: {} }, { type: 'tool-end', callId: 'c', ok: true, output: 'x' }, { type: 'approval', requestId: 'r', name: 'run_command' },
-    { type: 'question', requestId: 'q', text: 'ok?', options: [] }, { type: 'edit', path: 'a.txt' }, { type: 'usage', input: 1, output: 2 }, { type: 'session', engineSessionId: 's' }, { type: 'done', stopReason: 'end_turn' }, { type: 'error', code: 'x', message: 'm' }];
+    { type: 'question', requestId: 'q', text: 'ok?', options: [] }, { type: 'edit', path: 'a.txt' }, { type: 'usage', input: 1, output: 2 }, { type: 'session', engineSessionId: 's' }, { type: 'notice', text: 'n' }, { type: 'done', stopReason: 'end_turn' }, { type: 'error', code: 'x', message: 'm' }];
   assert.deepEqual(good.map((e) => e.type), [...EVENT_TYPES]);
   for (const e of good) assert.equal(checkEvent(e), e);
   for (const bad of [null, [], 'x', {}, { type: 'surprise' }, { type: 'text' }, { type: 'text', delta: 5 }, { type: 'tool-start', name: 'x' }, { type: 'tool-end', callId: 'c' }, { type: 'edit', path: '' }, { type: 'usage', input: 'a', output: 1 }, { type: 'session' }, { type: 'question', requestId: 'q', text: 'x', options: 'no' }]) assert.throws(() => checkEvent(bad), EngineEventError, JSON.stringify(bad));

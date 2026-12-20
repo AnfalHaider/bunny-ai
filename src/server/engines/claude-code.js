@@ -340,10 +340,10 @@ export async function startClaude({ cwd, prompt, home, exe, runtimePath = proces
           if (stopped || signal?.aborted) { initDecided = true; break; }
           const old = run; try { old.end(); } catch { /* ended */ } await old.kill();
           if (stopped || signal?.aborted) { initDecided = true; break; }
-          const next = spawnPlan(null, plan.retry); // fresh: no --resume
+          const next = spawnPlan(resumeId, plan.retry); // a chat that had a conversation resumes the SAME one (the first process's own new session is never used); a new chat stays fresh
           run = launch(next);
           reader = makeReader();
-          queue.push({ type: 'text', delta: `Bunny turned off ${plan.retry.length === 1 ? 'a tool' : 'tools'} Claude Code offered that Bunny does not use (${plan.retry.join(', ')}) and started again.\n\n` });
+          queue.push({ type: 'notice', text: `Bunny turned off ${plan.retry.length === 1 ? 'a tool' : 'tools'} Claude Code offered that Bunny does not use (${plan.retry.join(', ')}) and started again.` });
           run.write(promptLine);
           again = true; break;
         }
