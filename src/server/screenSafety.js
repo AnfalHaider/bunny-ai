@@ -1,0 +1,100 @@
+/**
+ * LT-3: screen safety, in the tool layer (the model cannot talk its way past it).
+ *
+ *   1. Look first. A click, key press, scroll or typing on the computer is refused until this run has taken a
+ *      screenshot, and again after a click, key press or scroll (the screen may have changed) until a new one is taken.
+ *      A click in the outermost 2 pixels of the screen is refused as a guess (0,1 is the corner, not a button).
+ *   2. CAPTCHAs and sign-in walls. When the browser panel's page or the screen shows a bot check (reCAPTCHA, hCaptcha,
+ *      Turnstile, "verify you are human", a /recaptcha, /challenge or /checkpoint address) or a sign-in page, clicks and typing
+ *      are refused, in the panel and on the computer, with a result that says why and what to tell the person.
+ *      Bunny never solves a bot check and never types a sign-in.
+ *
+ * Pure functions and one small state object: no Electron, no network, so it is tested on its own.
+ */
+
+const CAPTCHA_URL = /\/(re)?captcha(\/|\?|$|\.)|\/challenge(\/|\?|$)|\/checkpoint(\/|\?|$)|\/auth_platform\/|\/cdn-cgi\/(challenge|l\/chk)|\/sorry\/index|hcaptcha\.com|challenges\.cloudflare\.com|\/bot-?check|\/are-you-a-robot|\/human-?verification/i;
+const CAPTCHA_TEXT = /\bre-?captcha\b|\bh-?captcha\b|\bturnstile\b|i['’]?m not a robot|i am not a robot|verify (that )?you(['’]?re| are) (a )?human|confirm (that )?you(['’]?re| are) (a )?human|prove you(['’]?re| are) (a )?human|are you a robot|select all (the )?(images|squares) (with|containing)|click (on )?all (the )?(images|squares)|press (and|&) hold|checking (if the site connection is secure|your browser)|just a moment\.\.\.|security check to access|unusual traffic from your computer|complete the security check|verifying you are human/i;
+const LOGIN_URL = /\/(accounts\/)?(log-?in|sign-?in|signin|sign_in|sso|oauth2?\/authorize|auth\/login)(\/|\?|$|#)/i;
+const LOGIN_TEXT = /\b(log in|sign in|login) to (continue|see|view|your account)\b|\byou must (be )?(log(ged)? in|sign(ed)? in)\b|\bplease (log in|sign in)\b|\bsign in to (continue|see|view)\b/i;
+
+/** What a page (from the browser panel) or the screen's text shows: null, or { kind: 'captcha' | 'login', host, why }. */
+export function detectWall({ url = '', title = '', text = '', elements = [] } = {}) {
+  let host = '';
+  let path = '';
+  try { const u = new URL(String(url)); host = u.hostname.replace(/^www\./, ''); path = `${u.pathname}${u.search}`; } catch { path = String(url); }
+  const head = `${title}\n${String(text).slice(0, 3000)}`;
+  if (CAPTCHA_URL.test(path) || CAPTCHA_URL.test(host) || CAPTCHA_TEXT.test(head)) {
+    return { kind: 'captcha', host, why: 'a CAPTCHA or bot check' };
+  }
+  const hasPassword = (elements ?? []).some((e) => /\(password\)/i.test(String(e?.kind ?? '')));
+  if (LOGIN_URL.test(path) || hasPassword || LOGIN_TEXT.test(head)) {
+    return { kind: 'login', host, why: 'a sign-in page' };
+  }
+  return null;
+}
+
+/** The plain words for the model and the person when a wall stops an action. */
+export function wallMessage(wall, what = 'the page') {
+  const site = wall.host ? wall.host : 'This site';
+  const ask = wall.kind === 'captcha'
+    ? `${site} wants a check that you are a person`
+    : `${site} wants a sign-in`;
+  return `${site === 'This site' ? 'This site' : site} is showing ${wall.why} on ${what}. Bunny does not click, type into or solve CAPTCHAs, and does not type sign-ins. `
+    + `Nothing was done. Stop this path and tell the person, in plain words, something like: "${ask}: ${wall.kind === 'captcha' ? 'please do the check' : 'please sign in'} in your own browser, then tell me and I will carry on." `
+    + 'Do not try another way round it (no other tool, no other address for the same page).';
+}
+
+const CORNER = 2; // a click this close to the screen's edge is a guess
+
+/** One per chat run. */
+export function createScreenGuard() {
+  let looked = false; // a screenshot is on record, and nothing changed the screen since
+  let screenWall = null; // a wall the last screenshot showed
+  let panelWall = null; // a wall the browser panel's last page showed
+  return {
+    /** A computer_screenshot was taken; `lines` are its text lines ({ text }) or a plain string. */
+    sawScreen(lines) {
+      looked = true;
+      const text = Array.isArray(lines) ? lines.map((l) => (typeof l === 'string' ? l : l?.text ?? '')).join('\n') : String(lines ?? '');
+      screenWall = detectWall({ text, title: '' });
+      // on screen, the "login" wording alone is too broad (every app has a Sign in button): only a bot check counts
+      if (screenWall && screenWall.kind !== 'captcha') screenWall = null;
+      return screenWall;
+    },
+    /** The browser panel answered with a page (browser_open / browser_read / a click that moved it). */
+    sawPage(page) {
+      panelWall = page ? detectWall(page) : null;
+      return panelWall;
+    },
+    /** A computer_click, key press or scroll was done: the screen may differ now. */
+    acted(name) { if (name === 'computer_click' || name === 'computer_key' || name === 'computer_scroll') looked = false; },
+    /**
+     * Before a computer_* action. Returns null to go ahead, or the text to give the model instead.
+     * `shown` is the screenshot's size ({ width, height }) in the picture's own pixels, when known.
+     */
+    checkComputer(name, args = {}, shown = null) {
+      if (!['computer_click', 'computer_type', 'computer_key', 'computer_scroll'].includes(name)) return null;
+      if (!looked) {
+        return 'Nothing was done. Look first: take a computer_screenshot, then act on what it shows. '
+          + (name === 'computer_click' || name === 'computer_scroll' ? 'A position that was not read off a screenshot is a guess, and a guess can click the wrong thing.' : 'The screen may not be what you think it is.');
+      }
+      if (screenWall) return wallMessage(screenWall, 'the screen');
+      if (name === 'computer_click') {
+        const x = Number(args.x); const y = Number(args.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return 'Nothing was done. Say where to click, from the last computer_screenshot.';
+        const w = Number(shown?.width); const h = Number(shown?.height);
+        const edge = x < CORNER || y < CORNER || (Number.isFinite(w) && x > w - CORNER) || (Number.isFinite(h) && y > h - CORNER);
+        if (edge) return `Nothing was done. A click at ${Math.round(x)}, ${Math.round(y)} is in the outer ${CORNER} pixels of the screen, which is probably a guess, not a button. Read a position off the computer_screenshot (the centre of the text line or button you want) and click there.`;
+      }
+      return null;
+    },
+    /** Before browser_click / browser_type. */
+    checkPanel(name) {
+      if (name !== 'browser_click' && name !== 'browser_type') return null;
+      return panelWall ? wallMessage(panelWall, 'the page in the browser panel') : null;
+    },
+    /** Words to add to a page result when it shows a wall (so the model is told even when it only read). */
+    wallNote(wall) { return wall ? `\n\n${wallMessage(wall, 'this page')}` : ''; },
+    get state() { return { looked, screenWall, panelWall }; },
+  };
+}
