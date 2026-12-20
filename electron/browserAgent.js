@@ -20,6 +20,15 @@ export function pageScript(action, args) {
   };
   const clean = (t, n = 80) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
   const byRef = (ref) => document.querySelector(`[data-bunny-ref="${Number(ref)}"]`);
+  // LT-3 F1: what an icon-only button is called (aria-label, title, test id, the icon's own name and title), and the text next to a button with no label
+  function hintOf(el) {
+    const cls = (n) => String(n?.className?.baseVal ?? n?.className ?? '');
+    const parts = [el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('data-testid'), el.getAttribute('data-icon')];
+    const icon = el.querySelector?.('svg,i,img,[class*=icon]');
+    if (icon) parts.push(icon.getAttribute?.('aria-label'), icon.getAttribute?.('data-icon'), icon.getAttribute?.('data-testid'), icon.getAttribute?.('alt'), cls(icon), icon.querySelector?.('title')?.textContent);
+    if (el.tagName.toLowerCase() !== 'a') parts.push(cls(el));
+    return clean(parts.filter(Boolean).join(' '), 120);
+  }
   // LT-3: a field Bunny never types into: a password, a card number or CVC, a one-time or verification code (by type, autocomplete and name)
   function sensitiveOf(el) {
     const tag = el.tagName.toLowerCase();
@@ -56,7 +65,11 @@ export function pageScript(action, args) {
       const secret = (el.getAttribute('type') || '').toLowerCase() === 'password';
       const value = kind.startsWith('field') && !secret && el.value ? clean(el.value, 60) : el.checked ? 'checked' : '';
       const sensitive = sensitiveOf(el);
-      elements.push({ ref: n, kind, label, value, ...(sensitive ? { sensitive } : {}) });
+      const hint = hintOf(el);
+      const near = label ? '' : clean(el.parentElement?.innerText, 60);
+      const tag = el.tagName.toLowerCase();
+      const editable = el.isContentEditable ? 'contenteditable' : tag === 'textarea' ? 'textarea' : '';
+      elements.push({ ref: n, kind, label, value, ...(sensitive ? { sensitive } : {}), ...(hint && hint !== label ? { hint } : {}), ...(near ? { near } : {}), ...(editable ? { editable } : {}) });
       n += 1;
     }
     const text = String(document.body?.innerText ?? '').split('\n').map((l) => l.trim()).filter(Boolean).join('\n').slice(0, 7000);

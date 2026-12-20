@@ -4048,7 +4048,7 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
             }
             case 'computer_click':
               await computer.click(id, { x: scaled(parsed.x), y: scaled(parsed.y), button: parsed.button === 'right' ? 'right' : 'left', count: parsed.double ? 2 : 1 });
-              screenGuard.acted(name);
+              screenGuard.acted(name, parsed);
               result = 'Clicked. Take a computer_screenshot to see what changed.';
               break;
             case 'computer_type':
@@ -4059,13 +4059,13 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
               const keys = (Array.isArray(parsed.keys) ? parsed.keys : String(parsed.keys ?? '').split('+')).map((k) => String(k).trim()).filter(Boolean);
               if (!keys.length) throw new Error('Say which keys to press.');
               await computer.key(id, { keys });
-              screenGuard.acted(name);
+              screenGuard.acted(name, parsed);
               result = `Pressed ${keys.join('+')}.`;
               break;
             }
             case 'computer_scroll':
               await computer.scroll(id, { x: scaled(parsed.x), y: scaled(parsed.y), direction: parsed.direction, amount: parsed.amount });
-              screenGuard.acted(name);
+              screenGuard.acted(name, parsed);
               result = 'Scrolled.';
               break;
             case 'create_tool': {

@@ -62,10 +62,20 @@ export function wallMessage(wall, what = 'the page') {
 
 // Buttons that speak or act for the person on a site. A click on one always asks (risk 'send'), in every mode, like a message to another chat.
 // English first. The Urdu words are common on-screen labels written from general knowledge, not from a native speaker's list: Security or the owner should check them.
-const SEND_EN = /\b(post|send|share|like|unlike|follow|unfollow|comment|reply|buy|pay|purchase|checkout|place order|delete|remove|block|unblock|publish|repost|retweet|tweet|subscribe|unsubscribe|submit|confirm order|donate|report)\b/i;
+const SEND_EN = /\b(post|send|share|like|unlike|follow|unfollow|comment|reply|buy|pay|purchase|checkout|place order|delete|remove|block|unblock|publish|repost|retweet|tweet|subscribe|unsubscribe|submit|confirm order|donate|report|heart|paper ?plane|trash|thumbs? ?up)\b/i;
 const SEND_UR = /پوسٹ|بھیجیں|بھیجو|ارسال|شیئر|لائک|پسند|فالو|ان فالو|تبصرہ|کمنٹ|جواب دیں|ریپلائی|خریدیں|خریدے|ادائیگی|ادا کریں|حذف|ڈیلیٹ|مٹائیں|بلاک|شائع|سبسکرائب|عطیہ|رپورٹ/;
-const WRITES_TO_OTHERS = /\b(comment|reply|message|chat|caption|post|tweet|write|say something)\b/i; // a field where Enter sends
-export const sendLabel = (label) => { const t = String(label ?? '').trim(); return t.length > 0 && t.length <= 40 && (SEND_EN.test(t) || SEND_UR.test(t)); };
+// A label longer than 40 characters is matched on its start ("Post your comment on this ..."), never on the whole text.
+const SEND_EN_START = new RegExp(`^\\s*(?:${SEND_EN.source})`, 'i');
+const SEND_UR_START = new RegExp(`^\\s*(?:${SEND_UR.source})`);
+export const sendLabel = (label) => {
+  const t = String(label ?? '').trim();
+  if (!t) return false;
+  return t.length <= 40 ? SEND_EN.test(t) || SEND_UR.test(t) : SEND_EN_START.test(t) || SEND_UR_START.test(t);
+};
+// An icon-only button is known by its hint: aria-label, title, test id, the icon's own name ("paper-plane", "heart-icon").
+export const sendHint = (hint) => { const t = String(hint ?? '').replace(/[_\-.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim(); return t.length > 0 && (SEND_EN.test(t) || SEND_UR.test(t)); };
+// A box where Enter sends what was typed: its label, placeholder or the nearest text on screen.
+const MESSAGE_BOX = /\b(comment|reply|message|chat|caption|post|tweet|write|say something|what['’]?s on your mind|what is happening|type a|add a|share your|leave a|send a)\b|تبصرہ|پیغام|لکھیں|کمنٹ/i;
 
 const CORNER = 2; // a click this close to the screen's edge is a guess
 
@@ -75,10 +85,13 @@ export function createScreenGuard() {
   let screenWall = null; // a wall the last screenshot showed
   let panelWall = null; // a wall the browser panel's last page showed
   let lastPage = null; // the browser panel's last page: its address and numbered elements
+  let lastClick = null; // where the last click was, and whether the text there looked like a message box
   let lastLines = []; // the last screenshot's text lines, at the centre of each, in the picture's pixels
   let round = null; // the model's reply this call belongs to (the loop numbers them); null when not known
   let pageRound = null; // the reply in which lastPage was made
   let scale = null; // the last screenshot's picture width over the real width (per run: never shared with another chat's run)
+  const nearest = (x, y) => { let best = null; for (const l of lastLines) { const d = Math.hypot(l.x - x, l.y - y); if (!best || d < best.d) best = { d, text: l.text }; } return best; };
+  const nearText = (x, y, within, re) => lastLines.some((l) => Math.hypot(l.x - x, l.y - y) <= within && (re.test(l.text) || sendLabel(l.text)));
   return {
     /** The real screen's pixel for a point read off the picture (the picture may be smaller than the screen). */
     scaled(v) { return Math.round(Number(v) / (scale ?? 1)); },
@@ -103,7 +116,10 @@ export function createScreenGuard() {
       return panelWall;
     },
     /** A computer_click, key press or scroll was done: the screen may differ now. */
-    acted(name) { if (name === 'computer_click' || name === 'computer_key' || name === 'computer_scroll') looked = false; },
+    acted(name, args = {}) {
+      if (name === 'computer_click') lastClick = { x: Number(args.x), y: Number(args.y), box: nearText(Number(args.x), Number(args.y), 100, MESSAGE_BOX) };
+      if (name === 'computer_click' || name === 'computer_key' || name === 'computer_scroll') looked = false;
+    },
     /**
      * Before a computer_* action. Returns null to go ahead, or the text to give the model instead.
      * `shown` is the screenshot's size ({ width, height }) in the picture's own pixels, when known.
@@ -156,9 +172,10 @@ export function createScreenGuard() {
         let host = '';
         try { host = new URL(String(lastPage?.url ?? '')).hostname.replace(/^www\./, ''); } catch { host = ''; }
         const el = (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(args.ref));
+        const named = el ? (el.label || el.hint || el.near || '') : '';
         const where = host ? ` on ${host}` : '';
         if (!el) return `Element ${args.ref} (it is not in the last read of the page)${where}`;
-        return `The ${String(el.kind ?? 'element')}${el.label ? ` "${String(el.label).slice(0, 80)}"` : ''}${where}${lastPage?.url ? `\nPage: ${String(lastPage.url).slice(0, 200)}` : ''}`;
+        return `The ${String(el.kind ?? 'element')}${named ? ` "${String(named).slice(0, 80)}"` : ''}${where}${lastPage?.url ? `\nPage: ${String(lastPage.url).slice(0, 200)}` : ''}`;
       }
       if (name === 'computer_click' || name === 'computer_scroll') {
         const x = Number(args.x); const y = Number(args.y);
@@ -177,15 +194,22 @@ export function createScreenGuard() {
       if (name === 'browser_click' || name === 'browser_type') {
         const el = (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(args.ref));
         if (!el) return false;
-        if (name === 'browser_click') return sendLabel(el.label);
-        return args.submit === true && WRITES_TO_OTHERS.test(String(el.label ?? ''));
+        if (name === 'browser_click') {
+          if (sendLabel(el.label)) return true;
+          if (el.kind !== 'link' && sendHint(el.hint)) return true; // an icon-only button: its aria-label, title, test id or icon name
+          return !el.label && sendLabel(el.near); // no label at all: the text next to it
+        }
+        // typing with Enter into a free-text box (a textarea, a rich editor, a comment or message field) sends it
+        return args.submit === true && (el.editable === 'textarea' || el.editable === 'contenteditable' || MESSAGE_BOX.test(`${el.label ?? ''} ${el.hint ?? ''} ${el.near ?? ''}`));
       }
       if (name === 'computer_click') {
-        const x = Number(args.x); const y = Number(args.y);
-        let best = null;
-        for (const l of lastLines) { const d = Math.hypot(l.x - x, l.y - y); if (!best || d < best.d) best = { d, text: l.text }; }
+        const best = nearest(Number(args.x), Number(args.y));
         return Boolean(best && best.d <= 40 && sendLabel(best.text));
       }
+      // Enter (or ctrl+enter), or a typed new line, into a message box: judged by where the last click was and the text around it now
+      const enters = name === 'computer_key' ? (Array.isArray(args.keys) ? args.keys : String(args.keys ?? '').split('+')).some((k) => /^(enter|return)$/i.test(String(k).trim()))
+        : name === 'computer_type' ? /[\r\n]/.test(String(args.text ?? '')) : false;
+      if (enters) return Boolean(lastClick && (lastClick.box || nearText(lastClick.x, lastClick.y, 100, MESSAGE_BOX)));
       return false;
     },
     /** Words to add to a page result when it shows a wall (so the model is told even when it only read). */
