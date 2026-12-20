@@ -92,6 +92,7 @@ export function createScreenGuard() {
   let screenWall = null; // a wall the last screenshot showed
   let panelWall = null; // a wall the browser panel's last page showed
   let lastPage = null; // the browser panel's last page: its address and numbered elements
+  let focusMoved = false; // a Tab (or Shift+Tab) moved the focus to a field Bunny cannot name: the last click no longer says where Enter will land
   let lastClick = null; // where the last click was, and whether the text there looked like a message box
   let lastLines = []; // the last screenshot's text lines, at the centre of each, in the picture's pixels
   let round = null; // the model's reply this call belongs to (the loop numbers them); null when not known
@@ -124,6 +125,8 @@ export function createScreenGuard() {
     },
     /** A computer_click, key press or scroll was done: the screen may differ now. */
     acted(name, args = {}) {
+      if (name === 'computer_click') focusMoved = false;
+      if (name === 'computer_key' && (Array.isArray(args.keys) ? args.keys : String(args.keys ?? '').split('+')).some((k) => /^tab$/i.test(String(k).trim()))) focusMoved = true;
       if (name === 'computer_click') lastClick = { x: Number(args.x), y: Number(args.y), box: nearText(Number(args.x), Number(args.y), 100, MESSAGE_BOX) };
       if (name === 'computer_click' || name === 'computer_key' || name === 'computer_scroll') looked = false;
     },
@@ -220,7 +223,11 @@ export function createScreenGuard() {
       // Enter (or ctrl+enter), or a typed new line, into a message box: judged by where the last click was and the text around it now
       const enters = name === 'computer_key' ? (Array.isArray(args.keys) ? args.keys : String(args.keys ?? '').split('+')).some((k) => /^(enter|return)$/i.test(String(k).trim()))
         : name === 'computer_type' ? /[\r\n]/.test(String(args.text ?? '')) : false;
-      if (enters) return Boolean(lastClick && (lastClick.box || nearText(lastClick.x, lastClick.y, 100, MESSAGE_BOX)));
+      if (enters) {
+        // after a Tab the focus is on an unknown field: Enter counts as a send if a message box or a Send-like button is anywhere on the screen
+        if (focusMoved) return lastLines.some((l) => MESSAGE_BOX.test(l.text) || sendLabel(l.text));
+        return Boolean(lastClick && (lastClick.box || nearText(lastClick.x, lastClick.y, 100, MESSAGE_BOX)));
+      }
       return false;
     },
     /** Words to add to a page result when it shows a wall (so the model is told even when it only read). */

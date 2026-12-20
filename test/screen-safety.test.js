@@ -438,3 +438,26 @@ test('F4: a browser number that is not in the last read is refused, with or with
   assert.equal(g.checkPanel('browser_click', { ref: 2 }), null);
   assert.equal(g.checkPanel('browser_scroll', { direction: 'down' }), null, 'only click and type use numbers');
 });
+
+// ---- S-K1 follow-on: Tab moves the focus to an unknown field ----
+
+test('S-K1: Enter right after Tab counts as a send when a message box is anywhere on the screen; a click puts the focus back', () => {
+  const lines = [{ text: 'Search', x: 100, y: 50, width: 60, height: 20 }, { text: 'Write a message…', x: 700, y: 650, width: 200, height: 20 }];
+  const g = createScreenGuard();
+  g.sawScreen(lines);
+  g.acted('computer_click', { x: 130, y: 60 }); // clicked the search box
+  g.sawScreen(lines);
+  assert.equal(g.sendLike('computer_key', { keys: ['enter'] }), false, 'Enter in the search box');
+  g.acted('computer_key', { keys: ['tab'] }); // the focus moved somewhere Bunny cannot name
+  g.sawScreen(lines);
+  assert.equal(g.sendLike('computer_key', { keys: ['enter'] }), true, 'after Tab, with a message box on screen');
+  assert.equal(g.sendLike('computer_type', { text: 'hi\n' }), true);
+  g.acted('computer_click', { x: 130, y: 60 });
+  g.sawScreen(lines);
+  assert.equal(g.sendLike('computer_key', { keys: ['enter'] }), false, 'a click names the focus again');
+  const none = createScreenGuard();
+  none.sawScreen([{ text: 'Search', x: 100, y: 50, width: 60, height: 20 }]);
+  none.acted('computer_key', { keys: ['shift', 'Tab'] });
+  none.sawScreen([{ text: 'Search', x: 100, y: 50, width: 60, height: 20 }]);
+  assert.equal(none.sendLike('computer_key', { keys: ['enter'] }), false, 'Tab with no message box anywhere');
+});
