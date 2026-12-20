@@ -1,0 +1,27 @@
+import { test, expect } from '@playwright/test';
+import { resetProfile } from './helpers.js';
+
+// LT-2: a chat on Claude Code signed in with an account is answered by that engine's own model: the model chip says so and never shows a Bunny model. Stand-in engine, nothing real.
+test.beforeEach(async ({ request }) => {
+  await resetProfile(request).catch(() => {});
+  for (const id of ['claude-code', 'codex']) await request.delete(`/api/engines/${id}`).catch(() => {});
+});
+test.afterEach(async ({ request }) => {
+  for (const id of ['claude-code', 'codex']) await request.delete(`/api/engines/${id}`).catch(() => {});
+  await request.put('/api/settings', { data: { engine: 'bunny' } }).catch(() => {});
+});
+
+test('an account-mode Claude Code chat shows "Claude Code (account)" in the model chip; a Bunny chat still shows its model', async ({ page, request }) => {
+  const made = await request.post('/api/sessions', { data: { title: 'engine chat', providerId: 'openai', model: 'openai/gpt-5.1-codex-max', engine: { id: 'claude-code', auth: 'account' } } });
+  expect(made.ok(), await made.text()).toBeTruthy();
+  const session = await made.json();
+  const patched = await request.patch(`/api/sessions/${session.id}`, { data: { engine: { id: 'claude-code', auth: 'account' } } });
+  expect(patched.ok(), await patched.text()).toBeTruthy();
+  await page.goto(`/?s=${session.id}`);
+  const chip = page.locator('#picker-button');
+  await expect(chip).toContainText('Claude Code (account)');
+  await expect(chip).not.toContainText('gpt-5.1-codex-max');
+  const plain = await (await request.post('/api/sessions', { data: { title: 'plain chat' } })).json();
+  await page.goto(`/?s=${plain.id}`);
+  await expect(page.locator('#picker-button')).not.toContainText('(account)');
+});

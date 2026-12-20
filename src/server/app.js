@@ -2716,9 +2716,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       // Two modes: chat (no tools) and code (tools in the folder). Retired modes count as code.
       const askedMode = body.workMode ?? session.workMode ?? 'chat';
       const workMode = ['code', 'delegate', 'cowork'].includes(askedMode) ? 'code' : 'chat';
+      // LT-2: the chat's model is written when a model has ANSWERED (below), not when one is merely tried: a failed attempt must not become the chat's model
       await sessions.update(id, {
-        providerId,
-        model,
         workMode,
         contextLimit: await modelContextLimit(providerId, model),
       });
@@ -4848,6 +4847,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
             send('done', { sessionId: id, lookups: textOnly ? quickLookups : undefined, noAutoLoad: pcTurn.tainted || undefined, pcSources: pcTurn.files.length ? pc.sourcesOf(pcTurn) : undefined, model, messageId: savedSession.messages.at(-1)?.id, context: sessions.context(session) });
             send('done', { sessionId: id, lookups: textOnly ? quickLookups : undefined, lookupText: lookupFound ?? undefined, noAutoLoad: pcTurn.tainted || undefined, pcSources: pcTurn.files.length ? pc.sourcesOf(pcTurn) : undefined, model, messageId: savedSession.messages.at(-1)?.id, context: sessions.context(session) });
           }
+          await sessions.update(id, { providerId, model }).catch(() => {}); // the model that answered is the chat's model
           await usage.record({
             providerId,
             model,

@@ -162,3 +162,11 @@ test('LT-2: the other answers that end or repeat a run: context too long, a remo
   assert.equal(cooldownFor('The model sent back an empty reply.'), 0);
   for (const m of ['The model `x` has been deprecated', 'This model has been retired', 'The model has been decommissioned']) assert.ok(modelSpecificFailure(m), m);
 });
+
+test('LT-2: a failed attempt does not become the chat\'s model; the model that answered does', async (t) => {
+  const { base, id } = await app(t); // the chat was created for 'rich'; 'rich' answers 402, 'cheap' answers
+  await say(base, id, 'cheap', { retry: false, attemptsLeft: 1 }); // an earlier answer by 'cheap'
+  assert.equal((await (await fetch(`${base}/api/sessions/${id}`)).json()).model, 'cheap');
+  await say(base, id, 'rich', { retry: true, attemptsLeft: 0 }); // 'rich' fails with 402
+  assert.equal((await (await fetch(`${base}/api/sessions/${id}`)).json()).model, 'cheap', 'the model that failed was not written as the chat\'s model');
+});

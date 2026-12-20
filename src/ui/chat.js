@@ -373,6 +373,20 @@ function renderPicker() {
     'aria-expanded': 'false',
     className: 'picker-trigger',
   });
+  // LT-2: a chat on Claude Code or Codex signed in with an account is answered by that engine's own model, never by the Bunny model the chip would otherwise show
+  const engine = state.sessionId ? state.session?.engine : null;
+  if (engine && engine.id !== 'bunny' && engine.auth !== 'local') {
+    const name = engine.id === 'codex' ? 'Codex' : 'Claude Code';
+    trigger.append(chipDot(name), element('span', { className: 'label', textContent: `${name} (account)` }));
+    trigger.title = `${name} answers this chat with its own model (signed in with your account). The Bunny model list does not apply here.`;
+    trigger.setAttribute('aria-label', `Model: ${name}, your account`);
+    trigger.append(icon('chevron'));
+    host.append(trigger);
+    const hintEngine = $('local-hint');
+    if (hintEngine) { hintEngine.hidden = true; hintEngine.textContent = ''; }
+    trigger.addEventListener('click', () => flashStatus(trigger.title, 6000));
+    return;
+  }
   if (state.modelAuto && state.models.length) {
     const pick = state.autoPick;
     trigger.classList.add('is-auto');
