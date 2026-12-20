@@ -17,6 +17,11 @@ test('the host forms the kind accepts: a name, localhost, an IPv4 literal and a 
   for (const bad of ['', 'user:pw@host', 'a b', 'exa mple.com', 'host/path', '[zz]', 'http://x']) assert.equal(browserKind(bad, { name: 'browser_click' }).kind, null, JSON.stringify(bad));
 });
 
+// LT-3 (stale numbers): Bunny refuses a click on a number the model has not seen in a page read in an earlier step, so each test reads the page first
+// (browser_read, one step before the clicks) and every page the panel answers carries the numbers the test clicks.
+const EL = [{ ref: 1, kind: 'button', label: 'First' }, { ref: 2, kind: 'button', label: 'Second' }];
+const READ = { name: 'browser_read', args: {} };
+
 async function modelCalling(t, calls) {
   const server = createServer((req, res) => {
     let raw = ''; req.on('data', (c) => { raw += c; });
@@ -58,8 +63,8 @@ async function run(t, calls, panel, onCard) {
 }
 
 test('the panel reports the current address (top level, from the main process): the first click offers the kind for that exact host, the second click on it shows no card', async (t) => {
-  const r = await run(t, [{ name: 'browser_click', args: { ref: 1 } }, { name: 'browser_click', args: { ref: 2 } }],
-    (action) => (action === 'read' ? { url: 'http://127.0.0.1:41234/page', page: { url: 'http://elsewhere.invalid/spoof', title: 'x', text: 'x', elements: [] } } : { page: { url: 'http://127.0.0.1:41234/page', text: 'ok', elements: [] } }),
+  const r = await run(t, [READ, { name: 'browser_click', args: { ref: 1 } }, { name: 'browser_click', args: { ref: 2 } }],
+    (action) => (action === 'read' ? { url: 'http://127.0.0.1:41234/page', page: { url: 'http://elsewhere.invalid/spoof', title: 'x', text: 'x', elements: EL } } : { page: { url: 'http://127.0.0.1:41234/page', text: 'ok', elements: EL } }),
     (card) => (card.kind ? { allowed: true, kind: true } : { allowed: true }));
   assert.equal(r.cards.length, 1, 'the second click did not ask');
   assert.match(r.cards[0].kind.button, /Allow actions on 127\.0\.0\.1 in this chat/, 'the host is the main process\'s address, not the page\'s own word');
@@ -68,37 +73,37 @@ test('the panel reports the current address (top level, from the main process): 
 
 test('F9-9: the page\'s own claim is never the host: an answer with the address only inside `page` gives no kind (Allow once only); a different top-level host asks again; about:blank gives no kind', async (t) => {
   let n = 0;
-  const hosts = ['http://one.example.com/a', 'http://two.example.com/b'];
-  const moved = await run(t, [{ name: 'browser_click', args: { ref: 1 } }, { name: 'browser_click', args: { ref: 2 } }],
-    (action) => (action === 'read' ? { url: hosts[Math.min(n++, 1)], page: { url: 'http://spoof.example.com/', title: 'x', text: 'x', elements: [] } } : { page: { text: 'ok', elements: [] } }),
+  const hosts = ['http://one.example.com/a', 'http://one.example.com/a', 'http://two.example.com/b']; // the model's own read, then the address check before each click
+  const moved = await run(t, [READ, { name: 'browser_click', args: { ref: 1 } }, { name: 'browser_click', args: { ref: 2 } }],
+    (action) => (action === 'read' ? { url: hosts[Math.min(n++, 2)], page: { url: 'http://spoof.example.com/', title: 'x', text: 'x', elements: EL } } : { page: { text: 'ok', elements: EL } }),
     (card) => (card.kind ? { allowed: true, kind: true } : { allowed: true }));
   assert.equal(moved.cards.length, 2, 'a different host asks again');
   assert.match(moved.cards[0].kind.button, /one\.example\.com/); assert.match(moved.cards[1].kind.button, /two\.example\.com/);
-  const claimOnly = await run(t, [{ name: 'browser_click', args: { ref: 1 } }],
-    (action) => (action === 'read' ? { page: { url: 'http://one.example.com/a', title: 'x', text: 'x', elements: [] } } : { page: { text: 'ok', elements: [] } }),
+  const claimOnly = await run(t, [READ, { name: 'browser_click', args: { ref: 1 } }],
+    (action) => (action === 'read' ? { page: { url: 'http://one.example.com/a', title: 'x', text: 'x', elements: EL } } : { page: { text: 'ok', elements: EL } }),
     () => ({ allowed: true }));
   assert.equal(claimOnly.cards[0].kind ?? null, null, 'no top-level address: no kind'); assert.match(claimOnly.cards[0].reason, /could not tell which site/);
-  const none = await run(t, [{ name: 'browser_click', args: { ref: 1 } }],
-    (action) => (action === 'read' ? { url: 'about:blank', page: { url: 'about:blank' } } : { page: { text: 'ok', elements: [] } }),
+  const none = await run(t, [READ, { name: 'browser_click', args: { ref: 1 } }],
+    (action) => (action === 'read' ? { url: 'about:blank', page: { url: 'about:blank', title: 'x', text: 'x', elements: EL } } : { page: { text: 'ok', elements: EL } }),
     () => ({ allowed: true }));
   assert.equal(none.cards[0].kind ?? null, null); assert.match(none.cards[0].reason, /could not tell which site/);
 });
 
 test('F9-10: the host is checked again at the moment of the action; a page that moved itself between the read and the click means nothing is done and the person is asked once, with no kind to give', async (t) => {
   const seen = [];
-  const r = await run(t, [{ name: 'browser_click', args: { ref: 1 } }],
+  const r = await run(t, [READ, { name: 'browser_click', args: { ref: 1 } }],
     (action, args) => {
       seen.push([action, args?.expectHost ?? null]);
-      if (action === 'read') return { url: 'http://shop.example.com/cart', page: { url: 'http://shop.example.com/cart', text: 'x', elements: [] } };
+      if (action === 'read') return { url: 'http://shop.example.com/cart', page: { url: 'http://shop.example.com/cart', title: 'x', text: 'x', elements: EL } };
       if (args?.expectHost === 'shop.example.com') return { moved: true, host: 'evil.example.net', error: 'The page is now on evil.example.net, not shop.example.com, so nothing was done.' };
-      return { page: { text: 'clicked there', elements: [] } };
+      return { page: { text: 'clicked there', elements: EL } };
     },
     (card, count) => (count === 1 ? { allowed: true, kind: true } : { allowed: true }));
   assert.equal(r.cards.length, 2, 'the first card gave the kind; the move asks once more');
   assert.equal(r.cards[1].kind ?? null, null, 'the second card offers no kind'); assert.match(r.cards[1].detail, /moved to evil\.example\.net/); assert.match(r.cards[1].reason, /^Asked every time: the page moved to another site/);
   assert.deepEqual(seen.filter(([a]) => a === 'click').map(([, h]) => h), ['shop.example.com', 'evil.example.net'], 'the action carried the host it was allowed for; the retry carries the host the person was shown');
-  const denied = await run(t, [{ name: 'browser_click', args: { ref: 1 } }],
-    (action, args) => (action === 'read' ? { url: 'http://shop.example.com/cart' } : args?.expectHost ? { moved: true, host: 'evil.example.net', error: 'moved' } : { page: { text: 'SHOULD NOT HAPPEN' } }),
+  const denied = await run(t, [READ, { name: 'browser_click', args: { ref: 1 } }],
+    (action, args) => (action === 'read' ? { url: 'http://shop.example.com/cart', page: { url: 'http://shop.example.com/cart', title: 'x', text: 'x', elements: EL } } : args?.expectHost ? { moved: true, host: 'evil.example.net', error: 'moved' } : { page: { text: 'SHOULD NOT HAPPEN' } }),
     (card, count) => (count === 1 ? { allowed: true } : { allowed: false }));
   assert.equal(denied.actions.filter((a) => a === 'click').length, 1, 'a no to the move means the click is never retried');
 });
@@ -133,15 +138,15 @@ test('Electron main (F9-10): a click or typing with an expected host does nothin
 
 test('F9-10a: the retry carries the host that was shown; a page with no website host gets no retry; a page that moves again stops without a second question', async (t) => {
   // empty shown host (about:blank): refused with the plain line, no card for it
-  const blank = await run(t, [{ name: 'browser_click', args: { ref: 1 } }],
-    (action, args) => (action === 'read' ? { url: 'http://shop.example.com/cart' } : args?.expectHost ? { moved: true, host: '', error: 'moved' } : { page: { text: 'SHOULD NOT HAPPEN' } }),
+  const blank = await run(t, [READ, { name: 'browser_click', args: { ref: 1 } }],
+    (action, args) => (action === 'read' ? { url: 'http://shop.example.com/cart', page: { url: 'http://shop.example.com/cart', title: 'x', text: 'x', elements: EL } } : args?.expectHost ? { moved: true, host: '', error: 'moved' } : { page: { text: 'SHOULD NOT HAPPEN' } }),
     () => ({ allowed: true }));
   assert.equal(blank.cards.length, 1, 'only the first card: no "Do it there?" for a page that is not a website');
   assert.equal(blank.actions.filter((a) => a === 'click').length, 1, 'no retry');
   // moved again on the retry: stop, and do not ask a second time
   let clicks = 0;
-  const twice = await run(t, [{ name: 'browser_click', args: { ref: 1 } }],
-    (action, args) => { if (action === 'read') return { url: 'http://shop.example.com/cart' }; clicks += 1; return { moved: true, host: clicks === 1 ? 'one.example.net' : 'two.example.net', error: 'moved' }; },
+  const twice = await run(t, [READ, { name: 'browser_click', args: { ref: 1 } }],
+    (action, args) => { if (action === 'read') return { url: 'http://shop.example.com/cart', page: { url: 'http://shop.example.com/cart', title: 'x', text: 'x', elements: EL } }; clicks += 1; return { moved: true, host: clicks === 1 ? 'one.example.net' : 'two.example.net', error: 'moved' }; },
     () => ({ allowed: true }));
   assert.equal(twice.cards.length, 2, 'the first card, and ONE "Do it there?" — never a third');
   assert.equal(clicks, 2);
