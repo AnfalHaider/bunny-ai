@@ -12,13 +12,26 @@
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 
 export const RELEASES_FEED = 'https://api.github.com/repos/AnfalHaider/bunny-ai/releases/latest';
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * E11: is this answer GitHub saying "too many checks from your address"? Anonymous requests get 60 an hour. Returns the sentence for the person, or null.
+ * The reset time (the X-RateLimit-Reset header, seconds since 1970) is shown as a local clock time when GitHub sent it.
+ */
+export function rateLimitText(res) {
+  const h = (name) => (typeof res?.headers?.get === 'function' ? res.headers.get(name) : null);
+  const limited = res?.status === 429 || (res?.status === 403 && (h('x-ratelimit-remaining') === '0' || h('retry-after') !== null));
+  if (!limited) return null;
+  const reset = Number(h('x-ratelimit-reset'));
+  const at = Number.isFinite(reset) && reset > 0 ? new Date(reset * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+  return `GitHub is limiting update checks, try later${at ? ` (resets at ${at})` : ''}.`;
+}
 
 /**
  * -1, 0 or 1, comparing versions the way semver does (a leading v and a +build part are ignored).
@@ -72,11 +85,12 @@ export async function readRelease(release, fetchImpl = globalThis.fetch) {
   return { version, notes: String(release.body ?? '').slice(0, MAX_NOTES), url: installer.browser_download_url, size: installer.size, name: installer.name, sha512 };
 }
 
-export function createUpdater({ currentVersion, feed = process.env.BUNNY_UPDATE_FEED || RELEASES_FEED, enabled = () => true, onStatus = () => {}, fetchImpl = globalThis.fetch, downloadDir = join(tmpdir(), 'bunny-ai-update') }) {
+export function createUpdater({ currentVersion, feed = process.env.BUNNY_UPDATE_FEED || RELEASES_FEED, enabled = () => true, onStatus = () => {}, fetchImpl = globalThis.fetch, spawnImpl = spawn, downloadDir = join(tmpdir(), 'bunny-ai-update') }) {
   let status = { state: 'idle', current: currentVersion };
   let ready = null; // { path, version }
   let busy = null;
   let timer = null;
+  const markerFile = join(downloadDir, 'pending-install.json');
   const set = (patch) => { status = { ...status, ...patch, current: currentVersion }; onStatus(status); };
 
   async function download(release) {
@@ -121,6 +135,8 @@ export function createUpdater({ currentVersion, feed = process.env.BUNNY_UPDATE_
       try {
         const res = await fetchImpl(feed, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Bunny-AI-updater' } });
         if (res.status === 404) { set({ state: 'none', latest: currentVersion, message: 'No releases are published yet.' }); return status; }
+        const limited = rateLimitText(res);
+        if (limited) { set({ state: 'error', message: limited }); return status; }
         if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
         const release = await readRelease(await res.json(), fetchImpl);
         if (!release || compareVersions(release.version, currentVersion) <= 0) {
@@ -156,18 +172,38 @@ export function createUpdater({ currentVersion, feed = process.env.BUNNY_UPDATE_
       set({ state: 'error', message: 'The downloaded installer changed after it was checked, so it was thrown away and will be downloaded again.' });
       return false;
     }
+    // E11: write down what was being installed, so the next start can tell whether it worked (an antivirus or a locked file can stop a silent installer; Bunny has quit by then)
+    await mkdir(downloadDir, { recursive: true, mode: 0o700 });
+    await writeFile(markerFile, JSON.stringify({ from: currentVersion, to: ready.version, at: new Date().toISOString() }), 'utf8').catch(() => {});
     const args = ['/S', '--updated', ...(relaunch ? ['--force-run'] : [])];
-    const child = spawn(ready.path, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    const child = spawnImpl(ready.path, args, { detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
     ready = null;
     return true;
   }
 
+  /**
+   * E11: at start, did the install that was started last time work? The running version is compared with the one that was being installed; if it is still older, the person is told.
+   * Returns 'installed', 'failed' or 'none'. The marker is read once and removed.
+   */
+  async function checkLastInstall() {
+    let marker;
+    try { marker = JSON.parse(await readFile(markerFile, 'utf8')); } catch { return 'none'; }
+    await rm(markerFile, { force: true });
+    // the marker is a file in a folder other programs may write to: only a short version-looking text is used, anything else is ignored
+    const to = typeof marker?.to === 'string' && marker.to.length <= 40 && /^v?\d+(\.\d+){0,3}([-+][0-9A-Za-z.-]+)?$/.test(marker.to) ? marker.to : null;
+    if (!to) return 'none';
+    if (compareVersions(currentVersion, to) >= 0) return 'installed';
+    set({ state: 'error', latest: to, message: `The update to ${to} did not install: this is still version ${currentVersion}. A virus checker or a file in use may have stopped it. Bunny will download it again.` });
+    return 'failed';
+  }
+
   function start({ firstCheckMs = 15_000 } = {}) {
+    checkLastInstall().catch(() => {});
     setTimeout(() => check(), firstCheckMs).unref?.();
     timer = setInterval(() => check(), CHECK_EVERY_MS);
     timer.unref?.();
   }
 
-  return { check, install, start, status: () => status, hasUpdate: () => Boolean(ready), stop: () => clearInterval(timer) };
+  return { check, install, start, checkLastInstall, status: () => status, hasUpdate: () => Boolean(ready), stop: () => clearInterval(timer) };
 }

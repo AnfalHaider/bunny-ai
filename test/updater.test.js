@@ -191,3 +191,56 @@ test('S-7 (v0.1.10): an installer swapped after the check is thrown away at inst
   assert.deepEqual(await readdir(dir), [], 'the swapped file was removed');
   assert.match(updater.status().message, /changed after it was checked/);
 });
+
+// E11 (live-test audit): GitHub's rate limit says so, with the reset time; and the next start says whether the install worked.
+test('E11: GitHub 403 with no checks left, or a 429, says "GitHub is limiting update checks, try later" with the reset time', async () => {
+  const reset = Math.floor(Date.parse('2026-12-21T14:32:00') / 1000);
+  const limited = new Response('{"message":"API rate limit exceeded"}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset) } });
+  const up = createUpdater({ currentVersion: '0.1.0', feed: 'https://api/releases/latest', fetchImpl: async () => limited });
+  const status = await up.check();
+  assert.equal(status.state, 'error');
+  assert.match(status.message, /^GitHub is limiting update checks, try later \(resets at \d{1,2}[:.]\d{2}.*\)\.$/);
+  assert.doesNotMatch(status.message, /403/);
+  const tooMany = createUpdater({ currentVersion: '0.1.0', feed: 'https://api/releases/latest', fetchImpl: async () => new Response('', { status: 429 }) });
+  assert.equal((await tooMany.check()).message, 'GitHub is limiting update checks, try later.');
+  // a plain 403 with checks left is still a plain error
+  const plain = createUpdater({ currentVersion: '0.1.0', feed: 'https://api/releases/latest', fetchImpl: async () => new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '12' } }) });
+  assert.match((await plain.check()).message, /GitHub answered 403/);
+});
+
+test('E11: after an install, the next start says "did not install" when the version is unchanged, and stays quiet when it changed', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-update-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const gh = fakeGithub({ version: '0.2.0' });
+  const ran = [];
+  const first = createUpdater({ currentVersion: '0.1.0', feed: 'https://api/releases/latest', fetchImpl: gh.fetchImpl, downloadDir: dir, spawnImpl: (file, args) => { ran.push([file, args]); return { unref() {} }; } });
+  await first.check();
+  assert.equal(await first.install({ relaunch: true }), true);
+  assert.equal(ran.length, 1);
+  assert.deepEqual(JSON.parse(await readFile(join(dir, 'pending-install.json'), 'utf8')).to, '0.2.0', 'what was being installed is written down first');
+  // still 0.1.0 on the next start: the install did not work
+  const same = createUpdater({ currentVersion: '0.1.0', feed: 'https://api/releases/latest', fetchImpl: gh.fetchImpl, downloadDir: dir });
+  assert.equal(await same.checkLastInstall(), 'failed');
+  assert.equal(same.status().state, 'error');
+  assert.match(same.status().message, /The update to 0\.2\.0 did not install: this is still version 0\.1\.0/);
+  assert.equal(await same.checkLastInstall(), 'none', 'said once');
+  // and when the version did change, nothing is said
+  await first.check();
+  await first.install({ relaunch: false }).catch(() => {});
+  const updated = createUpdater({ currentVersion: '0.2.0', feed: 'https://api/releases/latest', fetchImpl: gh.fetchImpl, downloadDir: dir });
+  assert.equal(await updated.checkLastInstall(), 'installed');
+  assert.notEqual(updated.status().state, 'error');
+});
+
+test('E11 (Security): a marker whose "to" is not a short version text is ignored, and removed', async (t) => {
+  const { writeFile } = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-update-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const to of [{ x: 1 }, 42, `9.9.9${'x'.repeat(200)}`, 'https://evil.example/<script>', '']) {
+    await writeFile(join(dir, 'pending-install.json'), JSON.stringify({ from: '0.1.0', to }), 'utf8');
+    const up = createUpdater({ currentVersion: '0.1.0', feed: 'https://api/releases/latest', fetchImpl: async () => new Response('', { status: 404 }), downloadDir: dir });
+    assert.equal(await up.checkLastInstall(), 'none', JSON.stringify(to).slice(0, 40));
+    assert.notEqual(up.status().state, 'error');
+    assert.equal(await up.checkLastInstall(), 'none', 'removed after the first read');
+  }
+});

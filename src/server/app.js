@@ -167,6 +167,7 @@ function sendJson(res, status, value) {
 // v0.1.10 (QA 4c-8): "type" is the route's size cap (messages, photos, imports, ... each have their own), so a slow import no longer blocks a chat message.
 // The most memory held at once is one body per cap, a handful of routes in all, instead of one for the whole app.
 const largeBodyBusy = new Set();
+const localRetries = new Map(); // chat id -> ids of local connectors already retried in it (E8)
 const replying = new Set(); // chats with a reply running (a rewind waits for it)
 
 function readBody(req, max = MAX_BODY) {
@@ -600,21 +601,35 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
    * A hook is a command, so it is run in a shell and its output is kept. It
    * never blocks the chat: a failing hook is recorded and the chat carries on.
    */
-  async function runHooks(event, payload = {}) {
+  async function runHooks(event, payload = {}, { report = null } = {}) {
     const waiting = await hooks.forEvent(event);
-    for (const hook of waiting) {
+    for (const [n, hook] of waiting.entries()) {
+      const t0 = Date.now();
+      // E10 (Security): the label is the hook's NAME only, never command text; a name that looks like a key, or no name, is "Hook <n>"
+      const named = String(hook.name ?? '').trim().slice(0, 40);
+      const label = named && !looksSecret(named, '') ? `"${named}"` : `${n + 1}`;
       try {
         const output = await runCommand(hook.command, {
           BUNNY_EVENT: event,
           BUNNY_PAYLOAD: JSON.stringify(payload).slice(0, 4000),
         });
         await hooks.markRun(hook.id, output);
+        report?.({ label, event, ms: Date.now() - t0, ok: true });
       } catch (err) {
         await hooks.markRun(hook.id, `failed: ${err.message}`);
+        report?.({ label, event, ms: Date.now() - t0, ok: false }); // (what the hook printed stays in its own record: it can hold anything)
       }
     }
     return waiting.length;
   }
+
+  /** E10: what a hook did that the person should see on the chat: it held the message up (2 seconds or more) or it failed. A quick, working hook says nothing. */
+  const HOOK_SLOW_MS = 2000;
+  const hookStep = (r) => {
+    if (r.ok && r.ms < HOOK_SLOW_MS) return null;
+    const secs = (r.ms / 1000).toFixed(1);
+    return { tool: `Hook ${r.label} (${r.event})`, status: r.ok ? 'done' : 'failed', result: r.ok ? `The hook took ${secs} s, and the message waited for it.` : `The hook failed after ${secs} s; its output is in Settings, Hooks.` };
+  };
 
   /** Run a command line and return what it printed. */
   function runCommand(command, env = {}) {
@@ -2679,7 +2694,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const lookupRetry = body.textOnly === true && (body.lookupFirst === true || body.pcLookupFirst === true) && adminOk(req) && !req.bunnyRemote && !req.bunnyDevice;
       if (lookupRetry) await sessions.dropAfterLastUser(id);
       else if (!retry) await sessions.append(id, { role: 'user', content, attachments });
-      await runHooks('message.sent', { sessionId: id, content });
+      const hookReports = []; // E10: slow or failed hooks are shown as a step of this reply, not only in the hook's own record
+      await runHooks('message.sent', { sessionId: id, content }, { report: (r) => hookReports.push(r) });
       // Two modes: chat (no tools) and code (tools in the folder). Retired modes count as code.
       const askedMode = body.workMode ?? session.workMode ?? 'chat';
       const workMode = ['code', 'delegate', 'cowork'].includes(askedMode) ? 'code' : 'chat';
@@ -2765,6 +2781,12 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         if (entry.kind === 'tool_call') entry = await keepForModel(entry);
         return sessions.append(scope?.logTo ?? id, entry);
       };
+      for (const r of hookReports) {
+        const step = hookStep(r);
+        if (!step) continue;
+        if (!session.incognito) await sessions.append(id, { role: 'assistant', kind: 'tool_call', ...step, content: '' }).catch(() => {}); // an incognito chat leaves nothing behind; (not through logStep: it uses what is defined further down; the text is fixed, so there is nothing for looksSecret to find)
+        send('tool', step);
+      }
       // W6-18: the chat shows a short result; the model gets the whole one back if it has to take over. Past a size it
       // is saved in the workspace (.bunny/notes/step-N.txt) and only its path stays in the chat.
       let stepSeq = 0;
@@ -3128,7 +3150,10 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const toolIndex = new Map();
       for (const server of servers) {
         // A connector that was never checked has no tools on file yet: ask it once now.
-        const relist = relistReason(server);
+        // E8: a local connector that failed to start is tried once more in a chat (after a wait), then left alone for the rest of that chat
+        const retried = localRetries.get(id) ?? new Set();
+        const relist = relistReason(server, Date.now(), { localRetried: retried.has(server.id) });
+        if (relist === 'retry-local') { retried.add(server.id); localRetries.set(id, retried); }
         if (relist) {
           try {
             // A local connector's first start can take minutes: the chat shows a step with the seconds so far.
