@@ -1,0 +1,9 @@
+---
+piece: release-0.1.17
+role: qa
+sha: 9ecc2561
+verdict: PASS
+date: 2026-12-20
+---
+
+O8 walk on 1b17b60c (code identical to 9ecc2561: the diff is one README file), invented profile, Chromium and real Electron window. w0115 flow scripts all pass (aflow 20, confine 12, f10 17, f567 23, f8 16, f9 13, ia 13, judge 16, panel 9, pcnotice 8, pctx 13, pctx2 3, pg 26, pin 4, qaudit 21, qsettings 24, rewind 16, soverhaul 4, trust 11, walknew 17); page walk 16 of 16 (15 in the full run, the last view w1920 dark passes alone; it timed out when overlapped); sapply exit 0. w0116: web search 10/10, sign-in code 10/10 (device Activity list opens in the window), sign-in log 2/2, Bunny local 34/34 and 5/5 in the window, places 46/46 (PL-19 failed once only because the default TEMP carries the Windows user name; passes with a neutral TEMP), places in the window 16/18 (PE-8 dark and 390 px are not reachable in the window), real-runner chat 9/9. Places-m 14/15: MM-1 Removable now expects a refusal that commit e8c40e91 (v0.1.17 line only) removed on purpose, so by design. Phone (device at the remote address, Chats and Everything levels): no request.windowOnly toast or notice on the chat page; send works at Everything. UNKNOWN (not run): real downloads and models, real Claude/GitHub/Google sign-in and connector OAuth, web search results, Search this PC on the real index, update download and install, notifications, open at login, speech, the real phone address bar, Quick ask bar and tray, removable/network/OneDrive drives, computer use and Chrome, 390 px and dark theme in the real window. Open, not blocking: a phone's chat page makes 4 to 5 background GETs that are refused 403 silently (engines, mcp, remote x3) and a Chats-level phone cannot send while the Show models filter hides models (pre-existing; the setting is window-only).
