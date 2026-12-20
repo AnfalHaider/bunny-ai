@@ -13,6 +13,11 @@ const preload = pathToFileURL(fileURLToPath(new URL('./support/no-network.mjs', 
 const slow = pathToFileURL(fileURLToPath(new URL('./support/slow-resolver.mjs', import.meta.url))).href;
 const timed = async (f) => { const t0 = performance.now(); try { await f(); return { ms: performance.now() - t0 }; } catch (error) { return { ms: performance.now() - t0, error }; } };
 
+test('the guard is loaded in this process (a direct "node --test" does not load it)', () => {
+  assert.ok(globalThis[Symbol.for('bunny.testNetwork')], 'test/support/no-network.mjs is not loaded, so every test below fails by design (a real site such as github.com then resolves). Run this file the way the runner does: '
+    + 'NODE_OPTIONS="--import=<file URL of test/support/no-network.mjs>" node --test --import <the same URL> test/no-network.test.js, or run the whole suite with node scripts/unit-tests.mjs.');
+});
+
 test('a name nobody can resolve (a real site, an invented one, .invalid, .test) fails at once with ENOTFOUND, as on a healthy network', async () => {
   for (const name of ['github.com', 'api.openai.com', 'nowhere.invalid', 'x.test', 'weather.example.com']) {
     const r = await timed(() => dns.lookup(name));
