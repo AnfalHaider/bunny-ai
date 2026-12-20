@@ -133,6 +133,11 @@ export function modelSpecificFailure(message) {
   return shapes.find((shape) => text.includes(shape)) ?? null;
 }
 
+/** LT-2: the provider says the account cannot pay for this: HTTP 402, "payment required", "insufficient credits/balance", "exceeds your available credits" (OpenRouter-style), "add credits". */
+export function outOfCredits(message) {
+  return /\b402\b|payment required|insufficient (credits?|funds|balance|quota)|(out of|no|not enough|run out of|ran out of) credits|available credits|exceeds your (available )?(credits|balance)|(add|requires?|need) (more )?credits|billing (limit|hard limit)/i.test(String(message ?? ''));
+}
+
 /**
  * Sort a failed reply into who is at fault, so the page knows what to do next (T-3):
  *   model    this model did not work: try the next one          (timeout, rate-limit, unavailable, empty, refused)
@@ -148,6 +153,7 @@ export function failureKind(err, unavailable = false) {
   if (code === 'chat.empty') return { scope: 'model', reason: 'empty' };
   if (code === 'chat.refused') return { scope: 'model', reason: 'refused' };
   if (unavailable) return { scope: 'model', reason: 'unavailable' };
+  if (outOfCredits(message)) return { scope: 'model', reason: 'credits' }; // LT-2: a 402 or "not enough credits" is a billing answer: the next model, not a dead chat
   if (/\b429\b|rate.?limit|overload|too many requests|busy|capacity|usage limit|quota/i.test(message)) return { scope: 'model', reason: 'rate-limit' };
   if (/\b5\d\d\b/.test(message)) return { scope: 'model', reason: 'unavailable' };
   if (/^(speech\.|model\.notSelected|provider\.notConnected|request\.)/.test(code)) return { scope: 'other', reason: 'other' };
@@ -160,6 +166,9 @@ export function failureKind(err, unavailable = false) {
  */
 export function cooldownFor(message) {
   const text = String(message ?? '');
+  // LT-2: "this request's maximum cost exceeds your available credits" is about THIS model's price (a cheaper one may work): rest that model for half an hour.
+  // Credits gone altogether rest the whole provider for an hour.
+  if (outOfCredits(text)) return /maximum cost|can only afford|max_tokens|prompt size|this request/i.test(text) ? 30 * 60_000 : 60 * 60_000;
   if (/free (usage|tier)|usage limit|quota|exceeded your|credits? (have )?(run|ran) out/i.test(text)) return 60 * 60_000;
   if (/\b429\b|rate.?limit|too many requests|overload|capacity|busy/i.test(text)) return 2 * 60_000;
   return 0;

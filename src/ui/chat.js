@@ -1981,7 +1981,7 @@ function setStreaming(on) {
 
 /** "did not answer in time", "was busy (rate limit or overloaded)"...: why a model was left. A timeout is never "busy". */
 function reasonPhrase(reason) {
-  const key = `model.reason.${['timeout', 'rate-limit', 'unavailable', 'empty', 'refused', 'unreachable', 'key'].includes(reason) ? reason : 'other'}`;
+  const key = `model.reason.${['timeout', 'rate-limit', 'credits', 'unavailable', 'empty', 'refused', 'unreachable', 'key'].includes(reason) ? reason : 'other'}`;
   return say(key);
 }
 
@@ -3228,6 +3228,8 @@ async function send() {
       : (pick.id === f0.modelId ? 'provider' : (sameModel.length ? 'model' : undefined));
     const failed = switchKind === 'provider' ? f0.providerName : (f0?.name ?? null);
     $('error').textContent = '';
+    // LT-2: while Auto is on, the chip shows the model that is really being asked now (the job of THIS message, and the next model after a failure), never an older pick.
+    if (state.modelAuto) { state.autoPick = pick; state.resolvedJob = job; if (!document.querySelector('.picker-panel')) renderPicker(); }
     result = await streamInto(bodyEl, {
       quietError: true,
       path: `/api/sessions/${state.sessionId}/messages`,
