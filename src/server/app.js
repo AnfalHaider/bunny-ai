@@ -535,7 +535,6 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
   // not opened yet) or failed. Kept in memory: it describes this run of the app only.
   const replyStatus = new Map();
   // The scale of each chat's last screen picture, so clicks land where the model meant.
-  const screenScale = new Map();
 
 
   // Providers the person added come back before their connections do.
@@ -2940,7 +2939,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           return { card: "Asked because Smart can't check this with a local model. Choose a checking model in Settings to let Smart decide." };
         }
         replyJudge ??= createReplyJudge({ ask: askJudgeModel, model: judgeModelLabel() });
-        const out = await replyJudge.judge({ tool: name, args: parsed, folder: workspace?.root ?? folder?.folder ?? '' }, { userTurns: await typedTurns(), scheduled: Boolean(scheduledTask) });
+        const out = await replyJudge.judge({ tool: name, args: parsed, folder: workspace?.root ?? folder?.folder ?? '', context: screenGuard.target(name, parsed) }, { userTurns: await typedTurns(), scheduled: Boolean(scheduledTask) });
         const stats = replyJudge.stats;
         if (out.action === 'run') {
           judgeDownUntil = 0;
@@ -3802,6 +3801,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
 
 ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
         else if (name === 'computer_type') detail = parsed.text;
+        else if (name === 'computer_click' || name === 'computer_scroll') detail = screenGuard.target(name, parsed);
         else if (custom) detail = JSON.stringify(parsed, null, 2);
         else if (isGoogleTool(name) && AGENT_TOOL_RISK[name] !== 'read') {
           detail = name === 'calendar_create_event'
@@ -3839,7 +3839,7 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
         let asked = null;
         // What the person sees under the step, when the model's answer is full of ids and addresses.
         let shown = null;
-        const scaled = (v) => Math.round(Number(v) / (screenScale.get(id) ?? 1));
+        const scaled = (v) => screenGuard.scaled(v); // LT-3: this run's own screenshot scale
         try {
           switch (name) {
             case 'create_artifact': {
@@ -4028,7 +4028,7 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
               const cap = await computer.capture();
               const lines = await readScreenLines(cap.fullPath);
               await rm(cap.fullPath, { force: true }).catch(() => {});
-              screenScale.set(id, cap.scale);
+              screenGuard.setScale(cap.scale);
               lastShown = { width: cap.shownWidth, height: cap.shownHeight };
               const sid = randomUUID();
               await mkdir(screensDir, { recursive: true });
@@ -4217,8 +4217,8 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
           }
           let expectHost = null; // F9-10: the host the person was asked about (or that a kind covers): checked again by the main process right before the action
           let browserAsk = needsOk(BROWSER_TOOL_RISK[name], name, parsed);
-          let browserWhy = '';
-          if (!browserAsk) { const judged = await autoCheck(summary, name, parsed, BROWSER_TOOL_RISK[name]); if (judged.stop) return judged.stop; if (judged.card) { browserAsk = true; browserWhy = judged.card; } }
+          let browserWhy = screenGuard.target(name, parsed); // LT-3: the card says what is being clicked or typed into, not only its number
+          if (!browserAsk) { const judged = await autoCheck(summary, name, parsed, BROWSER_TOOL_RISK[name]); if (judged.stop) return judged.stop; if (judged.card) { browserAsk = true; browserWhy = `${browserWhy}${browserWhy ? '\n\n' : ''}${judged.card}`; } }
           if (browserAsk) {
             // F9-3: the host is what the panel reports for its CURRENT page now, never one from the call's arguments
             const host = kindsActive && ['browser_click', 'browser_type'].includes(name) ? await askBrowser('read', {}).then((a) => { try { const u = new URL(String(a?.url ?? '')); return /^https?:$/.test(u.protocol) ? u.hostname : null; } catch { return null; } }, () => null) : null;
