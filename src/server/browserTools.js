@@ -75,7 +75,7 @@ export function browserResultText(answer) {
   if (page.scroll) lines.push(`Scrolled ${page.scroll}`);
   if (page.elements?.length) {
     lines.push('Elements:');
-    for (const e of page.elements) lines.push(`[${e.ref}] ${e.kind}${e.label ? ` "${e.label}"` : ''}${e.value ? ` value="${e.value}"` : ''}`);
+    for (const e of page.elements) lines.push(`[${e.ref}] ${e.kind}${e.label ? ` "${e.label}"` : ''}${e.value ? ` value="${e.value}"` : ''}${e.sensitive ? ` [${e.sensitive} field: never typed into]` : ''}`);
   }
   lines.push('Text:', page.text || '(no text)');
   return lines.join('\n');

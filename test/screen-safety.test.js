@@ -115,7 +115,7 @@ test('LT-3: wallMessage names the site and tells the model to stop that path', (
 test('LT-3: app.js really calls the guard before each computer and browser action', () => {
   const src = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
   assert.match(src, /screenGuard\.checkComputer\(name, parsed, lastShown\)/);
-  assert.match(src, /screenGuard\.checkPanel\(name\)/);
+  assert.match(src, /screenGuard\.checkPanel\(name, parsed\)/);
   assert.match(src, /screenGuard\.sawScreen\(lines\)/);
   assert.match(src, /screenGuard\.sawPage\(answer\.page\)/);
   for (const n of ['computer_click', 'computer_key', 'computer_scroll']) assert.ok(src.includes(n));
@@ -155,4 +155,65 @@ test('LT-3b: the judge is given the context and a block list that names account 
   for (const w of ['posting, sending, sharing, liking, following, commenting', 'buying, paying or deleting', 'typing a sign-in, password, card number or code', 'CAPTCHA']) assert.ok(JUDGE_SYSTEM.includes(w), w);
   const none = judgeMessages({ userTurns: [], call: { tool: 'run_command', args: {} } }).messages[2].content;
   assert.equal(none.includes('context'), false);
+});
+
+// ---- LT-3 widened, item 3: secret fields ----
+
+import { pageScript } from '../electron/browserAgent.js';
+import { browserResultText } from '../src/server/browserTools.js';
+
+function fakeInput(attrs, over = {}) {
+  const a = { ...attrs };
+  return {
+    tagName: 'INPUT', id: a.id ?? '', isContentEditable: false, value: '', type: a.type ?? 'text',
+    getAttribute: (k) => a[k] ?? null, setAttribute() {}, removeAttribute() {}, scrollIntoView() {}, focus() {}, select() {}, dispatchEvent: () => true,
+    getBoundingClientRect: () => ({ width: 100, height: 20, left: 0, top: 0 }), querySelector: () => null, innerText: '', ...over,
+  };
+}
+function onPage(elements, fn) {
+  const saved = {};
+  const fake = {
+    document: { querySelector: () => elements.target ?? null, querySelectorAll: () => elements.all ?? [], body: { innerText: 'hello', scrollHeight: 10 }, documentElement: { scrollHeight: 10 }, title: 'T', execCommand: (_c, _u, t) => { if (elements.target) elements.target.value = t; return true; } },
+    getComputedStyle: () => ({ visibility: 'visible', display: 'block', opacity: '1' }),
+    location: { href: 'https://shop.example/pay' }, innerHeight: 800, scrollY: 0, scrollBy() {},
+  };
+  for (const k of Object.keys(fake)) { saved[k] = globalThis[k]; globalThis[k] = fake[k]; }
+  try { return fn(); } finally { for (const k of Object.keys(fake)) { if (saved[k] === undefined) delete globalThis[k]; else globalThis[k] = saved[k]; } }
+}
+
+test('LT-3c: the page refuses to type into password, card, CVC and one-time-code fields (by type, autocomplete and name)', () => {
+  const secrets = [
+    [{ type: 'password' }, 'password'], [{ type: 'text', autocomplete: 'current-password' }, 'password'], [{ type: 'text', name: 'user_password' }, 'password'],
+    [{ type: 'text', autocomplete: 'cc-number' }, 'card'], [{ type: 'text', name: 'cardnumber' }, 'card'], [{ type: 'text', id: 'cvc' }, 'card'], [{ type: 'tel', autocomplete: 'cc-csc' }, 'card'],
+    [{ type: 'text', autocomplete: 'one-time-code' }, 'code'], [{ type: 'text', name: 'otp' }, 'code'], [{ type: 'text', name: 'verificationCode' }, 'code'], [{ type: 'text', id: 'sms_code' }, 'code'],
+  ];
+  for (const [attrs, kind] of secrets) {
+    const got = onPage({ target: fakeInput(attrs) }, () => pageScript('type', { ref: 1, text: 'secret', submit: true }));
+    assert.match(got.error ?? '', new RegExp(`is a ${kind} field`), JSON.stringify(attrs));
+    assert.match(got.error, /type it themselves/);
+  }
+  const ok = onPage({ target: fakeInput({ type: 'text', name: 'search', autocomplete: 'off' }) }, () => pageScript('type', { ref: 1, text: 'shoes' }));
+  assert.deepEqual(ok, { typed: true });
+});
+
+test('LT-3c: a read marks the secret fields, and the result text says so', () => {
+  const all = [fakeInput({ type: 'password', name: 'pw' }), fakeInput({ type: 'text', name: 'q' })];
+  const page = onPage({ all }, () => pageScript('read', {}));
+  assert.equal(page.elements[0].sensitive, 'password');
+  assert.equal('sensitive' in page.elements[1], false);
+  assert.match(browserResultText({ page }), /\[password field: never typed into\]/);
+});
+
+test('LT-3c: the server refuses browser_type into a field the last read marked, with or without submit', () => {
+  const g = createScreenGuard();
+  g.sawPage({ url: 'https://shop.example/pay', title: 'Pay', text: 'Pay now', elements: [{ ref: 1, kind: 'field', label: 'Card', sensitive: 'card' }, { ref: 2, kind: 'field', label: 'Search' }] });
+  assert.match(g.checkPanel('browser_type', { ref: 1, text: '4111', submit: true }), /is a card field.*never types passwords, card numbers or one-time codes/);
+  assert.equal(g.checkPanel('browser_type', { ref: 2, text: 'shoes' }), null);
+  assert.equal(g.checkPanel('browser_click', { ref: 1 }), null, 'clicking a field is not typing');
+});
+
+test('LT-3c: browser_type with submit on a detected wall is refused', () => {
+  const g = createScreenGuard();
+  g.sawPage({ url: 'https://example.com/accounts/login/', title: 'Log in', text: 'Log in', elements: [{ ref: 3, kind: 'field', label: 'Username' }] });
+  assert.match(g.checkPanel('browser_type', { ref: 3, text: 'me', submit: true }), /showing a sign-in page/);
 });

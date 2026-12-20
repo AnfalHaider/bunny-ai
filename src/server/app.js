@@ -4207,7 +4207,7 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         if (browserControl && isBrowserTool(name)) {
           const summary = describeBrowserTool(name, parsed);
           { // LT-3: nothing is clicked or typed on a CAPTCHA or sign-in page
-            const stop = screenGuard.checkPanel(name);
+            const stop = screenGuard.checkPanel(name, parsed);
             if (stop) { await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '', result: stop }); send('tool', { tool: summary, status: 'denied', result: stop }); return stop; }
           }
           if (planRefuses(BROWSER_TOOL_RISK[name], name)) {
