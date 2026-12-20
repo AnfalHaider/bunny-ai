@@ -332,13 +332,14 @@
       return;
     }
     for (const s of rows) {
-      host.append(row(s.name, `every ${s.everyMinutes} min · ${s.prompt}${s.pausedReason ? ` · Paused: ${s.pausedReason}. Turn it on to try again.` : s.lastFailed ? ` · The last run failed: ${String(s.lastResult ?? '').replace(/^(failed|stopped): /, '').split('\n')[0].slice(0, 160)}` : ''}`, s.enabled, async (on) => {
+      const status = s.pausedReason ? `Paused after ${s.failures ?? 3} failed runs: ${String(s.pausedReason).replace(/^\d+ runs in a row failed\. The last: /, '').replace(/\.$/, '')}. Turn it on to try again.` : s.lastFailed ? `The last run failed: ${String(s.lastResult ?? '').replace(/^(failed|stopped): /, '').split('\n')[0].slice(0, 160)}` : '';
+      host.append(row(s.name, `every ${s.everyMinutes} min · ${s.prompt}`, s.enabled, async (on) => {
         await sendJSON(`/api/schedules/${s.id}`, 'PATCH', { enabled: on });
         await renderSchedules();
       }, async () => {
         await sendJSON(`/api/schedules/${s.id}`, 'DELETE');
         await renderSchedules();
-      }, 'Scheduled'));
+      }, 'Scheduled', { extra: status ? Object.assign(document.createElement('div'), { className: 'tr-status', textContent: status, title: status }) : null }));
     }
   }
 
