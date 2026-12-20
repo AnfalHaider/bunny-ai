@@ -397,3 +397,23 @@ test('F1: the page script reports a hint, the text near a label-less button, and
   assert.equal(page.elements[0].near, 'Share');
   assert.equal(page.elements[1].editable, 'textarea');
 });
+
+// ---- LT-3 follow-up F2: more Urdu words, and Arabic letter forms ----
+
+import { normaliseUrdu, sendHint } from '../src/server/screenSafety.js';
+
+test('F2: the added Urdu words match, spelled with Urdu or Arabic letters, with or without a zero-width joiner', () => {
+  for (const l of ['جمع کرائیں', 'آرڈر', 'چیک آؤٹ', 'چیک آوٹ', 'تصدیق کریں', 'ہٹائیں', 'اپ لوڈ', 'جواب', 'ووٹ']) assert.equal(sendLabel(l), true, l);
+  // Arabic ي ك ه for Urdu ی ک ہ
+  assert.equal(sendLabel('بھ\u064A\u062C\u064A\u06BA'.replace('\u06BA', 'ں')), true, 'بھیجیں with Arabic yeh');
+  assert.equal(sendLabel('\u062E\u0631\u064A\u062F\u064A\u06BA'), true, 'خریدیں with Arabic yeh');
+  assert.equal(sendLabel('\u0627\u067E \u0644\u0648\u0688'), true, 'اپ لوڈ');
+  assert.equal(sendLabel('جمع\u200Cکرائیں'), true, 'zero-width non-joiner removed');
+  assert.equal(sendLabel('\u062C\u0645\u0639 \u0643\u0631\u0627\u0626\u064A\u06BA'), true, 'جمع کرائیں with Arabic kaf and yeh');
+  assert.equal(sendLabel('\u062A\u0635\u062F\u064A\u0642 \u0643\u0631\u064A\u06BA'), true, 'تصدیق کریں with Arabic yeh and kaf');
+});
+
+test('F2: normaliseUrdu turns Arabic yeh, kaf and heh into the Urdu letters and drops U+200C', () => {
+  assert.equal(normaliseUrdu('\u064A\u0643\u0647\u200C'), '\u06CC\u06A9\u06C1');
+  assert.equal(sendHint('\u0644\u0627\u0626\u0643'), true, 'a hint is normalised too: لائک with Arabic kaf');
+});

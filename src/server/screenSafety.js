@@ -63,17 +63,24 @@ export function wallMessage(wall, what = 'the page') {
 // Buttons that speak or act for the person on a site. A click on one always asks (risk 'send'), in every mode, like a message to another chat.
 // English first. The Urdu words are common on-screen labels written from general knowledge, not from a native speaker's list: Security or the owner should check them.
 const SEND_EN = /\b(post|send|share|like|unlike|follow|unfollow|comment|reply|buy|pay|purchase|checkout|place order|delete|remove|block|unblock|publish|repost|retweet|tweet|subscribe|unsubscribe|submit|confirm order|donate|report|heart|paper ?plane|trash|thumbs? ?up)\b/i;
-const SEND_UR = /پوسٹ|بھیجیں|بھیجو|ارسال|شیئر|لائک|پسند|فالو|ان فالو|تبصرہ|کمنٹ|جواب دیں|ریپلائی|خریدیں|خریدے|ادائیگی|ادا کریں|حذف|ڈیلیٹ|مٹائیں|بلاک|شائع|سبسکرائب|عطیہ|رپورٹ/;
+// Urdu is typed with Arabic letters by many keyboards and pages (ي ك ه for ی ک ہ) and with a zero-width non-joiner in compound words: both are
+// put right before matching, so a label written either way is read the same. Spaces inside a word are optional for the same reason.
+export const normaliseUrdu = (t) => String(t ?? '').replace(/\u064A/g, '\u06CC').replace(/\u0643/g, '\u06A9').replace(/\u0647/g, '\u06C1').replace(/\u200C/g, '');
+const SEND_UR = new RegExp(normaliseUrdu([
+  'پوسٹ', 'بھیجیں', 'بھیجو', 'ارسال', 'شیئر', 'لائک', 'پسند', 'فالو', 'ان ?فالو', 'تبصرہ', 'کمنٹ', 'جواب', 'ریپلائی', 'خریدیں', 'خریدے', 'ادائیگی', 'ادا ?کریں',
+  'حذف', 'ڈیلیٹ', 'مٹائیں', 'ہٹائیں', 'بلاک', 'شائع', 'سبسکرائب', 'عطیہ', 'رپورٹ',
+  'جمع ?کرائیں', 'آرڈر', 'چیک ?آ[ؤو]ٹ', 'تصدیق ?کریں', 'اپ ?لوڈ', 'ووٹ',
+].join('|')));
 // A label longer than 40 characters is matched on its start ("Post your comment on this ..."), never on the whole text.
 const SEND_EN_START = new RegExp(`^\\s*(?:${SEND_EN.source})`, 'i');
 const SEND_UR_START = new RegExp(`^\\s*(?:${SEND_UR.source})`);
 export const sendLabel = (label) => {
-  const t = String(label ?? '').trim();
+  const t = normaliseUrdu(String(label ?? '').trim());
   if (!t) return false;
   return t.length <= 40 ? SEND_EN.test(t) || SEND_UR.test(t) : SEND_EN_START.test(t) || SEND_UR_START.test(t);
 };
 // An icon-only button is known by its hint: aria-label, title, test id, the icon's own name ("paper-plane", "heart-icon").
-export const sendHint = (hint) => { const t = String(hint ?? '').replace(/[_\-.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim(); return t.length > 0 && (SEND_EN.test(t) || SEND_UR.test(t)); };
+export const sendHint = (hint) => { const t = normaliseUrdu(hint).replace(/[_\-.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim(); return t.length > 0 && (SEND_EN.test(t) || SEND_UR.test(t)); };
 // A box where Enter sends what was typed: its label, placeholder or the nearest text on screen.
 const MESSAGE_BOX = /\b(comment|reply|message|chat|caption|post|tweet|write|say something|what['’]?s on your mind|what is happening|type a|add a|share your|leave a|send a)\b|تبصرہ|پیغام|لکھیں|کمنٹ/i;
 
