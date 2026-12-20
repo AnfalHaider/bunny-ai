@@ -2,7 +2,7 @@
 // instead of wherever Windows last was (often Downloads). The page sends only the chat's id; the chooser is the only source of a path, and what comes back is
 // the files' bytes (at most 8, each at most 30 MB), never a path. The other file inputs (photo, import, plugin) stay plain page inputs on purpose.
 import { basename, extname } from 'node:path';
-import { lstat as fsLstat, readFile as fsReadFile } from 'node:fs/promises';
+import { lstat as fsLstat, open as fsOpen } from 'node:fs/promises';
 
 export const MAX_ATTACH_FILES = 8;
 export const MAX_ATTACH_BYTES = 30 * 1024 * 1024;
@@ -12,7 +12,7 @@ const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 const UUID = /^[a-f0-9-]{36}$/;
 
 /** @param {{ dialog: any, startFolders: any, chatFolder: (sessionId: string) => Promise<string|null>, windowOf: (event: any) => any, allowedSender: (event: any) => boolean, lstat?: any, readFile?: any }} deps */
-export function createAttachPicker({ dialog, startFolders, chatFolder, windowOf, allowedSender, lstat = fsLstat, readFile = fsReadFile }) {
+export function createAttachPicker({ dialog, startFolders, chatFolder, windowOf, allowedSender, lstat = fsLstat, open = fsOpen }) {
   return async function pick(event, sessionId) {
     if (!allowedSender(event)) return { ok: false, message: 'Not allowed' };
     let folder = null;
@@ -27,8 +27,22 @@ export function createAttachPicker({ dialog, startFolders, chatFolder, windowOf,
         const info = await lstat(path);
         if (info.isSymbolicLink() || !info.isFile()) { skipped.push(`${name} is not a plain file`); continue; }
         if (info.size > MAX_ATTACH_BYTES) { skipped.push(`${name} is over 30 MB`); continue; }
-        const bytes = await readFile(path);
-        files.push({ name, mime: MIME[extname(name).toLowerCase()] ?? '', bytes: new Uint8Array(bytes) });
+        // read ONCE from ONE handle (as Quick ask does): the handle's own kind and size are checked, and at most the limit + 1 is read, so a file swapped after the check above cannot get past
+        const handle = await open(path, 'r');
+        try {
+          const hinfo = await handle.stat();
+          if (!hinfo.isFile()) { skipped.push(`${name} is not a plain file`); continue; }
+          if (hinfo.size > MAX_ATTACH_BYTES) { skipped.push(`${name} is over 30 MB`); continue; }
+          const buffer = Buffer.alloc(Math.min(hinfo.size, MAX_ATTACH_BYTES) + 1);
+          let total = 0;
+          while (total < buffer.length) {
+            const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total);
+            if (!bytesRead) break;
+            total += bytesRead;
+          }
+          if (total > hinfo.size) { skipped.push(`${name} changed while it was read`); continue; } // more bytes than the handle said it has
+          files.push({ name, mime: MIME[extname(name).toLowerCase()] ?? '', bytes: new Uint8Array(buffer.subarray(0, total)) });
+        } finally { await handle.close().catch(() => {}); }
       } catch { skipped.push(`${name} could not be read`); }
     }
     return { ok: true, files, skipped };

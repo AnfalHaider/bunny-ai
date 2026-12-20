@@ -66,3 +66,23 @@ test('only Bunny\'s own window may ask; the window, preload and page are wired t
   assert.match(src('../src/ui/chat.js'), /desktop\.pickFiles\(state\.sessionId\)/);
   assert.match(src('../src/ui/chat.js'), /\$\('file-input'\)\.click\(\)/, 'a browser still uses the page input');
 });
+
+const own = () => ({ sender: { id: 1 }, senderFrame: { url: 'app://bunny/index.html' } });
+test('Attach reads from the SAME handle it checked: the handle\'s size and kind decide, and at most the limit + 1 is read', async () => {
+  const startFolders = createStartFolders({ read: () => undefined, write() {}, documents: () => process.cwd() });
+  const handleFor = (stat, content) => ({ stat: async () => stat, read: async (buf, off, len, pos) => { const n = Math.min(len, content.length - pos); content.copy(buf, off, pos, pos + n); return { bytesRead: n }; }, close: async () => {} });
+  const regular = { isSymbolicLink: () => false, isFile: () => true, size: 5 };
+  const run = async (paths, handles) => createAttachPicker({
+    dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: paths }) }, startFolders, windowOf: () => ({}), allowedSender: () => true, chatFolder: async () => null,
+    lstat: async () => regular, open: async (p) => handles[p],
+  })(own(), null);
+  const ok = await run(['/x/a.txt'], { '/x/a.txt': handleFor({ isFile: () => true, size: 5 }, Buffer.from('hello')) });
+  assert.deepEqual(ok.files.map((f) => [f.name, Buffer.from(f.bytes).toString()]), [['a.txt', 'hello']]);
+  const swapped = await run(['/x/b.bin', '/x/c.bin', '/x/d.bin'], {
+    '/x/b.bin': handleFor({ isFile: () => false, size: 5 }, Buffer.from('hello')), // the path now opens something that is not a plain file
+    '/x/c.bin': handleFor({ isFile: () => true, size: MAX_ATTACH_BYTES + 1 }, Buffer.alloc(1)), // grew after the check by path
+    '/x/d.bin': handleFor({ isFile: () => true, size: 2 }, Buffer.alloc(MAX_ATTACH_BYTES + 10)), // says 2 bytes, has more: read stops at size + 1 and the file is refused
+  });
+  assert.deepEqual(swapped.files, []);
+  assert.deepEqual(swapped.skipped.sort(), ['b.bin is not a plain file', 'c.bin is over 30 MB', 'd.bin changed while it was read'].sort());
+});
