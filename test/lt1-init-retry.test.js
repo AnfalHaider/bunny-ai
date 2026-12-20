@@ -55,13 +55,20 @@ test('E13.retry: an unexpected tool ends the first process, nothing of it is use
   const { events, starts, logged } = await go({ tools: [...FULL, 'NewTool'], obeyDisallow: true, steps: [{ say: 'hello' }] }, { resumeId: 'old-session' });
   assert.equal(starts.length, 2, 'started twice');
   assert.ok(starts[0].args.includes('--resume') && !blockedOf(starts[0].args).includes('NewTool'));
-  assert.ok(!starts[1].args.includes('--resume'), 'fresh: no --resume');
+  assert.equal(starts[1].args[starts[1].args.indexOf('--resume') + 1], 'old-session', 'the chat\'s ORIGINAL conversation is resumed, not lost');
   assert.ok(blockedOf(starts[1].args).includes('NewTool'));
   assert.equal(events.filter((e) => e.type === 'session').length, 1, 'one session id, the second one\'s');
   assert.equal((text(events).match(/hello/g) ?? []).length, 1, 'the reply is the second start\'s only');
-  assert.match(text(events), /Bunny turned off a tool Claude Code offered that Bunny does not use \(NewTool\) and started again\./);
+  assert.ok(!text(events).includes('turned off'), 'the notice is not part of the saved reply text');
+  assert.match(events.find((e) => e.type === 'notice').text, /Bunny turned off a tool Claude Code offered that Bunny does not use \(NewTool\) and started again\./);
   assert.equal(events.at(-1).type, 'done');
   assert.equal(logged.length, 1); assert.match(logged[0], /Read, Write.*NewTool.*Turned off for a fresh start: NewTool/);
+});
+
+test('E13.fresh: a new chat (no resumeId) stays fresh on the retry', async () => {
+  const { starts } = await go({ tools: [...FULL, 'NewTool'], obeyDisallow: true, steps: [{ say: 'hello' }] });
+  assert.equal(starts.length, 2);
+  for (const st of starts) assert.ok(!st.args.includes('--resume'));
 });
 
 test('E13.once: an engine that ignores the block (still lists the tool) is stopped by the strict check after exactly one retry', async () => {
@@ -83,7 +90,7 @@ test('E13.stop: restricted mode with a command tool, an outside MCP tool, a name
     assert.equal(starts.length, 1, `${label}: one start`);
     assert.match(events.find((e) => e.type === 'error').message, re, label);
     assert.equal(logged.length, 0, `${label}: nothing turned off`);
-    assert.ok(!text(events).includes('turned off'), label);
+    assert.ok(!events.some((e) => e.type === 'notice'), label);
   }
 });
 
@@ -96,5 +103,6 @@ test('E13.stop-wins: a Stop that arrives while Bunny is about to restart wins: n
   const { events, starts } = await go({ tools: [...FULL, 'NewTool'], obeyDisallow: true, steps: [{ say: 'hello' }] }, { abortOnLog: true });
   assert.equal(starts.length, 1, 'no second start after the Stop');
   assert.ok(!text(events).includes('hello'));
-  assert.ok(!text(events).includes('started again'));
+  assert.ok(!events.some((e) => e.type === 'notice'), 'no notice: nothing was restarted');
+  assert.ok(!events.some((e) => e.type === 'done'), 'the run did not carry on');
 });

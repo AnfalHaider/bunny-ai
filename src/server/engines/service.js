@@ -430,6 +430,7 @@ export function createEngineService({ dataDir, fake = Boolean(process.env.BUNNY_
         else if (ev.type === 'thinking') turn.send('thinking', { text: ev.delta });
         else if (ev.type === 'tool-start') { turn.logTool?.(`${id}:${ev.name}`); const tool = `${label}: ${ev.engineTool ?? ev.name}${ev.input?.command ? ` ${cutResult(ev.input.command, 80)}` : ev.input?.file_path ? ` ${ev.input.file_path}` : ev.input?.paths?.length ? ` ${ev.input.paths[0]}` : ''}`; steps.set(ev.callId, tool); turn.send('tool', { tool, status: 'running' }); }
         else if (ev.type === 'tool-end') { const tool = steps.get(ev.callId) ?? `${label} tool`; const status = ev.ok ? 'done' : 'failed'; await turn.logStep({ role: 'assistant', kind: 'tool_call', tool, status, content: '', result: cutResult(ev.output ?? '', 1200), fullResult: ev.output ?? '' }); turn.send('tool', { tool, status, result: cutResult(ev.output ?? '', 1200) }); }
+        else if (ev.type === 'notice') turn.send('notice', { text: ev.text }); // E13: shown in the chat, never saved as the reply
         else if (ev.type === 'session') await turn.onSession?.(ev.engineSessionId, pinVersion(id));
         else if (ev.type === 'usage') turn.noteUsage?.({ input: ev.input, output: ev.output });
         else if (ev.type === 'error') {

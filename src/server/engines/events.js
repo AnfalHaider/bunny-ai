@@ -8,7 +8,7 @@
  * An adapter that gets a line it cannot read, or an event of a kind it does not know, ends the run with an `error` (M6: nothing goes on unjudged).
  */
 
-export const EVENT_TYPES = Object.freeze(['text', 'thinking', 'tool-start', 'tool-end', 'approval', 'question', 'edit', 'usage', 'session', 'done', 'error']);
+export const EVENT_TYPES = Object.freeze(['text', 'thinking', 'tool-start', 'tool-end', 'approval', 'question', 'edit', 'usage', 'session', 'notice', 'done', 'error']);
 
 /** Bunny's step names for what an engine does (§1.3 "Tool names"). */
 export const STEP_NAMES = Object.freeze(['run_command', 'read_file', 'write_file', 'edit_file', 'search_files', 'find_files']);
@@ -35,6 +35,7 @@ export function checkEvent(e) {
     case 'approval': need(isId(e.requestId), 'requestId'); need(isId(e.name), 'name'); break;
     case 'question': need(isId(e.requestId), 'requestId'); need(isText(e.text, 20_000), 'text'); need(e.options === undefined || Array.isArray(e.options), 'options'); break;
     case 'edit': need(isText(e.path, 4000) && e.path.length > 0, 'path'); break;
+    case 'notice': need(isText(e.text, 2000), 'text'); break; // E13: a line for the chat's status, not part of the saved reply
     case 'usage': need(Number.isFinite(e.input) && Number.isFinite(e.output), 'counts'); break;
     case 'session': need(isId(e.engineSessionId), 'session id'); break;
     case 'done': need(isText(e.stopReason ?? '', 200), 'stopReason'); break;
