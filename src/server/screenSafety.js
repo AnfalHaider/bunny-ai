@@ -62,7 +62,7 @@ export function wallMessage(wall, what = 'the page') {
 
 // Buttons that speak or act for the person on a site. A click on one always asks (risk 'send'), in every mode, like a message to another chat.
 // English first. The Urdu words are common on-screen labels written from general knowledge, not from a native speaker's list: Security or the owner should check them.
-const SEND_EN = /\b(post|send|share|like|unlike|follow|unfollow|comment|reply|buy|pay|purchase|checkout|place order|delete|remove|block|unblock|publish|repost|retweet|tweet|subscribe|unsubscribe|submit|confirm order|donate|report|heart|paper ?plane|trash|thumbs? ?up)\b/i;
+const SEND_EN = /\b(post|send|share|like|unlike|follow|unfollow|comment|reply|buy|pay|purchase|checkout|place order|delete|remove|block|unblock|publish|repost|retweet|tweet|subscribe|unsubscribe|submit|confirm order|donate|report|heart|paper ?plane|trash|thumbs? ?up|vote|connect|join|accept|approve|merge|upload|message|transfer|withdraw|book|order)\b/i;
 // Urdu is typed with Arabic letters by many keyboards and pages (ي ك ه for ی ک ہ) and with a zero-width non-joiner in compound words: both are
 // put right before matching, so a label written either way is read the same. Spaces inside a word are optional for the same reason.
 export const normaliseUrdu = (t) => String(t ?? '').replace(/\u064A/g, '\u06CC').replace(/\u0643/g, '\u06A9').replace(/\u0647/g, '\u06C1').replace(/\u200C/g, '');
