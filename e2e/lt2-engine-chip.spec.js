@@ -25,3 +25,18 @@ test('an account-mode Claude Code chat shows "Claude Code (account)" in the mode
   await page.goto(`/?s=${plain.id}`);
   await expect(page.locator('#picker-button')).not.toContainText('(account)');
 });
+
+test('an engine chat with no providerId or model of its own still reads "Claude Code (account)", also when opened from another chat', async ({ page, request }) => {
+  const plain = await (await request.post('/api/sessions', { data: { title: 'plain chat', providerId: 'openai', model: 'test-model-1' } })).json();
+  await request.post('/api/sessions/' + plain.id + '/messages', { data: { content: 'hi', providerId: 'openai', model: 'test-model-1' } }).catch(() => {});
+  const made = await request.post('/api/sessions', { data: { title: 'engine chat' } });
+  const session = await made.json();
+  const patched = await request.patch(`/api/sessions/${session.id}`, { data: { engine: { id: 'claude-code', auth: 'account' } } });
+  expect(patched.ok(), await patched.text()).toBeTruthy();
+  const saved = await (await request.get(`/api/sessions/${session.id}`)).json();
+  expect([saved.providerId ?? null, saved.model ?? null]).toEqual([null, null]); // the case: no model of its own
+  await page.goto(`/?s=${plain.id}`);
+  await expect(page.locator('#picker-button')).not.toContainText('(account)');
+  await page.goto(`/?s=${session.id}`);
+  await expect(page.locator('#picker-button')).toContainText('Claude Code (account)');
+});

@@ -2945,7 +2945,7 @@ async function openSession(id) {
       model: session.model,
     };
     renderPicker();
-  }
+  } else if (session.engine && session.engine.id !== 'bunny') renderPicker(); // an engine chat that has no model of its own yet (a new or failed one): the chip says the engine, not the last Bunny model that was open
   if (session.workMode) applyWorkMode(session.workMode);
   paintMessages();
   renderContext(session.context);
