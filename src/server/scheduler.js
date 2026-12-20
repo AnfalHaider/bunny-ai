@@ -10,6 +10,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 
 const MIN_INTERVAL_MINUTES = 1;
+/** E4: a task that fails this many runs in a row is paused (a removed model, no credit, a provider gone: every run would fail the same way) and the person is told. */
+export const PAUSE_AFTER_FAILURES = 3;
 
 export function createScheduleStore({ file }) {
   let schedules = [];
@@ -80,7 +82,11 @@ export function createScheduleStore({ file }) {
     }
     if (patch.providerId !== undefined) schedule.providerId = patch.providerId;
     if (patch.model !== undefined) schedule.model = patch.model;
-    if (patch.enabled !== undefined) schedule.enabled = Boolean(patch.enabled);
+    if (patch.enabled !== undefined) {
+      schedule.enabled = Boolean(patch.enabled);
+      if (schedule.enabled) { schedule.failures = 0; schedule.pausedAt = null; schedule.pausedReason = null; schedule.noticeSeen = true; } // turned back on by the person: a fresh start
+    }
+    if (patch.noticeSeen === true) schedule.noticeSeen = true; // the page has told the person (once)
     await persist();
     return schedule;
   }
@@ -103,12 +109,24 @@ export function createScheduleStore({ file }) {
     });
   }
 
-  async function markRun(id, result) {
+  /**
+   * Record a run. `ok: false` is a failed run (an error before any text, a run that stopped part-way, a model or provider that is gone): it counts toward the pause.
+   * A good run clears the count. The pause is a plain `enabled: false` with the reason and `noticeSeen: false`, which the page turns into one notification.
+   */
+  async function markRun(id, result, { ok = true } = {}) {
     await load();
     const schedule = schedules.find((s) => s.id === id);
     if (!schedule) return null;
     schedule.lastRun = new Date().toISOString();
     schedule.lastResult = String(result ?? '').slice(0, 1000);
+    schedule.lastFailed = !ok;
+    schedule.failures = ok ? 0 : (Number(schedule.failures) || 0) + 1;
+    if (!ok && schedule.failures >= PAUSE_AFTER_FAILURES && schedule.enabled) {
+      schedule.enabled = false;
+      schedule.pausedAt = schedule.lastRun;
+      schedule.pausedReason = `${schedule.failures} runs in a row failed. The last: ${schedule.lastResult.replace(/^(failed|stopped): /, '').split('\n')[0].slice(0, 200)}`;
+      schedule.noticeSeen = false;
+    }
     await persist();
     return schedule;
   }
