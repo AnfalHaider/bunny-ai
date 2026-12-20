@@ -30,6 +30,7 @@ export const ENGINE_RULES_DISALLOWED = Object.freeze(['AskUserQuestion', 'EnterP
 export const DISALLOWED_TOOLS = Object.freeze([
   'WebSearch', 'Agent', 'Task', 'Skill', 'CronCreate', 'CronDelete', 'CronList', 'EnterWorktree', 'ExitWorktree',
   'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TaskStop', 'SendMessage', 'ListAgents', 'ScheduleWakeup', 'Workflow', 'ReportFindings', 'Monitor',
+  'RemoteTrigger', // LT-1: Claude Code 2.1.311 lists it in system/init once signed in to an account (the S1 spike never saw it); it starts remote runs, so it is turned off, not allowed
 ]);
 
 /** What `system/init` may list (CE-1.16): the pin's expected set. Anything else stops the run, so a renamed or new tool after an update is caught. */
@@ -209,7 +210,7 @@ export function createClaudeReader({ queue = createEventQueue(), bridge, mode = 
         if (!listed) throw new EngineEventError('Claude Code did not list its tools: the run was stopped.');
         const allowed = new Set(expectedTools);
         const extra = listed.filter((t) => !allowed.has(t) && !t.startsWith('mcp__bunny'));
-        if (extra.length) throw new EngineEventError(`Claude Code offers a tool Bunny does not expect (${extra.slice(0, 3).join(', ')}): the run was stopped.`);
+        if (extra.length) throw new EngineEventError(`Claude Code offers a tool Bunny does not expect (${extra.slice(0, 3).join(', ')}): the run was stopped. To carry on now, switch this chat's engine to Bunny (the engine chip under the message box); then tell whoever looks after Bunny which tool it was.`);
         if (mode === 'restricted' && listed.some((t) => ['Bash', 'PowerShell', 'WebFetch'].includes(t))) throw new EngineEventError('Claude Code offers a command tool in restricted mode: the run was stopped.');
       } else if (msg.type === 'stream_event') {
         const d = msg.event?.delta;
