@@ -97,3 +97,27 @@ test('streamChat: in a small window a long tool list is swapped for the core too
   await drain({ tools: full, coreTools: [tool('core_a')], contextChars: 200_000 });
   assert.equal(sent[1].tools.length, full.length, 'a big window keeps the whole list');
 });
+
+// Tech Lead's cases (the last person's message and the current turn's tool pair are never dropped, and nothing throws)
+test('pass 5: [system 9000, user, assistant, user] at budget 8000 does not throw and keeps the last user message whole', () => {
+  const conv = [turn('system', 9000), turn('user', 200), turn('assistant', 200), turn('user', 300)];
+  assert.doesNotThrow(() => shrinkConversation(conv, 8000, { dropOldest: true }));
+  assert.equal(conv.at(-1).content, `user ${'x'.repeat(300)}`);
+  assert.match(conv[0].content, /^system x{9000}$/);
+});
+test('pass 5: the current turn\'s tool call and its answers (after the last user message) survive whole', () => {
+  const call = { role: 'assistant', content: '', tool_calls: [{ id: 'c9', function: { name: 'f', arguments: '{}' } }] };
+  const conv = [turn('system', 500), turn('user', 3000), turn('assistant', 3000), turn('user', 400), call, { role: 'tool', tool_call_id: 'c9', content: 'r'.repeat(500) }];
+  shrinkConversation(conv, 2000, { dropOldest: true });
+  assert.deepEqual(conv.slice(-3).map((m) => m.role), ['user', 'assistant', 'tool']);
+  assert.equal(conv.at(-1).content, 'r'.repeat(500));
+  assert.equal(conv.find((m) => m.tool_calls)?.tool_calls[0].id, 'c9');
+});
+test('pass 5: an older tool pair goes together, and a long run of old turns leaves system, the note, the last user message and its tool pair', () => {
+  const pair = (n) => [{ role: 'assistant', content: '', tool_calls: [{ id: `t${n}`, function: { name: 'f', arguments: '{}' } }] }, { role: 'tool', tool_call_id: `t${n}`, content: 'r'.repeat(700) }];
+  const conv = [turn('system', 400), ...[1, 2, 3].flatMap((n) => [turn('user', 900), ...pair(n)]), turn('user', 300), ...pair(9)];
+  shrinkConversation(conv, 1800, { dropOldest: true });
+  assert.deepEqual(conv.map((m) => m.role), ['system', 'system', 'user', 'assistant', 'tool']);
+  assert.equal(conv.at(-2).tool_calls[0].id, 't9');
+  assert.equal(conv.at(-1).tool_call_id, 't9');
+});

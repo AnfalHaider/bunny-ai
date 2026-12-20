@@ -339,18 +339,17 @@ export function shrinkConversation(conversation, budget, { dropOldest = false } 
   // Pass 5 (E1): a SMALL window (a local server's) still cannot hold it. The oldest turns go, whole, so that what the server cuts is never the rules at the start:
   // the system messages and everything from the last person's message on are kept; a tool call and its answers go together.
   if (dropOldest && size() > budget) {
-    const lastUser = conversation.map((m) => m.role).lastIndexOf('user');
+    let keep = conversation.map((m) => m.role).lastIndexOf('user'); // index of the last person's message: it and everything after it stay; lowered as turns before it go
     let dropped = 0;
-    for (let i = 0; i < lastUser && size() > budget; i += 1) {
-      if (conversation[i].role === 'system') continue;
+    for (let i = 0; i < keep && size() > budget;) {
+      if (conversation[i].role === 'system') { i += 1; continue; }
       let end = i + 1;
-      if (conversation[i].tool_calls) while (end < lastUser && conversation[end].role === 'tool') end += 1; // the answers go with their call
-      dropped += end - i;
+      if (conversation[i].tool_calls) while (end < keep && conversation[end].role === 'tool') end += 1; // the answers go with their call
       conversation.splice(i, end - i);
-      i -= 1;
+      keep -= end - i; dropped += end - i;
     }
-    while (dropped && conversation[conversation.findIndex((m) => m.role !== 'system')]?.role === 'tool') { // never start the history on an orphaned answer
-      conversation.splice(conversation.findIndex((m) => m.role !== 'system'), 1);
+    for (let at = conversation.findIndex((m) => m.role !== 'system'); dropped && at >= 0 && at < keep && conversation[at].role === 'tool'; at = conversation.findIndex((m) => m.role !== 'system')) { // never start the history on an orphaned answer
+      conversation.splice(at, 1); keep -= 1;
     }
     if (dropped && !conversation.some((m) => m.content === SMALL_WINDOW_NOTE)) {
       const at = conversation.findIndex((m) => m.role !== 'system');
