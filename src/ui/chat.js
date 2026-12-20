@@ -2820,6 +2820,7 @@ function goToChat(id) {
 async function openSession(id) {
   state.workPanes?.reset();
   cancelQueued({ silent: true, keepDraft: true }); // a message waiting for the network belongs to the chat it was typed in
+  clearPromptSuggestions(); // another chat's suggested questions do not follow the person here
   state.sessionId = id;
   if (state.drafts?.has(id)) { $('input').value = state.drafts.get(id); state.drafts.delete(id); }
   state.incognito = false;
@@ -2848,6 +2849,7 @@ async function openSession(id) {
 
 function startNewChat({ incognito = false } = {}) {
   cancelQueued({ silent: true, keepDraft: true });
+  clearPromptSuggestions(); // the last chat's suggested questions are about THAT chat
   state.sessionId = null;
   if (state.drafts?.has('new')) { $('input').value = state.drafts.get('new'); state.drafts.delete('new'); }
   state.greeting = null; // a fresh chat gets a fresh greeting
@@ -3309,6 +3311,14 @@ async function openNewChatWith({ title, message }) {
   flashStatus(`Started a new chat: ${title}`, 5000);
   $('input').value = message;
   await send();
+}
+
+/** The suggested-question chips belong to one chat: gone when the person starts or opens another (a lookup still on its way is dropped when it lands, see suggestNextPrompts). */
+function clearPromptSuggestions() {
+  const box = $('prompt-suggestions');
+  if (!box) return;
+  box.hidden = true;
+  box.replaceChildren();
 }
 
 /** Settings → Code → Prompt suggestions: a few next messages that fit the chat, one click to use. */
