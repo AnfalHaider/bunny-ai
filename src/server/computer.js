@@ -45,9 +45,9 @@ $bitmap.Dispose()
 `;
     await runPowerShell(ps);
     const data = await readFile(path);
-    try { await writeFile(path, Buffer.alloc(0)); } catch { /* best effort cleanup */ }
+    try { await unlink(path); } catch { /* best effort cleanup */ } // LT-3: it used to be emptied and left behind
     const sess = await getSession(sessionId);
-    sess.lastScreenshot = path;
+    sess.lastScreenshot = null; // the file is gone: nothing may point at it
     sess.lastScreenshotTime = Date.now();
     return {
       path,

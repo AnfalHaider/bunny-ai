@@ -108,6 +108,7 @@ import { looksSecret } from './secretLike.js';
 import { replyCaps as capsFor } from './caps.js';
 import { buildHistory, CONTINUE_NOTE } from './history.js';
 import { readScreenLines } from './ocr.js';
+import { screenIdsOf, removeScreens, pruneScreens } from './screensCleanup.js'; // LT-3: the pictures of the screen go with the chat, and after 30 days
 import { createScreenGuard } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
 import { createRequestGuard, makeToken } from './requestGuard.js';
@@ -377,6 +378,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
   // Browser actions waiting for the open window to do them and answer.
   const pendingBrowser = new Map();
   const screensDir = join(dataDir, 'screens');
+  pruneScreens(screensDir).catch(() => {}); // LT-3: pictures older than 30 days go at startup
   const memory = createMemoryStore({ file: join(dataDir, 'memory.json') });
   const mcp = createMcpStore({ file: join(dataDir, 'mcp.json'), secrets });
   const schedules = createScheduleStore({ file: join(dataDir, 'schedules.json') });
@@ -2467,6 +2469,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         } catch { kept = doomed.worktree.branch; /* the copy could not be removed: it is listed in Settings as a leftover, never deleted by itself */ }
       }
       await sessions.remove(sessionMatch[1]);
+      await removeScreens(screensDir, screenIdsOf(doomed?.messages)).catch(() => {}); // LT-3
       return sendJson(res, 200, { ok: true, ...(kept ? { keptBranch: kept } : {}) });
     }
 
@@ -4028,8 +4031,8 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
             }
             case 'computer_screenshot': {
               const cap = await computer.capture();
-              const lines = await readScreenLines(cap.fullPath);
-              await rm(cap.fullPath, { force: true }).catch(() => {});
+              let lines;
+              try { lines = await readScreenLines(cap.fullPath); } finally { await rm(cap.fullPath, { force: true }).catch(() => {}); } // LT-3: the full-size picture never stays in %TEMP%, even when reading its text fails
               screenGuard.setScale(cap.scale);
               lastShown = { width: cap.shownWidth, height: cap.shownHeight };
               const sid = randomUUID();
