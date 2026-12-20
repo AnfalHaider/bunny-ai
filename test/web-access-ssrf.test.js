@@ -21,8 +21,9 @@ test('read_url refuses this computer, private networks, the cloud metadata addre
 });
 
 test('the old stand-in path still works for tests, and a page that is not http(s) is refused', async () => {
-  const text = await readUrl('https://example.com/x', { fetchImpl: async () => ({ ok: true, text: async () => '<html><body><p>Hello &amp; welcome</p></body></html>' }) });
-  assert.equal(text, 'Hello & welcome');
+  const text = await readUrl('https://example.com/x', { fetchImpl: async () => ({ ok: true, text: async () => `<html><body><p>Hello &amp; welcome ${'to a page with plenty of readable words in it. '.repeat(6)}</p></body></html>` }) });
+  assert.match(text, /^Hello & welcome to a page/);
+  assert.doesNotMatch(text, /^(Address|Note):/, 'an ordinary page comes back as plain text');
   await assert.rejects(() => readUrl('file:///C:/secret.txt'), /http or https/);
 });
 

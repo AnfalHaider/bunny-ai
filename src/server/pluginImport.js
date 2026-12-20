@@ -230,30 +230,57 @@ export async function searchPlugins(query, { fetchImpl = globalThis.fetch, githu
 /** What to tell the person about a connector that needs a key (a header value): where it comes from and where it goes. Keys are never taken through the chat. */
 export const KEY_CARD = "Do not ask for the key in chat. Tell the person: the key is made in their account on the vendor's own site (name the page if you know it). Add the connector with add_connector and pass the header name as key_headers (it arrives switched OFF), then say that the key goes in Settings, Customize, on that connector, under Add key: Bunny keeps it on this computer and sends it only to that connector"
 
-/** Read a web page as text (README-friendly), for the model to check before installing. */
+/**
+ * E6: does this page look like a sign-in, a consent page or an empty shell rather than the content asked for? Returns a plain sentence for the model, or ''.
+ * Judged from the address the page ended at and its readable text; a guess, so it only adds a line and never blocks the text.
+ */
+export function pageProblem(finalUrl, text, { html = true } = {}) {
+  const t = String(text ?? '');
+  let path = '';
+  let host = '';
+  try { const u = new URL(finalUrl); path = `${u.pathname}${u.search}`.toLowerCase(); host = u.hostname.toLowerCase(); } catch { /* no address */ }
+  const short = t.length < 2500;
+  const signIn = /(^|[/?&=._-])(log-?in|sign-?in|signup|sign-up|accounts?|auth|sso)([/?&=._-]|$)/.test(path) || /^(accounts|login|auth|signin)\./.test(host)
+    || (short && /\b(log in|sign in|login)\b[\s\S]{0,200}\b(password|forgot|create (an )?account|continue with)\b/i.test(t));
+  if (signIn) return 'This looks like a sign-in page, not the page that was asked for. Do not treat it as the content: use the browser panel (browser_open) or ask the person.';
+  const consent = /(consent|gdpr|cookie-?(settings|policy|banner)?)(\.|\/|\?|$)/.test(`${host}${path}`) || (short && /(before you continue to|accept all cookies|we use cookies|cookie (settings|preferences)|reject all)/i.test(t));
+  if (consent) return 'This looks like a cookie or consent page, not the page that was asked for. Do not treat it as the content: use the browser panel (browser_open) or ask the person.';
+  if (html && t.replace(/\s+/g, ' ').trim().length < 200) return 'The page has almost no readable text (it may need JavaScript, or be a sign-in or empty page). Use the browser panel (browser_open) to see it.';
+  return '';
+}
+
+/** Read a web page as text (README-friendly), for the model to check before installing. The result starts with "Address: ..." when the page ended somewhere else, and with a note when it looks like a sign-in, consent or empty page (E6). */
 export async function readUrl(url, { fetchImpl = null } = {}) {
   let target = String(url ?? '').trim();
   if (!/^https?:\/\//i.test(target)) throw new Error('read_url needs an http or https address');
   const gh = parseGithubUrl(target);
   if (gh && !gh.base) target = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${gh.ref}/README.md`;
   let text;
+  let finalUrl = target;
   if (fetchImpl) { // a stand-in for tests
     const res = await fetchImpl(target, { headers: { 'user-agent': 'bunny-ai', accept: 'text/html,text/plain,*/*' }, signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error(`The page answered ${res.status}`);
     text = await res.text();
+    if (res.url) finalUrl = res.url;
   } else {
     // WEB-ACCESS (Security): the model, and a page it reads, choose this address, so it is fetched like download_file: public addresses only, the address checked
     // again on every redirect, never Bunny's own server, 5 MB at most.
     try {
-      text = (await fetchLimited(target, { maxBytes: 5 * 1024 * 1024 })).bytes.toString('utf8');
+      const got = await fetchLimited(target, { maxBytes: 5 * 1024 * 1024 });
+      text = got.bytes.toString('utf8');
+      if (got.url) finalUrl = got.url;
     } catch (err) {
       throw new Error(String(err.message).replace(/download_file/g, 'read_url').replace(/^Could not download:/, 'Could not read the page:'));
     }
   }
-  if (/<html|<body|<div/i.test(text.slice(0, 2000))) {
+  const wasHtml = /<html|<body|<div/i.test(text.slice(0, 2000));
+  if (wasHtml) {
     text = text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
       .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n');
   }
-  return text.trim().slice(0, 12_000);
+  const body = text.trim().slice(0, 12_000);
+  const moved = finalUrl.replace(/\/$/, '') !== target.replace(/\/$/, '');
+  const problem = pageProblem(finalUrl, body, { html: wasHtml });
+  return `${moved ? `Address: ${finalUrl}\n` : ''}${problem ? `Note: ${problem}\n` : ''}${moved || problem ? '\n' : ''}${body}`;
 }
