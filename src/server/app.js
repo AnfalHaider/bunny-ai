@@ -4889,7 +4889,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
           const { scope, reason } = failureKind(err, Boolean(shape));
           // W6-5: a rate or usage refusal puts the provider on a cool-down that lasts across messages.
           // LT-2: a key the provider rejected rests that provider for ten minutes, so Auto stops asking it first on every message
-          const coolMs = reason === 'key' ? 10 * 60_000 : reason === 'rate-limit' || reason === 'credits' ? cooldownFor(err.message) : 0;
+          const coolMs = reason === 'key' ? 10 * 60_000 : reason === 'rate-limit' || reason === 'credits' || reason === 'unavailable' ? cooldownFor(err.message) : 0;
           // A spent usage allowance rests the whole provider; a busy answer rests only that model.
           const wholeProvider = coolMs >= 60 * 60_000 || reason === 'key';
           const coolingUntil = coolMs ? unavailable.cool(providerId, coolMs, wholeProvider ? null : model) : 0;
