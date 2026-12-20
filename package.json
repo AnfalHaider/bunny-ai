@@ -80,7 +80,7 @@
   },
   "overrides": {
     "image-size": "2.0.3",
-    "cross-spawn": "^7.1.2",
-    "tar": "^8.1.9"
+    "cross-spawn": "7.1.2",
+    "tar": "8.1.9"
   }
 }
