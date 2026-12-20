@@ -9,7 +9,7 @@
 //   { rawLine: "..." }                               a line printed as it is (malformed output tests)
 //   { result: { ... } }                              the final `result` (default: success)
 //   { exit: 3 }  { hang: true }                      end at once with a code / print nothing and stay alive
-// Options in the script object: { tools: [...] } overrides the init tool list; { noInit: true }.
+// Options in the script object: { tools: [...] } overrides the init tool list ({ obeyDisallow: true } drops the ones named on --disallowedTools); { noInit: true }.
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -29,7 +29,9 @@ if (profile === 'claude-code') {
   const settings = settingsPath ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {};
   const hookCommand = settings?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command;
   const sessionId = 'fake-session-1';
-  const tools = script.tools ?? (restricted ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'ToolSearch'] : ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Bash', 'WebFetch', 'ToolSearch']);
+  const blocked = (() => { const i = args.indexOf('--disallowedTools'); if (i < 0) return []; const l = []; for (let k = i + 1; k < args.length && !args[k].startsWith('--'); k += 1) l.push(args[k]); return l; })();
+  const tools0 = script.tools ?? (restricted ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'ToolSearch'] : ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Bash', 'WebFetch', 'ToolSearch']);
+  const tools = script.obeyDisallow ? tools0.filter((t) => !blocked.includes(t)) : tools0; // E13 tests: an engine that honours --disallowedTools (a real Claude Code does)
 
   const runHook = (payload) => new Promise((resolve) => {
     if (!hookCommand) { resolve({ decision: 'allow' }); return; }

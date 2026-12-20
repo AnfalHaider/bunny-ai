@@ -33,6 +33,28 @@ export const DISALLOWED_TOOLS = Object.freeze([
   'RemoteTrigger', // LT-1: Claude Code 2.1.311 lists it in system/init once signed in to an account (the S1 spike never saw it); it starts remote runs, so it is turned off, not allowed
 ]);
 
+/** E13: a tool name Bunny will put on --disallowedTools after a run listed it: letters, digits and underscore only, short. Anything else is never passed on to a command line. */
+export const TOOL_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+export const MAX_NEW_TOOLS = 10;
+
+/**
+ * E13: what to do when system/init lists tools Bunny does not expect. One of:
+ *  { extra: [] }                      nothing unexpected: carry on
+ *  { stop: 'reason' }                 stop at once, never retry (a command tool in restricted mode, a name that is not a plain tool name, an outside MCP tool, more than ten)
+ *  { retry: [names] }                 end the process, start once more fresh with these names added to --disallowedTools
+ * The strict check in the reader still runs on the second start, so a tool that cannot be turned off still stops the run.
+ */
+export function initRetryPlan({ listed, expected, mode = 'full' }) {
+  const allowed = new Set(expected);
+  const extra = listed.filter((t) => !allowed.has(t) && !t.startsWith('mcp__bunny'));
+  if (!extra.length) return { extra: [] };
+  if (mode === 'restricted' && listed.some((t) => ['Bash', 'PowerShell', 'WebFetch'].includes(t))) return { stop: 'a command tool in restricted mode' };
+  if (extra.length > MAX_NEW_TOOLS) return { stop: 'more than ten tools Bunny does not expect' };
+  if (extra.some((t) => !TOOL_NAME.test(t))) return { stop: 'a tool name Bunny cannot turn off by name' };
+  if (extra.some((t) => t.startsWith('mcp__'))) return { stop: 'a tool from another connector' };
+  return { retry: [...new Set(extra)] };
+}
+
 /** What `system/init` may list (CE-1.16): the pin's expected set. Anything else stops the run, so a renamed or new tool after an update is caught. */
 export const EXPECTED_TOOLS = Object.freeze({
   full: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Bash', 'WebFetch', 'ToolSearch'],
@@ -99,11 +121,11 @@ export function hookCommandLine(runtimePath, hookPath) {
 }
 
 /** The command line (no prompt in it): the prompt goes to stdin as stream-json. */
-export function buildArgs({ mode = 'full', planMode = false, settingsPath, resumeId = null, model = null, rules = 'bunny', mcpConfigPath = null }) {
+export function buildArgs({ mode = 'full', planMode = false, settingsPath, resumeId = null, model = null, rules = 'bunny', mcpConfigPath = null, alsoDisallow = [] }) {
   // Bunny's engine ON: the engine may not ask anyone (an ask is a deny). OFF: its questions go to Bunny's per-run prompt tool, which shows a card (ER-4).
   const prompts = rules === 'engine' ? ['--permission-prompt-tool', 'mcp__bunny__approve'] : ['--permission-prompts', 'none'];
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-    ...prompts, '--setting-sources', 'user', '--settings', settingsPath, ...(rules === 'engine' && mcpConfigPath ? ['--mcp-config', mcpConfigPath] : []), '--strict-mcp-config', '--disallowedTools', ...DISALLOWED_TOOLS, ...(rules === 'engine' ? ENGINE_RULES_DISALLOWED : [])];
+    ...prompts, '--setting-sources', 'user', '--settings', settingsPath, ...(rules === 'engine' && mcpConfigPath ? ['--mcp-config', mcpConfigPath] : []), '--strict-mcp-config', '--disallowedTools', ...DISALLOWED_TOOLS, ...(rules === 'engine' ? ENGINE_RULES_DISALLOWED : []), ...alsoDisallow.filter((n) => TOOL_NAME.test(n))];
   if (planMode) args.push('--permission-mode', 'plan');
   if (mode === 'restricted') args.push('--restricted');
   if (resumeId) args.push('--resume', resumeId);
@@ -132,7 +154,7 @@ export function signInUrlFrom(text) {
  * Everything one run needs: { file, args, env, settings, expectedTools }. `home` is the isolated folder for this engine, mode and chat (CLAUDE_CONFIG_DIR, and HOME/USERPROFILE/APPDATA so the person's own
  * ~\.claude is never found). Local mode carries the endpoint's address and the run's token and nothing of a vendor; account mode carries no endpoint token (§7.3).
  */
-export function buildRun({ exe, home, hookPath, runtimePath, bridge, endpoint = null, auth = 'account', mode = 'full', planMode = false, resumeId = null, deny = [], model = null, usePowerShell = false, configDir = null, rules = 'bunny', engineRules = null, approve = null }) {
+export function buildRun({ exe, home, hookPath, runtimePath, bridge, endpoint = null, auth = 'account', mode = 'full', planMode = false, resumeId = null, deny = [], model = null, usePowerShell = false, configDir = null, rules = 'bunny', engineRules = null, approve = null, alsoDisallow = [] }) {
   const settingsPath = join(home, 'bunny-settings.json');
   const mcpConfigPath = rules === 'engine' ? join(home, 'bunny-mcp.json') : null;
   const settings = buildSettings({ hookCommand: hookCommandLine(runtimePath, hookPath), deny, engineRules: rules === 'engine' ? engineRules : null });
@@ -150,7 +172,7 @@ export function buildRun({ exe, home, hookPath, runtimePath, bridge, endpoint = 
   if (usePowerShell) env.CLAUDE_CODE_USE_POWERSHELL_TOOL = '1';
   const tools = [...EXPECTED_TOOLS[mode === 'restricted' ? 'restricted' : 'full']];
   if (usePowerShell && mode !== 'restricted') tools.push('PowerShell');
-  return { file: exe, args: buildArgs({ mode, planMode, settingsPath, resumeId, model, rules, mcpConfigPath }), env, settings, settingsPath, mcpConfigPath, mcpConfig: rules === 'engine' && approve ? mcpConfig(approve.url) : null, expectedTools: tools };
+  return { file: exe, args: buildArgs({ mode, planMode, settingsPath, resumeId, model, rules, mcpConfigPath, alsoDisallow }), env, settings, settingsPath, mcpConfigPath, mcpConfig: rules === 'engine' && approve ? mcpConfig(approve.url) : null, expectedTools: tools };
 }
 
 // ---------------------------------------------------------------- reading the stream
@@ -255,11 +277,11 @@ import { createBridge } from './bridge.js';
  * through node). The prompt goes to stdin as one stream-json user message and never on the command line (CE-8). On stop, on a watchdog trip, on an error, and at the end the whole process tree is killed
  * and the bridge listener is closed: no engine process outlives its run.
  */
-export async function startClaude({ cwd, prompt, home, exe, runtimePath = process.execPath, auth = 'account', upstream = null, onEndpointUsage = null, endpointOptions = {}, mode = 'full', planMode = false, resumeId = null, deny = [], judge, onDecision = null, signal = null, usePowerShell = false, model = null, launcher = null, silenceMs = 0, extraEnv = {}, configDir = null, rules = 'bunny', engineRules = null, decide = null, onQuestion = null, approveLimitMs = undefined }) {
+export async function startClaude({ cwd, prompt, home, exe, runtimePath = process.execPath, auth = 'account', upstream = null, onEndpointUsage = null, endpointOptions = {}, mode = 'full', planMode = false, resumeId = null, deny = [], judge, onDecision = null, signal = null, usePowerShell = false, model = null, launcher = null, silenceMs = 0, extraEnv = {}, configDir = null, rules = 'bunny', engineRules = null, decide = null, onQuestion = null, approveLimitMs = undefined, log = (m) => console.warn(m) }) {
   const queue = createEventQueue();
   const bridgeServer = createBridgeServer({ judge, onDecision });
   const { port } = await bridgeServer.start();
-  let run = null; let stopped = false; let endpoint = null; let started = null; let approveServer = null; let approve = null;
+  let run = null; let stopped = false; let endpoint = null; let started = null; let approveServer = null; let approve = null; let spawnPlan = null; let launch = null;
   const finish = async () => { await bridgeServer.close().catch(() => {}); await endpoint?.close().catch(() => {}); await approveServer?.close().catch(() => {}); };
   try {
     if (auth === 'local') {
@@ -276,31 +298,55 @@ export async function startClaude({ cwd, prompt, home, exe, runtimePath = proces
     await mkdir(configDir ?? join(home, 'config'), { recursive: true });
     const hook = await writeHook(join(home, 'hook'));
     if (!(await hookIntact(hook.path))) throw new Error('The check script could not be written.');
-    const plan = buildRun({ exe, home, hookPath: hook.path, runtimePath, bridge: { port, token: bridgeServer.token }, endpoint: started ? { base: started.base, token: started.token } : null, auth, mode, planMode, resumeId, deny, model, usePowerShell, configDir, rules, engineRules, approve });
+    spawnPlan = (resume, alsoDisallow) => buildRun({ exe, home, hookPath: hook.path, runtimePath, bridge: { port, token: bridgeServer.token }, endpoint: started ? { base: started.base, token: started.token } : null, auth, mode, planMode, resumeId: resume, deny, model, usePowerShell, configDir, rules, engineRules, approve, alsoDisallow });
+    const plan = spawnPlan(resumeId, []);
     await writeFile(plan.settingsPath, JSON.stringify(plan.settings, null, 1), { mode: 0o600 });
     if (plan.mcpConfigPath && plan.mcpConfig) await writeFile(plan.mcpConfigPath, JSON.stringify(plan.mcpConfig, null, 1), { mode: 0o600 });
     const file = launcher ? launcher[0] : plan.file;
     const args = launcher ? [...launcher.slice(1), plan.file, ...plan.args] : plan.args;
+    launch = (p) => spawnEngine({ file: launcher ? launcher[0] : p.file, args: launcher ? [...launcher.slice(1), p.file, ...p.args] : p.args, cwd, extraEnv: { ...p.env, ...extraEnv } });
     run = spawnEngine({ file, args, cwd, extraEnv: { ...plan.env, ...extraEnv } });
   } catch (err) { await finish(); throw err; }
 
-  const reader = createClaudeReader({ queue, bridge: bridgeServer, mode, expectedTools: planExpected(mode, usePowerShell), onWatchdog: () => { stopped = true; run.kill(); } });
+  const makeReader = () => createClaudeReader({ queue, bridge: bridgeServer, mode, expectedTools: planExpected(mode, usePowerShell), onWatchdog: () => { stopped = true; run.kill(); } });
+  let reader = makeReader();
+  const promptLine = `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: String(prompt) }] } })}\n`;
   const stop = async () => { stopped = true; try { run.end(); } catch { /* ended */ } await run.kill(); };
   signal?.addEventListener?.('abort', () => { stop(); }, { once: true });
-  run.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: String(prompt) }] } })}\n`);
+  run.write(promptLine);
 
   (async () => {
     let timer = null;
     const arm = () => { if (!silenceMs) return; clearTimeout(timer); timer = setTimeout(() => { if (!stopped) { stopped = true; queue.push({ type: 'error', code: 'silent', message: 'Claude Code printed nothing for too long: the run was stopped.' }); run.kill(); } }, silenceMs); };
     arm();
+    // E13: nothing the engine prints before its tool list is used (no text, no tool call, no session id) until the list is known to be expected; one unexpected list gets one fresh start
+    let held = []; let initDecided = false; let retried = false;
+    const feedAll = async (lines) => { for (const l of lines) { reader.feed(l); if (reader.tripped) return true; if (l.includes('"type":"result"')) run.end(); } return false; };
     try {
-      for await (const line of run.lines) {
-        arm();
-        reader.feed(line);
-        if (reader.tripped) break;
-        // a `result` ends the turn: close stdin so the process ends by itself
-        if (line.includes('"type":"result"')) run.end();
+      let again = true;
+      while (again) {
+        again = false;
+        for await (const line of run.lines) {
+          arm();
+          if (initDecided) { if (await feedAll([line])) break; continue; }
+          held.push(line);
+          let msg = null; try { msg = JSON.parse(line); } catch { /* the reader reports it */ }
+          if (!(msg && msg.type === 'system' && msg.subtype === 'init' && Array.isArray(msg.tools))) { if (held.length > 50) { initDecided = true; if (await feedAll(held.splice(0))) break; } continue; }
+          const plan = initRetryPlan({ listed: msg.tools.map(String), expected: planExpected(mode, usePowerShell), mode });
+          if (!plan.retry || retried) { initDecided = true; if (await feedAll(held.splice(0))) break; continue; } // a stop reason, nothing unexpected, or the one retry is used: the strict check runs as it always did
+          retried = true; held = [];
+          log(`Claude Code listed tools Bunny does not expect: ${msg.tools.map(String).join(', ')}. Turned off for a fresh start: ${plan.retry.join(', ')}.`);
+          stopped = true; const old = run; try { old.end(); } catch { /* ended */ } await old.kill();
+          stopped = false;
+          const next = spawnPlan(null, plan.retry); // fresh: no --resume
+          run = launch(next);
+          reader = makeReader();
+          queue.push({ type: 'text', delta: `Bunny turned off ${plan.retry.length === 1 ? 'a tool' : 'tools'} Claude Code offered that Bunny does not use (${plan.retry.join(', ')}) and started again.\n\n` });
+          run.write(promptLine);
+          again = true; break;
+        }
       }
+      if (!initDecided && held.length) { initDecided = true; await feedAll(held.splice(0)); } // the process ended before its tool list: the reader says so
     } catch (err) {
       queue.push({ type: 'error', code: err.code ?? 'engine.event', message: err.message });
       stopped = true;
