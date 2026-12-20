@@ -121,3 +121,18 @@ test('pass 5: an older tool pair goes together, and a long run of old turns leav
   assert.equal(conv.at(-2).tool_calls[0].id, 't9');
   assert.equal(conv.at(-1).tool_call_id, 't9');
 });
+
+test('a window Ollama really reported may be below the 12,000-character floor, so a 4,096 window leaves room for the reply; a guessed one keeps the floor', async () => {
+  assert.equal(contextCharsFor(4096), 12_000, 'unknown or assumed: the floor');
+  assert.equal(contextCharsFor(4096, false, { real: true }), Math.floor(4096 * 3 * 0.6), 'real: 7,372 characters, about 60% of the window');
+  assert.equal(contextCharsFor(1000, false, { real: true }), 2_000, 'never below 2,000');
+  const fetchImpl = ollama({ m: { model_info: { 'x.context_length': 32768 }, parameters: '' } });
+  const [m] = await withLocalWindows([{ id: 'm' }], { baseUrl: 'http://127.0.0.1:11434/v1', fetchImpl });
+  assert.deepEqual([m.contextAssumed, m.contextReal], [4096, true]);
+  const [g] = await withLocalWindows([{ id: 'nope' }], { baseUrl: 'http://127.0.0.1:11434/v1', fetchImpl });
+  assert.deepEqual([g.contextAssumed, g.contextReal ?? false], [8192, false]);
+  // a short budget is respected: nothing is padded back up to 8,000
+  const conv = [turn('system', 100), turn('user', 3000), turn('assistant', 3000), turn('user', 100)];
+  shrinkConversation(conv, 2000, { dropOldest: true });
+  assert.ok(conv.reduce((n, x) => n + x.content.length, 0) < 2_500);
+});

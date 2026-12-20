@@ -224,7 +224,7 @@ export async function withLocalWindows(models, { baseUrl, fetchImpl = globalThis
     while (next < unknown.length) {
       const m = unknown[next++];
       const real = await ollamaWindow({ baseUrl, model: m.id, fetchImpl, timeoutMs });
-      if (real) m.contextAssumed = real; // a real figure from Ollama, still not "reported by the list"
+      if (real) { m.contextAssumed = real; m.contextReal = true; } // a real figure from Ollama, still not "reported by the list"
     }
   };
   await Promise.all(Array.from({ length: Math.min(parallel, unknown.length) }, worker));

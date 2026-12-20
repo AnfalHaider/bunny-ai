@@ -101,7 +101,7 @@ export async function* streamChat({
     }
     // A long job must not outgrow the model's window: older results and big arguments are shortened, the newest kept whole.
     // N2: the offered tools take room in the window too (many connectors can be tens of thousands of characters)
-    if (contextChars) shrinkConversation(conversation, Math.max(8_000, contextChars - (offerTools ? JSON.stringify(activeTools ?? []).length : 0)), { dropOldest: contextChars <= SMALL_WINDOW_CHARS });
+    if (contextChars) shrinkConversation(conversation, Math.max(Math.min(8_000, contextChars), contextChars - (offerTools ? JSON.stringify(activeTools ?? []).length : 0)), { dropOldest: contextChars <= SMALL_WINDOW_CHARS });
     // Limits that need a person: a token budget for the reply, the same step three times in a row, no new step in 25 rounds.
     // The caller asks them (ask_user); "keep going" resets the counters, anything else ends the work with a report.
     if (typeof onLimit === 'function' && round > 0) {
@@ -401,10 +401,11 @@ const MARKUP_START = /<tool_call|<function=/;
  * A2: how many characters of conversation a model can take, from its real context window (tokens) where the provider says; about 3 characters a token, 60% of it,
  * so the reply and the tools' answers have room. Unknown: 240,000 in a folder (as before) and 100,000 elsewhere. Never below 12,000.
  */
-export function contextCharsFor(contextTokens, workspace = false) {
+export function contextCharsFor(contextTokens, workspace = false, { real = false } = {}) {
   const n = Number(contextTokens);
   if (!Number.isFinite(n) || n <= 0) return workspace ? 240_000 : 100_000;
-  return Math.max(12_000, Math.min(1_000_000, Math.floor(n * 3 * 0.6)));
+  // E1: a window the server really reported (or Ollama's /api/show) may be smaller than the 12,000-character floor: 4,096 tokens must leave room for the reply
+  return Math.max(real ? 2_000 : 12_000, Math.min(1_000_000, Math.floor(n * 3 * 0.6)));
 }
 
 /**

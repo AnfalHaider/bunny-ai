@@ -582,6 +582,10 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
    * automatic compaction both work from this number, so a small-window model
    * is compacted long before a large-window one.
    */
+  async function modelContextReal(providerId, model) { // E1: the window is what the server (or Ollama's /api/show) said, not a guess
+    try { const found = (await registry.models(providerId)).find((m) => m.id === model); return Boolean(found?.contextLength || found?.contextReal); } catch { return false; }
+  }
+
   async function modelContextLimit(providerId, model) {
     try {
       const models = await registry.models(providerId);
@@ -2690,6 +2694,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         model,
         workMode,
         contextLimit: await modelContextLimit(providerId, model),
+        contextReal: await modelContextReal(providerId, model),
       });
       session = await sessions.get(id);
 
@@ -4704,7 +4709,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
               send('working', { step: round + 1 });
               return true;
             },
-            contextChars: contextCharsFor(session.contextLimit, Boolean(workspace)), // A2: from the model's own window, in every chat
+            contextChars: contextCharsFor(session.contextLimit, Boolean(workspace), { real: session.contextReal === true }), // A2: from the model's own window, in every chat
             // A1: a busy provider after the first step is asked again (up to 3 times); the person sees one quiet line
             onRetry: ({ attempt, of, waitMs }) => send('tool', { tool: 'Provider busy, trying again…', status: 'done', result: `The provider was busy or did not answer. Trying again in ${Math.max(1, Math.round(waitMs / 1000))} s (${attempt} of ${of}).` }),
             tokenBudget: replyCaps.tokens,
