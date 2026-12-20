@@ -18,6 +18,7 @@ for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1100, 'light'], [1
     await expect(lines).toHaveCount(2);
     await expect(lines.nth(0)).toContainText('Insufficient credits to run this model');
     await expect(lines.nth(1)).toContainText('The last run failed: terminated');
+    for (const i of [0, 1]) expect(await lines.nth(i).evaluate((el) => getComputedStyle(el).color), 'a failed or paused row stays on --bad').toBe(await page.evaluate(() => { const p = document.createElement('span'); p.style.color = 'var(--bad)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; }));
     for (const i of [0, 1]) {
       const fit = await lines.nth(i).evaluate((el) => ({ clipped: el.scrollHeight > el.clientHeight + 1, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)), color: getComputedStyle(el).color }));
       expect(fit.clipped, `status ${i} is not cut off`).toBe(false);
@@ -28,3 +29,15 @@ for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1100, 'light'], [1
     if (process.env.BUNNY_SHOTS) await page.locator('#schedule-list').screenshot({ path: join(process.env.BUNNY_SHOTS, `schedule-status-${width}-${theme}.png`) });
   });
 }
+
+test('a task whose own model did not answer shows which model ran it (LT-2), on its own status line', async ({ page, request }) => {
+  await resetProfile(request);
+  const ran = { ...base, id: '33333333-3333-4333-8333-333333333333', name: 'Report', enabled: true, failures: 0, lastFailed: false, lastResult: 'Ran on openai/gpt-4o-mini; openai/gpt-4o failed: credits. This task\'s own model did not answer: choose another model for it if that stays so.\nthe report', noticeSeen: true };
+  await page.route('**/api/schedules', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: [ran] }) : route.continue()));
+  await page.goto('/src/ui/automation.html');
+  const line = page.locator('#schedule-list .tr-status');
+  await expect(line).toContainText('Ran on openai/gpt-4o-mini; openai/gpt-4o failed: credits');
+  const colour = (name) => page.evaluate((n) => { const probe = document.createElement('span'); probe.style.color = `var(${n})`; document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; }, name);
+  expect(await line.evaluate((el) => getComputedStyle(el).color)).toBe(await colour('--warn-text'));
+  expect(await line.evaluate((el) => getComputedStyle(el).color)).not.toBe(await colour('--bad'));
+});

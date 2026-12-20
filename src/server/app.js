@@ -106,7 +106,7 @@ import { OFFICE_EXT, OFFICE_KIND, OFFICE_TOOLS, OfficeError, buildOffice, descri
 import { createEngineService, engineSettings, validateEngineSettings } from './engines/service.js';
 import { buildHandover, handoverSaid } from './engines/handover.js'; // ENGINE-SWITCH
 import { bunnyNote, cleanName, collectFolderRules, engineBlock, listDir, systemLine as folderSystemLine } from './folderRules.js'; // FOLDER-RULES, ONE-INSTRUCTIONS
-import { looksSecret } from './secretLike.js';
+import { looksSecret, redactSecrets } from './secretLike.js';
 import { replyCaps as capsFor } from './caps.js';
 import { buildHistory, CONTINUE_NOTE } from './history.js';
 import { readScreenLines } from './ocr.js';
@@ -793,7 +793,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         await schedules.markRun(schedule.id, assembled.slice(0, 500));
         results.push({ schedule: schedule.id, session: session.id, text: assembled });
       } catch (err) {
-        await schedules.markRun(schedule.id, `failed: ${err.message}`, { ok: false });
+        await schedules.markRun(schedule.id, `failed: ${redactSecrets(err.message)}`, { ok: false });
       } finally {
         schedulesInFlight.delete(schedule.id);
       }
@@ -1015,6 +1015,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       try {
         registry.addProvider(def);
         const result = await registry.connect(id, { apiKey, baseUrl: def.defaultBaseUrl });
+        unavailable.clearKeyRest(id); // a new key ends the rest the old key's rejection caused
         await writeJson(customProvidersFile, [...(await readJson(customProvidersFile, [])).filter((p) => p.id !== id), def]);
         await persistConnections();
         return sendJson(res, 200, result);
@@ -1041,6 +1042,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       try {
         const body = await readBody(req);
         const result = await registry.connect(connectMatch[1], body);
+        unavailable.clearKeyRest(connectMatch[1]); // a new key ends the rest the old key's rejection caused
         await persistConnections();
         return sendJson(res, 200, result);
       } catch (err) {
@@ -2341,6 +2343,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       oauthFlows.delete(provider.id);
       try {
         const result = await registry.connectWithToken(provider.id, token);
+        unavailable.clearKeyRest(provider.id); // a new sign-in ends the rest the old key's rejection caused
         await persistConnections();
         return sendJson(res, 200, result);
       } catch (err) {
@@ -4942,18 +4945,18 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
           // that is the reason, remember it so the picker can say so next
           // time instead of offering it again.
           const shape = modelSpecificFailure(err.message);
-          if (shape) await unavailable.mark(providerId, model, err.message);
+          if (shape) await unavailable.mark(providerId, model, redactSecrets(err.message)); // what is kept and shown is the provider's sentence with any key-shaped part hidden
           const { scope, reason } = failureKind(err, Boolean(shape));
           // W6-5: a rate or usage refusal puts the provider on a cool-down that lasts across messages.
           // LT-2: a key the provider rejected rests that provider for ten minutes, so Auto stops asking it first on every message
           const coolMs = reason === 'key' ? 10 * 60_000 : reason === 'rate-limit' || reason === 'credits' || reason === 'unavailable' ? cooldownFor(err.message) : 0;
           // A spent usage allowance rests the whole provider; a busy answer rests only that model.
           const wholeProvider = coolMs >= 60 * 60_000 || reason === 'key';
-          const coolingUntil = coolMs ? unavailable.cool(providerId, coolMs, wholeProvider ? null : model) : 0;
+          const coolingUntil = coolMs ? unavailable.cool(providerId, coolMs, wholeProvider ? null : model, reason) : 0;
           const credits = reason === 'credits' ? ADD_CREDITS : reason === 'key' ? CHECK_KEY : '';
           send('error', {
             code: err.code ?? 'chat.failed',
-            message: err.message + credits,
+            message: redactSecrets(err.message) + credits,
             modelUnavailable: Boolean(shape),
             coolingUntil: coolingUntil || undefined,
             coolingScope: coolingUntil ? (wholeProvider ? 'provider' : 'model') : undefined,
@@ -4968,7 +4971,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
           // W3-8: the words that arrived before the model failed are kept (as a reply that was cut off), so the model that takes over carries on from them
           const cutOff = stripToolMarkup(stepsTaken.length ? sinceStep : assembled);
           if (cutOff.trim()) await sessions.append(id, { role: 'assistant', content: cutOff, kind: 'partial', ...undoInfo() }).catch(() => {});
-          await sessions.append(id, { role: 'assistant', kind: 'error', content: `${model} could not finish: ${err.message}${credits}`, model, providerId }).catch(() => {});
+          await sessions.append(id, { role: 'assistant', kind: 'error', content: `${model} could not finish: ${redactSecrets(err.message)}${credits}`, model, providerId }).catch(() => {});
           break;
         }
       }
