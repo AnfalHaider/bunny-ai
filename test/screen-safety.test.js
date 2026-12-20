@@ -119,7 +119,7 @@ test('LT-3: app.js really calls the guard before each computer and browser actio
   assert.match(src, /screenGuard\.sawScreen\(lines\)/);
   assert.match(src, /screenGuard\.sawPage\(answer\.page\)/);
   for (const n of ['computer_click', 'computer_key', 'computer_scroll']) assert.ok(src.includes(n));
-  assert.equal((src.match(/screenGuard\.acted\(name\)/g) ?? []).length, 3);
+  assert.equal((src.match(/screenGuard\.acted\(name, parsed\)/g) ?? []).length, 3);
 });
 
 // ---- LT-3 widened, item 1 and 2: this run's scale, and what is being clicked ----
@@ -329,4 +329,71 @@ test('LT-3h: app.js gives both rule sets to the model', () => {
   assert.match(app, /if \(aiComputerOn\) history\.unshift\(\{ role: 'system', content: COMPUTER_RULES \}\)/);
   assert.match(app, /\$\{BANNER_RULES\} If a page shows a CAPTCHA or bot check/);
   assert.match(app, /You can now control this computer: start with computer_screenshot to see the screen\. \$\{COMPUTER_RULES\}/);
+});
+
+// ---- LT-3 follow-up F1: sends with no card ----
+
+test('F1: a long label is matched on its start only', () => {
+  assert.equal(sendLabel('Post your comment on this really long thing that goes on for a while'), true);
+  assert.equal(sendLabel('Read our post about how we like to work with every kind of team'), false);
+  assert.equal(sendLabel('پوسٹ کریں ' + 'ا'.repeat(60)), true);
+});
+
+test('F1: an icon-only button is known by its aria-label, title, test id or icon name; links are not judged by class', () => {
+  const g = createScreenGuard();
+  g.sawPage({ url: 'https://www.instagram.com/p/x/', title: 'p', text: 'x', elements: [
+    { ref: 1, kind: 'button', label: '', hint: 'Like' },
+    { ref: 2, kind: 'button', label: '', hint: 'icon-paper-plane btn' },
+    { ref: 3, kind: 'button', label: '', hint: 'heart-icon' },
+    { ref: 4, kind: 'button', label: '', hint: 'x', near: 'Share' },
+    { ref: 5, kind: 'link', label: 'Profile', hint: 'post-link' },
+    { ref: 6, kind: 'button', label: 'Menu', hint: 'nav-toggle' },
+    { ref: 7, kind: 'button', label: '', hint: 'data-testid reply-button' },
+  ] });
+  for (const ref of [1, 2, 3, 4, 7]) assert.equal(g.sendLike('browser_click', { ref }), true, `ref ${ref}`);
+  for (const ref of [5, 6]) assert.equal(g.sendLike('browser_click', { ref }), false, `ref ${ref}`);
+});
+
+test('F1: browser_type with submit into a textarea or contenteditable is a send; without submit, or into a search input, it is not', () => {
+  const g = createScreenGuard();
+  g.sawPage({ url: 'https://x.com/home', title: 'h', text: 'x', elements: [
+    { ref: 1, kind: 'field', label: "What's on your mind?", editable: 'contenteditable' },
+    { ref: 2, kind: 'field', label: 'Notes', editable: 'textarea' },
+    { ref: 3, kind: 'field', label: 'Search' },
+    { ref: 4, kind: 'field', label: '', near: 'Add a comment…' },
+  ] });
+  assert.equal(g.sendLike('browser_type', { ref: 1, text: 'hi', submit: true }), true);
+  assert.equal(g.sendLike('browser_type', { ref: 2, text: 'hi', submit: true }), true);
+  assert.equal(g.sendLike('browser_type', { ref: 4, text: 'hi', submit: true }), true);
+  assert.equal(g.sendLike('browser_type', { ref: 1, text: 'hi' }), false);
+  assert.equal(g.sendLike('browser_type', { ref: 3, text: 'shoes', submit: true }), false);
+});
+
+test('F1: Enter, ctrl+Enter or a typed new line into a message box on the real screen is a send', () => {
+  const g = createScreenGuard();
+  const box = [{ text: 'Add a comment…', x: 400, y: 600, width: 200, height: 20 }, { text: 'Home', x: 20, y: 20, width: 40, height: 20 }];
+  g.sawScreen(box);
+  g.acted('computer_click', { x: 500, y: 610 }); // clicked the comment box
+  g.sawScreen([{ text: 'nice photo!', x: 400, y: 600, width: 200, height: 20 }]); // the placeholder is gone once text is in it
+  assert.equal(g.sendLike('computer_key', { keys: ['enter'] }), true);
+  assert.equal(g.sendLike('computer_key', { keys: ['ctrl', 'Enter'] }), true);
+  assert.equal(g.sendLike('computer_type', { text: 'nice\n' }), true);
+  assert.equal(g.sendLike('computer_type', { text: 'nice' }), false);
+  assert.equal(g.sendLike('computer_key', { keys: ['tab'] }), false);
+  const s = createScreenGuard();
+  s.sawScreen([{ text: 'Search', x: 400, y: 600, width: 200, height: 20 }]);
+  s.acted('computer_click', { x: 500, y: 610 });
+  assert.equal(s.sendLike('computer_key', { keys: ['enter'] }), false, 'a search box is not a message box');
+  assert.equal(createScreenGuard().sendLike('computer_key', { keys: ['enter'] }), false, 'no click yet: nothing to judge by');
+});
+
+test('F1: the page script reports a hint, the text near a label-less button, and the kind of editor', () => {
+  const svg = { getAttribute: (k) => (k === 'data-icon' ? 'paper-plane' : null), className: { baseVal: 'icon' }, querySelector: () => ({ textContent: 'Send' }) };
+  const btn = fakeInput({ 'aria-label': null }, { tagName: 'BUTTON', querySelector: () => svg, parentElement: { innerText: 'Share' }, className: 'btn' });
+  const area = fakeInput({}, { tagName: 'TEXTAREA' });
+  const page = onPage({ all: [btn, area] }, () => pageScript('read', {}));
+  assert.match(page.elements[0].hint, /paper-plane/);
+  assert.match(page.elements[0].hint, /Send/);
+  assert.equal(page.elements[0].near, 'Share');
+  assert.equal(page.elements[1].editable, 'textarea');
 });
