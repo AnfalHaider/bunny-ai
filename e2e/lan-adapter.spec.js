@@ -51,3 +51,16 @@ test('E7 N1: when the adapter in use is a VPN, the row says who could reach Bunn
   await expect(page.locator('#remote-adapter-line')).toContainText('People on this VPN could reach Bunny (they still need the passcode).');
   await expect(page.locator('#remote-adapter option').nth(2)).toContainText('VPN: people on this VPN could reach Bunny');
 });
+
+test('E7 Design: at phone width (390 px) the adapter row stays inside its card, with a long adapter name and the note shown', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const long = { adapter: 'vEthernet (Default Switch with a very long name for a virtual adapter)', address: '172.22.48.1', virtual: true, vpn: false, defaultRoute: false };
+  const current = { ...base, enabled: true, url: 'http://192.168.1.20:52814/', adapters: [ADAPTERS[0], long] };
+  await page.addInitScript(() => { window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => ({}) }; });
+  await page.route('**/api/remote', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: current }) : r.continue()));
+  await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+  await expect(page.locator('#remote-adapter-note')).toBeVisible();
+  const right = await page.evaluate(() => ['remote-adapter', 'remote-adapter-note', 'remote-adapter-line'].map((id) => document.getElementById(id).getBoundingClientRect().right));
+  for (const r of right) expect(r).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
