@@ -5052,7 +5052,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
         const listening = remote.enabled ? lanServer?.address?.()?.address : null;
         const using = choice.candidates.find((c) => c.address === (listening ?? choice.address));
         // E7: the address and the adapter it is on, and the others to choose from (names and addresses of this PC's own adapters: for the window only)
-        return { networkAddress: lanAddressOverride ?? listening ?? choice.address, networkAdapter: using?.adapter ?? '', adapterChosen: !choice.auto, adapterMissing: choice.missing, adapters: choice.candidates.map(({ adapter, address, virtual, defaultRoute }) => ({ adapter, address, virtual, defaultRoute })) };
+        return { networkAddress: lanAddressOverride ?? listening ?? choice.address, networkAdapter: using?.adapter ?? '', adapterChosen: !choice.auto, adapterMissing: choice.missing, adapters: choice.candidates.map(({ adapter, address, virtual, vpn, defaultRoute }) => ({ adapter, address, virtual, vpn, defaultRoute })) };
       })()),
       minPasscode: 12,
       // RS4-a: on Windows, when the network could not be named at turn-on, say on the row that it will not reopen by itself

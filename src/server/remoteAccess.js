@@ -155,6 +155,7 @@ export async function networkProfileOf(address, { interfaces = networkInterfaces
 const private4 = (a) => /^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a);
 /** E7: adapters a phone cannot be on: WSL, Hyper-V, Docker, VirtualBox, VMware, VPN and tunnel adapters, by name or by the maker's address prefix. */
 const VIRTUAL_NAME = /vethernet|wsl|hyper-v|docker|virtualbox|vbox|vmware|vmnet|vpn|tap-|tap windows|wireguard|tailscale|zerotier|tunnel|\btun\d|npcap|loopback|bluetooth|^veth|^br-|^virbr|^utun|^awdl|^llw/i;
+const VPN_NAME = /vpn|wireguard|tailscale|zerotier|tunnel|tap-|tap windows|\btun\d|^utun/i; // N1: on these, other people on that VPN may be able to reach Bunny
 const VIRTUAL_MAC = /^(00:15:5d|08:00:27|0a:00:27|00:50:56|00:0c:29|00:05:69|00:1c:14)/i;
 
 /**
@@ -167,7 +168,7 @@ export function lanCandidates(interfaces = networkInterfaces(), { defaultAlias =
   for (const [adapter, list] of Object.entries(interfaces ?? {})) {
     for (const i of list ?? []) {
       if (!((i.family === 'IPv4' || i.family === 4) && !i.internal && private4(i.address))) continue;
-      out.push({ address: i.address, adapter, virtual: VIRTUAL_NAME.test(adapter) || VIRTUAL_MAC.test(String(i.mac ?? '')), defaultRoute: Boolean(defaultAlias) && adapter === defaultAlias });
+      out.push({ address: i.address, adapter, virtual: VIRTUAL_NAME.test(adapter) || VIRTUAL_MAC.test(String(i.mac ?? '')), vpn: VPN_NAME.test(adapter), defaultRoute: Boolean(defaultAlias) && adapter === defaultAlias });
     }
   }
   const rank = (c) => (c.virtual ? 2 : 0) + (c.defaultRoute ? 0 : 1);

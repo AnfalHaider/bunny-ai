@@ -42,6 +42,11 @@ test('a PC whose only connection is a Hyper-V switch still gets that address; vi
   for (const name of ['WSL', 'Tailscale', 'OpenVPN TAP-Windows6', 'VMware Network Adapter VMnet8', 'VirtualBox Host-Only Network']) assert.equal(lanCandidates({ [name]: v4('192.168.9.9') })[0].virtual, true, name);
 });
 
+test('N1: VPN and tunnel adapters are flagged so Settings can say who could reach Bunny through them', () => {
+  const by = Object.fromEntries(lanCandidates({ 'Tailscale': v4('10.9.0.1'), 'OpenVPN TAP-Windows6': v4('10.8.0.1'), 'Wi-Fi': v4('192.168.1.2'), 'vEthernet (WSL)': v4('172.20.0.1') }).map((c) => [c.adapter, c.vpn]));
+  assert.deepEqual(by, { Tailscale: true, 'OpenVPN TAP-Windows6': true, 'Wi-Fi': false, 'vEthernet (WSL)': false });
+});
+
 test('a chosen adapter is used only when it is there now with a private address; one that is gone is "missing", never replaced silently', () => {
   assert.equal(chooseLan(WORLD, { defaultAlias: 'Wi-Fi', preferred: 'Ethernet 2' }).address, '10.8.0.2');
   const gone = chooseLan(WORLD, { defaultAlias: 'Wi-Fi', preferred: 'Wi-Fi 9' });
