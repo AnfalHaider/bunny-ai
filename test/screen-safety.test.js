@@ -294,3 +294,39 @@ test('LT-3f: a point outside the captured screen is refused for a click and a sc
   }
   assert.equal(looked().checkComputer('computer_scroll', { x: 1279, y: 719 }, SHOWN), null, 'scrolling at the edge is inside');
 });
+
+// ---- LT-3 widened, items 8 and 9: what the model is told, banners, age gates ----
+
+import { COMPUTER_RULES, BANNER_RULES } from '../src/server/screenSafety.js';
+
+test('LT-3h: the computer_use rules say look first, read only, no CAPTCHAs or sign-ins, stop on walls', () => {
+  for (const w of ['Look first', 'main screen', 'Read only', 'Never solve or touch a CAPTCHA', 'never type a sign-in, password, card number or code', 'stop that path and tell the person', 'Reject all']) assert.ok(COMPUTER_RULES.includes(w), w);
+});
+
+test('LT-3h: banner rules - least-sharing cookie choice stated in the step, open-in-app may be closed, age gates are the person\'s', () => {
+  assert.match(BANNER_RULES, /Reject all, Only necessary, Decline\); say in your step which one you chose/);
+  assert.match(BANNER_RULES, /Never press Accept all unless it is the only way on, and then ask the person first/);
+  assert.match(BANNER_RULES, /"open in app".*may be closed/);
+  assert.match(BANNER_RULES, /age gate.*birth date or age.*stop and ask them with ask_user/);
+});
+
+test('LT-3h: a birth-date or age page is an age wall: click and type are refused and the model is told to ask the person', () => {
+  const page = { url: 'https://www.example.com/enter', title: 'Age check', text: 'Please enter your date of birth to continue', elements: [{ ref: 1, kind: 'field', label: 'Date of birth' }] };
+  assert.equal(detectWall(page)?.kind, 'age');
+  assert.equal(detectWall({ url: 'https://example.com/', text: 'Are you over 18?' })?.kind, 'age');
+  assert.equal(detectWall({ url: 'https://example.com/', text: 'Our birthday sale ends soon' }), null, 'a birthday word alone is not an age check');
+  assert.equal(detectWall({ url: 'https://example.com/', text: 'Enter your birthday' })?.kind, 'age');
+  const g = createScreenGuard();
+  g.sawPage(page);
+  for (const name of ['browser_click', 'browser_type']) assert.match(g.checkPanel(name, { ref: 1, text: '1990' }), /birth date or age is the person's to give.*ask_user/s);
+  const s = createScreenGuard();
+  assert.equal(s.sawScreen([{ text: 'Enter your date of birth' }])?.kind, 'age');
+  assert.match(s.checkComputer('computer_click', { x: 500, y: 500 }, SHOWN), /ask_user/);
+});
+
+test('LT-3h: app.js gives both rule sets to the model', () => {
+  const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  assert.match(app, /if \(aiComputerOn\) history\.unshift\(\{ role: 'system', content: COMPUTER_RULES \}\)/);
+  assert.match(app, /\$\{BANNER_RULES\} If a page shows a CAPTCHA or bot check/);
+  assert.match(app, /You can now control this computer: start with computer_screenshot to see the screen\. \$\{COMPUTER_RULES\}/);
+});
