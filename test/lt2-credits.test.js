@@ -74,3 +74,79 @@ test('LT-2: when no model is left the saved note carries the same next step', as
   const note = (await (await fetch(`${base}/api/sessions/${id}`)).json()).messages.findLast((m) => m.kind === 'error');
   assert.match(note.content, /^rich could not finish: .*exceeds your available credits.*Add credits at that provider, or choose another model\.$/);
 });
+
+// ---- automations (schedules): the model of the schedule goes first, the next best take over, and the result says what happened ----
+async function scheduleApp(t, { broke = ['rich'], settings = null } = {}) {
+  const hits = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      if (req.url.endsWith('/models')) { res.writeHead(200, j); res.end(JSON.stringify({ data: ['rich', 'cheap'].map((id) => ({ id })) })); return; }
+      const body = JSON.parse(raw);
+      hits.push(body.model);
+      if (broke.includes('*') || broke.includes(body.model)) { res.writeHead(402, j); res.end('{"error":{"message":"Insufficient credits"}}'); return; }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(`${sse({ content: `report from ${body.model}` })}data: [DONE]\n\n`);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const { app, base } = await startApp(t, { fake: false });
+  await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
+  if (settings) await fetch(`${base}/api/settings`, { method: 'PUT', headers: j, body: JSON.stringify(settings) });
+  await post(base, '/api/schedules', { name: 'nightly', prompt: 'report', everyMinutes: 1, providerId: 'openai', model: 'rich', permissionMode: 'plan' });
+  return { app, base, hits };
+}
+const lastResult = async (base) => (await (await fetch(`${base}/api/schedules`)).json())[0].lastResult;
+
+test('LT-2: a scheduled run whose model has no credits is carried on by the next model, and the result says so', async (t) => {
+  const { app, base, hits } = await scheduleApp(t);
+  const results = await app.runDueSchedules();
+  assert.equal(results.length, 1);
+  assert.equal(hits[0], 'rich');
+  assert.notEqual(hits[1], 'rich', 'the next best model was asked');
+  const text = await lastResult(base);
+  assert.match(text, /report from /);
+  assert.match(text, /Ran on .*; rich failed: credits/);
+  assert.doesNotMatch(text, /^failed/);
+});
+
+test('LT-2: when no model can answer, the result starts with "failed:" and keeps the provider\'s words', async (t) => {
+  const { app, base } = await scheduleApp(t, { broke: ['*'] });
+  await app.runDueSchedules();
+  const text = await lastResult(base);
+  assert.match(text, /^failed: .*Insufficient credits/);
+});
+
+test('LT-2: with "when a model is busy" switched off, a scheduled run asks only its own model', async (t) => {
+  const { app, base, hits } = await scheduleApp(t, { settings: { fallbackWhenBusy: false } });
+  await app.runDueSchedules();
+  assert.deepEqual([...new Set(hits)], ['rich']);
+  assert.match(await lastResult(base), /^failed: /);
+});
+
+test('LT-2: a model that is resting (it just had no credits) is not asked again by the next scheduled run', async (t) => {
+  const { app, base, hits } = await scheduleApp(t);
+  await app.runDueSchedules();
+  assert.equal(hits.filter((m) => m === 'rich').length, 1);
+  await post(base, '/api/schedules', { name: 'second', prompt: 'report again', everyMinutes: 1, providerId: 'openai', model: 'rich', permissionMode: 'plan' });
+  hits.length = 0;
+  await app.runDueSchedules();
+  assert.deepEqual(hits, [], 'it rests (and so does the rest of that provider), so nothing is asked');
+  const second = (await (await fetch(`${base}/api/schedules`)).json()).find((x) => x.name === 'second');
+  assert.match(second.lastResult, /^failed: every model that could do this is resting/);
+});
+
+test('LT-2: a key the provider rejects (401) rests that provider and the note says where to fix it', async (t) => {
+  const server = createServer((req, res) => { req.resume(); req.on('end', () => { if (req.url.endsWith('/models')) { res.writeHead(200, j); res.end('{"data":[{"id":"m"}]}'); return; } res.writeHead(401, j); res.end('{"error":{"message":"bad key"}}'); }); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const { base } = await startApp(t, { fake: false });
+  await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
+  const { body: s } = await post(base, '/api/sessions', { title: 'k', providerId: 'openai', model: 'm' });
+  const err = errorEvent(await say(base, s.id, 'm', { auto: true, attemptsLeft: 0 }));
+  assert.deepEqual([err.scope, err.reason, err.coolingScope], ['provider', 'key', 'provider']);
+  assert.ok(err.coolingUntil > Date.now() + 5 * 60_000);
+  assert.match(err.message, /rejected that key\. Open Settings, Providers/);
+});

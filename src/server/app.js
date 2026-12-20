@@ -39,6 +39,7 @@ import { normaliseAttachments, prepareAttachments, safeName, toModelMessage } fr
 import { parseImport } from './import.js';
 import { createUsageStore } from './usage.js';
 import { createUnavailableStore, modelSpecificFailure, affordableTokens, notProvisioned, failureKind, cooldownFor } from './unavailable.js';
+const CHECK_KEY = '. Open Settings, Providers, and paste a new key or sign in again; or choose another model.';
 const ADD_CREDITS = ' Add credits at that provider, or choose another model.'; // LT-2: what to do next when the answer was about credits
 import { appVersion, checkForUpdate, RELEASES_FEED } from './updates.js';
 import { WEBAPP_PUBLIC_PATHS, isWebappPath, webappResponse } from './webapp.js';
@@ -675,6 +676,16 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     schedulePass = true;
     try { return await runDuePass(); } finally { schedulePass = false; }
   }
+  /** LT-2: the models a scheduled run may use, in order: its own, then the best others for the job (only when "when a model is busy" is on). Resting and unavailable models are left out. */
+  async function scheduleCandidates({ providerId, model, job }) {
+    const own = { providerId, id: model };
+    if (settings.fallbackWhenBusy === false) return [own];
+    const all = await allModels().catch(() => []);
+    const rested = unavailable.coolingUntil(providerId, model) > Date.now() || Boolean((await unavailable.forProvider(providerId))[model]); // the server's own record, not the catalogue (a schedule may name a model the catalogue no longer lists)
+    const others = rankModels(all, job).filter((m) => !(m.providerId === providerId && m.id === model)).slice(0, 3).map((m) => ({ providerId: m.providerId, id: m.id }));
+    return rested ? others : [own, ...others]; // nothing left: the run says so and tries again when it is next due
+  }
+
   async function runDuePass() {
     const due = await schedules.due();
     const results = [];
@@ -701,23 +712,44 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
             title: schedule.name, providerId, model, folder: schedule.folder ?? null,
             permissionMode: schedule.permissionMode === 'auto' ? 'auto' : 'plan', workMode: schedule.folder ? 'code' : 'chat',
           });
-          const res = await fetch(`http://127.0.0.1:${port}/api/sessions/${run.id}/messages`, {
-            method: 'POST', headers: { 'content-type': 'application/json', 'x-bunny-token': guard.token },
-            body: JSON.stringify({ content: schedule.prompt, providerId, model, workMode: schedule.folder ? 'code' : 'chat', scheduledTask: schedule.name }),
-          });
-          const stream = await res.text();
-          const failed = /event: error\ndata: (.*)/.exec(stream);
-          const done = await sessions.get(run.id);
-          const text = done.messages.filter((m) => m.role === 'assistant' && m.kind !== 'tool_call').at(-1)?.content ?? '';
-          if (failed) { // E4: a run that errored is a FAILED run, whether or not some text came first (it used to count as done when any text was written)
-            let reason = 'the run failed';
-            try { reason = JSON.parse(failed[1]).message ?? reason; } catch { /* the error line was not JSON */ }
-            await schedules.markRun(schedule.id, text ? `stopped: ${reason}\n${text.slice(0, 300)}` : `failed: ${reason}`, { ok: false });
+          // LT-2: the model of the schedule goes first; when IT fails (no credits, busy, removed, not answering) the next best models for the job take over, the way a chat does,
+          // unless "when a model is busy" is switched off. A model that is resting (cool-down) or marked unavailable is not asked at all. What happened is written in the result.
+          const job = schedule.folder ? 'code' : 'chat';
+          const tried = [];
+          let answered = null; let failedEvent = null; let first = true;
+          const candidates = await scheduleCandidates({ providerId, model, job });
+          if (!candidates.length) {
+            await schedules.markRun(schedule.id, 'failed: every model that could do this is resting after a refusal (no credits, a rate limit or not available). It is tried again when it is next due; or choose another model for this schedule.', { ok: false });
+            results.push({ schedule: schedule.id, session: run.id, text: '', failed: true });
             continue;
           }
+          for (const c of candidates) {
+            const res = await fetch(`http://127.0.0.1:${port}/api/sessions/${run.id}/messages`, {
+              method: 'POST', headers: { 'content-type': 'application/json', 'x-bunny-token': guard.token },
+              body: JSON.stringify({ content: schedule.prompt, providerId: c.providerId, model: c.id, workMode: schedule.folder ? 'code' : 'chat', scheduledTask: schedule.name, retry: !first, job }),
+            });
+            first = false;
+            const stream = await res.text();
+            const failedAt = /event: error\ndata: (.*)/.exec(stream);
+            if (!failedAt) { answered = c; failedEvent = null; break; }
+            let info = {}; try { info = JSON.parse(failedAt[1]); } catch { /* keep the words we have */ }
+            failedEvent = info; tried.push({ model: c.id, reason: info.reason ?? 'other', message: info.message ?? 'the run failed' });
+            if (info.scope === 'other' || info.scope === undefined) break; // not the model's fault: another one would not help
+          }
+          const done = await sessions.get(run.id);
+          const text = done.messages.filter((m) => m.role === 'assistant' && m.kind !== 'tool_call' && m.kind !== 'error').at(-1)?.content ?? '';
           const skipped = scheduledSkips.get(run.id) ?? []; scheduledSkips.delete(run.id);
           const skippedText = skipped.map((x) => `Skipped: ${x}. It needed your answer; nobody was there.`).join('\n');
-          await schedules.markRun(schedule.id, skippedText ? `${text.slice(0, 300)}\n${skippedText}` : text.slice(0, 500));
+          const moved = answered && tried.length ? `Ran on ${answered.id}; ${tried.map((t) => `${t.model} failed: ${t.reason}`).join(', ')}. This task's own model did not answer: choose another model for it if that stays so.\n` : ''; // Tech Lead: the person sees which model really ran it; it is first so the cut below never hides it
+          if (failedEvent && !answered) {
+            // no model could finish: this is a failure, not a result (the words that did arrive are kept after it)
+            // E4 (Builder C): a run that errored is a FAILED run, whether or not some text came first; three in a row pause the task (the counting is in scheduler.js)
+            const reason = failedEvent.message ?? 'the run failed';
+            await schedules.markRun(schedule.id, `${text ? 'stopped' : 'failed'}: ${reason}${text ? `\n${text.slice(0, 300)}` : ''}${skippedText ? `\n${skippedText}` : ''}`, { ok: false });
+            results.push({ schedule: schedule.id, session: run.id, text, failed: true });
+            continue;
+          }
+          await schedules.markRun(schedule.id, `${moved}${skippedText ? `${text.slice(0, 300)}\n${skippedText}` : text.slice(0, 500)}`); // a replaced model is not a failed run: ok stays true
           results.push({ schedule: schedule.id, session: run.id, text, skipped });
           continue;
         }
@@ -4856,11 +4888,12 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
           if (shape) await unavailable.mark(providerId, model, err.message);
           const { scope, reason } = failureKind(err, Boolean(shape));
           // W6-5: a rate or usage refusal puts the provider on a cool-down that lasts across messages.
-          const coolMs = reason === 'rate-limit' || reason === 'credits' ? cooldownFor(err.message) : 0;
+          // LT-2: a key the provider rejected rests that provider for ten minutes, so Auto stops asking it first on every message
+          const coolMs = reason === 'key' ? 10 * 60_000 : reason === 'rate-limit' || reason === 'credits' ? cooldownFor(err.message) : 0;
           // A spent usage allowance rests the whole provider; a busy answer rests only that model.
-          const wholeProvider = coolMs >= 60 * 60_000;
+          const wholeProvider = coolMs >= 60 * 60_000 || reason === 'key';
           const coolingUntil = coolMs ? unavailable.cool(providerId, coolMs, wholeProvider ? null : model) : 0;
-          const credits = reason === 'credits' ? ADD_CREDITS : '';
+          const credits = reason === 'credits' ? ADD_CREDITS : reason === 'key' ? CHECK_KEY : '';
           send('error', {
             code: err.code ?? 'chat.failed',
             message: err.message + credits,
