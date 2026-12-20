@@ -224,8 +224,8 @@ export function createScreenGuard() {
       const enters = name === 'computer_key' ? (Array.isArray(args.keys) ? args.keys : String(args.keys ?? '').split('+')).some((k) => /^(enter|return)$/i.test(String(k).trim()))
         : name === 'computer_type' ? /[\r\n]/.test(String(args.text ?? '')) : false;
       if (enters) {
-        // after a Tab the focus is on an unknown field: Enter counts as a send if a message box or a Send-like button is anywhere on the screen
-        if (focusMoved) return lastLines.some((l) => MESSAGE_BOX.test(l.text) || sendLabel(l.text));
+        // after a Tab, or with no click yet in this run, the focus is on an unknown field: Enter counts as a send if a message box or a Send-like button is anywhere on the screen
+        if (focusMoved || !lastClick) return lastLines.some((l) => MESSAGE_BOX.test(l.text) || sendLabel(l.text));
         return Boolean(lastClick && (lastClick.box || nearText(lastClick.x, lastClick.y, 100, MESSAGE_BOX)));
       }
       return false;

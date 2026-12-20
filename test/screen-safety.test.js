@@ -461,3 +461,20 @@ test('S-K1: Enter right after Tab counts as a send when a message box is anywher
   none.sawScreen([{ text: 'Search', x: 100, y: 50, width: 60, height: 20 }]);
   assert.equal(none.sendLike('computer_key', { keys: ['enter'] }), false, 'Tab with no message box anywhere');
 });
+
+// ---- Security LOW: no click yet in the run ----
+
+test('Security LOW: with no click yet, Enter or a typed new line is a send if a message box or Send-like text is on the screenshot', () => {
+  const g = createScreenGuard();
+  g.sawScreen([{ text: 'Write a message…', x: 700, y: 650, width: 200, height: 20 }]);
+  assert.equal(g.sendLike('computer_key', { keys: ['enter'] }), true);
+  assert.equal(g.sendLike('computer_type', { text: 'hi\n' }), true);
+  const h = createScreenGuard();
+  h.sawScreen([{ text: 'Send', x: 700, y: 650, width: 60, height: 20 }]);
+  assert.equal(h.sendLike('computer_key', { keys: ['ctrl', 'enter'] }), true);
+  const plain = createScreenGuard();
+  plain.sawScreen([{ text: 'Notes', x: 700, y: 650, width: 60, height: 20 }]);
+  assert.equal(plain.sendLike('computer_key', { keys: ['enter'] }), false);
+  assert.equal(plain.sendLike('computer_type', { text: 'no newline' }), false);
+  assert.equal(createScreenGuard().sendLike('computer_key', { keys: ['enter'] }), false, 'nothing on screen yet');
+});
