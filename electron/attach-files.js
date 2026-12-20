@@ -33,15 +33,16 @@ export function createAttachPicker({ dialog, startFolders, chatFolder, windowOf,
           const hinfo = await handle.stat();
           if (!hinfo.isFile()) { skipped.push(`${name} is not a plain file`); continue; }
           if (hinfo.size > MAX_ATTACH_BYTES) { skipped.push(`${name} is over 30 MB`); continue; }
-          const buffer = Buffer.alloc(Math.min(hinfo.size, MAX_ATTACH_BYTES) + 1);
-          let total = 0;
-          while (total < buffer.length) {
-            const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total);
+          // at most 30 MB + 1 bytes are read, whatever the handle said: a file that grew after the check is refused when it passes the limit
+          const chunks = []; let total = 0;
+          while (total <= MAX_ATTACH_BYTES) {
+            const chunk = Buffer.alloc(Math.min(1024 * 1024, MAX_ATTACH_BYTES + 1 - total));
+            const { bytesRead } = await handle.read(chunk, 0, chunk.length, total);
             if (!bytesRead) break;
-            total += bytesRead;
+            chunks.push(chunk.subarray(0, bytesRead)); total += bytesRead;
           }
-          if (total > hinfo.size) { skipped.push(`${name} changed while it was read`); continue; } // more bytes than the handle said it has
-          files.push({ name, mime: MIME[extname(name).toLowerCase()] ?? '', bytes: new Uint8Array(buffer.subarray(0, total)) });
+          if (total > MAX_ATTACH_BYTES) { skipped.push(`${name} is over 30 MB`); continue; }
+          files.push({ name, mime: MIME[extname(name).toLowerCase()] ?? '', bytes: new Uint8Array(Buffer.concat(chunks, total)) });
         } finally { await handle.close().catch(() => {}); }
       } catch { skipped.push(`${name} could not be read`); }
     }

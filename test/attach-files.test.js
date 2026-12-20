@@ -64,7 +64,9 @@ test('only Bunny\'s own window may ask; the window, preload and page are wired t
   assert.match(src('../electron/main.js'), /ipcMain\.handle\('dialog:pickFiles'/);
   assert.match(src('../electron/preload.cjs'), /pickFiles: \(sessionId\) => ipcRenderer\.invoke\('dialog:pickFiles'/);
   assert.match(src('../src/ui/chat.js'), /desktop\.pickFiles\(state\.sessionId\)/);
-  assert.match(src('../src/ui/chat.js'), /\$\('file-input'\)\.click\(\)/, 'a browser still uses the page input');
+  assert.match(src('../src/ui/chat.js'), /if \(!desktop\?\.pickFiles\) \{ \$\('file-input'\)\.click\(\); return; \}/, 'a browser still uses the page input, straight from the click');
+  assert.match(src('../src/ui/chat.js'), /The file chooser didn't open; try again\./);
+  assert.doesNotMatch(src('../src/ui/chat.js'), /catch \{ \$\('file-input'\)\.click\(\)/, 'no click after an await');
 });
 
 const own = () => ({ sender: { id: 1 }, senderFrame: { url: 'app://bunny/index.html' } });
@@ -81,8 +83,10 @@ test('Attach reads from the SAME handle it checked: the handle\'s size and kind 
   const swapped = await run(['/x/b.bin', '/x/c.bin', '/x/d.bin'], {
     '/x/b.bin': handleFor({ isFile: () => false, size: 5 }, Buffer.from('hello')), // the path now opens something that is not a plain file
     '/x/c.bin': handleFor({ isFile: () => true, size: MAX_ATTACH_BYTES + 1 }, Buffer.alloc(1)), // grew after the check by path
-    '/x/d.bin': handleFor({ isFile: () => true, size: 2 }, Buffer.alloc(MAX_ATTACH_BYTES + 10)), // says 2 bytes, has more: read stops at size + 1 and the file is refused
+    '/x/d.bin': handleFor({ isFile: () => true, size: 2 }, Buffer.alloc(MAX_ATTACH_BYTES + 10)), // says 2 bytes, has more than the limit: read stops at 30 MB + 1 and the file is refused
   });
   assert.deepEqual(swapped.files, []);
-  assert.deepEqual(swapped.skipped.sort(), ['b.bin is not a plain file', 'c.bin is over 30 MB', 'd.bin changed while it was read'].sort());
+  const grew = await run(['/x/e.txt'], { '/x/e.txt': handleFor({ isFile: () => true, size: 2 }, Buffer.from('hello')) }); // grew a little after the check, still under the limit: read whole
+  assert.equal(Buffer.from(grew.files[0].bytes).toString(), 'hello');
+  assert.deepEqual(swapped.skipped.sort(), ['b.bin is not a plain file', 'c.bin is over 30 MB', 'd.bin is over 30 MB'].sort());
 });
