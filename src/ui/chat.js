@@ -1981,7 +1981,7 @@ function setStreaming(on) {
 
 /** "did not answer in time", "was busy (rate limit or overloaded)"...: why a model was left. A timeout is never "busy". */
 function reasonPhrase(reason) {
-  const key = `model.reason.${['timeout', 'rate-limit', 'credits', 'unavailable', 'empty', 'refused', 'unreachable', 'key'].includes(reason) ? reason : 'other'}`;
+  const key = `model.reason.${['timeout', 'rate-limit', 'credits', 'context', 'unavailable', 'empty', 'refused', 'unreachable', 'key'].includes(reason) ? reason : 'other'}`;
   return say(key);
 }
 
@@ -2772,6 +2772,13 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
     const reason = result.errorInfo?.reason ?? (result.errorCode === 'network' ? 'unreachable' : 'other');
     failures.push({ name: pick.displayName ?? pick.id, providerId: pick.providerId, providerName: pick.providerName ?? pick.providerId, modelId: pick.id, reason });
     if (result.errorInfo?.scope === 'provider') badProviders.add(pick.providerId);
+    // LT-2: the text was too long for this model: only a model with a bigger window can do better, so the smaller ones are not tried
+    if (reason === 'context') {
+      // the provider's own number ("maximum context length is 8192 tokens") beats the catalogue's; without one, only models with a strictly bigger window are worth trying
+      const stated = Number(/context length (?:is|of)\s+([\d,]+)/i.exec(result.errorInfo?.message ?? '')?.[1]?.replace(/,/g, ''));
+      const window = stated || (pick.contextLength ?? state.models.find((m) => m.providerId === pick.providerId && m.id === pick.id)?.contextLength);
+      if (window) for (let k = queue.length - 1; k >= 0; k -= 1) if (queue[k].contextLength != null && queue[k].contextLength <= window) queue.splice(k, 1);
+    }
     const next = queue.find((q) => !badProviders.has(q.providerId));
     if (!next || attempt >= MAX_ATTEMPTS) break;
     // A calm line while the next model starts: what happened, and who is trying now.

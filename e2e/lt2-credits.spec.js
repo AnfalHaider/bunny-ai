@@ -12,6 +12,7 @@ const CREDITS = '{"error":{"message":"This request\'s maximum cost exceeds your 
 const frame = (delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
 let server; let port; const hits = [];
 let broke = new Set(); // models that answer 402
+let tooLong = new Set(); // models whose window is smaller than the chat
 
 test.beforeAll(async () => {
   server = createServer((req, res) => {
@@ -22,6 +23,7 @@ test.beforeAll(async () => {
       const body = JSON.parse(raw || '{}');
       if (!body.model) { res.writeHead(400, { 'content-type': 'application/json' }); res.end('{}'); return; }
       hits.push(body.model);
+      if (tooLong.has(body.model)) { res.writeHead(400, { 'content-type': 'application/json' }); res.end('{"error":{"message":"This model\'s maximum context length is 8192 tokens. However, you requested 12000 tokens"}}'); return; }
       if (broke.has(body.model)) { res.writeHead(402, { 'content-type': 'application/json' }); res.end(CREDITS); return; }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(`${frame({ content: `answer from ${body.model}` })}data: [DONE]\n\n`);
@@ -37,7 +39,7 @@ test.afterEach(async ({ request }) => {
 });
 
 test.beforeEach(async ({ request, page }) => {
-  hits.length = 0; broke = new Set();
+  hits.length = 0; broke = new Set(); tooLong = new Set();
   await resetProfile(request);
   for (const p of (await (await request.get('/api/providers')).json()).filter((x) => x.custom)) await request.delete(`/api/providers/${p.id}`);
   await request.put('/api/settings', { data: { modelFilter: 'all' } });
@@ -89,9 +91,18 @@ test('Try again goes through the next models too: the model that answered before
   broke.add(RICH);
   hits.length = 0;
   await page.locator('.msg.assistant').last().getByRole('button', { name: 'Retry' }).click();
+  // the click starts the work a moment later: wait for the requests themselves, then for the answer
+  await expect.poll(() => hits.length, { timeout: 30_000 }).toBeGreaterThan(1);
+  expect(hits[0]).toBe(RICH);
   await expect(page.locator('#stop')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('.msg.assistant .body').last()).toContainText('answer from offline/bunny-');
   await expect(page.locator('.msg.assistant .body').last()).not.toContainText(`answer from ${RICH}`);
-  expect(hits[0]).toBe(RICH);
-  expect(hits.length).toBeGreaterThan(1);
+});
+
+test('Auto: a model whose window is too small for the chat is left for the next one, and the reply says why', async ({ page }) => {
+  tooLong.add(RICH);
+  await send(page, 'hello there');
+  await expect(page.locator('.msg.assistant .body').last()).toContainText('answer from offline/bunny-');
+  await expect(page.locator('.msg.assistant .body').last()).not.toContainText(`answer from ${RICH}`);
+  await expect(page.locator('.auto-meta').last()).toContainText('cannot take this much text');
 });

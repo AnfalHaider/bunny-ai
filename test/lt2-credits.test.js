@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 
 import { startApp, post } from './helpers.js';
-import { failureKind, cooldownFor, outOfCredits } from '../src/server/unavailable.js';
+import { failureKind, cooldownFor, outOfCredits, modelSpecificFailure } from '../src/server/unavailable.js';
 
 const j = { 'content-type': 'application/json' };
 const sse = (delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
@@ -149,4 +149,16 @@ test('LT-2: a key the provider rejects (401) rests that provider and the note sa
   assert.deepEqual([err.scope, err.reason, err.coolingScope], ['provider', 'key', 'provider']);
   assert.ok(err.coolingUntil > Date.now() + 5 * 60_000);
   assert.match(err.message, /rejected that key\. Open Settings, Providers/);
+});
+
+test('LT-2: the other answers that end or repeat a run: context too long, a removed model, a down model', () => {
+  assert.deepEqual(failureKind({ code: 'chat.http', message: "The provider answered 400: This model's maximum context length is 8192 tokens. However, you requested 12000 tokens" }), { scope: 'model', reason: 'context' });
+  assert.equal(cooldownFor("The provider answered 400: maximum context length is 8192 tokens"), 0, 'a long chat is no fault of the model');
+  assert.equal(failureKind({ code: 'chat.http', message: 'The provider answered 500: upstream exploded' }).reason, 'unavailable');
+  assert.equal(cooldownFor('The provider answered 500: upstream exploded'), 3 * 60_000);
+  assert.equal(cooldownFor('The provider answered 503: Service Unavailable'), 3 * 60_000);
+  assert.equal(cooldownFor('The provider answered 404: Not Found'), 10 * 60_000);
+  assert.equal(cooldownFor('The provider answered 429: Rate limit exceeded'), 2 * 60_000, 'unchanged');
+  assert.equal(cooldownFor('The model sent back an empty reply.'), 0);
+  for (const m of ['The model `x` has been deprecated', 'This model has been retired', 'The model has been decommissioned']) assert.ok(modelSpecificFailure(m), m);
 });

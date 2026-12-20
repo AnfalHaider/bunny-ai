@@ -34,6 +34,7 @@ export const AGENT_STRINGS = {
     'model.reason.unreachable': 'could not be reached',
     'model.reason.key': 'did not accept the key',
     'model.reason.credits': 'has no credits left for this request',
+    'model.reason.context': 'cannot take this much text',
     'model.reason.other': 'did not finish',
     'model.live.timeout': 'is slow',
     'model.live.rate-limit': 'is busy',
