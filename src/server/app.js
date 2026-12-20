@@ -586,7 +586,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     try {
       const models = await registry.models(providerId);
       const found = models.find((m) => m.id === model);
-      return found?.contextLength ?? null;
+      return found?.contextLength ?? found?.contextAssumed ?? null; // E1: what a local server reported, else Ollama's own figure or the small window assumed for it
     } catch {
       return null;
     }

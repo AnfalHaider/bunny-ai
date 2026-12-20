@@ -84,6 +84,8 @@ export async function* streamChat({
   const conversation = messages.map((m) => ({ ...m }));
   let offerTools = Array.isArray(tools) && tools.length > 0 && typeof runTool === 'function';
   let activeTools = tools; // WEB-ACCESS: narrowed to coreTools when the provider refuses the full list
+  // E1: in a small window (a local server's) a long tool list is most of the room: the core tools are offered from the start, not after a refusal
+  if (offerTools && contextChars && contextChars <= SMALL_WINDOW_CHARS && Array.isArray(coreTools) && coreTools.length && JSON.stringify(activeTools).length > contextChars * 0.4) activeTools = coreTools;
 
   // The limit may rise during the reply (Code mode switched on part-way), so it is read each round.
   const roundLimit = () => (typeof maxToolRounds === 'function' ? maxToolRounds() : maxToolRounds);
@@ -99,7 +101,7 @@ export async function* streamChat({
     }
     // A long job must not outgrow the model's window: older results and big arguments are shortened, the newest kept whole.
     // N2: the offered tools take room in the window too (many connectors can be tens of thousands of characters)
-    if (contextChars) shrinkConversation(conversation, Math.max(8_000, contextChars - (offerTools ? JSON.stringify(activeTools ?? []).length : 0)));
+    if (contextChars) shrinkConversation(conversation, Math.max(8_000, contextChars - (offerTools ? JSON.stringify(activeTools ?? []).length : 0)), { dropOldest: contextChars <= SMALL_WINDOW_CHARS });
     // Limits that need a person: a token budget for the reply, the same step three times in a row, no new step in 25 rounds.
     // The caller asks them (ask_user); "keep going" resets the counters, anything else ends the work with a report.
     if (typeof onLimit === 'function' && round > 0) {
@@ -295,7 +297,10 @@ export async function* streamChat({
  * Changes the array in place; the first message(s) and the last KEEP_WHOLE messages are never touched.
  */
 const KEEP_WHOLE = 16;
-export function shrinkConversation(conversation, budget) {
+/** E1: a window this small (in characters of conversation) is a local server's: older turns are dropped whole, and fewer tools are offered. */
+export const SMALL_WINDOW_CHARS = 30_000;
+const SMALL_WINDOW_NOTE = "(Earlier messages in this chat were left out so this model's small window could hold the rules and tools. Ask the person if you need something from before.)";
+export function shrinkConversation(conversation, budget, { dropOldest = false } = {}) {
   const size = () => conversation.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content ?? '').length)
     + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0);
   if (size() <= budget) return false;
@@ -330,6 +335,27 @@ export function shrinkConversation(conversation, budget) {
   for (let i = 0; i < conversation.length - 4 && size() > budget; i += 1) {
     const m = conversation[i];
     if (m.role === 'tool' && typeof m.content === 'string' && m.content.length > 600) m.content = `${clip(m.content, 600)}\n(older result shortened; read the file again if you need it)`;
+  }
+  // Pass 5 (E1): a SMALL window (a local server's) still cannot hold it. The oldest turns go, whole, so that what the server cuts is never the rules at the start:
+  // the system messages and everything from the last person's message on are kept; a tool call and its answers go together.
+  if (dropOldest && size() > budget) {
+    const lastUser = conversation.map((m) => m.role).lastIndexOf('user');
+    let dropped = 0;
+    for (let i = 0; i < lastUser && size() > budget; i += 1) {
+      if (conversation[i].role === 'system') continue;
+      let end = i + 1;
+      if (conversation[i].tool_calls) while (end < lastUser && conversation[end].role === 'tool') end += 1; // the answers go with their call
+      dropped += end - i;
+      conversation.splice(i, end - i);
+      i -= 1;
+    }
+    while (dropped && conversation[conversation.findIndex((m) => m.role !== 'system')]?.role === 'tool') { // never start the history on an orphaned answer
+      conversation.splice(conversation.findIndex((m) => m.role !== 'system'), 1);
+    }
+    if (dropped && !conversation.some((m) => m.content === SMALL_WINDOW_NOTE)) {
+      const at = conversation.findIndex((m) => m.role !== 'system');
+      conversation.splice(at < 0 ? conversation.length : at, 0, { role: 'system', content: SMALL_WINDOW_NOTE });
+    }
   }
   return true;
 }

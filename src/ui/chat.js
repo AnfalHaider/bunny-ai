@@ -733,7 +733,7 @@ function openPicker(host, trigger) {
       det.replaceChildren(
         back,
         element('h3', { textContent: first.displayName ?? first.id }),
-        element('div', { className: 'picker-details-meta', textContent: [first.contextLength ? `${Number(first.contextLength).toLocaleString()} tokens of context` : '', ...abilities].filter(Boolean).join(' · ') || first.id }),
+        element('div', { className: 'picker-details-meta', textContent: [first.contextLength ? `${Number(first.contextLength).toLocaleString()} tokens of context` : first.contextAssumed ? `about ${Number(first.contextAssumed).toLocaleString()} tokens of context (the server did not say)` : '', ...abilities].filter(Boolean).join(' · ') || first.id }),
         element('div', { className: 'picker-details-k', textContent: 'Providers, in the order Bunny tries them' }),
         order,
         element('div', { className: 'picker-details-note', textContent: rows.length > 1 ? 'The first one is used when you pick this model. The order is kept on this computer.' : 'Only one provider has this model.' }),
