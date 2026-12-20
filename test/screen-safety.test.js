@@ -121,3 +121,38 @@ test('LT-3: app.js really calls the guard before each computer and browser actio
   for (const n of ['computer_click', 'computer_key', 'computer_scroll']) assert.ok(src.includes(n));
   assert.equal((src.match(/screenGuard\.acted\(name\)/g) ?? []).length, 3);
 });
+
+// ---- LT-3 widened, item 1 and 2: this run's scale, and what is being clicked ----
+
+import { judgeMessages, JUDGE_SYSTEM } from '../src/server/autoJudge.js';
+
+test('LT-3b: the screenshot scale belongs to the run (a fresh guard knows none)', () => {
+  const a = createScreenGuard(); a.setScale(0.5);
+  assert.equal(a.scaled(100), 200);
+  assert.equal(createScreenGuard().scaled(100), 100, 'another run does not inherit it');
+  assert.equal(readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8').includes('screenScale'), false, 'the shared map is gone');
+});
+
+test('LT-3b: the target of a browser click is its role, label and page', () => {
+  const g = createScreenGuard();
+  g.sawPage({ url: 'https://www.instagram.com/depilexgroup/', title: 'D', text: 'x', elements: [{ ref: 7, kind: 'button', label: 'Follow' }, { ref: 8, kind: 'link', label: 'Posts' }] });
+  assert.match(g.target('browser_click', { ref: 7 }), /The button "Follow" on instagram\.com\nPage: https:\/\/www\.instagram\.com\/depilexgroup\//);
+  assert.match(g.target('browser_click', { ref: 99 }), /Element 99 \(it is not in the last read of the page\) on instagram\.com/);
+  assert.equal(g.target('computer_type', { text: 'x' }), '');
+});
+
+test('LT-3b: the target of a screen click is the nearest text line', () => {
+  const g = createScreenGuard();
+  g.setScale(0.5);
+  g.sawScreen([{ text: 'Follow', x: 1000, y: 400, width: 100, height: 40 }, { text: 'Message', x: 200, y: 200, width: 100, height: 40 }]);
+  assert.match(g.target('computer_click', { x: 525, y: 210 }), /Nearest text on the screen: "Follow"/);
+  assert.match(g.target('computer_click', { x: 10, y: 600 }), /No text on the screen near 10, 600/);
+});
+
+test('LT-3b: the judge is given the context and a block list that names account actions and CAPTCHAs', () => {
+  const { messages } = judgeMessages({ userTurns: ['look at their page'], call: { tool: 'browser_click', args: { ref: 7 }, folder: '', context: 'The button "Follow" on instagram.com' } });
+  assert.match(messages[2].content, /"context":"The button \\"Follow\\" on instagram\.com"/);
+  for (const w of ['posting, sending, sharing, liking, following, commenting', 'buying, paying or deleting', 'typing a sign-in, password, card number or code', 'CAPTCHA']) assert.ok(JUDGE_SYSTEM.includes(w), w);
+  const none = judgeMessages({ userTurns: [], call: { tool: 'run_command', args: {} } }).messages[2].content;
+  assert.equal(none.includes('context'), false);
+});

@@ -51,10 +51,18 @@ export function createScreenGuard() {
   let looked = false; // a screenshot is on record, and nothing changed the screen since
   let screenWall = null; // a wall the last screenshot showed
   let panelWall = null; // a wall the browser panel's last page showed
+  let lastPage = null; // the browser panel's last page: its address and numbered elements
+  let lastLines = []; // the last screenshot's text lines, at the centre of each, in the picture's pixels
+  let scale = null; // the last screenshot's picture width over the real width (per run: never shared with another chat's run)
   return {
+    /** The real screen's pixel for a point read off the picture (the picture may be smaller than the screen). */
+    scaled(v) { return Math.round(Number(v) / (scale ?? 1)); },
+    get scale() { return scale; },
+    setScale(v) { scale = Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null; },
     /** A computer_screenshot was taken; `lines` are its text lines ({ text }) or a plain string. */
     sawScreen(lines) {
       looked = true;
+      lastLines = (Array.isArray(lines) ? lines : []).filter((l) => l && typeof l === 'object').map((l) => ({ text: String(l.text ?? ''), x: (Number(l.x) + Number(l.width) / 2) * (scale ?? 1), y: (Number(l.y) + Number(l.height) / 2) * (scale ?? 1) }));
       const text = Array.isArray(lines) ? lines.map((l) => (typeof l === 'string' ? l : l?.text ?? '')).join('\n') : String(lines ?? '');
       screenWall = detectWall({ text, title: '' });
       // on screen, the "login" wording alone is too broad (every app has a Sign in button): only a bot check counts
@@ -64,6 +72,7 @@ export function createScreenGuard() {
     /** The browser panel answered with a page (browser_open / browser_read / a click that moved it). */
     sawPage(page) {
       panelWall = page ? detectWall(page) : null;
+      if (page) lastPage = page;
       return panelWall;
     },
     /** A computer_click, key press or scroll was done: the screen may differ now. */
@@ -92,6 +101,28 @@ export function createScreenGuard() {
     checkPanel(name) {
       if (name !== 'browser_click' && name !== 'browser_type') return null;
       return panelWall ? wallMessage(panelWall, 'the page in the browser panel') : null;
+    },
+    /**
+     * What an action is aimed at, in words, for the card the person sees and for the check: the element's role and label and the page's
+     * address (panel), or the text line nearest the point (screen). '' when there is nothing to say.
+     */
+    target(name, args = {}) {
+      if (name === 'browser_click' || name === 'browser_type') {
+        let host = '';
+        try { host = new URL(String(lastPage?.url ?? '')).hostname.replace(/^www\./, ''); } catch { host = ''; }
+        const el = (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(args.ref));
+        const where = host ? ` on ${host}` : '';
+        if (!el) return `Element ${args.ref} (it is not in the last read of the page)${where}`;
+        return `The ${String(el.kind ?? 'element')}${el.label ? ` "${String(el.label).slice(0, 80)}"` : ''}${where}${lastPage?.url ? `\nPage: ${String(lastPage.url).slice(0, 200)}` : ''}`;
+      }
+      if (name === 'computer_click' || name === 'computer_scroll') {
+        const x = Number(args.x); const y = Number(args.y);
+        let best = null;
+        for (const l of lastLines) { const d = Math.hypot(l.x - x, l.y - y); if (!best || d < best.d) best = { d, text: l.text }; }
+        if (!best || best.d > 80) return `No text on the screen near ${Math.round(x)}, ${Math.round(y)}`;
+        return `Nearest text on the screen: "${best.text.slice(0, 80)}" (${Math.round(best.d)} px away)`;
+      }
+      return '';
     },
     /** Words to add to a page result when it shows a wall (so the model is told even when it only read). */
     wallNote(wall) { return wall ? `\n\n${wallMessage(wall, 'this page')}` : ''; },
