@@ -417,3 +417,10 @@ test('F2: normaliseUrdu turns Arabic yeh, kaf and heh into the Urdu letters and 
   assert.equal(normaliseUrdu('\u064A\u0643\u0647\u200C'), '\u06CC\u06A9\u06C1');
   assert.equal(sendHint('\u0644\u0627\u0626\u0643'), true, 'a hint is normalised too: لائک with Arabic kaf');
 });
+
+// ---- LT-3 follow-up F3: more words ----
+
+test('F3: vote, connect, join, accept, approve, merge, upload, message, transfer, withdraw, book and order are send-like', () => {
+  for (const l of ['Vote', 'Connect', 'Join', 'Join group', 'Accept', 'Accept all', 'Approve', 'Merge pull request', 'Upload', 'Message', 'Transfer', 'Withdraw', 'Book now', 'Order', 'Order now']) assert.equal(sendLabel(l), true, l);
+  for (const l of ['Voters', 'Joined 2020', 'Bookmarks', 'Ordered list', 'Messages and more notes about everything under the sun, long long long']) assert.equal(sendLabel(l), false, l);
+});
