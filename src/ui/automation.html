@@ -339,7 +339,7 @@
       }, async () => {
         await sendJSON(`/api/schedules/${s.id}`, 'DELETE');
         await renderSchedules();
-      }, 'Scheduled', { extra: status ? Object.assign(document.createElement('div'), { className: 'tr-status', textContent: status, title: status }) : null }));
+      }, 'Scheduled', { extra: status ? Object.assign(document.createElement('div'), { className: /^Ran on /.test(status) ? 'tr-status tr-note' : 'tr-status', textContent: status, title: status }) : null }));
     }
   }
 
