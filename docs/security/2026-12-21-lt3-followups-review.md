@@ -1,0 +1,97 @@
+# Security review: LT-3 follow-ups F1–F5 at b8a8b2ba
+
+Date: 2026-12-21. Reviewer: Security. Asked by the Chief of Staff. Builder: Builder B.
+
+**Rating: HIGH**, the same as LT-3: it changes cards and refusals.
+
+**Verdict: PASS for this branch.** It only adds cards and refusals; nothing is loosened.
+
+**Separate HIGH finding, not caused by this branch:** S-K1, below. It was already on `main` and in released builds, and it needs a fix before the next release. Fixing it also closes the one way round F1 that I found.
+
+## Scope
+
+- 6 commits on the signed 8838dc43: 99e474b5 F1, b0fc9924 F2, ec7dc8ef F3, d6eafee7 F4, 234e66a1 F5, b8a8b2ba.
+- I read `git diff 8838dc43 b8a8b2ba`: 6 files, +264 −25.
+- I ran `node --test test/screen-safety.test.js test/screen-click-asks.test.js test/screens-cleanup.test.js` at b8a8b2ba: 51/51 pass. No e2e run.
+
+## (1) `hint` and `near`: more untrusted page text, contained
+
+- **Where it comes from.** The page script adds:
+  - `hint`: aria-label, title, test id, data-icon, the icon's attributes and class, and the `<title>`, cut to 120 characters;
+  - `near`: the parent's text, only when there's no label, cut to 60.
+- **Where it goes.**
+  - Into `sendLike`, which can only turn a click into a send card. It can never remove one.
+  - Into `target()` as the name, when there's no label. That is cut to 80 for the card, and reaches the judge as `context`, which is still cut to 500, JSON-escaped (`<` `>` `&`) and inside `<action>`.
+
+  It doesn't go into the model's element list (`browserResultText` is unchanged).
+- **The worst a hostile page can do** is make the card show a misleading name. It could already do that with `label`.
+- **The judge rule is unchanged:** it can only allow what Auto would already run, and a send is a card first.
+
+## (2) Enter or a typed newline as a send: one real way round
+
+- **How it works.** `sendLike` treats `computer_key` as a send when one of the keys is literally `enter` or `return`, and a typed `\r` or `\n` the same way. That counts only when the last click was within 100 px of text that looks like a message box.
+- **Way round A (fixed by S-K1).** `computer.key` sends any key name it doesn't know straight to SendKeys. So `~`, `{ENTER}` or `{enter}` press Enter, but don't match `/^(enter|return)$/i`. A model steered by a page could send a message with no card.
+- **Way round B (LOW).** A focus change with no click, e.g. `computer_key` Tab into a message box and then Enter, is judged by the old click. If that click wasn't near a message box, there's no card.
+
+  Suggestion: after a Tab, or any key press since the last click, treat Enter as a send unless the last screenshot shows no message-box text on the screen at all. When unsure, ask.
+- **Other keyboard sends** without Enter, such as Alt+S in some mail apps, aren't detected. That's LOW: the prompt rule and the judge remain.
+- **Extra cards are the safe side.** `lastClick.box` is decided at the moment of the click, from the screenshot before it, so a placeholder that vanishes after typing doesn't matter. A stale `lastClick` only adds cards.
+
+## (3) The test seam `createApp({ computer, readScreen })`: not reachable from outside
+
+- **Who calls `createApp` outside tests:**
+  - `electron/main.js:78` passes `{ dataDir, electronData, folderPickerOnly }`;
+  - `src/server/main.js:23` passes `{ dataDir, apiToken, pcOptions }`.
+- **What that means.** Neither passes `computer` or `readScreen`. Neither is read from settings, the environment or a request. They're plain arguments, so only code that already runs inside Bunny's process can set them.
+
+## (4) "Accept all" now asks: agreed
+
+`accept` is now a send-like word, so "Accept all" on a cookie banner gets a card. That matches the banner rule ("never press Accept all unless it is the only way on, and then ask the person first").
+
+Other words added: vote, connect, join, approve, merge, upload, message, transfer, withdraw, book, order, plus heart, paper plane, trash and thumbs up as icon names. They only add cards; for example, "Sort order" will ask, which is harmless.
+
+## F2 Urdu and F4
+
+- **F2.** `normaliseUrdu` maps the Arabic ي ك ه to the Urdu ی ک ہ and removes U+200C, both in the labels and in the pattern. The missing words I listed are added. Spaces inside words are optional. A plain جواب now matches.
+
+  It should still be checked by someone who reads Urdu well. I'm not a native speaker.
+- **F4.** A `browser_click` or `browser_type` whose number wasn't in the last read, or when no page was read, is refused. This closes the planted-number case.
+
+## S-K1 (HIGH, pre-existing, not in this branch): the computer_key key names go into PowerShell unescaped
+
+**Where.** `src/server/computer.js`, `key()`, lines 120–146 at b8a8b2ba. It is the same on `origin/main` and has been there since 9306a1f7 (2026-11-15), so it is in released builds.
+
+**What happens.**
+
+- Any key not in `map` is used as it is: `map[k.toLowerCase()] ?? k`.
+- It is put inside a single-quoted string in a `.ps1` file: `SendWait('${keyCode[0]}')`, or `'${modifiers}${last}'`.
+- That file is run with `-ExecutionPolicy Bypass -File`.
+- A key name containing `'` ends the string, and the rest runs as PowerShell.
+- `computer_type` escapes `'` (`''`) and the SendKeys symbols; `key()` escapes nothing.
+
+**Why it matters.**
+
+- A `computer_key` call is risk `build`, not `run`. So it runs a command while skipping what applies to commands:
+  - the person's command rules and deny rules;
+  - the command block list;
+  - the protected-file checks.
+- In Auto, the only gate is the judge, which sees an odd key name, not a command.
+- In Ask first and Accept edits, the card shows a key press.
+- A prompt-injected page could steer the model into it.
+
+I have not run it, because it would execute on this PC. This finding comes from reading the code.
+
+**Required fix:**
+
+1. **Allow-list the key names.** Accept only the names in `map`, single letters and digits, and modifier combinations of those. Refuse anything else with "Unknown key".
+2. **Escape whatever remains** the same way as `computer_type`:
+   - wrap the SendKeys symbols in braces;
+   - double `'`.
+
+   Better still, pass the keys through an environment variable (`$env:BUNNY_KEYS`), as `networkProfileOf` does, so the script never contains model text.
+3. **Treat `~` and `{ENTER}` as Enter** in `sendLike`. Once the allow-list is in, only `enter` and `return` remain, which closes way round A.
+4. **Add tests:**
+   - a key with `'`, `;` or `$(` is refused before any PowerShell runs;
+   - `~` and `{ENTER}` are refused or seen as Enter.
+
+This should be its own piece, with my review. It doesn't block this follow-up branch, which doesn't touch `computer.js`.
