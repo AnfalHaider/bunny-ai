@@ -2687,6 +2687,104 @@ function retryPick() {
   return { providerId: state.selected?.providerId, model: state.selected?.model };
 }
 
+/**
+ * Ask the candidate models one after another until one answers (T-3): Auto's best models for the job, or the model you picked and then the same model on its other providers and the best others.
+ * A failure of the model itself (busy, no credits, refused, empty, cut off mid-work, unreachable) goes to the next one; what was already done is saved, and the server hands the steps (and the last pictures)
+ * to the next model. LT-2: the same loop serves a first send and "Try again", so neither ends on the first model's failure.
+ */
+async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = null, offlineLocal = null, firstIsRetry = false, firstMood = 'waiting' }) {
+  // W6-19: a picture job on a model chosen by hand that cannot see is said out loud, once, before it starts
+  const eyes = noEyesWarning({ job, modelAuto: Boolean(state.modelAuto), modelName: state.selected?.model, canSee: state.selected ? canSee(state.selected.providerId, state.selected.model) : true });
+  if (eyes) state.tryingNote = eyes; // the status line while the reply starts (cleared when it ends)
+  const fixed = state.selected ? [{ providerId: state.selected.providerId, providerName: state.selected.providerName, id: state.selected.model, displayName: state.selected.model }] : [];
+  const candidates = offlineLocal ? [offlineLocal] : (state.modelAuto ? preferLastAnswered(rankModels(state.models, job), lastAnswered()).slice(0, 4) : fixed);
+  if (!candidates.length) candidates.push(...fixed);
+  // A model you picked yourself is used first. Only when it is busy (rate limit, overloaded,
+  // not answering) does the reply go to the best other model for the job, and you are told.
+  const fallbackOn = !state.modelAuto && !offlineLocal && state.settings?.fallbackWhenBusy !== false;
+  // W4-13 slice 3: the same model on its other providers (the person's order) comes before any other model
+  let sameModel = [];
+  if (fallbackOn && state.selected) {
+    const group = state.models.filter((m) => m.id === state.selected.model);
+    sameModel = group.length ? providerRowsInOrder(group).filter((m) => m.providerId !== state.selected.providerId && !m.unavailable) : [];
+    candidates.push(...sameModel);
+  }
+  if (fallbackOn) {
+    candidates.push(...rankModels(state.models, job).filter((m) => m.id !== state.selected?.model).slice(0, 2));
+  }
+  // Errors that are not the model's fault: another model would not help.
+  const notTheModel = new Set(['speech.failed', 'model.notSelected', 'provider.notConnected', 'request.invalidJson', 'local.memory', 'local.missing', 'local.changed', 'local.notRunning']);
+  let result = { meter: null, aborted: false };
+  // T-3: models are tried one at a time, at most MAX_ATTEMPTS, and a provider that just failed as a whole
+  // (unreachable, bad key) is skipped for the rest of this send. Only the last failure is shown, once.
+  const MAX_ATTEMPTS = Math.min(6, state.modelAuto ? Math.max(3, candidates.length) : 3 + sameModel.length); // Auto may use every candidate (up to 4): a run that needs several models in a row (LT-2)
+  const queue = [...candidates];
+  const failures = []; // { name, providerId, reason }
+  const badProviders = new Set();
+  let attempt = 0;
+  let pick = null;
+  while (queue.length && attempt < MAX_ATTEMPTS) {
+    pick = queue.shift();
+    if (badProviders.has(pick.providerId) && queue.some((q) => !badProviders.has(q.providerId))) continue;
+    const i = attempt;
+    attempt += 1;
+    const stillToTry = () => queue.filter((q) => !badProviders.has(q.providerId)).length;
+    const f0 = failures[0];
+    // the same model on the next provider ('provider'), or another model once no provider had it left ('model')
+    const switchKind = !f0 || !state.selected || f0.modelId !== state.selected.model ? undefined
+      : (pick.id === f0.modelId ? 'provider' : (sameModel.length ? 'model' : undefined));
+    const failed = switchKind === 'provider' ? f0.providerName : (f0?.name ?? null);
+    $('error').textContent = '';
+    // LT-2: while Auto is on, the chip shows the model that is really being asked now (the job of THIS message, and the next model after a failure), never an older pick.
+    if (state.modelAuto) { state.autoPick = pick; state.resolvedJob = job; if (!document.querySelector('.picker-panel')) renderPicker(); }
+    result = await streamInto(bodyEl, {
+      quietError: true,
+      path: `/api/sessions/${state.sessionId}/messages`,
+      payload: {
+        content: text,
+        ...(skillCall ? { useSkill: skillCall.name } : {}),
+        retry: firstIsRetry || i > 0, // the user turn is already saved after the first try (and always is for Try again)
+        providerId: pick.providerId,
+        model: pick.id,
+        ...(chosenThinking(pick.providerId, pick.id) ? { thinking: chosenThinking(pick.providerId, pick.id) } : {}),
+        attachments: firstIsRetry || i > 0 ? [] : files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
+        workMode: state.workMode ?? 'chat',
+        browserControl: Boolean(window.bunnyDesktop?.browserAct),
+        vision: canSee(pick.providerId, pick.id),
+        job,
+        auto: Boolean(state.modelAuto),
+        fellBackFrom: failed ?? undefined,
+        fellBackReason: failures[0]?.reason,
+        fellBackTries: failures.length || undefined,
+        fellBackKind: switchKind,
+        fellBackProvider: switchKind ? f0.providerName : undefined,
+        attemptsLeft: Math.min(MAX_ATTEMPTS - attempt, stillToTry()),
+      },
+      mood: failed ? 'fallback' : firstMood,
+    });
+    // Any failure of the model itself (busy, refused, empty, cut off mid-work, unreachable)
+    // goes to the next model. What was already done is saved, so the next one carries on from there.
+    const errored = Boolean(result.errorCode) && !notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other';
+    if (!errored || result.aborted) break;
+    // W6-5: what the server just learned is applied here at once, so Auto does not offer a dead model or a cooling provider again.
+    if (result.errorInfo?.unavailable) { const dead = state.models.find((m) => m.providerId === pick.providerId && m.id === pick.id); if (dead) dead.unavailable = result.errorInfo.message ?? 'not available for this account'; }
+    if (result.errorInfo?.coolingUntil) for (const m of state.models) if (m.providerId === pick.providerId && (result.errorInfo.coolingScope === 'provider' || m.id === pick.id)) m.coolingUntil = result.errorInfo.coolingUntil;
+    const reason = result.errorInfo?.reason ?? (result.errorCode === 'network' ? 'unreachable' : 'other');
+    failures.push({ name: pick.displayName ?? pick.id, providerId: pick.providerId, providerName: pick.providerName ?? pick.providerId, modelId: pick.id, reason });
+    if (result.errorInfo?.scope === 'provider') badProviders.add(pick.providerId);
+    const next = queue.find((q) => !badProviders.has(q.providerId));
+    if (!next || attempt >= MAX_ATTEMPTS) break;
+    // A calm line while the next model starts: what happened, and who is trying now.
+    const live = say(`model.live.${reason}`) !== `model.live.${reason}` ? say(`model.live.${reason}`) : reasonPhrase(reason);
+    const sameAgain = next.id === pick.id;
+    state.tryingNote = say('model.trying', sameAgain
+      ? { from: failures.at(-1).providerName, state: live, to: `${next.displayName ?? next.id} on ${next.providerName ?? next.providerId}` }
+      : { from: failures.at(-1).name, state: live, to: next.displayName ?? next.id });
+    flashStatus(state.tryingNote, 30000);
+  }
+  return { result, pick, failures, attempt };
+}
+
 async function streamReply({ retry = true } = {}) {
   let bodyEl = [...$('messages').querySelectorAll('.msg.assistant')].at(-1)?.querySelector('.body');
   if (!bodyEl) {
@@ -2697,21 +2795,12 @@ async function streamReply({ retry = true } = {}) {
   }
   if (!bodyEl) return null;
 
-  const { assembled, meter } = await streamInto(bodyEl, {
-    mood: 'retry',
-    path: `/api/sessions/${state.sessionId}/messages`,
-    payload: {
-      retry,
-      content: state.lastSent ?? '',
-      // In Auto, ask again with the model Auto chose, not an older hand-picked one.
-      providerId: retryPick().providerId,
-      model: retryPick().model,
-      workMode: state.workMode ?? 'chat',
-      browserControl: Boolean(window.bunnyDesktop?.browserAct),
-      vision: canSee(retryPick().providerId, retryPick().model),
-    },
-  });
-
+  // LT-2: Try again goes through the same candidates as a first send (the model Auto chose now, then the next ones), not one attempt that ends on the first failure
+  const text = state.lastSent ?? '';
+  const job = state.lastJob ?? jobFor(text, []);
+  const { result, pick } = await streamWithFallback({ bodyEl, text, files: [], job, firstIsRetry: true, firstMood: 'retry' });
+  const { assembled, meter } = result;
+  if (!result.errorCode && !result.aborted && pick && state.modelAuto) rememberAnswered(pick);
   if (meter) renderContext(meter);
   await refreshSession();
   await loadSessions();
@@ -3186,95 +3275,7 @@ async function send() {
   const job = jobFor(text, files);
   const skillCall = calledSkill(text); // S-4
   state.lastJob = job;
-  // W6-19: a picture job on a model chosen by hand that cannot see is said out loud, once, before it starts
-  const eyes = noEyesWarning({ job, modelAuto: Boolean(state.modelAuto), modelName: state.selected?.model, canSee: state.selected ? canSee(state.selected.providerId, state.selected.model) : true });
-  if (eyes) state.tryingNote = eyes; // the status line while the reply starts (cleared when it ends)
-  const fixed = state.selected ? [{ providerId: state.selected.providerId, providerName: state.selected.providerName, id: state.selected.model, displayName: state.selected.model }] : [];
-  const candidates = offlineLocal ? [offlineLocal] : (state.modelAuto ? preferLastAnswered(rankModels(state.models, job), lastAnswered()).slice(0, 4) : fixed);
-  if (!candidates.length) candidates.push(...fixed);
-  // A model you picked yourself is used first. Only when it is busy (rate limit, overloaded,
-  // not answering) does the reply go to the best other model for the job, and you are told.
-  const fallbackOn = !state.modelAuto && !offlineLocal && state.settings?.fallbackWhenBusy !== false;
-  // W4-13 slice 3: the same model on its other providers (the person's order) comes before any other model
-  let sameModel = [];
-  if (fallbackOn && state.selected) {
-    const group = state.models.filter((m) => m.id === state.selected.model);
-    sameModel = group.length ? providerRowsInOrder(group).filter((m) => m.providerId !== state.selected.providerId && !m.unavailable) : [];
-    candidates.push(...sameModel);
-  }
-  if (fallbackOn) {
-    candidates.push(...rankModels(state.models, job).filter((m) => m.id !== state.selected?.model).slice(0, 2));
-  }
-  // Errors that are not the model's fault: another model would not help.
-  const notTheModel = new Set(['speech.failed', 'model.notSelected', 'provider.notConnected', 'request.invalidJson', 'local.memory', 'local.missing', 'local.changed', 'local.notRunning']);
-  let result = { meter: null, aborted: false };
-  // T-3: models are tried one at a time, at most MAX_ATTEMPTS, and a provider that just failed as a whole
-  // (unreachable, bad key) is skipped for the rest of this send. Only the last failure is shown, once.
-  const MAX_ATTEMPTS = Math.min(6, 3 + sameModel.length);
-  const queue = [...candidates];
-  const failures = []; // { name, providerId, reason }
-  const badProviders = new Set();
-  let attempt = 0;
-  let pick = null;
-  while (queue.length && attempt < MAX_ATTEMPTS) {
-    pick = queue.shift();
-    if (badProviders.has(pick.providerId) && queue.some((q) => !badProviders.has(q.providerId))) continue;
-    const i = attempt;
-    attempt += 1;
-    const stillToTry = () => queue.filter((q) => !badProviders.has(q.providerId)).length;
-    const f0 = failures[0];
-    // the same model on the next provider ('provider'), or another model once no provider had it left ('model')
-    const switchKind = !f0 || !state.selected || f0.modelId !== state.selected.model ? undefined
-      : (pick.id === f0.modelId ? 'provider' : (sameModel.length ? 'model' : undefined));
-    const failed = switchKind === 'provider' ? f0.providerName : (f0?.name ?? null);
-    $('error').textContent = '';
-    // LT-2: while Auto is on, the chip shows the model that is really being asked now (the job of THIS message, and the next model after a failure), never an older pick.
-    if (state.modelAuto) { state.autoPick = pick; state.resolvedJob = job; if (!document.querySelector('.picker-panel')) renderPicker(); }
-    result = await streamInto(bodyEl, {
-      quietError: true,
-      path: `/api/sessions/${state.sessionId}/messages`,
-      payload: {
-        content: text,
-        ...(skillCall ? { useSkill: skillCall.name } : {}),
-        retry: i > 0, // the user turn is already saved after the first try
-        providerId: pick.providerId,
-        model: pick.id,
-        ...(chosenThinking(pick.providerId, pick.id) ? { thinking: chosenThinking(pick.providerId, pick.id) } : {}),
-        attachments: i > 0 ? [] : files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
-        workMode: state.workMode ?? 'chat',
-        browserControl: Boolean(window.bunnyDesktop?.browserAct),
-        vision: canSee(pick.providerId, pick.id),
-        job,
-        auto: Boolean(state.modelAuto),
-        fellBackFrom: failed ?? undefined,
-        fellBackReason: failures[0]?.reason,
-        fellBackTries: failures.length || undefined,
-        fellBackKind: switchKind,
-        fellBackProvider: switchKind ? f0.providerName : undefined,
-        attemptsLeft: Math.min(MAX_ATTEMPTS - attempt, stillToTry()),
-      },
-      mood: failed ? 'fallback' : 'waiting',
-    });
-    // Any failure of the model itself (busy, refused, empty, cut off mid-work, unreachable)
-    // goes to the next model. What was already done is saved, so the next one carries on from there.
-    const errored = Boolean(result.errorCode) && !notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other';
-    if (!errored || result.aborted) break;
-    // W6-5: what the server just learned is applied here at once, so Auto does not offer a dead model or a cooling provider again.
-    if (result.errorInfo?.unavailable) { const dead = state.models.find((m) => m.providerId === pick.providerId && m.id === pick.id); if (dead) dead.unavailable = result.errorInfo.message ?? 'not available for this account'; }
-    if (result.errorInfo?.coolingUntil) for (const m of state.models) if (m.providerId === pick.providerId && (result.errorInfo.coolingScope === 'provider' || m.id === pick.id)) m.coolingUntil = result.errorInfo.coolingUntil;
-    const reason = result.errorInfo?.reason ?? (result.errorCode === 'network' ? 'unreachable' : 'other');
-    failures.push({ name: pick.displayName ?? pick.id, providerId: pick.providerId, providerName: pick.providerName ?? pick.providerId, modelId: pick.id, reason });
-    if (result.errorInfo?.scope === 'provider') badProviders.add(pick.providerId);
-    const next = queue.find((q) => !badProviders.has(q.providerId));
-    if (!next || attempt >= MAX_ATTEMPTS) break;
-    // A calm line while the next model starts: what happened, and who is trying now.
-    const live = say(`model.live.${reason}`) !== `model.live.${reason}` ? say(`model.live.${reason}`) : reasonPhrase(reason);
-    const sameAgain = next.id === pick.id;
-    state.tryingNote = say('model.trying', sameAgain
-      ? { from: failures.at(-1).providerName, state: live, to: `${next.displayName ?? next.id} on ${next.providerName ?? next.providerId}` }
-      : { from: failures.at(-1).name, state: live, to: next.displayName ?? next.id });
-    flashStatus(state.tryingNote, 30000);
-  }
+  const { result, pick, failures, attempt } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal });
   const { meter, aborted } = result;
   if (!result.errorCode && !aborted && pick && state.modelAuto) rememberAnswered(pick); // W3-8: Auto starts from here next time
   // The reply failed because the network is down (both signals agree): not a model fault. Say so calmly,

@@ -82,3 +82,16 @@ test('Auto: when every model answers 402 the chat says what to do next (add cred
   await expect(note).toContainText('Add credits', { timeout: 20_000 });
   await expect(note).toContainText('choose another model');
 });
+
+test('Try again goes through the next models too: the model that answered before now has no credits, and another one answers', async ({ page }) => {
+  await send(page, 'hello there');
+  await expect(page.locator('.msg.assistant .body').last()).toContainText(`answer from ${RICH}`); // the last model that answered goes first
+  broke.add(RICH);
+  hits.length = 0;
+  await page.locator('.msg.assistant').last().getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('.msg.assistant .body').last()).toContainText('answer from offline/bunny-');
+  await expect(page.locator('.msg.assistant .body').last()).not.toContainText(`answer from ${RICH}`);
+  expect(hits[0]).toBe(RICH);
+  expect(hits.length).toBeGreaterThan(1);
+});
