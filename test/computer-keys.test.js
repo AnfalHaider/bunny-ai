@@ -85,3 +85,16 @@ test('S-K1: file paths and sizes also travel in the environment (reset has no in
   assert.equal(/bunny-screen-/.test(cap.script), false, 'no path in the script text');
   await assert.rejects(() => computer.capture({ maxWidth: '1;calc' }), /must be a number/);
 });
+
+test('S-K1 follow-up: the Windows key is refused in words and never sent; it is not on the allowed list', async () => {
+  assert.equal('win' in KEY_CODES, false);
+  assert.equal(/\bwin\b/.test(ALLOWED_KEYS_TEXT), false);
+  for (const keys of [['win'], ['Win', 'r'], ['ctrl', 'win'], ['windows'], ['super'], ['meta'], ['cmd', 'a']]) {
+    const { calls, computer } = store();
+    await assert.rejects(() => computer.key('s', { keys }), /The Windows key can't be pressed/, JSON.stringify(keys));
+    assert.equal(calls.length, 0);
+  }
+  const { calls, computer } = store();
+  await computer.key('s', { keys: ['ctrl', 'alt', 'shift', 'a'] });
+  assert.equal(calls[0].env.BUNNY_KEYS, '^%+a');
+});

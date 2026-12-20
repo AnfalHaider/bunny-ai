@@ -24,9 +24,9 @@ export const KEY_CODES = Object.freeze({
   up: '{UP}', down: '{DOWN}', left: '{LEFT}', right: '{RIGHT}',
   home: '{HOME}', end: '{END}', pageup: '{PGUP}', pagedown: '{PGDN}',
   f1: '{F1}', f2: '{F2}', f3: '{F3}', f4: '{F4}', f5: '{F5}', f6: '{F6}', f7: '{F7}', f8: '{F8}', f9: '{F9}', f10: '{F10}', f11: '{F11}', f12: '{F12}',
-  ctrl: '^', alt: '%', shift: '+', win: '{LWIN}',
+  ctrl: '^', alt: '%', shift: '+', // no win: SendKeys has no Windows key, so it is refused in words (below) and never sent
 });
-const MODIFIERS = new Set(['ctrl', 'alt', 'shift', 'win']);
+const MODIFIERS = new Set(['ctrl', 'alt', 'shift']);
 export const MAX_KEYS = 6;
 export const MAX_TYPED = 20_000; // a typed text travels in an environment variable (the whole block is limited to about 32,000 characters)
 export const ALLOWED_KEYS_TEXT = `Allowed keys: ${Object.keys(KEY_CODES).join(', ')}, a single letter a-z, a single digit 0-9. At most ${MAX_KEYS} keys, e.g. ["ctrl","s"].`;
@@ -37,6 +37,7 @@ export function keysToSendKeys(keys) {
   if (keys.length > MAX_KEYS) throw new Error(`Too many keys (${keys.length}). ${ALLOWED_KEYS_TEXT}`);
   const codes = keys.map((k) => {
     const name = typeof k === 'string' ? k.trim().toLowerCase() : '';
+    if (name === 'win' || name === 'windows' || name === 'super' || name === 'meta' || name === 'cmd') throw new Error(`The Windows key can't be pressed from Bunny. Open things by clicking them, or use another key. ${ALLOWED_KEYS_TEXT}`);
     if (Object.hasOwn(KEY_CODES, name)) return { name, code: KEY_CODES[name] };
     if (/^[a-z0-9]$/.test(name)) return { name, code: name };
     throw new Error(`"${String(k).replace(/[^\x20-\x7e]/g, '?').slice(0, 20)}" is not a key Bunny presses. ${ALLOWED_KEYS_TEXT}`);
@@ -44,7 +45,7 @@ export function keysToSendKeys(keys) {
   // modifiers go first and only before a last key that is not itself a modifier
   const last = codes[codes.length - 1];
   const front = codes.slice(0, -1);
-  if (front.some((c) => !MODIFIERS.has(c.name)) ) throw new Error(`Only ctrl, alt, shift and win may come before the last key. ${ALLOWED_KEYS_TEXT}`);
+  if (front.some((c) => !MODIFIERS.has(c.name)) ) throw new Error(`Only ctrl, alt and shift may come before the last key. ${ALLOWED_KEYS_TEXT}`);
   return front.map((c) => c.code).join('') + last.code;
 }
 
