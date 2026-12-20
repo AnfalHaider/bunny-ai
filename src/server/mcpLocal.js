@@ -15,6 +15,8 @@
  */
 import { spawn, execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanSchema, MAX_PAGES, MAX_TOOLS } from './mcp.js';
 import { taskkillPath } from './safeExec.js';
 
@@ -24,6 +26,28 @@ const FIRST_START_MS = 5 * 60_000; // the first start in this run: npx or uvx ma
 
 /** The programs a connector proposed by the model may run. A person adding one in the window is not held to this list. */
 export const LOCAL_COMMANDS = ['npx', 'node', 'uvx', 'python', 'python3', 'docker'];
+
+/**
+ * E9: what a connector's program needs installed, in words. A program that is not on PATH gives Windows' own "is not recognized" text, which says nothing about what to do;
+ * this names what to install (and where from) before the start, and says to press Test afterwards.
+ */
+const RUNTIMES = {
+  npx: ['Node.js', 'nodejs.org'], node: ['Node.js', 'nodejs.org'], npm: ['Node.js', 'nodejs.org'],
+  uvx: ['uv (the Python tool runner)', 'docs.astral.sh/uv'], uv: ['uv (the Python tool runner)', 'docs.astral.sh/uv'],
+  python: ['Python', 'python.org'], python3: ['Python', 'python.org'], docker: ['Docker Desktop', 'docker.com'],
+};
+export function runtimeMissing(command, { name = '', env = process.env, platform = process.platform } = {}) {
+  const base = String(command ?? '').trim().toLowerCase().replace(/\.(exe|cmd|bat|com)$/, '');
+  const need = RUNTIMES[base];
+  if (!need || /[\\/]/.test(String(command))) return null; // a program Bunny does not know, or one given by its path: the start says what happens
+  const windows = platform === 'win32';
+  const exts = windows ? ['.exe', '.cmd', '.bat', '.com'] : [''];
+  for (const dir of String(env.PATH ?? env.Path ?? '').split(windows ? ';' : ':')) {
+    if (!dir) continue;
+    for (const ext of exts) { try { if (statSync(join(dir, `${base}${ext}`)).isFile()) return null; } catch { /* not here */ } }
+  }
+  return `${need[0]} is needed${name ? ` to start ${name}` : ''}: install it from ${need[1]}, then press Test.`;
+}
 
 export class LocalMcpError extends Error {
   constructor(message, code = 'mcp.local') { super(message); this.code = code; }
@@ -71,6 +95,8 @@ export function createLocalMcp({ clientVersion = '0.1.0', firstStartMs = FIRST_S
   }
 
   function start(server) {
+    const missing = runtimeMissing(server.command, { name: server.name });
+    if (missing) throw new LocalMcpError(missing, 'mcp.runtimeMissing');
     const windows = process.platform === 'win32';
     const args = (server.args ?? []).map(String);
     const child = spawn(windows ? [server.command, ...args].map(quote).join(' ') : server.command, windows ? [] : args, {
