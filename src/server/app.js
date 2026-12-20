@@ -108,6 +108,7 @@ import { looksSecret } from './secretLike.js';
 import { replyCaps as capsFor } from './caps.js';
 import { buildHistory, CONTINUE_NOTE } from './history.js';
 import { readScreenLines } from './ocr.js';
+import { createScreenGuard } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
 import { createRequestGuard, makeToken } from './requestGuard.js';
 import { DEVICE_ACCESS_MESSAGE, NOT_OPENED_NO_PASSCODE, NOT_OPENED_UNKNOWN_NETWORK, canReopen, checkPasscodeChoice, createRemoteAccess, deviceRefusal, ENGINE_REFUSED_MESSAGE, findLanAddress, networkProfileOf, generatePasscode, readCookie, remoteBody, remoteException, remotePatch, remotePolicy, remoteSettings, remoteToolBlocked, REMOTE_CAPABILITIES, LEVELS, COOKIE as REMOTE_COOKIE } from './remoteAccess.js';
@@ -3346,6 +3347,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         res.once('close', () => pendingBrowser.get(rid)?.resolve({ error: 'The chat was closed.' }));
         send('browser', { id: rid, action, args: parsed });
       });
+      const screenGuard = createScreenGuard(); // LT-3: one per run
+      let lastShown = null; // the size of the last screenshot's picture, in the pixels the model reads positions from
       const runBrowserTool = async (name, parsed, expectHost = null) => {
         // W6-10: a saved copy of the page goes into the chat's folder, through the workspace (the person's rules and checkpoints apply)
         if (name === 'browser_capture') {
@@ -3382,7 +3385,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         // W6-20: a model that can see gets the picture itself, not only the line "Screenshot taken."
         const seen = attachments.length ? (vision ? pictures : []) : [];
         const note = attachments.length ? (vision ? ' (the picture is attached below)' : ' (this model cannot see pictures: work from the text)') : '';
-        return { text: browserResultText(answer) + note, attachments, images: seen };
+        const wallNote = answer?.page ? screenGuard.wallNote(screenGuard.sawPage(answer.page)) : ''; // LT-3: a CAPTCHA or sign-in page is said plainly
+        return { text: browserResultText(answer) + note + wallNote, attachments, images: seen };
       };
 
       // ---- asking for a capability, and the tools it brings ----
@@ -3777,6 +3781,10 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         // A schedule that may change things runs unwatched later: it asks in Manual and Accept edits, and runs in Auto.
         const risk = custom ? 'run' : name === 'schedule_task' && parsed.may_change === true ? 'build' : AGENT_TOOL_RISK[name];
         if (planRefuses(risk, name)) return planRefusal(name);
+        { // LT-3: look first; no blind or corner clicks; nothing on a CAPTCHA
+          const stop = screenGuard.checkComputer(name, parsed, lastShown);
+          if (stop) { await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '', result: stop }); send('tool', { tool: summary, status: 'denied', result: stop }); return stop; }
+        }
         const ruledProcess = name === 'start_process' ? checkToolCall(activeRules(), name, parsed) : null;
         if (ruledProcess?.effect === 'deny') {
           const why = `Blocked by your permission rule ${describeRule(ruledProcess)}.`;
@@ -4021,16 +4029,19 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
               const lines = await readScreenLines(cap.fullPath);
               await rm(cap.fullPath, { force: true }).catch(() => {});
               screenScale.set(id, cap.scale);
+              lastShown = { width: cap.shownWidth, height: cap.shownHeight };
               const sid = randomUUID();
               await mkdir(screensDir, { recursive: true });
               await writeFile(join(screensDir, `${sid}.png`), Buffer.from(cap.data, 'base64'));
               attachments = [{ kind: 'image', name: 'Screen.png', mime: 'image/png', data: `/api/screens/${sid}.png` }];
               if (vision) images = [`data:image/png;base64,${cap.data}`];
               result = `The screen, ${cap.shownWidth} by ${cap.shownHeight} pixels${vision ? ' (picture attached)' : ''}. Text on screen, with the centre of each line:\n${screenLinesText(lines, cap.scale)}`;
+              result += screenGuard.wallNote(screenGuard.sawScreen(lines));
               break;
             }
             case 'computer_click':
               await computer.click(id, { x: scaled(parsed.x), y: scaled(parsed.y), button: parsed.button === 'right' ? 'right' : 'left', count: parsed.double ? 2 : 1 });
+              screenGuard.acted(name);
               result = 'Clicked. Take a computer_screenshot to see what changed.';
               break;
             case 'computer_type':
@@ -4041,11 +4052,13 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
               const keys = (Array.isArray(parsed.keys) ? parsed.keys : String(parsed.keys ?? '').split('+')).map((k) => String(k).trim()).filter(Boolean);
               if (!keys.length) throw new Error('Say which keys to press.');
               await computer.key(id, { keys });
+              screenGuard.acted(name);
               result = `Pressed ${keys.join('+')}.`;
               break;
             }
             case 'computer_scroll':
               await computer.scroll(id, { x: scaled(parsed.x), y: scaled(parsed.y), direction: parsed.direction, amount: parsed.amount });
+              screenGuard.acted(name);
               result = 'Scrolled.';
               break;
             case 'create_tool': {
@@ -4193,6 +4206,10 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         if (isAgentTool(name) || (name.startsWith(CUSTOM_PREFIX) && !toolIndex.has(name))) return runAgentTool(name, parsed);
         if (browserControl && isBrowserTool(name)) {
           const summary = describeBrowserTool(name, parsed);
+          { // LT-3: nothing is clicked or typed on a CAPTCHA or sign-in page
+            const stop = screenGuard.checkPanel(name);
+            if (stop) { await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '', result: stop }); send('tool', { tool: summary, status: 'denied', result: stop }); return stop; }
+          }
           if (planRefuses(BROWSER_TOOL_RISK[name], name)) {
             await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '' });
             send('tool', { tool: summary, status: 'denied' });
