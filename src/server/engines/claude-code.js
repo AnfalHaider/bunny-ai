@@ -336,8 +336,10 @@ export async function startClaude({ cwd, prompt, home, exe, runtimePath = proces
           if (!plan.retry || retried) { initDecided = true; if (await feedAll(held.splice(0))) break; continue; } // a stop reason, nothing unexpected, or the one retry is used: the strict check runs as it always did
           retried = true; held = [];
           log(`Claude Code listed tools Bunny does not expect: ${msg.tools.map(String).join(', ')}. Turned off for a fresh start: ${plan.retry.join(', ')}.`);
-          stopped = true; const old = run; try { old.end(); } catch { /* ended */ } await old.kill();
-          stopped = false;
+          // a stop (the person's Stop, an abort signal, a watchdog) that comes before or during the restart wins: nothing is started after it, and `stopped` is never switched back off
+          if (stopped || signal?.aborted) { initDecided = true; break; }
+          const old = run; try { old.end(); } catch { /* ended */ } await old.kill();
+          if (stopped || signal?.aborted) { initDecided = true; break; }
           const next = spawnPlan(null, plan.retry); // fresh: no --resume
           run = launch(next);
           reader = makeReader();
@@ -359,7 +361,7 @@ export async function startClaude({ cwd, prompt, home, exe, runtimePath = proces
     await finish();
   })();
 
-  return { events: queue, stop, bridge: bridgeServer, approve: approveServer, pid: run.child.pid, get stopped() { return stopped; } };
+  return { events: queue, stop, bridge: bridgeServer, approve: approveServer, get pid() { return run.child.pid; }, get stopped() { return stopped; } };
 }
 
 const planExpected = (mode, usePowerShell) => { const t = [...EXPECTED_TOOLS[mode === 'restricted' ? 'restricted' : 'full']]; if (usePowerShell && mode !== 'restricted') t.push('PowerShell'); return t; };

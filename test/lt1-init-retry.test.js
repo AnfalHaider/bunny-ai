@@ -14,10 +14,11 @@ const launcher = [process.execPath, FAKE, 'claude-code'];
 const FULL = EXPECTED_TOOLS.full;
 const allowAll = async () => ({ allow: true, reason: 'Allowed.' });
 
-async function go(script, { mode = 'full', resumeId = null } = {}) {
+async function go(script, { mode = 'full', resumeId = null, abortOnLog = false } = {}) {
+  const ac = new AbortController();
   const base = await mkdtemp(join(tmpdir(), 'bunny-e13-'));
   const logFile = join(base, 'starts.jsonl'); const logged = [];
-  const r = await startClaude({ cwd: base, prompt: 'do it', home: join(base, 'home'), exe: 'C:\\E\\claude.exe', launcher, mode, resumeId, judge: allowAll, log: (m) => logged.push(m),
+  const r = await startClaude({ cwd: base, prompt: 'do it', home: join(base, 'home'), exe: 'C:\\E\\claude.exe', launcher, mode, resumeId, judge: allowAll, signal: ac.signal, log: (m) => { logged.push(m); if (abortOnLog) ac.abort(); },
     extraEnv: { BUNNY_FAKE_SCRIPT: JSON.stringify(script), BUNNY_FAKE_PROMPT_LOG: logFile } });
   const events = []; for await (const e of r.events) events.push(e);
   let starts = []; try { starts = (await readFile(logFile, 'utf8')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { /* none */ }
@@ -89,4 +90,11 @@ test('E13.stop: restricted mode with a command tool, an outside MCP tool, a name
 test('E13.clean: a list with nothing unexpected is one start and no note', async () => {
   const { events, starts } = await go({ obeyDisallow: true, steps: [{ say: 'hello' }] });
   assert.equal(starts.length, 1); assert.equal(text(events), 'hello'); assert.equal(events.at(-1).type, 'done');
+});
+
+test('E13.stop-wins: a Stop that arrives while Bunny is about to restart wins: no second process is started and nothing is switched back on', async () => {
+  const { events, starts } = await go({ tools: [...FULL, 'NewTool'], obeyDisallow: true, steps: [{ say: 'hello' }] }, { abortOnLog: true });
+  assert.equal(starts.length, 1, 'no second start after the Stop');
+  assert.ok(!text(events).includes('hello'));
+  assert.ok(!text(events).includes('started again'));
 });
