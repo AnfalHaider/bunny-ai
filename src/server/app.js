@@ -4138,7 +4138,8 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         judge.approve = (host) => { if (host) said.add(host); };
         return judge;
       };
-      const runToolBody = async ({ name, arguments: args }) => {
+      const runToolBody = async ({ name, arguments: args, round }) => {
+        screenGuard.beginCall(round); // LT-3: which reply of the model this call belongs to
         closeThinking(); // a step ends the thinking that led to it
         if (textOnly && !QUICK_ASK_TOOLS.includes(name) && !(barPc && PC_TOOLS.includes(name))) throw new Error(`${name} is not available in a quick answer. Only web_search and read_url are.`);
         // the bar has no card to ask with: once it has read a file from this PC it looks nothing up on the web (a page or a file could make the answer carry the text away)
