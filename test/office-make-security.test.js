@@ -19,7 +19,9 @@ test('OM-1: the three libraries and the image-size override are pinned exactly (
   const root = new URL('../', import.meta.url);
   const pkg = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
   assert.deepEqual([pkg.dependencies.docx, pkg.dependencies['write-excel-file'], pkg.dependencies.pptxgenjs], ['9.15.3', '4.1.1', '4.0.1']);
-  assert.deepEqual(pkg.overrides, { 'image-size': '2.0.3' });
+  // the overrides are exactly these, every one an exact version (no ^ or ~): image-size (OFFICE-MAKE) and, from v0.1.17, cross-spawn and tar (the dependency audit: both reach us only through electron-builder, build time)
+  assert.deepEqual(pkg.overrides, { 'image-size': '2.0.3', 'cross-spawn': '7.1.2', tar: '8.1.9' });
+  for (const [name, version] of Object.entries(pkg.overrides)) assert.match(version, /^\d+\.\d+\.\d+$/, `${name} is pinned exactly`);
   const lock = JSON.parse(await readFile(new URL('package-lock.json', root), 'utf8'));
   const missing = Object.entries(lock.packages).filter(([name, p]) => name && !p.link && !p.integrity && !p.dev).map(([name]) => name);
   assert.deepEqual(missing, [], 'every installed package has an integrity value');
