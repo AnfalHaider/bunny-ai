@@ -190,8 +190,11 @@ export function createUpdater({ currentVersion, feed = process.env.BUNNY_UPDATE_
     let marker;
     try { marker = JSON.parse(await readFile(markerFile, 'utf8')); } catch { return 'none'; }
     await rm(markerFile, { force: true });
-    if (!marker?.to || compareVersions(currentVersion, marker.to) >= 0) return 'installed';
-    set({ state: 'error', latest: marker.to, message: `The update to ${marker.to} did not install: this is still version ${currentVersion}. A virus checker or a file in use may have stopped it. Bunny will download it again.` });
+    // the marker is a file in a folder other programs may write to: only a short version-looking text is used, anything else is ignored
+    const to = typeof marker?.to === 'string' && marker.to.length <= 40 && /^v?\d+(\.\d+){0,3}([-+][0-9A-Za-z.-]+)?$/.test(marker.to) ? marker.to : null;
+    if (!to) return 'none';
+    if (compareVersions(currentVersion, to) >= 0) return 'installed';
+    set({ state: 'error', latest: to, message: `The update to ${to} did not install: this is still version ${currentVersion}. A virus checker or a file in use may have stopped it. Bunny will download it again.` });
     return 'failed';
   }
 

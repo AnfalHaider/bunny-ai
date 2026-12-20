@@ -231,3 +231,16 @@ test('E11: after an install, the next start says "did not install" when the vers
   assert.equal(await updated.checkLastInstall(), 'installed');
   assert.notEqual(updated.status().state, 'error');
 });
+
+test('E11 (Security): a marker whose "to" is not a short version text is ignored, and removed', async (t) => {
+  const { writeFile } = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-update-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const to of [{ x: 1 }, 42, `9.9.9${'x'.repeat(200)}`, 'https://evil.example/<script>', '']) {
+    await writeFile(join(dir, 'pending-install.json'), JSON.stringify({ from: '0.1.0', to }), 'utf8');
+    const up = createUpdater({ currentVersion: '0.1.0', feed: 'https://api/releases/latest', fetchImpl: async () => new Response('', { status: 404 }), downloadDir: dir });
+    assert.equal(await up.checkLastInstall(), 'none', JSON.stringify(to).slice(0, 40));
+    assert.notEqual(up.status().state, 'error');
+    assert.equal(await up.checkLastInstall(), 'none', 'removed after the first read');
+  }
+});

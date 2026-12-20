@@ -601,9 +601,11 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
    */
   async function runHooks(event, payload = {}, { report = null } = {}) {
     const waiting = await hooks.forEvent(event);
-    for (const hook of waiting) {
+    for (const [n, hook] of waiting.entries()) {
       const t0 = Date.now();
-      const label = `"${String(hook.name ?? hook.command ?? 'hook').trim().slice(0, 40)}"`;
+      // E10 (Security): the label is the hook's NAME only, never command text; a name that looks like a key, or no name, is "Hook <n>"
+      const named = String(hook.name ?? '').trim().slice(0, 40);
+      const label = named && !looksSecret(named, '') ? `"${named}"` : `${n + 1}`;
       try {
         const output = await runCommand(hook.command, {
           BUNNY_EVENT: event,
@@ -613,7 +615,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         report?.({ label, event, ms: Date.now() - t0, ok: true });
       } catch (err) {
         await hooks.markRun(hook.id, `failed: ${err.message}`);
-        report?.({ label, event, ms: Date.now() - t0, ok: false, error: String(err.message ?? err).slice(0, 200) });
+        report?.({ label, event, ms: Date.now() - t0, ok: false }); // (what the hook printed stays in its own record: it can hold anything)
       }
     }
     return waiting.length;
@@ -624,7 +626,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
   const hookStep = (r) => {
     if (r.ok && r.ms < HOOK_SLOW_MS) return null;
     const secs = (r.ms / 1000).toFixed(1);
-    return { tool: `Hook ${r.label} (${r.event})`, status: r.ok ? 'done' : 'failed', result: r.ok ? `The hook took ${secs} s, and the message waited for it.` : `The hook failed after ${secs} s: ${r.error}` };
+    return { tool: `Hook ${r.label} (${r.event})`, status: r.ok ? 'done' : 'failed', result: r.ok ? `The hook took ${secs} s, and the message waited for it.` : `The hook failed after ${secs} s; its output is in Settings, Hooks.` };
   };
 
   /** Run a command line and return what it printed. */
@@ -2779,7 +2781,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       for (const r of hookReports) {
         const step = hookStep(r);
         if (!step) continue;
-        await sessions.append(id, { role: 'assistant', kind: 'tool_call', ...step, content: '' }).catch(() => {}); // (not through logStep: it uses what is defined further down)
+        if (!session.incognito) await sessions.append(id, { role: 'assistant', kind: 'tool_call', ...step, content: '' }).catch(() => {}); // an incognito chat leaves nothing behind; (not through logStep: it uses what is defined further down; the text is fixed, so there is nothing for looksSecret to find)
         send('tool', step);
       }
       // W6-18: the chat shows a short result; the model gets the whole one back if it has to take over. Past a size it
