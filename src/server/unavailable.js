@@ -129,8 +129,19 @@ export function modelSpecificFailure(message) {
     'model not found',
     'does not exist',
     'model_deprecated',
+    'has been retired', 'has been deprecated', 'has been decommissioned', 'has been removed', 'has been shut down', 'is deprecated', 'is retired', // LT-2: a removed model says so in many words
   ];
   return shapes.find((shape) => text.includes(shape)) ?? null;
+}
+
+/** LT-2: the provider says the text is longer than the model's window ("maximum context length is N tokens", "prompt is too long", "context window"). */
+export function tooLongForModel(message) {
+  return /maximum context length|context length|context window|context_length_exceeded|prompt is too long|input is too long|too many tokens|reduce the length|exceeds the (model's )?(maximum|limit)/i.test(String(message ?? ''));
+}
+
+/** LT-2: the provider says the account cannot pay for this: HTTP 402, "payment required", "insufficient credits/balance", "exceeds your available credits" (OpenRouter-style), "add credits". */
+export function outOfCredits(message) {
+  return /\b402\b|payment required|insufficient (credits?|funds|balance|quota)|(out of|no|not enough|run out of|ran out of) credits|available credits|exceeds your (available )?(credits|balance)|(add|requires?|need) (more )?credits|billing (limit|hard limit)/i.test(String(message ?? ''));
 }
 
 /**
@@ -148,6 +159,8 @@ export function failureKind(err, unavailable = false) {
   if (code === 'chat.empty') return { scope: 'model', reason: 'empty' };
   if (code === 'chat.refused') return { scope: 'model', reason: 'refused' };
   if (unavailable) return { scope: 'model', reason: 'unavailable' };
+  if (tooLongForModel(message)) return { scope: 'model', reason: 'context' }; // LT-2: this model's window is smaller than the chat: the next model must have a bigger one
+  if (outOfCredits(message)) return { scope: 'model', reason: 'credits' }; // LT-2: a 402 or "not enough credits" is a billing answer: the next model, not a dead chat
   if (/\b429\b|rate.?limit|overload|too many requests|busy|capacity|usage limit|quota/i.test(message)) return { scope: 'model', reason: 'rate-limit' };
   if (/\b5\d\d\b/.test(message)) return { scope: 'model', reason: 'unavailable' };
   if (/^(speech\.|model\.notSelected|provider\.notConnected|request\.)/.test(code)) return { scope: 'other', reason: 'other' };
@@ -160,7 +173,14 @@ export function failureKind(err, unavailable = false) {
  */
 export function cooldownFor(message) {
   const text = String(message ?? '');
+  if (tooLongForModel(text)) return 0; // about this chat's size, not about the model: it is fine for a shorter one
+  // LT-2: "this request's maximum cost exceeds your available credits" is about THIS model's price (a cheaper one may work): rest that model for half an hour.
+  // Credits gone altogether rest the whole provider for an hour.
+  if (outOfCredits(text)) return /maximum cost|can only afford|max_tokens|prompt size|this request/i.test(text) ? 30 * 60_000 : 60 * 60_000;
   if (/free (usage|tier)|usage limit|quota|exceeded your|credits? (have )?(run|ran) out/i.test(text)) return 60 * 60_000;
+  // LT-2: a model that answered 404 (gone, or not for this account) rests ten minutes; 408 and 5xx three, so Auto does not ask a down model first on every message
+  if (/\b404\b/.test(text) && !notProvisioned(text)) return 10 * 60_000; // ("not found for account" is a first-use wait, handled elsewhere)
+  if (/\b(408|5\d\d)\b/.test(text)) return 3 * 60_000;
   if (/\b429\b|rate.?limit|too many requests|overload|capacity|busy/i.test(text)) return 2 * 60_000;
   return 0;
 }

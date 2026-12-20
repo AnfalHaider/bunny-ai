@@ -70,7 +70,7 @@ test.beforeAll(async () => {
         brokenModels.add(body.model);
         res.writeHead(400, { 'content-type': 'application/json' });
         // not about tools (PV-1 retries a refusal of tools on the same model without them): this model is simply gone
-        res.end('{"error":{"message":"This model has been retired"}}');
+        res.end('{"error":{"message":"This model is gone"}}');
         return;
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -252,7 +252,8 @@ test('W4-12: a card nobody answered (the window was reloaded while it waited) sa
     return false;
   }, { timeout: 20_000 }).toBe(true);
   await page.reload();
-  const card = page.locator('.question-card.is-answered');
+  // the page may take the interrupted turn up again after the first reload and ask once more, so there can be two such cards: the first is the one checked
+  const card = page.locator('.question-card.is-answered').first();
   await expect(card).toContainText('Not answered', { timeout: 20_000 });
   await expect(card).toContainText('can no longer be answered');
   await expect(card.getByRole('button')).toHaveCount(0); // the choices are a record, not buttons

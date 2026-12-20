@@ -46,4 +46,5 @@ test('a command that succeeds is done, and its command is still shown', { skip: 
   const step = await runner(t, 'Write-Output fine');
   assert.equal(step.status, 'done');
   assert.equal(step.content, 'Write-Output fine');
+  assert.deepEqual([step.model, step.providerId], ['runner', 'openai'], 'LT-2: each step says which model ran it');
 });

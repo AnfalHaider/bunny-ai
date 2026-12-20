@@ -36,12 +36,15 @@ export const RESTRICTED_FEATURES_OFF = Object.freeze(['shell_tool', 'unified_exe
 /** The tools Codex may offer the model (CE-1.16). */
 export const EXPECTED_TOOLS = Object.freeze({ full: ['exec_command', 'write_stdin', 'apply_patch', 'request_user_input', 'tool_search'], restricted: ['apply_patch', 'request_user_input', 'tool_search'] });
 
+/** LT-2: what to do when the engine's tool list is refused (the person is not left with only "it stopped"). */
+export const NEXT_STEP = " To carry on now, switch this chat's engine to Bunny (the engine chip under the message box); then tell whoever looks after Bunny which tool it was.";
+
 /** The tool-list check for the endpoint: true, or the sentence for the refusal. */
 export function toolListCheck(mode) {
   const allowed = new Set(EXPECTED_TOOLS[mode === 'restricted' ? 'restricted' : 'full']);
   return (names) => {
     const extra = names.filter((n) => !allowed.has(n));
-    return extra.length ? `Codex offered a tool Bunny does not allow: ${extra.slice(0, 3).join(', ')}.` : true;
+    return extra.length ? `Codex offered a tool Bunny does not allow: ${extra.slice(0, 3).join(', ')}.${NEXT_STEP}` : true;
   };
 }
 
