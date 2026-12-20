@@ -10,6 +10,9 @@ import { startApp } from './helpers.js';
 beforeEach(() => resetWebSearch()); // the cooldown and the two-minute memory are per process: every test starts clean
 const KEY = 'BSA-test-key-0123456789abcdef';
 const DDG_OK = '<html><body><div class="result"><a class="result__a" href="https://example.com/a">Carrots</a><a class="result__snippet">How to grow carrots</a></div></body></html>';
+// the providers' own "nothing found" pages (E5): only these count as an empty answer
+const DDG_NONE = '<html><body><div class="no-results">No  results.</div></body></html>';
+const BING_NONE = '<html><body><ol id="b_results"><li class="b_no">There are no results for x</li></ol></body></html>';
 const braveBody = { web: { results: [{ title: 'Brave <strong>carrots</strong>', url: 'https://brave.example/carrots', description: 'From <b>Brave</b>' }] } };
 
 /** A stub fetch that logs every call (url + headers) and answers by host. */
@@ -78,10 +81,10 @@ test('DuckDuckGo with a check page body, or an error status, is a reason; zero m
   const err = world({ 'html.duckduckgo.com': html('', 503) });
   await assert.rejects(searchWeb('x', { fetchImpl: err.fetchImpl }), /DuckDuckGo answered 503/);
   resetWebSearch();
-  const none = world({ 'html.duckduckgo.com': html('<html><body>nothing</body></html>'), 'www.bing.com': html('<html><body>nothing</body></html>'), 'en.wikipedia.org': json({ query: { search: [] } }) });
+  const none = world({ 'html.duckduckgo.com': html(DDG_NONE), 'www.bing.com': html(BING_NONE), 'en.wikipedia.org': json({ query: { search: [] } }) });
   assert.equal(await searchWeb('x', { fetchImpl: none.fetchImpl }), 'No results.');
   resetWebSearch();
-  const empty = world({ [BRAVE_HOST]: json({ web: { results: [] } }), 'html.duckduckgo.com': html('<html></html>'), 'www.bing.com': html('<html></html>'), 'en.wikipedia.org': json({ query: { search: [] } }) });
+  const empty = world({ [BRAVE_HOST]: json({ web: { results: [] } }), 'html.duckduckgo.com': html(DDG_NONE), 'www.bing.com': html(BING_NONE), 'en.wikipedia.org': json({ query: { search: [] } }) });
   assert.equal(await searchWeb('x', { fetchImpl: empty.fetchImpl, braveKey: KEY }), 'No results.');
 });
 

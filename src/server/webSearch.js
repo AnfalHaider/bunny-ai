@@ -51,6 +51,10 @@ export function relevant(query, hits) {
 // What a busy person's burst of searches does to a free page: a provider that showed a check page is rested for a few minutes, and the same question asked again soon is answered from memory.
 const REST_MS = 5 * 60_000;
 const CACHE_MS = 2 * 60_000;
+// The words and markers each provider uses on its own "nothing found" page. A page without result markers that has none of these is a page Bunny could not read, not an empty answer (E5).
+const NO_RESULTS_DDG = /class="no-results"|No\s+results\.|did not match any documents|No results found/i;
+const NO_RESULTS_BING = /class="b_no"|There are no results for|No results found for|did not match any documents/i;
+const unreadable = (label) => `${label}'s search page could not be read (layout changed?)`;
 const resting = new Map(); // provider id -> time it may be asked again
 const remembered = new Map(); // question -> { at, text }
 const CACHE_MAX = 50;
@@ -110,6 +114,7 @@ export const searchProviders = [
         if (!okLink(link)) continue; // a link with a line break or a space in it is not a link Bunny lists
         hits.push(block(m[2], link, m[3] ?? ''));
       }
+      if (!hits.length && !NO_RESULTS_DDG.test(html)) return { reason: unreadable('DuckDuckGo') }; // a page with no result markers and not DuckDuckGo's own "no results" page: the layout may have changed, so nothing is claimed about the web
       return { hits };
     },
   },
@@ -133,6 +138,7 @@ export const searchProviders = [
         hits.push(block(m[2], link, snippet));
       }
       if (!hits.length && /captcha|unusual traffic|verify you are human/i.test(html)) return { reason: 'Bing showed a check page instead of results', rest: true };
+      if (!hits.length && !NO_RESULTS_BING.test(html)) return { reason: unreadable('Bing') }; // as for DuckDuckGo: not Bing's own "no results" page, so not "nothing found"
       return { hits };
     },
   },
