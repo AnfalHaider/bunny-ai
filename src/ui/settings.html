@@ -772,6 +772,12 @@
           <label class="switch"><input type="checkbox" id="remote-on" aria-label="Allow other devices to open Bunny" /><span id="remote-state">off</span></label>
         </div>
       </div>
+      <!-- E7: which network adapter a phone is to reach: Bunny picks the one with the default route (Wi-Fi or Ethernet) and skips WSL, Hyper-V, Docker and VPN adapters; with more than one it shows the choice -->
+      <div class="row stack" id="remote-adapter-row" style="align-items:stretch;text-align:left" hidden>
+        <div class="desc" id="remote-adapter-line" role="status"></div>
+        <label class="desc" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0">Network adapter <select id="remote-adapter" aria-label="Network adapter for other devices" style="width:100%;min-width:0"></select></label>
+        <div class="desc" id="remote-adapter-note" style="min-width:0;overflow-wrap:anywhere" hidden>Changing it while this is on opens Bunny at the new address and signs the devices out; they sign in again.</div>
+      </div>
       <div class="row stack" id="remote-setup" style="align-items:stretch;text-align:left" hidden>
         <div class="desc"><b>Before you turn this on.</b> This uses plain HTTP, not an encrypted connection: anyone on the same network who can see its traffic could take over a signed-in device and run programs on this computer. Use it only on your own home network, never on public or shared Wi-Fi. Once on, it stays on until you turn it off, also after Bunny restarts, but only on the network you turned it on with; devices sign in again each time. Anyone on your network who has the passcode can chat with Bunny and read your chats from their device. A device you have just signed in gets <b>Chats</b>: ordinary chats, with their tools, and it can answer a chat's own permission questions there. It cannot change what Bunny may do: the default mode, rules, connectors, installs, skills, schedules, providers, accounts and updates stay in this window. You can give a device <b>Everything</b> (the same as this window) for that device only, from this window, after a warning; it ends after 30 minutes without use. The first time, Windows asks about the firewall: choose <b>Private networks only</b>, never Public.</div>
         <input type="password" id="remote-pass" autocomplete="new-password" placeholder="Choose a passcode (12 or more characters)" aria-label="Passcode, 12 or more characters" style="width:100%;max-width:420px" />
@@ -1677,12 +1683,28 @@
       holder.hidden = !rows.length;
       holder.replaceChildren(...(rows.length ? [Object.assign(document.createElement('b'), { textContent: 'Refused lately' })] : []), ...rows.map((e) => { const a = describeAction(e); const line = document.createElement('div'); line.textContent = a.when + ' · ' + a.note; return line; }));
     };
+    // E7: the adapter line and the choice. 'auto' means Bunny picks; an adapter name is the person's choice. The address is never typed or sent: only the adapter's name.
+    let pickedAdapter; // undefined: nothing chosen in this visit
+    const paintAdapter = (s) => {
+      const list = Array.isArray(s.adapters) ? s.adapters : [];
+      const pick = $('remote-adapter');
+      $('remote-adapter-row').hidden = !(list.length > 1 || s.adapterMissing);
+      const using = list.find((a) => a.address === s.networkAddress);
+      $('remote-adapter-line').textContent = s.adapterMissing ? "The adapter you chose isn't available now. Choose another, or let Bunny pick."
+        : s.networkAddress ? `${s.enabled ? 'Open on' : 'Will open on'} ${using?.adapter || s.networkAdapter || 'your network'} (${s.networkAddress})${s.adapterChosen ? '' : ', picked by Bunny: the one with your internet connection'}.` : '';
+      if (using?.vpn && !s.adapterMissing) $('remote-adapter-line').textContent += ' People on this VPN could reach Bunny (they still need the passcode).';
+      pick.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Let Bunny pick (recommended)' }),
+        ...list.map((a) => Object.assign(document.createElement('option'), { value: a.adapter, textContent: `${a.adapter} · ${a.address}${a.vpn ? ' · VPN: people on this VPN could reach Bunny' : a.virtual ? ' · virtual, a phone usually cannot reach it' : ''}${a.defaultRoute ? ' · has your internet connection' : ''}` })));
+      pick.value = pickedAdapter !== undefined ? pickedAdapter : (s.adapterChosen && using ? using.adapter : '');
+      $('remote-adapter-note').hidden = !s.enabled;
+    };
     const render = (s) => {
       paintRefused(Boolean(s.enabled));
       box.checked = Boolean(s.enabled);
       $('remote-state').textContent = s.enabled ? 'on' : 'off';
       $('remote-setup').hidden = s.enabled || !$('remote-setup').dataset.open;
       $('remote-open').hidden = !s.enabled;
+      paintAdapter(s);
       const heldNote = s.notOpened || s.reopenNote || ''; // RS-4: one plain sentence when Bunny stayed closed at start, or will not reopen by itself
       $('remote-not-opened').textContent = heldNote;
       $('remote-not-opened').hidden = !heldNote;
@@ -1776,11 +1798,17 @@
       if (box.checked) { box.checked = false; $('remote-setup').dataset.open = '1'; $('remote-setup').hidden = false; $('remote-pass').focus(); return; }
       try { render(await sendJSON('/api/remote', 'PUT', { enabled: false })); } catch (e) { err(e.message); box.checked = true; }
     });
+    $('remote-adapter').addEventListener('change', async () => {
+      pickedAdapter = $('remote-adapter').value;
+      if (!box.checked) return; // off: it is used when turned on
+      err('');
+      try { render(await sendJSON('/api/remote', 'PUT', { enabled: true, adapter: pickedAdapter })); } catch (e) { err(e.message); await refresh(); }
+    });
     $('remote-cancel').addEventListener('click', () => { delete $('remote-setup').dataset.open; $('remote-setup').hidden = true; $('remote-pass').value = ''; err(''); });
     const turnOn = async (body) => {
       err('');
       try {
-        const s = await sendJSON('/api/remote', 'PUT', { enabled: true, ...body });
+        const s = await sendJSON('/api/remote', 'PUT', { enabled: true, ...(pickedAdapter !== undefined ? { adapter: pickedAdapter } : {}), ...body });
         generated = s.generatedPasscode ?? '';
         delete $('remote-setup').dataset.open;
         $('remote-pass').value = '';

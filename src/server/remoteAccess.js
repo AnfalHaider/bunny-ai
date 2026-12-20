@@ -152,15 +152,63 @@ export async function networkProfileOf(address, { interfaces = networkInterfaces
   } catch { return null; }
 }
 
-/** The PC's local-network IPv4 address (a private range), or null. A test may pass its own. */
-export function findLanAddress(interfaces = networkInterfaces()) {
-  const private4 = (a) => /^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a);
-  for (const list of Object.values(interfaces)) {
+const private4 = (a) => /^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a);
+/** E7: adapters a phone cannot be on: WSL, Hyper-V, Docker, VirtualBox, VMware, VPN and tunnel adapters, by name or by the maker's address prefix. */
+const VIRTUAL_NAME = /vethernet|wsl|hyper-v|docker|virtualbox|vbox|vmware|vmnet|vpn|tap-|tap windows|wireguard|tailscale|zerotier|tunnel|\btun\d|npcap|loopback|bluetooth|^veth|^br-|^virbr|^utun|^awdl|^llw/i;
+const VPN_NAME = /vpn|wireguard|tailscale|zerotier|tunnel|tap-|tap windows|\btun\d|^utun/i; // N1: on these, other people on that VPN may be able to reach Bunny
+const VIRTUAL_MAC = /^(00:15:5d|08:00:27|0a:00:27|00:50:56|00:0c:29|00:05:69|00:1c:14)/i;
+
+/**
+ * E7: every private IPv4 address of this PC, best first: the adapter that holds the default route (Wi-Fi or Ethernet) and is not virtual, then other real adapters,
+ * then virtual ones (only a PC whose one real connection is a Hyper-V switch has no other). Each: { address, adapter, virtual, defaultRoute }.
+ * `defaultAlias` is the adapter that has the default route, when it could be asked (Windows).
+ */
+export function lanCandidates(interfaces = networkInterfaces(), { defaultAlias = null } = {}) {
+  const out = [];
+  for (const [adapter, list] of Object.entries(interfaces ?? {})) {
     for (const i of list ?? []) {
-      if ((i.family === 'IPv4' || i.family === 4) && !i.internal && private4(i.address)) return i.address;
+      if (!((i.family === 'IPv4' || i.family === 4) && !i.internal && private4(i.address))) continue;
+      out.push({ address: i.address, adapter, virtual: VIRTUAL_NAME.test(adapter) || VIRTUAL_MAC.test(String(i.mac ?? '')), vpn: VPN_NAME.test(adapter), defaultRoute: Boolean(defaultAlias) && adapter === defaultAlias });
     }
   }
-  return null;
+  const rank = (c) => (c.virtual ? 2 : 0) + (c.defaultRoute ? 0 : 1);
+  return out.map((c, n) => ({ c, n })).sort((x, y) => rank(x.c) - rank(y.c) || x.n - y.n).map(({ c }) => c);
+}
+
+/**
+ * E7: the address to listen on. `preferred` is an adapter NAME the person chose: it counts only when that adapter is on this PC right now with a private address
+ * (an address is never taken from a request). Not found: { address: null, missing: true } so the caller refuses rather than opens somewhere else.
+ * No choice made: the first candidate. Returns { address, adapter, candidates, auto, missing }.
+ */
+export function chooseLan(interfaces = networkInterfaces(), { defaultAlias = null, preferred = '' } = {}) {
+  const candidates = lanCandidates(interfaces, { defaultAlias });
+  const name = typeof preferred === 'string' ? preferred : '';
+  if (name) {
+    const hit = candidates.find((c) => c.adapter === name);
+    return hit ? { address: hit.address, adapter: hit.adapter, candidates, auto: false, missing: false } : { address: null, adapter: name, candidates, auto: false, missing: true };
+  }
+  const first = candidates[0] ?? null;
+  return { address: first?.address ?? null, adapter: first?.adapter ?? '', candidates, auto: true, missing: false };
+}
+
+/** The adapter that holds this PC's default route (the one to the router), or null: not Windows, or it could not be asked. Cached for 10 s. */
+let routeCache = { at: 0, value: null };
+export async function defaultRouteAlias({ platform = process.platform, run = null, now = Date.now(), fresh = false } = {}) {
+  if (platform !== 'win32') return null;
+  if (!fresh && !run && now - routeCache.at < 10_000) return routeCache.value;
+  const ask = run ?? (() => new Promise((resolve) => {
+    execFile(powershellPath() ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1 -ExpandProperty InterfaceAlias'],
+      { timeout: 5000, windowsHide: true, env: safeEnv({}) }, (err, out) => resolve(err ? null : String(out)));
+  }));
+  let value = null;
+  try { value = String(await ask()).trim().split(/\r?\n/)[0].trim() || null; } catch { value = null; }
+  if (!run) routeCache = { at: now, value };
+  return value;
+}
+
+/** The PC's local-network IPv4 address (a private range), or null. A test may pass its own. Best adapter first (E7). */
+export function findLanAddress(interfaces = networkInterfaces(), options = {}) {
+  return chooseLan(interfaces, options).address;
 }
 
 /**

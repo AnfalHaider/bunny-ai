@@ -112,7 +112,7 @@ import { screenIdsOf, removeScreens, pruneScreens } from './screensCleanup.js'; 
 import { createScreenGuard, COMPUTER_RULES, BANNER_RULES } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
 import { createRequestGuard, makeToken } from './requestGuard.js';
-import { DEVICE_ACCESS_MESSAGE, NOT_OPENED_NO_PASSCODE, NOT_OPENED_UNKNOWN_NETWORK, canReopen, checkPasscodeChoice, createRemoteAccess, deviceRefusal, ENGINE_REFUSED_MESSAGE, findLanAddress, networkProfileOf, generatePasscode, readCookie, remoteBody, remoteException, remotePatch, remotePolicy, remoteSettings, remoteToolBlocked, REMOTE_CAPABILITIES, LEVELS, COOKIE as REMOTE_COOKIE } from './remoteAccess.js';
+import { DEVICE_ACCESS_MESSAGE, NOT_OPENED_NO_PASSCODE, NOT_OPENED_UNKNOWN_NETWORK, canReopen, checkPasscodeChoice, createRemoteAccess, deviceRefusal, ENGINE_REFUSED_MESSAGE, chooseLan, defaultRouteAlias, networkProfileOf, generatePasscode, readCookie, remoteBody, remoteException, remotePatch, remotePolicy, remoteSettings, remoteToolBlocked, REMOTE_CAPABILITIES, LEVELS, COOKIE as REMOTE_COOKIE } from './remoteAccess.js';
 import { probeNetwork } from './network.js';
 import { listFolder, readTextFile, changesFor, neverBrowse } from './panes.js';
 
@@ -243,7 +243,7 @@ export function readFileUrlIn(workspace, url) {
   return workspace.readFileUrl(String(url).trim());
 }
 
-export async function createApp({ localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, lanAddress: lanAddressOverride = null, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
+export async function createApp({ localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
   // what the network is called (Windows: its name and Private/Public); a test that names its own local address is not asked of Windows
   const networkProfile = networkProfileOverride ?? (lanAddressOverride ? async () => null : networkProfileOf);
   await mkdir(dataDir, { recursive: true });
@@ -5045,6 +5045,17 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
   // REMOTE-STAY: whether device access is on is kept in the data folder (never the passcode: only the hash file remote-access.json has that), so it stays on across restarts until the person turns it off.
   const remoteStateFile = join(dataDir, 'remote-state.json');
   let rememberedNetwork = null; // the network name access was turned on with (null: it could not be read)
+  // E7: which adapter the person chose to open on (a NAME; the address always comes from this PC's own adapters, never from a request). '' = Bunny picks: the one with the default route, not a virtual one.
+  let preferredAdapter = null; // null: not read from the state file yet
+  const ADAPTER_GONE = "The network adapter you chose isn't available now. Choose another in Settings, or let Bunny pick.";
+  async function lanChoice(preferred) {
+    if (lanAddressOverride) return { address: lanAddressOverride, adapter: '', candidates: [], auto: true, missing: false };
+    if (preferred === undefined) {
+      if (preferredAdapter === null) { try { preferredAdapter = String(JSON.parse(await readFile(remoteStateFile, 'utf8'))?.adapter ?? ''); } catch { preferredAdapter = ''; } }
+      preferred = preferredAdapter;
+    }
+    return chooseLan(lanInterfacesOverride ?? undefined, { defaultAlias: lanDefaultAliasOverride !== undefined ? lanDefaultAliasOverride : await defaultRouteAlias().catch(() => null), preferred });
+  }
   let remoteChanges = 0; // SW-1: counts the person's own On and Off; a resume that was started before one of them must not undo it
   let notOpened = ''; // why Bunny did not open it again at start (one plain sentence for the Settings row), until it is turned on or off
   const NOT_BUNNY_REMOTE = 'That request did not come from a device signed in to Bunny AI.';
@@ -5062,7 +5073,13 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
       devices: remote.list(),
       anyEverything: remote.anyEverything(), // DEVICE-FULL: while a device has 'everything' the window says so
       hasPasscode: await remote.hasPasscode(),
-      networkAddress: lanAddressOverride ?? findLanAddress(),
+      ...(await (async () => {
+        const choice = await lanChoice();
+        const listening = remote.enabled ? lanServer?.address?.()?.address : null;
+        const using = choice.candidates.find((c) => c.address === (listening ?? choice.address));
+        // E7: the address and the adapter it is on, and the others to choose from (names and addresses of this PC's own adapters: for the window only)
+        return { networkAddress: lanAddressOverride ?? listening ?? choice.address, networkAdapter: using?.adapter ?? '', adapterChosen: !choice.auto, adapterMissing: choice.missing, adapters: choice.candidates.map(({ adapter, address, virtual, vpn, defaultRoute }) => ({ adapter, address, virtual, vpn, defaultRoute })) };
+      })()),
       minPasscode: 12,
       // RS4-a: on Windows, when the network could not be named at turn-on, say on the row that it will not reopen by itself
       reopenNote: remote.enabled && process.platform === 'win32' && !rememberedNetwork?.name ? NOT_OPENED_UNKNOWN_NETWORK : '',
@@ -5078,9 +5095,14 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
   }
   async function remoteSet(res, body) {
     remoteChanges += 1; // anything a resume that is still looking up the network was about to do is now out of date
-    if (body?.enabled === false) { await stopRemote(); notOpened = ''; await writeJson(remoteStateFile, { enabled: false }); return sendJson(res, 200, await remoteStatus()); } // RS-6: the off state is saved before the answer
+    if (body?.enabled === false) { await stopRemote(); notOpened = ''; await writeJson(remoteStateFile, { enabled: false, adapter: preferredAdapter || undefined }); return sendJson(res, 200, await remoteStatus()); } // RS-6: the off state is saved before the answer
     if (body?.enabled !== true) return sendJson(res, 400, { code: 'remote.invalid', message: 'Say whether to turn it on or off.' });
-    const lan = lanAddressOverride ?? findLanAddress();
+    // E7: an adapter named in the request must be one of this PC's own private-address adapters right now; otherwise it is refused (never opened somewhere else)
+    if (body.adapter !== undefined && (typeof body.adapter !== 'string' || body.adapter.length > 120)) return sendJson(res, 400, { code: 'remote.invalid', message: 'Choose one of the adapters listed.' });
+    const asked = body.adapter === undefined ? undefined : body.adapter;
+    const choice = await lanChoice(asked);
+    if (choice.missing) return sendJson(res, 400, { code: 'remote.adapter', message: ADAPTER_GONE });
+    const lan = choice.address;
     if (!lan) return sendJson(res, 400, { code: 'remote.noNetwork', message: "Bunny could not find this computer's address on your local network. Connect to your Wi-Fi or network and try again." });
     let passcode = null;
     let generated = null;
@@ -5094,7 +5116,8 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
     if (!started.ok) return sendJson(res, started.status ?? 400, { code: started.code ?? 'remote.passcode', message: started.message });
     notOpened = '';
     rememberedNetwork = await networkProfile(lan).catch(() => null);
-    await writeJson(remoteStateFile, { enabled: true, address: lan, network: rememberedNetwork }); // what it was turned on with: the network is checked against it at the next start (RS-4)
+    if (asked !== undefined) preferredAdapter = asked;
+    await writeJson(remoteStateFile, { enabled: true, address: lan, network: rememberedNetwork, adapter: preferredAdapter || undefined }); // what it was turned on with: the network is checked against it at the next start (RS-4)
     return sendJson(res, 200, { ...(await remoteStatus()), ...(generated ? { generatedPasscode: generated } : {}) });
   }
 
@@ -5127,7 +5150,10 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
     if (saved?.enabled !== true || remote.enabled) return { resumed: false };
     if (!(await remote.hasPasscode())) { notOpened = NOT_OPENED_NO_PASSCODE; return { resumed: false, reason: notOpened }; }
     if (overtaken()) return { resumed: false };
-    const lan = lanAddressOverride ?? findLanAddress();
+    if (preferredAdapter === null) preferredAdapter = String(saved?.adapter ?? '');
+    const choice = await lanChoice(String(saved?.adapter ?? ''));
+    if (choice.missing) { notOpened = 'Not opened: ' + ADAPTER_GONE; return { resumed: false, reason: notOpened }; }
+    const lan = choice.address;
     const profile = lan ? await networkProfile(lan).catch(() => null) : null;
     let now = null;
     try { now = JSON.parse(await readFile(remoteStateFile, 'utf8')); } catch { /* gone */ }
