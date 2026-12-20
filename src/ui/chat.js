@@ -733,7 +733,7 @@ function openPicker(host, trigger) {
       det.replaceChildren(
         back,
         element('h3', { textContent: first.displayName ?? first.id }),
-        element('div', { className: 'picker-details-meta', textContent: [first.contextLength ? `${Number(first.contextLength).toLocaleString()} tokens of context` : '', ...abilities].filter(Boolean).join(' · ') || first.id }),
+        element('div', { className: 'picker-details-meta', textContent: [first.contextLength ? `${Number(first.contextLength).toLocaleString()} tokens of context` : first.contextAssumed ? `about ${Number(first.contextAssumed).toLocaleString()} tokens of context (the server did not say)` : '', ...abilities].filter(Boolean).join(' · ') || first.id }),
         element('div', { className: 'picker-details-k', textContent: 'Providers, in the order Bunny tries them' }),
         order,
         element('div', { className: 'picker-details-note', textContent: rows.length > 1 ? 'The first one is used when you pick this model. The order is kept on this computer.' : 'Only one provider has this model.' }),
@@ -2820,6 +2820,7 @@ function goToChat(id) {
 async function openSession(id) {
   state.workPanes?.reset();
   cancelQueued({ silent: true, keepDraft: true }); // a message waiting for the network belongs to the chat it was typed in
+  clearPromptSuggestions(); // another chat's suggested questions do not follow the person here
   state.sessionId = id;
   if (state.drafts?.has(id)) { $('input').value = state.drafts.get(id); state.drafts.delete(id); }
   state.incognito = false;
@@ -2848,6 +2849,7 @@ async function openSession(id) {
 
 function startNewChat({ incognito = false } = {}) {
   cancelQueued({ silent: true, keepDraft: true });
+  clearPromptSuggestions(); // the last chat's suggested questions are about THAT chat
   state.sessionId = null;
   if (state.drafts?.has('new')) { $('input').value = state.drafts.get('new'); state.drafts.delete('new'); }
   state.greeting = null; // a fresh chat gets a fresh greeting
@@ -3309,6 +3311,14 @@ async function openNewChatWith({ title, message }) {
   flashStatus(`Started a new chat: ${title}`, 5000);
   $('input').value = message;
   await send();
+}
+
+/** The suggested-question chips belong to one chat: gone when the person starts or opens another (a lookup still on its way is dropped when it lands, see suggestNextPrompts). */
+function clearPromptSuggestions() {
+  const box = $('prompt-suggestions');
+  if (!box) return;
+  box.hidden = true;
+  box.replaceChildren();
 }
 
 /** Settings → Code → Prompt suggestions: a few next messages that fit the chat, one click to use. */
@@ -4355,6 +4365,22 @@ async function followAppearance() {
   } catch { /* offline: the next look */ }
 }
 setInterval(followAppearance, 10000);
+/** E4: a scheduled task that was paused after failing again and again says so, once, in the status line and (when notifications are on and allowed) as a notification. */
+async function followSchedules() {
+  try {
+    const rows = await getJSON('/api/schedules');
+    for (const s of rows.filter((x) => x.pausedAt && x.noticeSeen === false)) {
+      const text = `The scheduled task "${String(s.name).slice(0, 60)}" was paused: ${s.pausedReason ?? 'its runs keep failing'}.`;
+      flashStatus(text, 30000);
+      if (state.settings?.notifications && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try { const note = new Notification(say('app.name'), { body: text, tag: `schedule-${s.id}` }); note.onclick = () => { window.focus(); note.close(); }; } catch { /* a browser that will not show notifications is not an error */ }
+      }
+      await sendJSON(`/api/schedules/${s.id}`, 'PATCH', { noticeSeen: true }); // told once
+    }
+  } catch { /* not now */ }
+}
+setInterval(followSchedules, 60000);
+setTimeout(followSchedules, 5000);
 window.addEventListener('focus', followAppearance);
 document.addEventListener('visibilitychange', followAppearance);
 
@@ -4704,7 +4730,16 @@ async function boot() {
     window.open(target, '_blank', 'noopener');
   });
   // rail-toggle carries data-view="overview", so the loop above wires it.
-  $('attach').addEventListener('click', () => $('file-input').click());
+  $('attach').addEventListener('click', async () => {
+    const desktop = window.bunnyDesktop;
+    if (!desktop?.pickFiles) { $('file-input').click(); return; } // a browser: the page's own input
+    try {
+      const got = await desktop.pickFiles(state.sessionId);
+      if (got?.ok === false) { $('error').textContent = got.message ?? 'Bunny could not open the file chooser.'; return; }
+      if (got?.skipped?.length) $('error').textContent = `${got.skipped.join('. ')}.`;
+      if (got?.files?.length) await addFiles(got.files.map((f) => new File([f.bytes], f.name, { type: f.mime })));
+    } catch { $('error').textContent = "The file chooser didn't open; try again."; } // no click after an await (a browser may refuse it): say so
+  });
   bindPushToTalk();
   bindUpdates();
   $('file-input').addEventListener('change', async (e) => {

@@ -585,11 +585,15 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
    * automatic compaction both work from this number, so a small-window model
    * is compacted long before a large-window one.
    */
+  async function modelContextReal(providerId, model) { // E1: the window is what the server (or Ollama's /api/show) said, not a guess
+    try { const found = (await registry.models(providerId)).find((m) => m.id === model); return Boolean(found?.contextLength || found?.contextReal); } catch { return false; }
+  }
+
   async function modelContextLimit(providerId, model) {
     try {
       const models = await registry.models(providerId);
       const found = models.find((m) => m.id === model);
-      return found?.contextLength ?? null;
+      return found?.contextLength ?? found?.contextAssumed ?? null; // E1: what a local server reported, else Ollama's own figure or the small window assumed for it
     } catch {
       return null;
     }
@@ -701,12 +705,12 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         const providerId = schedule.providerId ?? settings.providerId;
         const model = schedule.model ?? settings.model;
         if (!providerId || !model) {
-          await schedules.markRun(schedule.id, 'no provider or model chosen');
+          await schedules.markRun(schedule.id, 'failed: no provider or model chosen', { ok: false });
           continue;
         }
         const provider = registry.list().find((p) => p.id === providerId);
         if (!provider || provider.status !== 'connected') {
-          await schedules.markRun(schedule.id, 'the provider is not connected');
+          await schedules.markRun(schedule.id, 'failed: the provider is not connected', { ok: false });
           continue;
         }
         // The run goes through the normal chat route, so it has the same tools a chat has:
@@ -725,7 +729,12 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           const failed = /event: error\ndata: (.*)/.exec(stream);
           const done = await sessions.get(run.id);
           const text = done.messages.filter((m) => m.role === 'assistant' && m.kind !== 'tool_call').at(-1)?.content ?? '';
-          if (failed && !text) throw new Error(JSON.parse(failed[1]).message ?? 'the run failed');
+          if (failed) { // E4: a run that errored is a FAILED run, whether or not some text came first (it used to count as done when any text was written)
+            let reason = 'the run failed';
+            try { reason = JSON.parse(failed[1]).message ?? reason; } catch { /* the error line was not JSON */ }
+            await schedules.markRun(schedule.id, text ? `stopped: ${reason}\n${text.slice(0, 300)}` : `failed: ${reason}`, { ok: false });
+            continue;
+          }
           const skipped = scheduledSkips.get(run.id) ?? []; scheduledSkips.delete(run.id);
           const skippedText = skipped.map((x) => `Skipped: ${x}. It needed your answer; nobody was there.`).join('\n');
           await schedules.markRun(schedule.id, skippedText ? `${text.slice(0, 300)}\n${skippedText}` : text.slice(0, 500));
@@ -751,7 +760,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         await schedules.markRun(schedule.id, assembled.slice(0, 500));
         results.push({ schedule: schedule.id, session: session.id, text: assembled });
       } catch (err) {
-        await schedules.markRun(schedule.id, `failed: ${err.message}`);
+        await schedules.markRun(schedule.id, `failed: ${err.message}`, { ok: false });
       } finally {
         schedulesInFlight.delete(schedule.id);
       }
@@ -2704,6 +2713,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         model,
         workMode,
         contextLimit: await modelContextLimit(providerId, model),
+        contextReal: await modelContextReal(providerId, model),
       });
       session = await sessions.get(id);
 
@@ -4750,7 +4760,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
               send('working', { step: round + 1 });
               return true;
             },
-            contextChars: contextCharsFor(session.contextLimit, Boolean(workspace)), // A2: from the model's own window, in every chat
+            contextChars: contextCharsFor(session.contextLimit, Boolean(workspace), { real: session.contextReal === true }), // A2: from the model's own window, in every chat
             // A1: a busy provider after the first step is asked again (up to 3 times); the person sees one quiet line
             onRetry: ({ attempt, of, waitMs }) => send('tool', { tool: 'Provider busy, trying again…', status: 'done', result: `The provider was busy or did not answer. Trying again in ${Math.max(1, Math.round(waitMs / 1000))} s (${attempt} of ${of}).` }),
             tokenBudget: replyCaps.tokens,

@@ -10,7 +10,7 @@
 
 import { findProvider, PROVIDERS } from './catalog.js';
 import { ConnectError } from './errors.js';
-import { discoverModels, localCandidates } from './discovery.js';
+import { discoverModels, localCandidates, withLocalWindows } from './discovery.js';
 
 export { ConnectError, defaultProbe };
 
@@ -160,6 +160,15 @@ async function defaultProbe({ baseUrl, apiKey, local = false, auth = null }, fet
   return { ok: true, keyVerified: false };
 }
 
+/** E1: a built-in local provider, or one the person added at an address on this PC or this network (loopback, 10.x, 172.16-31.x, 192.168.x, .local, .lan, no dot). */
+export function onThisNetwork(provider, baseUrl) {
+  if (provider?.kind === 'local') return true;
+  if (!provider?.custom) return false;
+  let host;
+  try { host = new URL(baseUrl).hostname.toLowerCase().replace(/^\[|\]$/g, ''); } catch { return false; }
+  return host === 'localhost' || host === '::1' || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || !host.includes('.') || /\.(local|lan|internal|home\.arpa)$/.test(host);
+}
+
 /**
  * @param {{
  *   secrets: { set(k: string, v: string): Promise<void>|void, get(k: string): Promise<string|null>|string|null, delete(k: string): Promise<void>|void },
@@ -167,7 +176,7 @@ async function defaultProbe({ baseUrl, apiKey, local = false, auth = null }, fet
  *   catalog?: ReadonlyArray<any>
  * }} deps
  */
-export function createProviderRegistry({ secrets, probe = defaultProbe, catalog: builtIn = PROVIDERS, discover = discoverModels, modelTtlMs = 5 * 60_000, managed = null }) {
+export function createProviderRegistry({ secrets, probe = defaultProbe, catalog: builtIn = PROVIDERS, discover = discoverModels, windows = withLocalWindows, modelTtlMs = 5 * 60_000, managed = null }) {
   // The built-in providers, then any the person added (custom: true).
   const catalog = [...builtIn];
   /** @type {Map<string, { status: Status, baseUrl: string, maskedKey: string, lastError: string|null, connectedAt: string|null }>} */
@@ -318,8 +327,10 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
       auth: provider?.auth ?? null,
     });
 
-    modelCache.set(id, { at: Date.now(), models: list });
-    return list;
+    // E1: a local or custom server on this PC or this network seldom reports its window: ask Ollama, else assume a small one (never "large")
+    const withWindows = onThisNetwork(provider, current.baseUrl) ? await windows(list, { baseUrl: current.baseUrl }).catch(() => list) : list;
+    modelCache.set(id, { at: Date.now(), models: withWindows });
+    return withWindows;
   }
 
   /**

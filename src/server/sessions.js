@@ -294,6 +294,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     if (patch.providerId !== undefined) session.providerId = patch.providerId;
     if (patch.model !== undefined) session.model = patch.model;
     if (patch.contextLimit !== undefined) session.contextLimit = Number(patch.contextLimit) || null;
+    if (patch.contextReal !== undefined) session.contextReal = patch.contextReal === true; // E1: the window was reported, not assumed
     if (patch.pinned !== undefined) session.pinned = Boolean(patch.pinned);
     if (patch.archived !== undefined) session.archived = Boolean(patch.archived);
     if (patch.projectId !== undefined) session.projectId = patch.projectId ?? null;

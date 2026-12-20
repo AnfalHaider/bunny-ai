@@ -175,3 +175,59 @@ export async function discoverModels({
 
   throw lastError ?? new ConnectError('discovery.unreachable', `Could not reach ${baseUrl}`);
 }
+
+/**
+ * E1: a local server (Ollama, Jan, LM Studio, a custom address) seldom reports its context window, and a model there is usually served with a window far smaller
+ * than a cloud model's. Ollama does not refuse a prompt that is too long: it silently drops the START of it, which is where Bunny's rules and tool list are.
+ * So a model of a local server whose window is not known is ASSUMED small (8,192 tokens), and Ollama is asked for the real one.
+ */
+export const LOCAL_ASSUMED_WINDOW = 8192;
+/** Ollama serves a model with its own num_ctx; when the model says none, its default is 4,096 tokens (never more than the model itself can take). */
+export const OLLAMA_DEFAULT_NUM_CTX = 4096;
+
+/**
+ * Ask an Ollama server for the window one model is served with: `num_ctx` from its parameters, else the default (capped by the model's own limit).
+ * Returns null when the server is not Ollama, does not answer, or says nothing usable (the caller then assumes the small window).
+ * @returns {Promise<number|null>}
+ */
+export async function ollamaWindow({ baseUrl, model, fetchImpl = globalThis.fetch, timeoutMs = 3000 }) {
+  const root = String(baseUrl).replace(/\/v1\/?$/, '').replace(/\/$/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(`${root}/api/show`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ model }), signal: controller.signal });
+    if (!res.ok) return null;
+    const body = await res.json();
+    const info = body && typeof body === 'object' ? body.model_info : null;
+    const key = info && typeof info === 'object' ? Object.keys(info).find((k) => /\.context_length$/.test(k)) : null;
+    const own = key ? numberOrNull(info[key]) : null;
+    const set = /^\s*num_ctx\s+(\d+)\s*$/m.exec(typeof body?.parameters === 'string' ? body.parameters : '');
+    const numCtx = set ? numberOrNull(set[1]) : null;
+    if (numCtx) return own ? Math.min(numCtx, own) : numCtx;
+    return own ? Math.min(own, OLLAMA_DEFAULT_NUM_CTX) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Give every model of a local server a window to work from. A window the server reported is kept (`contextLength`); otherwise Ollama is asked (a few at a time,
+ * the first 40 models), and what is still unknown is ASSUMED small: `contextAssumed` (never `contextLength`, so the picker does not show a number nobody reported).
+ */
+export async function withLocalWindows(models, { baseUrl, fetchImpl = globalThis.fetch, timeoutMs = 3000, limit = 40, parallel = 4 } = {}) {
+  const out = models.map((m) => ({ ...m }));
+  const unknown = out.filter((m) => !m.contextLength).slice(0, limit);
+  let next = 0;
+  const worker = async () => {
+    while (next < unknown.length) {
+      const m = unknown[next++];
+      const real = await ollamaWindow({ baseUrl, model: m.id, fetchImpl, timeoutMs });
+      if (real) { m.contextAssumed = real; m.contextReal = true; } // a real figure from Ollama, still not "reported by the list"
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(parallel, unknown.length) }, worker));
+  for (const m of out) if (!m.contextLength && !m.contextAssumed) m.contextAssumed = LOCAL_ASSUMED_WINDOW;
+  return out;
+}

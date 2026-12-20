@@ -1,0 +1,30 @@
+import { test, expect } from '@playwright/test';
+import { join } from 'node:path';
+import { resetProfile } from './helpers.js';
+
+// E4: a scheduled task's "Paused: …" / "The last run failed: …" is its own line under the description and shows the whole reason (wrapping), at phone and desktop width.
+const base = { prompt: 'Summarise the news about rabbits and send me the three most important items', everyMinutes: 60, providerId: 'openai', model: 'gpt-4o', permissionMode: 'plan', folder: null, lastRun: '2026-12-21T08:00:00.000Z', createdAt: '2026-12-01T00:00:00.000Z' };
+const paused = { ...base, id: '11111111-1111-4111-8111-111111111111', name: 'Morning news', enabled: false, failures: 3, lastFailed: true, lastResult: 'failed: The provider answered 402: Insufficient credits to run this model', pausedAt: base.lastRun, noticeSeen: true, pausedReason: '3 runs in a row failed. The last: The provider answered 402: Insufficient credits to run this model' };
+const failed = { ...base, id: '22222222-2222-4222-8222-222222222222', name: 'Evening check', enabled: true, failures: 1, lastFailed: true, lastResult: 'stopped: terminated', noticeSeen: true };
+
+for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1100, 'light'], [1100, 'dark']]) {
+  test(`the status is on its own line and not cut off (${width}px, ${theme})`, async ({ page, request }) => {
+    await resetProfile(request);
+    await page.route('**/api/schedules', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: [paused, failed] }) : route.continue())); // the rows the server's list gives for these two states
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto('/src/ui/automation.html');
+    const lines = page.locator('#schedule-list .tr-status');
+    await expect(lines).toHaveCount(2);
+    await expect(lines.nth(0)).toContainText('Insufficient credits to run this model');
+    await expect(lines.nth(1)).toContainText('The last run failed: terminated');
+    for (const i of [0, 1]) {
+      const fit = await lines.nth(i).evaluate((el) => ({ clipped: el.scrollHeight > el.clientHeight + 1, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)), color: getComputedStyle(el).color }));
+      expect(fit.clipped, `status ${i} is not cut off`).toBe(false);
+      expect(fit.lines).toBeLessThanOrEqual(5);
+    }
+    const dim = page.locator('#schedule-list .tr-l2').first();
+    expect(await dim.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap'); // "every N min · prompt" stays one truncated line
+    if (process.env.BUNNY_SHOTS) await page.locator('#schedule-list').screenshot({ path: join(process.env.BUNNY_SHOTS, `schedule-status-${width}-${theme}.png`) });
+  });
+}
