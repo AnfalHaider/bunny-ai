@@ -170,3 +170,13 @@ test('LT-2: a failed attempt does not become the chat\'s model; the model that a
   await say(base, id, 'rich', { retry: true, attemptsLeft: 0 }); // 'rich' fails with 402
   assert.equal((await (await fetch(`${base}/api/sessions/${id}`)).json()).model, 'cheap', 'the model that failed was not written as the chat\'s model');
 });
+
+test('LT-2: when an engine\'s tool list is refused (Codex or Claude Code through the endpoint) the words say what to do next', async () => {
+  const { toolListCheck } = await import('../src/server/engines/codex.js');
+  const text = toolListCheck('full')(['exec_command', 'brand_new_tool']);
+  assert.match(text, /Codex offered a tool Bunny does not allow: brand_new_tool\./);
+  assert.match(text, /switch this chat's engine to Bunny/);
+  assert.equal(toolListCheck('full')(['exec_command']), true, 'the check itself is as strict as before');
+  const claude = await import('../src/server/engines/claude-code.js');
+  assert.ok(claude.EXPECTED_TOOLS.full.includes('Read'));
+});
