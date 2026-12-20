@@ -40,3 +40,18 @@ test('an engine chat with no providerId or model of its own still reads "Claude 
   await page.goto(`/?s=${session.id}`);
   await expect(page.locator('#picker-button')).toContainText('Claude Code (account)');
 });
+
+test('the other way: from an engine chat to a Bunny chat with no model of its own, the chip no longer reads "Claude Code (account)"', async ({ page, request }) => {
+  const eng = await (await request.post('/api/sessions', { data: { title: 'engine chat' } })).json();
+  const patched = await request.patch(`/api/sessions/${eng.id}`, { data: { engine: { id: 'claude-code', auth: 'account' } } });
+  expect(patched.ok(), await patched.text()).toBeTruthy();
+  const bare = await (await request.post('/api/sessions', { data: { title: 'bare bunny chat' } })).json();
+  expect([bare.providerId ?? null, bare.model ?? null]).toEqual([null, null]);
+  await page.goto(`/?s=${eng.id}`);
+  await expect(page.locator('#picker-button')).toContainText('Claude Code (account)');
+  // inside the page, no reload: open the other chat from the rail
+  await page.locator('.session-row[data-session="' + bare.id + '"] .session-link').click();
+  await expect(page.locator('#picker-button')).not.toContainText('(account)');
+  await page.locator('.session-row[data-session="' + eng.id + '"] .session-link').click();
+  await expect(page.locator('#picker-button')).toContainText('Claude Code (account)');
+});
