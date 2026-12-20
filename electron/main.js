@@ -23,6 +23,7 @@ import { createPcOpen } from './pc-open.js';
 import { createMadeFile, findMadeFile } from './made-file.js';
 import { createStartFolders } from './start-folder.js';
 import { createAttachPicker } from './attach-files.js';
+import { createChooserGate } from './chooser-gate.js';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { browserAddress, listenWithFallback, portToKeepNow, wantedPort } from './browser-access.js';
 
@@ -325,9 +326,11 @@ const attachPicker = createAttachPicker({
   dialog, startFolders, windowOf, allowedSender: (event) => isOwn(event.senderFrame?.url ?? ''),
   chatFolder: async (sessionId) => { const res = await bunnyApp?.adminFetch(`/api/sessions/${sessionId}`); const session = res?.ok ? await res.json() : null; return typeof session?.folder === 'string' ? session.folder : null; },
 });
-ipcMain.handle('dialog:pickFiles', (event, sessionId) => attachPicker(event, sessionId));
+// Window-only, one chooser open per window: a second request while one is open is refused (Attach says so; the folder chooser answers as a cancel)
+const chooserGate = createChooserGate({ allowedSender: (event) => isOwn(event.senderFrame?.url ?? '') });
+ipcMain.handle('dialog:pickFiles', chooserGate.guard((event, sessionId) => attachPicker(event, sessionId), { ok: false, message: 'A file chooser is already open.' }));
 
-ipcMain.handle('dialog:pickFolder', async (event) => {
+ipcMain.handle('dialog:pickFolder', chooserGate.guard(async (event) => {
   const owner = BrowserWindow.fromWebContents(event.sender) ?? win;
   const result = await dialog.showOpenDialog(owner, { title: 'Choose a folder to work in', defaultPath: startFolders.startIn('folder'), properties: ['openDirectory'] }); // a real path in the Folder box, so it can be typed into
   const picked = result.canceled ? null : result.filePaths[0] ?? null;
@@ -335,7 +338,7 @@ ipcMain.handle('dialog:pickFolder', async (event) => {
   // Only a folder the person picked here may be browsed by the Files pane before a chat exists.
   if (picked && !(await bunnyApp?.chooseFolder(picked).catch(() => false))) return null; // refused (a drive root, Bunny's own data): not chosen
   return picked;
-});
+}, null));
 
 // The model working a page in the browser panel (see browserAgent.js). Only Bunny's
 // own pages may ask, and only for frames inside the page that asked.
