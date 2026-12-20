@@ -163,6 +163,10 @@ export function createScreenGuard() {
         if (!lastPage) return 'Nothing was done. No page has been read in this chat yet, so there are no element numbers. Use browser_read (or browser_open), then use the numbers it gives.';
         if (pageRound !== null && pageRound >= round) return 'Nothing was done. The page changed in this same step (an earlier click, typing or read), so the element numbers you have are out of date and may now be a different button. Read the page again with browser_read, then use the new numbers, one action at a time.';
       }
+      // a number that is not in the last read is not an element Bunny has seen
+      if (!lastPage || !(lastPage.elements ?? []).some((e) => Number(e.ref) === Number(args.ref))) {
+        return `Nothing was done. Element ${args.ref} is not in the last read of the page${lastPage ? '' : ' (no page has been read)'}. Read the page with browser_read, then use a number from it.`;
+      }
       if (name === 'browser_type') {
         const el = (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(args.ref));
         const secret = el?.sensitive || (/\(password\)/i.test(String(el?.kind ?? '')) ? 'password' : '');

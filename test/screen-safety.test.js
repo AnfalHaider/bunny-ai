@@ -72,7 +72,6 @@ test('LT-3: ordinary pages are not walls', () => {
 
 test('LT-3: the browser panel on a CAPTCHA page refuses click and type, not reading', () => {
   const g = createScreenGuard();
-  assert.equal(g.checkPanel('browser_click'), null, 'no page read yet');
   const wall = g.sawPage({ url: 'https://www.instagram.com/auth_platform/recaptcha', title: 'Instagram', text: 'Select all images with a bus', elements: [] });
   assert.equal(wall.kind, 'captcha');
   for (const name of ['browser_click', 'browser_type']) {
@@ -85,8 +84,8 @@ test('LT-3: the browser panel on a CAPTCHA page refuses click and type, not read
   assert.equal(g.checkPanel('browser_open'), null);
   assert.match(g.wallNote(wall), /Nothing was done/);
   // a later page that is not a wall frees the panel
-  g.sawPage({ url: 'https://www.instagram.com/', title: 'Instagram', text: 'Welcome', elements: [] });
-  assert.equal(g.checkPanel('browser_click'), null);
+  g.sawPage({ url: 'https://www.instagram.com/', title: 'Instagram', text: 'Welcome', elements: [{ ref: 1, kind: 'link', label: 'Explore' }] });
+  assert.equal(g.checkPanel('browser_click', { ref: 1 }), null);
 });
 
 test('LT-3: a sign-in page in the panel refuses typing and clicking, with the sign-in words', () => {
@@ -271,13 +270,15 @@ test('LT-3e: a click in the reply after the page was read goes ahead; in the sam
   assert.equal(g.checkPanel('browser_type', { ref: 2, text: 'x' }), null);
 });
 
-test('LT-3e: a click when no page has been read is refused; when the loop gives no reply number the check is off', () => {
+test('LT-3e: a click when no page has been read is refused; when the loop gives no reply number only the stale-turn check is off', () => {
   const g = createScreenGuard();
   g.beginCall(2);
   assert.match(g.checkPanel('browser_click', { ref: 5 }), /No page has been read in this chat yet/);
   const h = createScreenGuard();
   h.beginCall(undefined);
-  assert.equal(h.checkPanel('browser_click', { ref: 5 }), null);
+  h.sawPage(PAGE);
+  assert.equal(h.checkPanel('browser_click', { ref: 1 }), null, 'a number from the last read, and no reply number known');
+  assert.match(h.checkPanel('browser_click', { ref: 5 }), /Element 5 is not in the last read/);
 });
 
 test('LT-3e: app.js passes the reply number from the tool loop to the guard', () => {
@@ -423,4 +424,17 @@ test('F2: normaliseUrdu turns Arabic yeh, kaf and heh into the Urdu letters and 
 test('F3: vote, connect, join, accept, approve, merge, upload, message, transfer, withdraw, book and order are send-like', () => {
   for (const l of ['Vote', 'Connect', 'Join', 'Join group', 'Accept', 'Accept all', 'Approve', 'Merge pull request', 'Upload', 'Message', 'Transfer', 'Withdraw', 'Book now', 'Order', 'Order now']) assert.equal(sendLabel(l), true, l);
   for (const l of ['Voters', 'Joined 2020', 'Bookmarks', 'Ordered list', 'Messages and more notes about everything under the sun, long long long']) assert.equal(sendLabel(l), false, l);
+});
+
+// ---- LT-3 follow-up F4: a number that is not in the last read ----
+
+test('F4: a browser number that is not in the last read is refused, with or without a reply number; one from the read goes ahead', () => {
+  const g = createScreenGuard();
+  assert.match(g.checkPanel('browser_click', { ref: 1 }), /Element 1 is not in the last read of the page \(no page has been read\)/);
+  g.sawPage(PAGE);
+  assert.match(g.checkPanel('browser_click', { ref: 41 }), /Element 41 is not in the last read of the page\. Read the page with browser_read/);
+  assert.match(g.checkPanel('browser_type', { ref: 0, text: 'x' }), /not in the last read/);
+  assert.match(g.checkPanel('browser_click', { ref: 'abc' }), /not in the last read/);
+  assert.equal(g.checkPanel('browser_click', { ref: 2 }), null);
+  assert.equal(g.checkPanel('browser_scroll', { direction: 'down' }), null, 'only click and type use numbers');
 });
