@@ -44,6 +44,13 @@ export function wallMessage(wall, what = 'the page') {
     + 'Do not try another way round it (no other tool, no other address for the same page).';
 }
 
+// Buttons that speak or act for the person on a site. A click on one always asks (risk 'send'), in every mode, like a message to another chat.
+// English first. The Urdu words are common on-screen labels written from general knowledge, not from a native speaker's list: Security or the owner should check them.
+const SEND_EN = /\b(post|send|share|like|unlike|follow|unfollow|comment|reply|buy|pay|purchase|checkout|place order|delete|remove|block|unblock|publish|repost|retweet|tweet|subscribe|unsubscribe|submit|confirm order|donate|report)\b/i;
+const SEND_UR = /پوسٹ|بھیجیں|بھیجو|ارسال|شیئر|لائک|پسند|فالو|ان فالو|تبصرہ|کمنٹ|جواب دیں|ریپلائی|خریدیں|خریدے|ادائیگی|ادا کریں|حذف|ڈیلیٹ|مٹائیں|بلاک|شائع|سبسکرائب|عطیہ|رپورٹ/;
+const WRITES_TO_OTHERS = /\b(comment|reply|message|chat|caption|post|tweet|write|say something)\b/i; // a field where Enter sends
+export const sendLabel = (label) => { const t = String(label ?? '').trim(); return t.length > 0 && t.length <= 40 && (SEND_EN.test(t) || SEND_UR.test(t)); };
+
 const CORNER = 2; // a click this close to the screen's edge is a guess
 
 /** One per chat run. */
@@ -129,6 +136,25 @@ export function createScreenGuard() {
         return `Nearest text on the screen: "${best.text.slice(0, 80)}" (${Math.round(best.d)} px away)`;
       }
       return '';
+    },
+    /**
+     * Is this action one that speaks or acts for the person on a site (Post, Send, Like, Follow, Buy, Pay, Delete ...)?
+     * By the element's label (panel) or the nearest text line (screen). Typing with Enter into a comment, reply or message box counts too.
+     */
+    sendLike(name, args = {}) {
+      if (name === 'browser_click' || name === 'browser_type') {
+        const el = (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(args.ref));
+        if (!el) return false;
+        if (name === 'browser_click') return sendLabel(el.label);
+        return args.submit === true && WRITES_TO_OTHERS.test(String(el.label ?? ''));
+      }
+      if (name === 'computer_click') {
+        const x = Number(args.x); const y = Number(args.y);
+        let best = null;
+        for (const l of lastLines) { const d = Math.hypot(l.x - x, l.y - y); if (!best || d < best.d) best = { d, text: l.text }; }
+        return Boolean(best && best.d <= 40 && sendLabel(best.text));
+      }
+      return false;
     },
     /** Words to add to a page result when it shows a wall (so the model is told even when it only read). */
     wallNote(wall) { return wall ? `\n\n${wallMessage(wall, 'this page')}` : ''; },

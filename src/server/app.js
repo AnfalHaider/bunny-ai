@@ -3739,7 +3739,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const kindsActive = !scheduledTask && !req.bunnyRemote && !req.bunnyDevice && !textOnly; // devices and scheduled runs neither create nor use kinds (F9-4)
       const NEVER_KIND = { gmail_send: 'sending', message_session: 'sending', create_tool: 'building', install_from_github: 'building', install_plugin: 'building', add_connector: 'building', schedule_task: 'building', add_skill: 'building' };
       if (kindsActive) res.once('close', () => replyKinds.delete(id));
-      const f9Judge = async ({ name, parsed, entry = null, askRule = false, host = null }) => {
+      const f9Judge = async ({ name, parsed, entry = null, askRule = false, host = null, sendLike = false }) => {
+        if (sendLike) return { covered: null, opts: { reason: reasonLine('sends') } }; // LT-3: Post, Send, Like, Buy ... is asked every time: no kind of "allow" skips it
         if (!kindsActive) return { covered: null, opts: {} };
         const root = workspace?.root ?? null;
         let made;
@@ -3778,7 +3779,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         if (!toolDefinitions.some((d) => d.function.name === name)) throw new Error(`There is no tool called ${name}`);
         const summary = custom ? `Use tool ${name}` : isGithubTool(name) ? describeGithubTool(name, parsed) : isGoogleTool(name) ? describeGoogleTool(name, parsed) : describeAgentTool(name, parsed);
         // A schedule that may change things runs unwatched later: it asks in Manual and Accept edits, and runs in Auto.
-        const risk = custom ? 'run' : name === 'schedule_task' && parsed.may_change === true ? 'build' : AGENT_TOOL_RISK[name];
+        const sendLike = !custom && screenGuard.sendLike(name, parsed); // LT-3
+        const risk = custom ? 'run' : sendLike ? 'send' : name === 'schedule_task' && parsed.may_change === true ? 'build' : AGENT_TOOL_RISK[name];
         if (planRefuses(risk, name)) return planRefusal(name);
         { // LT-3: look first; no blind or corner clicks; nothing on a CAPTCHA
           const stop = screenGuard.checkComputer(name, parsed, lastShown);
@@ -3817,7 +3819,7 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
         if (mustAsk) {
           const tooLong = (name === 'start_process' || name === 'create_tool' || name === 'computer_type' || name === 'schedule_task' || custom) ? cardTooLong(detail, name === 'schedule_task' ? parsed.prompt : detail) : null;
           if (tooLong) { send('tool', { tool: summary, status: 'denied', result: tooLong }); return tooLong; }
-          const f9 = await f9Judge({ name, parsed, askRule: ruledProcess?.effect === 'ask' });
+          const f9 = await f9Judge({ name, parsed, askRule: ruledProcess?.effect === 'ask', sendLike });
           if (f9.covered) kindNotes.set(summary, f9.covered);
           const allowed = f9.covered ? true : await askPermission(summary, (ruledProcess?.effect === 'ask' ? `${detail}\n\nAsked because of your rule ${describeRule(ruledProcess)}.` : detail) + (askWhy ? `\n\n${askWhy}` : ''), f9.opts);
           if (allowed) await f9Give(allowed, f9.opts);
@@ -4210,20 +4212,21 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
             const stop = screenGuard.checkPanel(name, parsed);
             if (stop) { await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '', result: stop }); send('tool', { tool: summary, status: 'denied', result: stop }); return stop; }
           }
-          if (planRefuses(BROWSER_TOOL_RISK[name], name)) {
+          const browserRisk = screenGuard.sendLike(name, parsed) ? 'send' : BROWSER_TOOL_RISK[name]; // LT-3: Post, Send, Like, Follow, Buy ... always ask
+          if (planRefuses(browserRisk, name)) {
             await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '' });
             send('tool', { tool: summary, status: 'denied' });
             return planRefusal(name);
           }
           let expectHost = null; // F9-10: the host the person was asked about (or that a kind covers): checked again by the main process right before the action
-          let browserAsk = needsOk(BROWSER_TOOL_RISK[name], name, parsed);
+          let browserAsk = needsOk(browserRisk, name, parsed);
           let browserWhy = screenGuard.target(name, parsed); // LT-3: the card says what is being clicked or typed into, not only its number
-          if (!browserAsk) { const judged = await autoCheck(summary, name, parsed, BROWSER_TOOL_RISK[name]); if (judged.stop) return judged.stop; if (judged.card) { browserAsk = true; browserWhy = `${browserWhy}${browserWhy ? '\n\n' : ''}${judged.card}`; } }
+          if (!browserAsk) { const judged = await autoCheck(summary, name, parsed, browserRisk); if (judged.stop) return judged.stop; if (judged.card) { browserAsk = true; browserWhy = `${browserWhy}${browserWhy ? '\n\n' : ''}${judged.card}`; } }
           if (browserAsk) {
             // F9-3: the host is what the panel reports for its CURRENT page now, never one from the call's arguments
             const host = kindsActive && ['browser_click', 'browser_type'].includes(name) ? await askBrowser('read', {}).then((a) => { try { const u = new URL(String(a?.url ?? '')); return /^https?:$/.test(u.protocol) ? u.hostname : null; } catch { return null; } }, () => null) : null;
             expectHost = host;
-            const f9 = await f9Judge({ name, parsed, host });
+            const f9 = await f9Judge({ name, parsed, host, sendLike: browserRisk === 'send' });
             if (f9.covered) kindNotes.set(summary, f9.covered);
             const allowed = f9.covered ? true : await askPermission(summary, browserWhy, f9.opts);
             if (allowed) await f9Give(allowed, f9.opts);
