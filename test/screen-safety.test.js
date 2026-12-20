@@ -217,3 +217,40 @@ test('LT-3c: browser_type with submit on a detected wall is refused', () => {
   g.sawPage({ url: 'https://example.com/accounts/login/', title: 'Log in', text: 'Log in', elements: [{ ref: 3, kind: 'field', label: 'Username' }] });
   assert.match(g.checkPanel('browser_type', { ref: 3, text: 'me', submit: true }), /showing a sign-in page/);
 });
+
+// ---- LT-3 widened, item 4: Post / Send / Like / Buy ... always ask ----
+
+import { sendLabel } from '../src/server/screenSafety.js';
+
+test('LT-3d: labels that speak or act for the person (English and Urdu) are send-like; ordinary labels and long text are not', () => {
+  for (const l of ['Post', 'Send', 'Share', 'Like', 'Follow', 'Comment', 'Reply', 'Buy now', 'Pay $5.00', 'Delete', 'Unfollow', 'Block', 'Place order', 'Subscribe',
+    'پوسٹ', 'بھیجیں', 'شیئر', 'لائک', 'فالو', 'ان فالو', 'تبصرہ', 'خریدیں', 'ادائیگی', 'حذف کریں', 'بلاک']) assert.equal(sendLabel(l), true, l);
+  for (const l of ['Posts', 'Home', 'Search', 'Followers 1M', 'Read our post about how we like to work with every kind of team around the world', '', 'Settings']) assert.equal(sendLabel(l), false, l);
+});
+
+test('LT-3d: a browser click on a Follow button is send-like; a Posts tab is not; a comment box with Enter is', () => {
+  const g = createScreenGuard();
+  g.sawPage({ url: 'https://www.instagram.com/x/', title: 'x', text: 'x', elements: [{ ref: 1, kind: 'button', label: 'Follow' }, { ref: 2, kind: 'link', label: 'Posts' }, { ref: 3, kind: 'field', label: 'Add a comment…' }, { ref: 4, kind: 'field', label: 'Search' }] });
+  assert.equal(g.sendLike('browser_click', { ref: 1 }), true);
+  assert.equal(g.sendLike('browser_click', { ref: 2 }), false);
+  assert.equal(g.sendLike('browser_type', { ref: 3, text: 'nice', submit: true }), true);
+  assert.equal(g.sendLike('browser_type', { ref: 3, text: 'nice' }), false, 'typing without Enter sends nothing');
+  assert.equal(g.sendLike('browser_type', { ref: 4, text: 'shoes', submit: true }), false);
+  assert.equal(g.sendLike('browser_click', { ref: 99 }), false);
+});
+
+test('LT-3d: a screen click next to a Send line is send-like; far from text it is not', () => {
+  const g = createScreenGuard();
+  g.sawScreen([{ text: 'Send', x: 500, y: 300, width: 60, height: 20 }, { text: 'Cancel', x: 100, y: 300, width: 60, height: 20 }]);
+  assert.equal(g.sendLike('computer_click', { x: 530, y: 310 }), true);
+  assert.equal(g.sendLike('computer_click', { x: 130, y: 310 }), false);
+  assert.equal(g.sendLike('computer_click', { x: 900, y: 700 }), false);
+  assert.equal(g.sendLike('computer_type', { text: 'Send' }), false);
+});
+
+test('LT-3d: app.js treats a send-like click as risk send in the panel and on the screen, and no allowed kind skips its card', () => {
+  const src = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  assert.match(src, /const browserRisk = screenGuard\.sendLike\(name, parsed\) \? 'send' : BROWSER_TOOL_RISK\[name\]/);
+  assert.match(src, /const risk = custom \? 'run' : sendLike \? 'send'/);
+  assert.match(src, /f9Judge = async \(\{[^}]*sendLike = false \}\) => \{\n\s*if \(sendLike\) return \{ covered: null/);
+});
