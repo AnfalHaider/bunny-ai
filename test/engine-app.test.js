@@ -197,3 +197,18 @@ test('AGENT-FLOW F11, the engines path: in Auto with the check on, a Bunny-rules
     }
   }
 });
+
+test('an engine error that quotes a key reaches neither the stream nor the saved chat (the sentence is kept, the key is hidden)', async (t) => {
+  const leak = 'sk-abcdefghijklmnopqrstuvwxyz012345';
+  const folder = await mkdtemp(join(tmpdir(), 'bunny-eng-'));
+  const { base } = await appWithEngines(t, { steps: [{ say: 'Trying. ' }, { result: { subtype: 'error_during_execution', is_error: true, result: `Invalid API key: ${leak} was rejected` } }] });
+  await put(base, '/api/settings', { engine: 'claude-code' });
+  await downloaded(base, 'claude-code');
+  const { body: session } = await post(base, '/api/sessions', { title: 'On an engine', workMode: 'code', folder });
+  const events = await chatOn(base, session.id, 'go');
+  const err = events.find((e) => e.event === 'error');
+  assert.match(err.data.message, /Invalid API key: \[hidden\] was rejected/);
+  const saved = JSON.stringify((await json(base, `/api/sessions/${session.id}`)).body);
+  assert.ok(!JSON.stringify(events).includes(leak) && !saved.includes(leak), 'the key is nowhere');
+  assert.match(saved, /stopped: .*Invalid API key: \[hidden\]/);
+});

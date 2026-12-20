@@ -22,6 +22,7 @@ import { loadPins } from './pins.js';
 import { createEngineStore } from './store.js';
 import { keepSeed, seedHome } from './sandbox-seed.js';
 import { cutResult } from './events.js';
+import { redactSecrets } from '../secretLike.js';
 import { describeReview, diff, discard, review, stage, stageDirFor } from './staging.js';
 import { makeZipForFake } from './fake-registry.js';
 
@@ -436,14 +437,15 @@ export function createEngineService({ dataDir, fake = Boolean(process.env.BUNNY_
         else if (ev.type === 'error') {
           ok = false;
           if (ev.code === 'watchdog' || ev.code === 'engine.tools') stoppedForCheck = true;
-          turn.send('error', { code: `engine.${ev.code ?? 'failed'}`, message: ev.message });
-          await turn.logStep({ role: 'assistant', kind: 'error', content: `${label} stopped: ${ev.message}` });
+          const said = redactSecrets(ev.message); // the engine's own words may quote a key it was given: hidden before they are shown or saved
+          turn.send('error', { code: `engine.${ev.code ?? 'failed'}`, message: said });
+          await turn.logStep({ role: 'assistant', kind: 'error', content: `${label} stopped: ${said}` });
         }
       }
     } catch (err) {
       ok = false;
-      turn.send('error', { code: 'engine.start', message: `${label} could not start: ${cutResult(err.message, 300)}` });
-      await turn.logStep({ role: 'assistant', kind: 'error', content: `${label} could not start: ${err.message}` });
+      turn.send('error', { code: 'engine.start', message: `${label} could not start: ${cutResult(redactSecrets(err.message), 300)}` });
+      await turn.logStep({ role: 'assistant', kind: 'error', content: `${label} could not start: ${redactSecrets(err.message)}` });
     } finally {
       running.delete(id);
       try { await run?.stop?.(); } catch { /* ended */ }
