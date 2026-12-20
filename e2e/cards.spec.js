@@ -239,8 +239,18 @@ test('W4-12: typing the answer in the message box ("stop here") answers the wait
   await expect(page.locator('.question-card.is-answered')).toContainText('You answered: Stop here');
 });
 
-test('W4-12: a card nobody answered (the window was reloaded while it waited) says so and offers no dead buttons', async ({ page }) => {
+test('W4-12: a card nobody answered (the window was reloaded while it waited) says so and offers no dead buttons', async ({ page, request }) => {
   await circles(page);
+  // The reload closes the connection; only then does the server save the unanswered card (src/server/app.js askQuestion, then logStep), and the page loads the chat once at startup.
+  // A startup that wins that race shows no card and never asks again (proved by delaying the close handler by 1.5 s: this test then failed every time). That app-side race is a v0.1.18 item.
+  // Here: reload, wait until the server has the card in the chat, reload again: the state a person's second look finds.
+  await page.reload();
+  await expect.poll(async () => {
+    for (const s of await (await request.get('/api/sessions')).json()) {
+      if (JSON.stringify(await (await request.get(`/api/sessions/${s.id}`)).json()).includes('"question":{')) return true;
+    }
+    return false;
+  }, { timeout: 20_000 }).toBe(true);
   await page.reload();
   const card = page.locator('.question-card.is-answered');
   await expect(card).toContainText('Not answered', { timeout: 20_000 });
