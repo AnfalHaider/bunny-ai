@@ -1692,6 +1692,7 @@
       const using = list.find((a) => a.address === s.networkAddress);
       $('remote-adapter-line').textContent = s.adapterMissing ? "The adapter you chose isn't available now. Choose another, or let Bunny pick."
         : s.networkAddress ? `${s.enabled ? 'Open on' : 'Will open on'} ${using?.adapter || s.networkAdapter || 'your network'} (${s.networkAddress})${s.adapterChosen ? '' : ', picked by Bunny: the one with your internet connection'}.` : '';
+      if (using?.vpn && !s.adapterMissing) $('remote-adapter-line').textContent += ' People on this VPN could reach Bunny (they still need the passcode).';
       pick.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Let Bunny pick (recommended)' }),
         ...list.map((a) => Object.assign(document.createElement('option'), { value: a.adapter, textContent: `${a.adapter} · ${a.address}${a.vpn ? ' · VPN: people on this VPN could reach Bunny' : a.virtual ? ' · virtual, a phone usually cannot reach it' : ''}${a.defaultRoute ? ' · has your internet connection' : ''}` })));
       pick.value = pickedAdapter !== undefined ? pickedAdapter : (s.adapterChosen && using ? using.adapter : '');

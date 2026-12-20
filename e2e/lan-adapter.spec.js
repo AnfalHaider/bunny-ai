@@ -40,3 +40,14 @@ test('E7: with one adapter the row is not shown; a chosen adapter that is gone s
   await page.reload();
   await expect(page.locator('#remote-adapter-line')).toHaveText("The adapter you chose isn't available now. Choose another, or let Bunny pick.");
 });
+
+test('E7 N1: when the adapter in use is a VPN, the row says who could reach Bunny and that the passcode is still needed', async ({ page }) => {
+  const vpn = { adapter: 'Tailscale', address: '100.64.0.2', virtual: true, vpn: true, defaultRoute: false };
+  const current = { ...base, enabled: true, url: 'http://10.9.0.2:52814/', networkAddress: '10.9.0.2', networkAdapter: 'Tailscale', adapterChosen: true, adapters: [ADAPTERS[0], { ...vpn, address: '10.9.0.2' }] };
+  await page.addInitScript(() => { window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => ({}) }; });
+  await page.route('**/api/remote', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: current }) : r.continue()));
+  await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+  await expect(page.locator('#remote-adapter-line')).toContainText('Open on Tailscale (10.9.0.2).');
+  await expect(page.locator('#remote-adapter-line')).toContainText('People on this VPN could reach Bunny (they still need the passcode).');
+  await expect(page.locator('#remote-adapter option').nth(2)).toContainText('VPN: people on this VPN could reach Bunny');
+});
