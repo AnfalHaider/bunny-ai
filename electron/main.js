@@ -21,6 +21,7 @@ import { cleanTrayEvent, trayTooltip } from './tray-words.js';
 import { childWindowOptions, isOwnPage, navigationAllowed, openDecision } from './own-pages.js';
 import { createPcOpen } from './pc-open.js';
 import { createMadeFile, findMadeFile } from './made-file.js';
+import { createStartFolders } from './start-folder.js';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { browserAddress, listenWithFallback, portToKeepNow, wantedPort } from './browser-access.js';
 
@@ -49,6 +50,9 @@ function savePrefs(patch) {
   if ('launchAtLogin' in patch) app.setLoginItemSettings({ openAtLogin: Boolean(prefs.launchAtLogin) });
   return prefs;
 }
+
+// E12: every file chooser opens at the folder last used in that chooser (first time: Documents, never Downloads); kept with the other desktop preferences
+const startFolders = createStartFolders({ read: () => prefs.chooserFolders, write: (chooserFolders) => savePrefs({ chooserFolders }), documents: () => app.getPath('documents') });
 
 // THEME-APPLY: the window's own colours (behind the page, the title bar, the browser pane's tabs) follow the chosen theme. nativeTheme makes every page in the
 // window (the browser pane's sites too) see the same prefers-color-scheme, and the native frame take the same look; the last choice is kept so the next start
@@ -217,7 +221,7 @@ ipcMain.handle('pcsearch:show', (event, ref) => pcOpen.show(event, ref));
 ipcMain.handle('pcsearch:copy', (event, ref) => pcOpen.copy(event, ref));
 // OFFICE-MAKE: Open, Save as… and Show in folder for a file made in a chat with no folder: Bunny's window only, two ids, the server finds the file under that chat's own folder
 const madeFile = createMadeFile({
-  shell, dialog, copyFile, windowOf,
+  shell, dialog, copyFile, windowOf, startFolders,
   resolve: (chat, file) => findMadeFile(dataDir, chat, file), // the main process resolves the ids itself, under <data>/made/<chat>/
   allowedSender: (event) => isOwn(event.senderFrame?.url ?? ''),
 });
@@ -234,16 +238,17 @@ ipcMain.handle('local:show-folder', async (event) => {
   return failed ? { ok: false, message: 'The folder could not be opened.' } : { ok: true };
 });
 // LOCAL-MODELS LF-1, LF-13: the folders and the model file come from the system dialogs HERE, in the main process, and go straight to the service. A page never types or sends a path.
-const placeCall = async (event, title, props, filters, run) => {
+const placeCall = async (event, title, props, filters, run, chooser) => {
   if (!isOwn(event.senderFrame?.url ?? '') || !bunnyApp?.localModels) return { ok: false, message: 'Not allowed' };
   const owner = BrowserWindow.fromWebContents(event.sender) ?? win;
-  const result = await dialog.showOpenDialog(owner, { title, properties: props, ...(filters ? { filters } : {}) });
+  const result = await dialog.showOpenDialog(owner, { title, defaultPath: startFolders.startIn(chooser), properties: props, ...(filters ? { filters } : {}) });
   if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
+  startFolders.remember(chooser, result.filePaths[0], { isDirectory: props.includes('openDirectory') });
   try { return { ok: true, ...(await run(result.filePaths[0])) }; } catch (err) { return { ok: false, code: err.code ?? 'local.failed', message: err.message ?? 'That did not work.' }; }
 };
-ipcMain.handle('local:choose-download-folder', (event) => placeCall(event, 'Choose where Bunny saves models', ['openDirectory', 'createDirectory'], null, async (path) => ({ places: await bunnyApp.localModels.chooseDownloadFolder(path) })));
-ipcMain.handle('local:add-model-folder', (event) => placeCall(event, 'Choose a folder of model files', ['openDirectory'], null, async (path) => ({ places: await bunnyApp.localModels.addModelFolder(path) })));
-ipcMain.handle('local:pick-model-file', (event) => placeCall(event, 'Add a model from this PC', ['openFile'], [{ name: 'GGUF model files', extensions: ['gguf'] }], async (path) => ({ card: await bunnyApp.localModels.inspectFile({ dialogPath: path }) })));
+ipcMain.handle('local:choose-download-folder', (event) => placeCall(event, 'Choose where Bunny saves models', ['openDirectory', 'createDirectory'], null, async (path) => ({ places: await bunnyApp.localModels.chooseDownloadFolder(path) })), 'download-folder'));
+ipcMain.handle('local:add-model-folder', (event) => placeCall(event, 'Choose a folder of model files', ['openDirectory'], null, async (path) => ({ places: await bunnyApp.localModels.addModelFolder(path) })), 'model-folder'));
+ipcMain.handle('local:pick-model-file', (event) => placeCall(event, 'Add a model from this PC', ['openFile'], [{ name: 'GGUF model files', extensions: ['gguf'] }], async (path) => ({ card: await bunnyApp.localModels.inspectFile({ dialogPath: path }) })), 'model-file'));
 ipcMain.handle('remote:tray-event', (event, raw) => { // window-only, fixed fields only
   if (!isOwn(event.senderFrame?.url ?? '')) return { ok: false };
   trayEvent = cleanTrayEvent(raw);
@@ -316,8 +321,9 @@ ipcMain.handle('secure:write', async (event, method, path, body) => {
 
 ipcMain.handle('dialog:pickFolder', async (event) => {
   const owner = BrowserWindow.fromWebContents(event.sender) ?? win;
-  const result = await dialog.showOpenDialog(owner, { title: 'Choose a folder to work in', properties: ['openDirectory'] });
+  const result = await dialog.showOpenDialog(owner, { title: 'Choose a folder to work in', defaultPath: startFolders.startIn('folder'), properties: ['openDirectory'] }); // a real path in the Folder box, so it can be typed into
   const picked = result.canceled ? null : result.filePaths[0] ?? null;
+  if (picked) startFolders.remember('folder', picked, { isDirectory: true });
   // Only a folder the person picked here may be browsed by the Files pane before a chat exists.
   if (picked && !(await bunnyApp?.chooseFolder(picked).catch(() => false))) return null; // refused (a drive root, Bunny's own data): not chosen
   return picked;
@@ -394,7 +400,7 @@ app.whenReady().then(async () => {
   createTray();
   setInterval(syncTrayTooltip, 5000).unref();
   quickAsk = createQuickAsk({
-    BrowserWindow, globalShortcut, screen, desktopCapturer, ipcMain, dialog, onSubmit: startQuickChat,
+    BrowserWindow, globalShortcut, screen, desktopCapturer, ipcMain, dialog, startFolders, onSubmit: startQuickChat,
     // QA-ANSWERS: the bar answers through Bunny's own server (text only); Open in Bunny and a finished answer tell the window which chat
     adminFetch: (path, init) => bunnyApp.adminFetch(path, init),
     getSettings: () => bunnyApp?.getSettings() ?? {},

@@ -40,7 +40,7 @@ export function barWindowOptions(preload = join(BAR_DIR, 'preload.cjs')) {
 export const MIN_BAR_HEIGHT = 80; // the pill alone (about 70 px with its margin); the page asks for more while the + menu is open or an answer is shown
 export const MAX_BAR_HEIGHT = 560; // a long answer grows the bar to about this and then scrolls inside it
 
-export function createQuickAsk({ BrowserWindow, globalShortcut, screen, desktopCapturer, ipcMain, onSubmit, dialog = null, fileOps = { lstat, open }, adminFetch = null, getSettings = () => ({}), onOpenChat = () => {}, onOpenSettings = () => {}, onAnswerFinished = () => {} }) {
+export function createQuickAsk({ BrowserWindow, globalShortcut, screen, desktopCapturer, ipcMain, onSubmit, dialog = null, fileOps = { lstat, open }, adminFetch = null, getSettings = () => ({}), onOpenChat = () => {}, onOpenSettings = () => {}, onAnswerFinished = () => {}, startFolders = null }) {
   let bar = null;
   let registered = null; // the accelerator currently held
   let keepTimer = null;
@@ -155,9 +155,10 @@ export function createQuickAsk({ BrowserWindow, globalShortcut, screen, desktopC
     picking = true;
     const win = bar;
     try {
-      const chosen = await dialog.showOpenDialog(win, { title: 'Add a file', properties: ['openFile'], filters: FILE_DIALOG_FILTERS });
+      const chosen = await dialog.showOpenDialog(win, { title: 'Add a file', ...(startFolders ? { defaultPath: startFolders.startIn('quick-ask-file') } : {}), properties: ['openFile'], filters: FILE_DIALOG_FILTERS }); // E12: the folder last used here, not Downloads
       if (chosen.canceled || !chosen.filePaths?.length) return { ok: false, cancelled: true };
       const path = chosen.filePaths[0];
+      startFolders?.remember('quick-ask-file', path);
       const where = checkPath(path);
       if (!where.ok) return where;
       const info = await fileOps.lstat(path); // a link is refused (Windows has no O_NOFOLLOW, so this and the handle check below are both done)
