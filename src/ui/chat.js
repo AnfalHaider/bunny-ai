@@ -4730,7 +4730,16 @@ async function boot() {
     window.open(target, '_blank', 'noopener');
   });
   // rail-toggle carries data-view="overview", so the loop above wires it.
-  $('attach').addEventListener('click', () => $('file-input').click());
+  $('attach').addEventListener('click', async () => {
+    const desktop = window.bunnyDesktop;
+    if (!desktop?.pickFiles) { $('file-input').click(); return; } // a browser: the page's own input
+    try {
+      const got = await desktop.pickFiles(state.sessionId);
+      if (got?.ok === false) { $('error').textContent = got.message ?? 'Bunny could not open the file chooser.'; return; }
+      if (got?.skipped?.length) $('error').textContent = `${got.skipped.join('. ')}.`;
+      if (got?.files?.length) await addFiles(got.files.map((f) => new File([f.bytes], f.name, { type: f.mime })));
+    } catch { $('file-input').click(); } // the window's chooser did not answer: the page's own input still works
+  });
   bindPushToTalk();
   bindUpdates();
   $('file-input').addEventListener('change', async (e) => {

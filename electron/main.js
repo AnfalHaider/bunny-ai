@@ -22,6 +22,7 @@ import { childWindowOptions, isOwnPage, navigationAllowed, openDecision } from '
 import { createPcOpen } from './pc-open.js';
 import { createMadeFile, findMadeFile } from './made-file.js';
 import { createStartFolders } from './start-folder.js';
+import { createAttachPicker } from './attach-files.js';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { browserAddress, listenWithFallback, portToKeepNow, wantedPort } from './browser-access.js';
 
@@ -318,6 +319,13 @@ ipcMain.handle('secure:write', async (event, method, path, body) => {
   const res = await bunnyApp.adminFetch(path, { method, headers: { 'content-type': 'application/json' }, ...(['GET', 'HEAD'].includes(String(method).toUpperCase()) ? {} : { body: JSON.stringify(body ?? {}) }) }); // a GET or HEAD cannot have a body
   return { status: res.status, data: await res.json().catch(() => ({})) };
 });
+
+// E12 follow-up: the chat's Attach button, through this chooser (see attach-files.js). The chat's work folder is looked up here from the chat's id, never sent by the page.
+const attachPicker = createAttachPicker({
+  dialog, startFolders, windowOf, allowedSender: (event) => isOwn(event.senderFrame?.url ?? ''),
+  chatFolder: async (sessionId) => { const res = await bunnyApp?.adminFetch(`/api/sessions/${sessionId}`); const session = res?.ok ? await res.json() : null; return typeof session?.folder === 'string' ? session.folder : null; },
+});
+ipcMain.handle('dialog:pickFiles', (event, sessionId) => attachPicker(event, sessionId));
 
 ipcMain.handle('dialog:pickFolder', async (event) => {
   const owner = BrowserWindow.fromWebContents(event.sender) ?? win;

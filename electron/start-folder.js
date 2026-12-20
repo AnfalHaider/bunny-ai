@@ -4,7 +4,7 @@
 import { dirname, isAbsolute } from 'node:path';
 import { statSync } from 'node:fs';
 
-const NAMES = new Set(['open-file', 'folder', 'quick-ask-file', 'save-made', 'model-file', 'model-folder', 'download-folder']);
+const NAMES = new Set(['open-file', 'folder', 'quick-ask-file', 'attach', 'save-made', 'model-file', 'model-folder', 'download-folder']);
 const isFolder = (path) => { try { return statSync(path).isDirectory(); } catch { return false; } };
 
 /**
