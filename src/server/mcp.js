@@ -354,9 +354,12 @@ export const outsideTrust = (server, tools) => (tools ?? []).some((t) => !(t.nam
  */
 export const TOOL_LIST_MAX_AGE_MS = 60 * 60 * 1000;
 export const RETRY_FAILED_MS = 4000;
-export function relistReason(server, now = Date.now()) {
+/** E8: a local connector that failed its start is tried once more per chat, after this wait since the failure (the first start may have timed out while a program was still being fetched). */
+export const LOCAL_RETRY_BACKOFF_MS = 30_000;
+export function relistReason(server, now = Date.now(), { localRetried = false } = {}) {
   if (!server?.tools?.length && server?.status !== 'error') return 'new';
   if (server?.status === 'error' && server.type !== 'local') return 'retry';
+  if (server?.status === 'error' && server.type === 'local' && !localRetried && (!server.checkedAt || now - Date.parse(server.checkedAt) >= LOCAL_RETRY_BACKOFF_MS)) return 'retry-local';
   if (server?.tools?.length && server.checkedAt && now - Date.parse(server.checkedAt) > TOOL_LIST_MAX_AGE_MS) return 'stale';
   return null;
 }

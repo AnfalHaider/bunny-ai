@@ -165,6 +165,7 @@ function sendJson(res, status, value) {
 // v0.1.10 (QA 4c-8): "type" is the route's size cap (messages, photos, imports, ... each have their own), so a slow import no longer blocks a chat message.
 // The most memory held at once is one body per cap, a handful of routes in all, instead of one for the whole app.
 const largeBodyBusy = new Set();
+const localRetries = new Map(); // chat id -> ids of local connectors already retried in it (E8)
 const replying = new Set(); // chats with a reply running (a rewind waits for it)
 
 function readBody(req, max = MAX_BODY) {
@@ -3123,7 +3124,10 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const toolIndex = new Map();
       for (const server of servers) {
         // A connector that was never checked has no tools on file yet: ask it once now.
-        const relist = relistReason(server);
+        // E8: a local connector that failed to start is tried once more in a chat (after a wait), then left alone for the rest of that chat
+        const retried = localRetries.get(id) ?? new Set();
+        const relist = relistReason(server, Date.now(), { localRetried: retried.has(server.id) });
+        if (relist === 'retry-local') { retried.add(server.id); localRetries.set(id, retried); }
         if (relist) {
           try {
             // A local connector's first start can take minutes: the chat shows a step with the seconds so far.

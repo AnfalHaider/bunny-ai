@@ -14,7 +14,7 @@ test('L-3: when a connector is asked for its tools again', () => {
   assert.equal(relistReason({ tools: [{ name: 'a' }], status: 'connected', checkedAt: hoursAgo(0.5) }, now), null, 'a fresh list is kept');
   assert.equal(relistReason({ tools: [{ name: 'a' }], status: 'connected', checkedAt: hoursAgo(2) }, now), 'stale', 'an old list is asked for again');
   assert.equal(relistReason({ tools: [], status: 'error', type: undefined }, now), 'retry', 'a remote connector that failed is tried again');
-  assert.equal(relistReason({ tools: [], status: 'error', type: 'local' }, now), null, 'a local one is not (starting a program can take minutes)');
+  assert.equal(relistReason({ tools: [], status: 'error', type: 'local' }, now, { localRetried: true }), null, 'a local one already retried in this chat is left alone (starting a program can take minutes); the one retry is E8');
   assert.ok(TOOL_LIST_MAX_AGE_MS >= 3600_000);
 });
 
