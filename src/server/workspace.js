@@ -600,12 +600,13 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   function replaceIn(text, { old_text, new_text, replace_all = false }, path, label = 'old_text') {
     const old = String(old_text ?? '');
     if (!old) throw new Error(`${label === 'old_text' ? 'edit_file' : label} needs old_text`);
-    const count = text.split(old).length - 1;
+    const parts = text.split(old); // one split serves the count and the new text (two splits of a 16 MB file doubled the work)
+    const count = parts.length - 1;
     if (count === 0) throw new Error(`${label} was not found in ${path}`);
     if (count > 1 && !replace_all) throw new Error(`${label} appears ${count} times in ${path}; include more surrounding lines, or set replace_all`);
     const grown = text.length + count * (String(new_text ?? '').length - old.length);
     if (grown > MAX_EDIT_BYTES) throw new Error(`That edit would make ${path} about ${Math.round(grown / 1e6)} MB, past the ${MAX_EDIT_BYTES / 1e6} MB limit. Nothing was changed.`);
-    return { text: text.split(old).join(String(new_text ?? '')), count };
+    return { text: parts.join(String(new_text ?? '')), count };
   }
 
   async function edit_file({ path, old_text, new_text, replace_all = false } = {}) {
