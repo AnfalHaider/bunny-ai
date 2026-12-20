@@ -599,21 +599,33 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
    * A hook is a command, so it is run in a shell and its output is kept. It
    * never blocks the chat: a failing hook is recorded and the chat carries on.
    */
-  async function runHooks(event, payload = {}) {
+  async function runHooks(event, payload = {}, { report = null } = {}) {
     const waiting = await hooks.forEvent(event);
     for (const hook of waiting) {
+      const t0 = Date.now();
+      const label = `"${String(hook.name ?? hook.command ?? 'hook').trim().slice(0, 40)}"`;
       try {
         const output = await runCommand(hook.command, {
           BUNNY_EVENT: event,
           BUNNY_PAYLOAD: JSON.stringify(payload).slice(0, 4000),
         });
         await hooks.markRun(hook.id, output);
+        report?.({ label, event, ms: Date.now() - t0, ok: true });
       } catch (err) {
         await hooks.markRun(hook.id, `failed: ${err.message}`);
+        report?.({ label, event, ms: Date.now() - t0, ok: false, error: String(err.message ?? err).slice(0, 200) });
       }
     }
     return waiting.length;
   }
+
+  /** E10: what a hook did that the person should see on the chat: it held the message up (2 seconds or more) or it failed. A quick, working hook says nothing. */
+  const HOOK_SLOW_MS = 2000;
+  const hookStep = (r) => {
+    if (r.ok && r.ms < HOOK_SLOW_MS) return null;
+    const secs = (r.ms / 1000).toFixed(1);
+    return { tool: `Hook ${r.label} (${r.event})`, status: r.ok ? 'done' : 'failed', result: r.ok ? `The hook took ${secs} s, and the message waited for it.` : `The hook failed after ${secs} s: ${r.error}` };
+  };
 
   /** Run a command line and return what it printed. */
   function runCommand(command, env = {}) {
@@ -2677,7 +2689,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const lookupRetry = body.textOnly === true && (body.lookupFirst === true || body.pcLookupFirst === true) && adminOk(req) && !req.bunnyRemote && !req.bunnyDevice;
       if (lookupRetry) await sessions.dropAfterLastUser(id);
       else if (!retry) await sessions.append(id, { role: 'user', content, attachments });
-      await runHooks('message.sent', { sessionId: id, content });
+      const hookReports = []; // E10: slow or failed hooks are shown as a step of this reply, not only in the hook's own record
+      await runHooks('message.sent', { sessionId: id, content }, { report: (r) => hookReports.push(r) });
       // Two modes: chat (no tools) and code (tools in the folder). Retired modes count as code.
       const askedMode = body.workMode ?? session.workMode ?? 'chat';
       const workMode = ['code', 'delegate', 'cowork'].includes(askedMode) ? 'code' : 'chat';
@@ -2763,6 +2776,12 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         if (entry.kind === 'tool_call') entry = await keepForModel(entry);
         return sessions.append(scope?.logTo ?? id, entry);
       };
+      for (const r of hookReports) {
+        const step = hookStep(r);
+        if (!step) continue;
+        await sessions.append(id, { role: 'assistant', kind: 'tool_call', ...step, content: '' }).catch(() => {}); // (not through logStep: it uses what is defined further down)
+        send('tool', step);
+      }
       // W6-18: the chat shows a short result; the model gets the whole one back if it has to take over. Past a size it
       // is saved in the workspace (.bunny/notes/step-N.txt) and only its path stays in the chat.
       let stepSeq = 0;
