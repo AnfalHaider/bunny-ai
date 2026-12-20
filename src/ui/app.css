@@ -1473,7 +1473,7 @@ html.embedded .cz-bar { margin-top: 0; }
 .tr-l1 { display: flex; gap: var(--sp-3); align-items: center; line-height: 1.3; min-width: 0; }
 .tr-l1 b { font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* E4: a scheduled task's status (paused, or the last run failed) is its own line under the description and wraps, so the reason is never cut off */
-.tr-status { font-size: var(--fs-md); color: var(--danger, #c0392b); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+.tr-status { font-size: var(--fs-md); color: var(--bad); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
 .tr-l2 { font-size: var(--fs-md); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
 .tr-chip { font-size: 11px; border: 1px solid var(--line); border-radius: 99px; padding: 0 7px; color: var(--text-dim); white-space: nowrap; flex: none; }
 .tr-chip.is-warn { color: var(--warn-text); border-color: var(--warn); background: var(--warn-soft); }
