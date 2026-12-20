@@ -2797,6 +2797,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         }
         if (entry.kind === 'tool_call' && kindNotes.has(entry.tool)) entry = { ...entry, allowedKind: kindNotes.get(entry.tool) }; // F9: the small mark that says why nothing asked
         if (entry.kind === 'tool_call') entry = await keepForModel(entry);
+        if (entry.kind === 'tool_call' && !scope && entry.model === undefined) entry = { ...entry, model, providerId }; // LT-2: each step says which model ran it, so a run that changed models mid-way can be explained afterwards
         return sessions.append(scope?.logTo ?? id, entry);
       };
       // W6-18: the chat shows a short result; the model gets the whole one back if it has to take over. Past a size it

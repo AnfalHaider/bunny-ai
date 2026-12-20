@@ -110,6 +110,8 @@ test('LT-2: a scheduled run whose model has no credits is carried on by the next
   assert.match(text, /report from /);
   assert.match(text, /Ran on .*; rich failed: credits/);
   assert.doesNotMatch(text, /^failed/);
+  const row = (await (await fetch(`${base}/api/schedules`)).json())[0];
+  assert.deepEqual([row.lastFailed, row.failures ?? 0], [false, 0], 'a replaced model is not a failed run (E4 counts only runs where every model failed)');
 });
 
 test('LT-2: when no model can answer, the result starts with "failed:" and keeps the provider\'s words', async (t) => {
@@ -117,6 +119,8 @@ test('LT-2: when no model can answer, the result starts with "failed:" and keeps
   await app.runDueSchedules();
   const text = await lastResult(base);
   assert.match(text, /^failed: .*Insufficient credits/);
+  const row = (await (await fetch(`${base}/api/schedules`)).json())[0];
+  assert.deepEqual([row.lastFailed, row.failures], [true, 1], 'every model failed: one failed run for E4 to count');
 });
 
 test('LT-2: with "when a model is busy" switched off, a scheduled run asks only its own model', async (t) => {
