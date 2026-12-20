@@ -684,12 +684,12 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         const providerId = schedule.providerId ?? settings.providerId;
         const model = schedule.model ?? settings.model;
         if (!providerId || !model) {
-          await schedules.markRun(schedule.id, 'no provider or model chosen');
+          await schedules.markRun(schedule.id, 'failed: no provider or model chosen', { ok: false });
           continue;
         }
         const provider = registry.list().find((p) => p.id === providerId);
         if (!provider || provider.status !== 'connected') {
-          await schedules.markRun(schedule.id, 'the provider is not connected');
+          await schedules.markRun(schedule.id, 'failed: the provider is not connected', { ok: false });
           continue;
         }
         // The run goes through the normal chat route, so it has the same tools a chat has:
@@ -708,7 +708,12 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           const failed = /event: error\ndata: (.*)/.exec(stream);
           const done = await sessions.get(run.id);
           const text = done.messages.filter((m) => m.role === 'assistant' && m.kind !== 'tool_call').at(-1)?.content ?? '';
-          if (failed && !text) throw new Error(JSON.parse(failed[1]).message ?? 'the run failed');
+          if (failed) { // E4: a run that errored is a FAILED run, whether or not some text came first (it used to count as done when any text was written)
+            let reason = 'the run failed';
+            try { reason = JSON.parse(failed[1]).message ?? reason; } catch { /* the error line was not JSON */ }
+            await schedules.markRun(schedule.id, text ? `stopped: ${reason}\n${text.slice(0, 300)}` : `failed: ${reason}`, { ok: false });
+            continue;
+          }
           const skipped = scheduledSkips.get(run.id) ?? []; scheduledSkips.delete(run.id);
           const skippedText = skipped.map((x) => `Skipped: ${x}. It needed your answer; nobody was there.`).join('\n');
           await schedules.markRun(schedule.id, skippedText ? `${text.slice(0, 300)}\n${skippedText}` : text.slice(0, 500));
@@ -734,7 +739,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         await schedules.markRun(schedule.id, assembled.slice(0, 500));
         results.push({ schedule: schedule.id, session: session.id, text: assembled });
       } catch (err) {
-        await schedules.markRun(schedule.id, `failed: ${err.message}`);
+        await schedules.markRun(schedule.id, `failed: ${err.message}`, { ok: false });
       } finally {
         schedulesInFlight.delete(schedule.id);
       }

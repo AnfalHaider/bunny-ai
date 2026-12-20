@@ -4355,6 +4355,22 @@ async function followAppearance() {
   } catch { /* offline: the next look */ }
 }
 setInterval(followAppearance, 10000);
+/** E4: a scheduled task that was paused after failing again and again says so, once, in the status line and (when notifications are on and allowed) as a notification. */
+async function followSchedules() {
+  try {
+    const rows = await getJSON('/api/schedules');
+    for (const s of rows.filter((x) => x.pausedAt && x.noticeSeen === false)) {
+      const text = `The scheduled task "${String(s.name).slice(0, 60)}" was paused: ${s.pausedReason ?? 'its runs keep failing'}.`;
+      flashStatus(text, 30000);
+      if (state.settings?.notifications && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try { const note = new Notification(say('app.name'), { body: text, tag: `schedule-${s.id}` }); note.onclick = () => { window.focus(); note.close(); }; } catch { /* a browser that will not show notifications is not an error */ }
+      }
+      await sendJSON(`/api/schedules/${s.id}`, 'PATCH', { noticeSeen: true }); // told once
+    }
+  } catch { /* not now */ }
+}
+setInterval(followSchedules, 60000);
+setTimeout(followSchedules, 5000);
 window.addEventListener('focus', followAppearance);
 document.addEventListener('visibilitychange', followAppearance);
 
