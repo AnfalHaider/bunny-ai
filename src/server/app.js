@@ -243,7 +243,7 @@ export function readFileUrlIn(workspace, url) {
   return workspace.readFileUrl(String(url).trim());
 }
 
-export async function createApp({ localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, lanAddress: lanAddressOverride = null, networkProfile: networkProfileOverride = null } = {}) {
+export async function createApp({ localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, lanAddress: lanAddressOverride = null, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
   // what the network is called (Windows: its name and Private/Public); a test that names its own local address is not asked of Windows
   const networkProfile = networkProfileOverride ?? (lanAddressOverride ? async () => null : networkProfileOf);
   await mkdir(dataDir, { recursive: true });
@@ -387,7 +387,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
   const speech = createSpeech({ dataDir });
   // Tools for Bunny AI itself and the web (search, read, install plugins and skills).
   const saveSettings = async (patch) => { settings = { ...settings, ...patch }; await writeJson(settingsFile, settings); return settings; };
-  const computer = createComputerStore();
+  const computer = computerOverride ?? createComputerStore();
   const terminals = createTerminalStore();
   // Programs the model started and left running, and tools it built for itself.
   const processes = createProcessStore();
@@ -4034,7 +4034,7 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
             case 'computer_screenshot': {
               const cap = await computer.capture();
               let lines;
-              try { lines = await readScreenLines(cap.fullPath); } finally { await rm(cap.fullPath, { force: true }).catch(() => {}); } // LT-3: the full-size picture never stays in %TEMP%, even when reading its text fails
+              try { lines = await (readScreenOverride ?? readScreenLines)(cap.fullPath); } finally { await rm(cap.fullPath, { force: true }).catch(() => {}); } // LT-3: the full-size picture never stays in %TEMP%, even when reading its text fails
               screenGuard.setScale(cap.scale);
               lastShown = { width: cap.shownWidth, height: cap.shownHeight };
               const sid = randomUUID();
