@@ -23,6 +23,9 @@ export const profile = Object.freeze({
   get expectedTools() { return EXPECTED_TOOLS; },
 });
 
+/** LT-2: what to do when the engine's tool list is refused. */
+const INIT_NEXT_STEP = " To carry on now, switch this chat's engine to Bunny (the engine chip under the message box); then tell whoever looks after Bunny which tool it was.";
+
 /** The tools Bunny turns off in BOTH modes (S1 addendum 3, proven; plus the agent-control tools named the same way). The subagent tool is `Agent` to the hook and `Task` in the tools list. */
 /** With the engine's own rules (Bunny's engine off) the prompt tool is on, and with it three interactive tools appear in system/init (S1 spike line ER-4): they are not offered. */
 export const ENGINE_RULES_DISALLOWED = Object.freeze(['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode']);
@@ -264,7 +267,7 @@ export async function startClaude({ cwd, prompt, home, exe, runtimePath = proces
     if (auth === 'local') {
       if (!upstream) throw new Error('Local mode needs a model to talk to.');
       const allowed = new Set(planExpected(mode, usePowerShell));
-      endpoint = createEndpoint({ upstream, label: model ?? 'bunny', onUsage: onEndpointUsage, onToolList: (names) => { const extra = names.filter((n) => !allowed.has(n)); return extra.length ? `Claude Code offered a tool Bunny does not allow: ${extra.slice(0, 3).join(', ')}.` : true; }, ...endpointOptions });
+      endpoint = createEndpoint({ upstream, label: model ?? 'bunny', onUsage: onEndpointUsage, onToolList: (names) => { const extra = names.filter((n) => !allowed.has(n)); return extra.length ? `Claude Code offered a tool Bunny does not allow: ${extra.slice(0, 3).join(', ')}.${INIT_NEXT_STEP}` : true; }, ...endpointOptions });
       started = await endpoint.start();
     }
     if (rules === 'engine') {
