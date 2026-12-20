@@ -26,7 +26,7 @@ for (const mode of ['full', 'restricted']) {
       assert.ok(args.includes('--strict-mcp-config'));
       const names = args.slice(args.indexOf('--disallowedTools') + 1, args.findIndex((a, i) => i > args.indexOf('--disallowedTools') && a.startsWith('--')) === -1 ? undefined : args.findIndex((a, i) => i > args.indexOf('--disallowedTools') && a.startsWith('--')));
       for (const n of ['WebSearch', 'Agent', 'Task', 'Skill', 'CronCreate', 'CronDelete', 'CronList', 'EnterWorktree', 'ExitWorktree']) assert.ok(names.includes(n), `${n} is disallowed (the nine proven names)`);
-      for (const n of ['TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TaskStop', 'SendMessage', 'ListAgents', 'ScheduleWakeup', 'Workflow', 'ReportFindings', 'Monitor']) assert.ok(names.includes(n), `${n} is disallowed too`);
+      for (const n of ['TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TaskStop', 'SendMessage', 'ListAgents', 'ScheduleWakeup', 'Workflow', 'ReportFindings', 'Monitor', 'RemoteTrigger']) assert.ok(names.includes(n), `${n} is disallowed too`);
       assert.deepEqual(names, [...DISALLOWED_TOOLS]);
       for (const bad of FORBIDDEN) assert.equal(args.includes(bad), false, `no ${bad}`);
       assert.equal(args.includes('--permission-mode'), planMode, 'Plan mode adds --permission-mode plan, and nothing else does');
@@ -110,6 +110,14 @@ function init(tools, opts = {}) {
   const r = createClaudeReader({ queue: q, bridge: { seen: () => true }, ...opts });
   return { q, r, feed: () => r.feed(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's', tools })) };
 }
+
+test('LT-1: RemoteTrigger (listed by Claude Code 2.1.311 in account mode) is turned off with --disallowedTools; if init still lists it the run still stops, and the message says what to do next', () => {
+  assert.ok(DISALLOWED_TOOLS.includes('RemoteTrigger'));
+  assert.ok(buildArgs({ mode: 'full', planMode: false, settingsPath: 's.json', resumeId: null }).includes('RemoteTrigger'));
+  const tools = [...EXPECTED_TOOLS.full, 'RemoteTrigger'];
+  assert.throws(() => init(tools).feed(), (err) => /does not expect \(RemoteTrigger\)/.test(err.message) && /switch this chat's engine to Bunny/.test(err.message), 'the check stays strict');
+  assert.doesNotThrow(() => init(EXPECTED_TOOLS.full).feed(), 'with the tool turned off the list is the expected one');
+});
 
 test('a system/init tool list with anything outside the pin\'s expected set stops the run (a renamed or new tool after an update); the expected sets pass', () => {
   assert.doesNotThrow(() => init(EXPECTED_TOOLS.full).feed());
