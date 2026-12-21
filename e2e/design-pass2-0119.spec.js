@@ -200,7 +200,8 @@ test('15: the first-run card "Choose a folder" opens the same native folder dial
 });
 
 test('disabled buttons in a Settings row keep 3:1 contrast (the greyed Install on Desktop app)', async ({ page }) => {
-  for (const width of [375, 1100]) {
+  for (const [width, scheme] of [[375, 'light'], [1100, 'light'], [375, 'dark'], [1100, 'dark']]) {
+    await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/src/ui/settings.html?embed=1&section=desktop');
     const ratio = await page.evaluate(() => {
@@ -214,6 +215,17 @@ test('disabled buttons in a Settings row keep 3:1 contrast (the greyed Install o
       const [l1, l2] = [lum(mix), lum(back)].sort((x, y) => y - x);
       return (l1 + 0.05) / (l2 + 0.05);
     });
-    expect(ratio, `width ${width}`).toBeGreaterThanOrEqual(3);
+    expect(ratio, `${scheme}, width ${width}`).toBeGreaterThanOrEqual(3);
   }
+});
+
+test('13: the schedule words follow the page language (Spanish gets "cada hora")', async ({ page, request }) => {
+  await request.post('/api/schedules', { data: { name: 'Hourly', prompt: 'Say hello', everyMinutes: 60 } });
+  await page.goto('/src/ui/automation.html');
+  await expect(page.locator('#schedule-list')).toContainText('every hour');
+  await page.evaluate(() => { document.documentElement.lang = 'es'; });
+  await page.locator('#schedule-every').fill('180');
+  await expect(page.locator('#schedule-every-said')).toHaveText('= cada 3 horas');
+  await page.locator('#schedule-list input[type="checkbox"]').first().click(); // the list is painted again
+  await expect(page.locator('#schedule-list')).toContainText('cada hora');
 });

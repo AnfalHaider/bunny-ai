@@ -341,7 +341,7 @@
     }
     for (const s of rows) {
       const status = s.pausedReason ? `Paused after ${s.failures ?? 3} failed runs: ${String(s.pausedReason).replace(/^\d+ runs in a row failed\. The last: /, '').replace(/\.$/, '')}. Turn it on to try again.` : s.lastFailed ? `The last run failed: ${String(s.lastResult ?? '').replace(/^(failed|stopped): /, '').split('\n')[0].slice(0, 160)}` : /^Ran on /.test(String(s.lastResult ?? '')) ? String(s.lastResult).split('\n')[0].slice(0, 220) : ''; // LT-2: a task whose own model did not answer says which model ran it
-      host.append(row(s.name, `${everyText(s.everyMinutes)} · ${s.prompt}`, s.enabled, async (on) => {
+      host.append(row(s.name, `${everyText(s.everyMinutes, pageLang())} · ${s.prompt}`, s.enabled, async (on) => {
         await sendJSON(`/api/schedules/${s.id}`, 'PATCH', { enabled: on });
         await renderSchedules();
       }, async () => {
@@ -431,7 +431,8 @@
     }
   }
 
-  const sayEvery = () => { $('schedule-every-said').textContent = `= ${everyText(Number($('schedule-every').value) || 60)}`; };
+  const pageLang = () => (document.documentElement.lang || 'en').slice(0, 2); // the schedule words follow the page language
+  const sayEvery = () => { $('schedule-every-said').textContent = `= ${everyText(Number($('schedule-every').value) || 60, pageLang())}`; };
   $('schedule-every').addEventListener('input', sayEvery); sayEvery();
 
   $('skill-form').addEventListener('submit', async (e) => {
