@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { folderListing, FOLDER_FIRST_RULE, QUESTIONS_RULE } from '../src/server/folderLook.js';
 import { parseWriteRule, writeRefusal, ruleChip } from '../src/server/writeLimit.js';
 import { readResult, PC_TOOLS } from '../src/server/pcTools.js';
+import { notesFile } from '../src/server/harness/memoryScope.js';
 import { startApp, post } from './helpers.js';
 
 const j = { 'content-type': 'application/json' };
@@ -35,7 +36,7 @@ async function chat(t, { files = {}, folders = [], scripts, answers = {} }) {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { server.closeAllConnections?.(); server.close(); });
-  const { base } = await startApp(t, { fake: false });
+  const { base, dataDir } = await startApp(t, { fake: false });
   await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
   const { body: session } = await post(base, '/api/sessions', { title: 'first' });
   const patch = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: j, body: JSON.stringify({ value }) });
@@ -56,7 +57,7 @@ async function chat(t, { files = {}, folders = [], scripts, answers = {} }) {
       }
     }
   };
-  return { send, seen, dir, base, events };
+  return { send, seen, dir, base, events, dataDir };
 }
 const systemOf = (body) => body.messages.filter((m) => m.role === 'system').map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
 
@@ -142,11 +143,12 @@ test('11: in a chat, "Do not change any source code" refuses an edit of the sour
 });
 
 test('14: a note saved in a folder chat is kept for the folder only (the person chose), not in the global memory', async (t) => {
-  const c = await chat(t, { scripts: [{ name: 'remember', args: { text: 'The owner prefers short answers and no emoji.' } }, 'Saved.', 'Here is what I know.'], answers: { choice: 'Only this folder' } });
+  const c = await chat(t, { scripts: [{ name: 'remember', args: { text: 'The owner prefers short answers and no emoji.', scope: 'global' } }, 'Saved.', 'Here is what I know.'], answers: { choice: 'Only this folder' } });
   await c.send('set up this repo and remember that I prefer short answers');
-  assert.match(await readFile(join(c.dir, '.bunny', 'notes.md'), 'utf8'), /short answers and no emoji/);
+  assert.match(await readFile(notesFile({ root: c.dir, dataDir: c.dataDir }), 'utf8'), /short answers and no emoji/);
   const tool = JSON.stringify(c.seen.at(-1).messages);
   assert.match(tool, /Saved to this folder's notes.*chats in this folder only, not to every chat/);
+  assert.equal(existsSync(join(c.dir, '.bunny', 'notes.md')), false, 'nothing is written into the folder itself');
   const mem = await (await fetch(`${c.base}/api/memory`)).json();
   assert.equal((Array.isArray(mem) ? mem : mem.items ?? []).some((m) => /short answers/.test(m.text)), false, 'nothing went to the global memory');
   // the note comes back in the folder's chats
@@ -155,10 +157,10 @@ test('14: a note saved in a folder chat is kept for the folder only (the person 
 });
 
 test('14: "Every chat" still saves globally, and "Don\'t save" saves nothing', async (t) => {
-  const g = await chat(t, { scripts: [{ name: 'remember', args: { text: 'I like tea.' } }, 'ok'], answers: { choice: 'Every chat' } });
+  const g = await chat(t, { scripts: [{ name: 'remember', args: { text: 'I like tea.', scope: 'global' } }, 'ok'], answers: { choice: 'Every chat' } });
   await g.send('remember that I like tea');
   assert.match(JSON.stringify(g.seen.at(-1).messages), /Every new chat will know it/);
-  const n = await chat(t, { scripts: [{ name: 'remember', args: { text: 'I like coffee.' } }, 'ok'], answers: { choice: "Don't save" } });
+  const n = await chat(t, { scripts: [{ name: 'remember', args: { text: 'I like coffee.', scope: 'global' } }, 'ok'], answers: { choice: "Don't save" } });
   await n.send('remember that I like coffee');
   assert.match(JSON.stringify(n.seen.at(-1).messages), /chose not to save it/);
   assert.equal(existsSync(join(n.dir, '.bunny', 'notes.md')), false);

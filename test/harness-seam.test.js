@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hooks } from '../src/server/harness/index.js';
 import { streamChat } from '../src/server/chat.js';
+import { notesFile } from '../src/server/harness/memoryScope.js';
 import { startApp, post } from './helpers.js';
 
 const j = { 'content-type': 'application/json' };
@@ -35,7 +36,7 @@ async function chat(t, { scripts, mode = 'auto', answers = {}, allowCards = fals
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { server.closeAllConnections?.(); server.close(); });
-  const { base } = await startApp(t, { fake: false });
+  const { base, dataDir } = await startApp(t, { fake: false });
   await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
   const { body: session } = await post(base, '/api/sessions', { title: 'seam' });
   const patch = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: j, body: JSON.stringify({ value }) });
@@ -59,14 +60,14 @@ async function chat(t, { scripts, mode = 'auto', answers = {}, allowCards = fals
       }
     }
   };
-  return { send, seen, dir, base, events, session };
+  return { send, seen, dir, base, events, session, dataDir };
 }
 const all = (body) => JSON.stringify(body.messages);
 const sys = (body) => body.messages.filter((m) => m.role === 'system').map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
 const toolNames = (body) => (body.tools ?? []).map((d) => d.function?.name);
 
 test('every hook file exists with its fixed exports', () => {
-  const expected = ['startContext', 'offeredTools', 'checkArgs', 'buildChecklist', 'firstToolChoice', 'taskUpdate', 'finishCheck', 'askGate', 'answered', 'limitFor', 'limitGate', 'limitToolDefinitions', 'decide', 'recordAllow', 'judgeModel', 'approvalsFor', 'forgetChat', 'researchGate', 'sawSource', 'uncitedLinks', 'scopeFor', 'loadScoped', 'afterTool'];
+  const expected = ['startContext', 'offeredTools', 'checkArgs', 'buildChecklist', 'firstToolChoice', 'taskUpdate', 'finishCheck', 'askGate', 'answered', 'limitFor', 'limitGate', 'limitToolDefinitions', 'decide', 'recordAllow', 'judgeModel', 'approvalsFor', 'forgetChat', 'researchGate', 'sawSource', 'uncitedLinks', 'scopeFor', 'loadScoped', 'saveScoped', 'afterTool'];
   for (const name of expected) assert.equal(typeof hooks[name], 'function', name);
   assert.deepEqual(Object.keys(hooks).sort(), expected.sort(), 'no hook outside the contract');
 });
@@ -156,7 +157,7 @@ test('scopeFor: "global" saves without the question; "folder" saves in the folde
   const c = await chat(t, { scripts: [{ name: 'remember', args: { text: 'Short answers.' } }, 'Done.'] });
   await c.send('remember this');
   assert.equal(c.events.some((e) => e.name === 'question'), false);
-  assert.match(await readFile(join(c.dir, '.bunny', 'notes.md'), 'utf8'), /Short answers/);
+  assert.match(await readFile(notesFile({ root: c.dir, dataDir: c.dataDir }), 'utf8'), /Short answers/);
 });
 
 test('chat.js: firstToolChoice is sent as tool_choice on round 0 only, and onReplyEnd can return { nudge, note }', async (t) => {

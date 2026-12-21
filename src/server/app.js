@@ -2945,7 +2945,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const fromWindow = !(body.scheduledTask || req.bunnyRemote || req.bunnyDevice);
       if (fromWindow && typedNow.at(-1) !== content) { typedNow.push(content); typedIds.push('current'); }
       const harnessCtx = {
-        chatId: id, workMode, get permissionMode() { return permissionMode; }, get root() { return workspace?.root ?? null; }, project, typed: typedNow, typedIds, model, providerId,
+        chatId: id, dataDir, workMode, get permissionMode() { return permissionMode; }, get root() { return workspace?.root ?? null; }, project, typed: typedNow, typedIds, model, providerId,
         vision: body.vision !== false, settings, readLog: readLogFor(id), offered: [], state: emptyState(),
         saved: session.typedLimits ?? null, save: (rule, seen) => { sessions.update(id, { typedLimits: { rule, seen } }).catch(() => {}); }, // the limit is kept on the session record (survives compaction)
         canon: async (p) => (workspace ? workspace.canon(p).catch(() => false) : false),
@@ -2955,7 +2955,6 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         writeRule = harness.limitFor(harnessCtx);
         harnessCtx.state.limits = writeRule;
         if (writeRule && session.writeRuleShown !== writeRule.quote) { sessions.update(id, { writeRuleShown: writeRule.quote }).catch(() => {}); send('notice', { text: ruleChip(writeRule) }); }
-        harnessCtx.state.checklist = harness.buildChecklist(harnessCtx);
         const scoped = settings.memoryEnabled !== false && !session.incognito && !req.bunnyRemote && !req.bunnyDevice ? await harness.loadScoped(harnessCtx) : ''; // the same gates as the global memory: off, incognito and a device get none
         if (scoped) history.unshift({ role: 'system', content: scoped });
       }
@@ -2982,6 +2981,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         }
       }
       longJobGo.delete(id); // RT4 (item 6): "don't ask again" lasts for the message it was said in; the next message asks again
+      harnessCtx.state.tasks = currentTasks.map((t) => ({ ...t })); // the list carried from the earlier reply: piece B compares steps against it
+      harnessCtx.state.checklist = harness.buildChecklist(harnessCtx);
 
       // Plan mode may only look. Otherwise every tool is offered and the
       // permission mode decides which ones wait for the person's OK.
@@ -4108,9 +4109,8 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
                 const pick = ((Array.isArray(answer.choices) ? answer.choices : [])[0] ?? '').toString();
                 if (pick === here) {
                   if (project) { const m = await projects.memoryAdd(project.id, { kind: 'fact', text: note, source: 'assistant', chatId: id }); result = `Saved to this project's memory: "${m.text}". It applies to chats in this project only, not to every chat.`; break; }
-                  await mkdir(join(workspace.root, '.bunny'), { recursive: true });
-                  await appendFile(join(workspace.root, '.bunny', 'notes.md'), `- ${note.replace(/\s+/g, ' ')}\n`, 'utf8');
-                  result = `Saved to this folder's notes (.bunny/notes.md): "${note}". It applies to chats in this folder only, not to every chat.`; break;
+                  if (!(await harness.saveScoped(harnessCtx, note))) { result = 'The note could not be kept for this folder, so nothing was saved.'; break; }
+                  result = `Saved to this folder's notes (kept in Bunny's own data, not in the folder): "${note}". It applies to chats in this folder only, not to every chat.`; break;
                 }
                 if (pick !== 'Every chat') { result = answer.skipped ? 'The person did not answer, so nothing was saved.' : 'The person chose not to save it. Nothing was saved.'; break; }
               }

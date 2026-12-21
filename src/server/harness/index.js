@@ -14,7 +14,7 @@ import { askGate, answered } from './askGate.js';
 import { limitFor, limitGate, limitToolDefinitions } from './limits.js';
 import { decide, recordAllow, judgeModel, approvalsFor, forgetChat } from './approvals.js';
 import { researchGate, sawSource, uncitedLinks } from './research.js';
-import { scopeFor, loadScoped } from './memoryScope.js';
+import { scopeFor, loadScoped, saveScoped } from './memoryScope.js';
 import { afterTool } from './afterTool.js';
 
 export const hooks = {
@@ -24,7 +24,7 @@ export const hooks = {
   limitFor, limitGate, limitToolDefinitions,
   decide, recordAllow, judgeModel, approvalsFor, forgetChat,
   researchGate, sawSource, uncitedLinks,
-  scopeFor, loadScoped,
+  scopeFor, loadScoped, saveScoped,
   afterTool,
 };
 export const emptyState = () => ({ checklist: [], tasks: [], asked: [], sources: [], limits: null, limitsSeen: [], approvals: {} });
