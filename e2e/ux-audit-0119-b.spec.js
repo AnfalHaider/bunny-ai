@@ -119,6 +119,7 @@ test('5: Esc pressed while focus is inside the Settings frame closes Settings (t
   await page.keyboard.press('Escape');
   await expect(page.locator('#settings-backdrop')).toBeHidden();
   // a confirm inside the frame: Esc cancels the confirm, and Settings stays
+  await expect(page.locator('#input')).toBeFocused(); // the first close has finished and given focus back
   await page.keyboard.press('Control+,');
   await expect(page.locator('#settings-backdrop')).toBeVisible();
   await page.locator('#settings-nav-list [data-section="automation"]').click();
@@ -142,4 +143,24 @@ test('i18n: the confirm dialog speaks the page language (Spanish)', async ({ pag
     return [m.ux('confirm.cancel'), m.ux('confirm.deleteChat.go'), m.ux('confirm.deleteProject.many', { n: 3 })];
   });
   expect(words).toEqual(['Cancelar', 'Eliminar chat', 'Sus 3 chats se conservan, en Todos los chats.']);
+});
+
+test('1: Enter on a freshly opened confirm cancels, and so does a click outside the card (the safe answer is the default)', async ({ page, request }) => {
+  await page.goto('/src/ui/automation.html');
+  const open = async () => {
+    await page.locator('#mcp-local-name').fill('Notes');
+    await page.locator('#mcp-local-command').fill('npx -y @example/notes-server "C:\\My Notes"');
+    await page.locator('#mcp-local-env').fill('API_KEY=abc123');
+    await page.locator('#mcp-local-form button[type="submit"]').click();
+    await expect(page.locator('.confirm-modal')).toBeVisible();
+  };
+  await open();
+  // N1: the code block shows the settings and the command exactly as they will run, with the argument that has a space quoted
+  await expect(page.locator('.confirm-code')).toHaveText('API_KEY=abc123\nnpx -y @example/notes-server "C:\\My Notes"');
+  await page.keyboard.press('Enter'); // Cancel has the focus
+  await expect(page.locator('.confirm-modal')).toHaveCount(0);
+  await open();
+  await page.locator('.confirm-backdrop').click({ position: { x: 4, y: 4 } }); // outside the card
+  await expect(page.locator('.confirm-modal')).toHaveCount(0);
+  expect(JSON.stringify(await (await request.get('/api/mcp')).json())).not.toContain('Notes');
 });

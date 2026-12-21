@@ -311,7 +311,10 @@
       if (at > 0) env[line.slice(0, at).trim()] = line.slice(at + 1).trim();
     }
     // It runs a program: say exactly which, and only go on with a yes.
-    const shown = [command, ...args].join(' ');
+    // exactly what will run: the settings it is given (one per line, as typed) and the command, with an argument that has a space in it in quotes
+    const quoted = (part) => (/\s/.test(part) ? `"${part.replace(/"/g, '\\"')}"` : part);
+    const envLines = Object.entries(env).map(([k, v]) => `${k}=${v}`);
+    const shown = [...envLines, [command, ...args].map(quoted).join(' ')].join('\n');
     if (!(await askConfirm({ title: ux('confirm.connector.title'), lines: [ux('confirm.connector.body')], code: shown, dim: ux('confirm.connector.dim'), action: ux('confirm.connector.go'), danger: false })).ok) return;
     try {
       await sendJSON('/api/mcp', 'POST', { name: $('mcp-local-name').value, command, args, env, confirmLocal: true });

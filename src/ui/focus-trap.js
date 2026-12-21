@@ -83,7 +83,7 @@ export function installFocusTrap(doc = document) {
       // (after the other Esc handlers had their turn: if the dialog is still open then, nobody closed it)
       win.setTimeout(() => {
         if (!isOpen(top)) return;
-        const way = [...top.querySelectorAll('button')].find((b) => /^(cancel|close|not now|done|back)$/i.test((b.textContent ?? '').trim()) || /^(close|cancel)/i.test(b.getAttribute('aria-label') ?? ''));
+        const way = [...top.querySelectorAll('button')].find((b) => /^(cancel|close|not now)$/i.test((b.textContent ?? '').trim()) || /^(close|cancel)/i.test(b.getAttribute('aria-label') ?? ''));
         if (way) way.click();
       }, 0);
     }

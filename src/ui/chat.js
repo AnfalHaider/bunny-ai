@@ -4530,7 +4530,7 @@ async function closeSettings() {
     const pending = [...($('settings-frame')?.contentWindow?.bunnyPendingSaves ?? [])];
     if (pending.length) await Promise.race([Promise.allSettled(pending), new Promise((resolve) => setTimeout(resolve, 4000))]);
   } catch { /* a frame from another page has nothing to wait for */ }
-  $('settings-frame')?.removeAttribute('src');
+  if (backdrop.hidden) $('settings-frame')?.removeAttribute('src'); // (not when Settings was opened again while this waited: that would blank the new page)
   // Settings may have changed underneath: theme, language, name, defaults, models.
   try {
     const settings = await getJSON('/api/settings');
