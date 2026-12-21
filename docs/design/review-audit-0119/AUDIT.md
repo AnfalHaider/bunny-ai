@@ -111,3 +111,17 @@ Checked and good: first-run card in both themes and three widths (matches the dr
 | 21 | nice | help picture `automation-status` | "Weekly report" runs every 1440 min (daily). | Name it "Daily report" or give it 10080 min. |
 
 Not covered by QA's pictures (to be checked): the 375 sidebar pictures (`w375-*-sidebar`) are the closed state, identical to the chat page, so the drawer was never shown; engine-removal screens and the leftovers group (no leftovers in that profile); dialogs from finding 1; Settings → Providers over the chat (drawing 2).
+
+### Pass 2b: my own shots at `2501f53c` (invented profile, 1280 and 375, light and dark; engine files seeded so the leftovers show)
+
+PASS: Settings without Engines and the dot on Usage and data (desktop and phone); leftovers group pending, failed ("Couldn't sign out…", Try again, Delete anyway) and done; moved-chat divider ("Claude Code is no longer part of Bunny…") and the footer with no engine chip; delete-chat dialog plain and with the branch tick box (off by default, words as drawn, red Delete chat); Settings → Providers over the chat (a window on desktop, full screen with a back link on the phone, as drawn).
+
+| # | Severity | Where | What | Fix |
+|---|---|---|---|---|
+| 22 | should | Leftovers confirm dialog (`src/ui/engine-leftovers.js:67-76`) | The foot is a bare `.actions` div, not `.modal-foot`, and Delete is plain `btn btn-danger` (app.css:416, transparent red text). Cancel and Delete are two bare words pressed to the left edge; Delete is not the red button drawn. On the phone they are also under 44 px high. | Use `askConfirm` (src/ui/confirm.js). |
+| 23 | should | Phone drawer (`w375`) | Choosing a chat leaves the drawer open over the chat. The chat "…" menu also stays open behind a delete dialog (phone and desktop). | Close the drawer on choosing a chat; close the row menu when a dialog opens. |
+| 24 | should | Settings → Providers (both widths) | The page opens on "Add a custom provider" (four fields, a base URL) while the first-run card sent the person here to pick a provider. Bunny local and the popular list are below the fold. | Order: Connected, Bunny local, Popular providers, then "Add a custom provider" last. |
+| 25 | nice | Leftovers done state | "Deleted" as the title and again "Deleted." at the start of the line. | Drop the leading "Deleted. " (also in the small-files done string). |
+| 26 | nice | Leftovers button on the phone | The long button wraps to two lines with the second line against the bottom edge. | Vertical padding for a wrapped button. |
+| 27 | nice | Phone drawer | No dim over the page behind it and no close mark. | Dim the page; tap to close. |
+| 28 | nice | Phone delete dialogs | The dialog sits at the very top, not centred. | Centre it. |
