@@ -203,6 +203,7 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
         tagline: provider.tagline,
         kind: provider.kind,
         recommended: Boolean(provider.recommended),
+        toolChoice: provider.toolChoice === true,
         custom: Boolean(provider.custom),
         docsUrl: provider.docsUrl ?? '',
         defaultBaseUrl: provider.defaultBaseUrl ?? '',
