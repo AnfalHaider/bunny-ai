@@ -6,4 +6,4 @@ verdict: PASS
 date: 2026-12-21
 ---
 
-HIGH. W-P1 (scope from the clicked button) and W-P2 (the taint card always asks) are met; N6 is met. The process_input wiring (own card, no ledger, refused when scheduled, in Plan or from a device, masked secret), the preview wiring (workspace.root, token, closes) and the panel guard are fine. Non-blocking N-G1: remember can write folder notes from a private chat or a scheduled run (as global remember already can). Piece F's own lines are not reviewed here. 71/71
+HIGH. W-P1 and W-P2 are met; N6 is met. process_input, preview_folder and the panel guard wiring are fine. Piece F (chat.js tool_choice retry, the one codeReady reader, the picker) is reviewed: no permission path. Non-blocking for 0.1.21: N-G1 (folder notes from a private chat or a scheduled run) and N3 (help line). 71/71

@@ -42,3 +42,17 @@ Date: 2026-12-22. Reviewer: Security. Asked by Builder D, on `claude/integration
 
 - **Tests.** I ran `node --test test/integration-e-0120.test.js test/piece-e-0120.test.js test/approvals-0120.test.js test/harness-seam.test.js test/piece-c-0120.test.js` at 07448e76: 71/71 pass. I didn't run the gate; Builder D reports the full unit run as 2363 pass, 0 fail.
 - **Not reviewed here.** Piece F's own wiring lines. Builder D offered to send them separately; they need my review before release.
+
+## Addendum: piece F and the codeReady module (same sha, 07448e76), read-only while the gate runs
+
+Asked by the Chief of Staff. Builder D confirms that piece F (c831e156, merged unchanged) has no `app.js` lines.
+
+- **`chat.js`.**
+  - With `onRetry`, round 0 is retried on a busy provider. Helpers, titles and the judge still give up at once.
+  - A 400 or 422 (or an error naming `tool_choice`) on a request that forced a tool is sent again once without `tool_choice` (`:143`).
+  - Nothing here reaches a tool, a path, a card or a permission. Dropping `tool_choice` only removes a nudge; no tool is run by it.
+- **`codeReady.js`** is the one reader. `toolSet.js` and `approvals.js` wrap it, and a failed record wins.
+  - `codeReady.json` ships in the app and is written only by piece H's eval; the picker and Auto only read it.
+  - Its security effect is the judge-model choice in `approvals.js`, which I passed in piece D (1e1262b7, 8a97f0c8).
+- **The picker UI** shows data only.
+- **Verdict unchanged: PASS.** N3 (a help line about pasted text) and N-G1 are still open, non-blocking, for 0.1.21. I ran no tests, because the gate is running.
