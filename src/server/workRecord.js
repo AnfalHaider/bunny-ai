@@ -13,14 +13,15 @@ const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 function typedByPerson(m) {
   if (Array.isArray(m.attachments) && m.attachments.length) return '';
   const text = String(m.content ?? '').replace(/```[\s\S]*?(```|$)/g, ' ').replace(/~~~[\s\S]*?(~~~|$)/g, ' ');
-  const lines = text.split(/\r?\n/).filter((l) => l.trim() && !/^\s*>/.test(l) && !/^( {4}|\t)/.test(l));
-  return lines.length > 6 ? '' : lines.join('\n'); // a paste is long; a person's own instruction is a few lines
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() && l.length <= 300 && !/^\s*>/.test(l) && !/^( {4}|\t)/.test(l));
+  const typed = lines.join('\n');
+  return lines.length > 6 || typed.length > 600 ? '' : typed; // a paste is long; a person's own instruction is a few short lines
 }
 
 export function statedRules(messages) {
   const out = [];
   for (const m of messages) {
-    if (m.role !== 'user' || (m.kind && m.kind !== 'text')) continue;
+    if (m.role !== 'user' || (m.kind && m.kind !== 'text') || m.origin !== 'person') continue; // only a turn the app itself marked as typed by the person: a schedule, a relay or a helper task is never a rule
     for (const sentence of typedByPerson(m).split(/(?<=[.!?\n])\s+/)) {
       const s = clip(sentence, 200);
       if (s.length < 8) continue;
@@ -49,6 +50,6 @@ export function workRecord(messages) { // everything here but the person's own r
   const open = tasks.filter((t) => !t.done);
   if (open.length) lines.push(`Open task steps: ${open.map((t) => JSON.stringify(clip(t.text, 100))).join('; ')}`);
   const rules = statedRules(list);
-  if (rules.length) lines.push(`The person's own rules (keep them): ${rules.join(' | ')}`);
+  if (rules.length) lines.push(`The person may have said (their own words, quoted; keep to them): ${rules.map((r) => JSON.stringify(r)).join(' | ')}`);
   return lines.join('\n');
 }
