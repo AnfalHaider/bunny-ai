@@ -68,7 +68,7 @@ import { registerOwnPort } from './ownAddress.js';
 import { fetchLimited, hopJudge } from './download.js';
 import { checkPublicAddress } from './publicFetch.js';
 import { unpinnedPackage } from './pinning.js';
-import { createPcService } from './pcService.js';
+import { createPcService, holdsPcText } from './pcService.js';
 import { FIXED_EXCLUSIONS } from './pcExclusions.js';
 import { PC_TOOLS, pcToolDefinitions, PC_SYSTEM_TEXT, createPcTurn, holdsPcFileText } from './pcTools.js';
 import { createAppTools, appToolDefinitions, describeAppTool, APP_TOOL_RISK } from './appTools.js';
@@ -3144,6 +3144,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const suggestOk = () => Boolean(project) && settings.memoryEnabled !== false && project.useMemory !== false && session.projectContext !== false && !session.incognito && !scheduledTask && !session.agent && !session.origin && !req.bunnyRemote && !req.bunnyDevice && !pcTurn.tainted;
       const chatPc = !textOnly && pc.enabled() && !scheduledTask && !req.bunnyRemote;
       const pcTurn = createPcTurn();
+      const quickHoldsPc = textOnly && (session.messages ?? []).some(holdsPcText); // a Quick ask chat started before 0.1.19 may hold file text from this PC
       pcTurn.tainted = holdsPcFileText(history); // file text from this PC still in what the model holds: the chat acts only with the person's click
       if (chatPc) history.unshift({ role: 'system', content: PC_SYSTEM_TEXT });
       const toolDefinitions = [
@@ -4214,6 +4215,8 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         screenGuard.beginCall(round); // LT-3: which reply of the model this call belongs to
         closeThinking(); // a step ends the thinking that led to it
         if (textOnly && !QUICK_ASK_TOOLS.includes(name)) throw new Error(`${name} is not available in a quick answer. Only web_search and read_url are.`);
+        // the bar has no card to ask with: an older Quick ask chat that holds file text from this PC looks nothing up on the web (a page or a file could make the answer carry the text away)
+        if (quickHoldsPc || (textOnly && pcTurn.tainted)) return 'Web look-ups are off in this answer because this chat has read a file from this PC. Open it in Bunny to go on.';
         if (textOnly && (quickLookups += 1) > QUICK_ASK_LOOKUPS) throw new Error(`A quick answer may look things up ${QUICK_ASK_LOOKUPS} times. Answer with what you have, or tell the person to open this in Bunny's window.`);
         // R2: a chat from another device has no tool that drives the computer, builds or installs anything, adds a connector or a skill, or runs what the model built
         if (req.bunnyRemote && remoteToolBlocked(name)) throw new Error(`${name} is not available in a chat from another device. Do it in Bunny's window.`);
