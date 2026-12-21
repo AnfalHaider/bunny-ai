@@ -13,7 +13,8 @@
  * `decide` is called where the judge would run (Auto, the check on): 'allow' = this exact call was allowed by the person (skip the judge); 'ask' = do not judge (the chat model is not Code-ready and no
  * checking model was chosen, so a card asks, as for a local model); null = no opinion, the usual judge. It never loosens a Deny, a rule's Ask, Plan mode or a card that the mode would show.
  */
-import { normaliseModelId } from './toolSet.js';
+import { normaliseModelId, looksSmall } from './toolSet.js';
+import { codeState, setCodeReadyOverride } from '../../providers/codeReady.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -106,12 +107,11 @@ export function forgetChat(chatId) { chatLedger.delete(chatId); }
 // The list is data (src/providers/codeReady.json, written by piece H): { models: [ready], notReady: [tested and failed] }, entries as ids or { id | model, providerId? }.
 // Three states, and only a known "not ready" stops the judge: in `models` = ready; in `notReady`, or a plainly small name ("nano", 1B to 8B), or Bunny's own local model = not ready;
 // anything else is unknown, and an unknown model is checked as before. "Not in models" is never read as "not ready".
-const SMALL_NAME = /(?:nano|tiny|micro|[^a-z0-9]([1-8](?:\.\d)?)b(?![a-z0-9]))/i;
-let listCache; // undefined = not read yet; null = no usable file
 const listFile = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'providers', 'codeReady.json');
-/** The id both sides are compared by: lower case, no provider prefix (up to the last "/"), no ":free" or other ":tag" suffix. */
-export const normModelId = normaliseModelId; // one normaliser (toolSet.js), shared with pieces A, F and H
+/** The id both sides are compared by (the one normaliser, src/providers/codeReady.js). */
+export const normModelId = normaliseModelId;
 const ids = (items) => (Array.isArray(items) ? items : []).map((e) => normModelId(typeof e === 'string' ? e : (e?.id ?? e?.model ?? ''))).filter(Boolean);
+/** Read a Code-ready file as { models, notReady } (null when there is none). The data is read by the one reader; this is only for a file named by a test. */
 export function loadCodeReady(file = listFile) {
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -121,17 +121,16 @@ export function loadCodeReady(file = listFile) {
   } catch { return null; }
 }
 /** Test hook: set the list (an array = models, or { models, notReady }), null = no file, undefined = read the file again. */
-export function setCodeReadyForTests(list) { listCache = Array.isArray(list) ? { models: ids(list), notReady: [] } : list && typeof list === 'object' ? { models: ids(list.models), notReady: ids(list.notReady) } : list; }
-const hit = (list, m) => list.includes(m);
-/** @returns {'ready' | 'notReady' | 'unknown'} */
-export function codeReadyState(model, providerId, list = (listCache === undefined ? (listCache = loadCodeReady()) : listCache)) {
+export function setCodeReadyForTests(list) { setCodeReadyOverride(Array.isArray(list) ? { ready: list } : list && typeof list === 'object' ? { ready: list.models, notReady: list.notReady } : list); }
+/** @returns {'ready' | 'notReady' | 'unknown'} Bunny's own local model is never "ready"; the rest is piece F's rule. A list may be passed (a test). */
+export function codeReadyState(model, providerId, list) {
   const m = normModelId(model);
-  const p = String(providerId ?? '').toLowerCase();
   if (!m) return 'unknown';
-  if (list && hit(list.notReady, m)) return 'notReady';
-  if (list && hit(list.models, m)) return 'ready';
-  if (p === 'bunny-local' || SMALL_NAME.test(m)) return 'notReady';
-  return 'unknown';
+  let state;
+  if (list && typeof list === 'object') state = list.notReady?.includes(m) ? 'notReady' : list.models?.includes(m) ? 'ready' : looksSmall(m) ? 'notReady' : 'unknown';
+  else state = codeState(m);
+  if (state === 'unknown' && String(providerId ?? '').toLowerCase() === 'bunny-local') return 'notReady';
+  return state;
 }
 export const isCodeReady = (model, providerId, list) => codeReadyState(model, providerId, list) !== 'notReady';
 

@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 const DEFAULT_FILE = fileURLToPath(new URL('./codeReady.json', import.meta.url));
 let cache = { file: null, mtime: -1, ready: new Set(), not: new Set() };
+let override; // undefined = read the file; null = no list; { ready, notReady } = a list set by a test (the one test hook, used by the wrappers in harness/approvals.js and harness/toolSet.js)
+/** Test hook: undefined reads the file again; null means no list; { ready: [ids], notReady: [ids] } sets one. */
+export function setCodeReadyOverride(value) { override = value === undefined ? undefined : value === null ? { ready: new Set(), not: new Set() } : { ready: ids(value.ready ?? value.models), not: ids(value.notReady) }; }
 
 /** One id form for every comparison: lower case; no provider prefix (up to the last "/", which also drops "models/"); no ":tag" such as ":free". */
 export function normModelId(id) {
@@ -19,6 +22,7 @@ function idOf(entry) { return norm(typeof entry === 'string' ? entry : (entry?.i
 const ids = (list) => new Set((Array.isArray(list) ? list : []).map(idOf).filter(Boolean));
 
 function load(file) {
+  if (override !== undefined) return override;
   let mtime = -1;
   try { mtime = fs.statSync(file).mtimeMs; } catch { /* no file yet */ }
   if (cache.file === file && cache.mtime === mtime) return cache;
@@ -49,9 +53,13 @@ export function looksSmall(id) {
 export function codeState(id, file = DEFAULT_FILE) {
   const { ready, not } = load(file);
   const k = norm(id);
+  if (not.has(k)) return 'notReady'; // a failed record wins over a pass
   if (ready.has(k)) return 'ready';
-  if (not.has(k) || looksSmall(k)) return 'notReady';
+  if (looksSmall(k)) return 'notReady';
   return 'unknown';
 }
+
+/** The ids listed as tested and failed (lower case). */
+export function codeNotReadyIds(file = DEFAULT_FILE) { return load(file).not; }
 
 export function isCodeReady(id, file) { return codeState(id, file) === 'ready'; }

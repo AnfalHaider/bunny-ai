@@ -284,7 +284,7 @@ test('three states: on the Code-ready list = full tools, on the not-ready list o
     assert.equal(looksSmall('glm-5.4'), true, 'tested and failed');
     assert.equal(looksSmall('nvidia/nemotron-3-nano-omni-30b:free'), true);
     assert.equal(looksSmall('some-new-model-9'), false, 'unknown and nothing in the name: as today');
-    assert.equal(looksSmall('brand-new-mini'), true, 'the name rule still applies to an unknown model');
+    assert.equal(looksSmall('brand-new-nano'), true, 'the name rule still applies to an unknown model');
     assert.equal(looksSmall(''), false);
   } finally { resetCodeReadyCache(); }
 });

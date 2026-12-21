@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { argFailures, registerCtx } from './toolArgs.js';
+import { normModelId, codeState, codeReadyIds, codeNotReadyIds, setCodeReadyOverride } from '../../providers/codeReady.js';
 
 export const SMALL_PROFILE_MAX = 15;
 export const FAILS_FOR_SMALL_PROFILE = 3;
@@ -49,37 +50,17 @@ export function pointsOutside(typed, root) {
   return false;
 }
 
-let listCache;
-/** The Code-ready data file (src/providers/codeReady.json, written by scripts/model-eval): { models: ready, notReady: tested and failed }. Either list is [] when there is no file. */
-export function codeReadyLists() {
-  if (listCache) return listCache;
-  const ids = (list) => (Array.isArray(list) ? list : []).map((e) => modelKey(typeof e === 'string' ? e : e?.id)).filter(Boolean);
-  try {
-    const raw = JSON.parse(readFileSync(new URL('../../providers/codeReady.json', import.meta.url), 'utf8'));
-    listCache = { ready: ids(Array.isArray(raw) ? raw : raw?.models), notReady: ids(raw?.notReady) };
-  } catch { listCache = { ready: [], notReady: [] }; }
-  return listCache;
-}
-/** A model id as the lists compare it: lower case, no provider prefix, no ":free" style suffix. */
-export const modelKey = (id) => String(id ?? '').toLowerCase().split('/').pop().replace(/:.*$/, '').trim();
-export const normaliseModelId = modelKey; // the name the other pieces (D, F, H) import
-/** Test hooks: forget the cached lists, or set them. */
-export const resetCodeReadyCache = () => { listCache = undefined; };
-export const setCodeReadyLists = (lists) => { listCache = lists; };
+/** The Code-ready data (one reader: src/providers/codeReady.js). */
+export const codeReadyLists = () => ({ ready: [...codeReadyIds()], notReady: [...codeNotReadyIds()] });
+/** A model id as the lists compare it (the one normaliser: src/providers/codeReady.js). */
+export const modelKey = normModelId;
+export const normaliseModelId = normModelId; // the name the other pieces (D, F, H) import
+/** Test hooks: forget the lists, or set them. */
+export const resetCodeReadyCache = () => setCodeReadyOverride(undefined);
+export const setCodeReadyLists = (lists) => setCodeReadyOverride(lists);
 
-const SMALL_NAME = /(?:^|[-_/:. ])(nano|mini|tiny|lite|small|micro|e[24]b)(?:$|[-_/:. ])|(?:^|[^0-9.])(?:[1-9]|1[0-4]|2[0-9]|3[0-9])b(?:$|[^a-z0-9])/i;
-/**
- * Three states: on the Code-ready list = false (the full tool set); on the not-ready list, or a name that says it is small (nano, mini, A3B-class) = true (the small profile);
- * a model nobody has tested and whose name says nothing = false (today's tool set).
- */
-export function looksSmall(model) {
-  const key = modelKey(model);
-  if (!key) return false;
-  const { ready, notReady } = codeReadyLists();
-  if (ready.includes(key)) return false;
-  if (notReady.includes(key)) return true;
-  return SMALL_NAME.test(String(model).toLowerCase());
-}
+/** The small-model rule is piece F's (src/providers/codeReady.js): on the failed list, or a plainly small name that is not proven = small profile; unknown = today's tool set. */
+export const looksSmall = (model) => codeState(model) === 'notReady';
 
 /** Should this reply get the small-model profile? (the model looks small, or it has failed 3 argument checks in this chat) */
 export function smallProfile(ctx) {
