@@ -2,6 +2,16 @@
 
 Newest entry on top. Only this session writes this file.
 
+## 2026-12-21 - v0.1.18 published (the live-test fixes)
+
+**Owner's words (typed in this chat):** "release 0.1.18" (about 11:10), answering the HIGH go for S-K1, LT-3 and E7 and the release together; then "Yes, set the role" for Release Ops's build folder. Record: docs/releases/2026-12-21-v0-1-18.md.
+
+- **What shipped:** Claude Code unexpected-tool restart, Auto fallback and model truth, keys hidden in errors, screen safety, the key-press allow-list, the phone-access adapter, safer pickers and Attach, scheduled-task pause, six smaller gaps. Notes: docs/releases/v0.1.18-notes.md.
+- **Evidence:** gate 13/13 at 6d63dcac (e2e 723 passed); six sign-offs PASS at c3a859ba; tag v0.1.18 -> 7b42562a = main; release not draft, 3 assets, installer 125126201 bytes; served latest.yml says 0.1.18 with the matching sha512 (checked with gh and curl, 2026-12-21).
+- **Went wrong on the way:** (1) main was not an ancestor of the release branch, so the merge counted as code and all six re-signed at c3a859ba; (2) a fast-forward merge of a sign-off branch made QA's commit look like mine to the push check, fixed with --no-ff; (3) I pushed a docs fix to main mid-release, so the build no longer matched main; (4) the release notes file was missing, so the first publish failed (nothing created).
+- **Not verified:** the update installing on a real copy; a signed-in Claude Code run; two real adapters; native dialogs.
+- **Lesson:** before asking for release sign-offs, merge main into the integration branch and write the notes file, so the signed sha is the one that ships and main does not move during the build.
+
 ## 2026-11-27 - v0.1.16 published
 
 **Owner's words (typed in this chat):** "Approved for release and pus when completed.", then "Yes, release v0.1.16 when all pass (Recommended)" (2026-11-27 03:28). Later, on SC-f: "Fix it first". Record: docs/releases/2026-11-27-v0-1-16.md.
