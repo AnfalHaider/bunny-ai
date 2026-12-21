@@ -74,6 +74,8 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
   }
 
   /** Bring an older file up to the current shape without losing anything. */
+  /** The one place that still reads wording: a step saved before pcTainted existed (a search or read of this PC) is marked on load. Everything after this reads the flag. */
+  const legacyPcStep = (m) => /^(?:Searched this PC|Searching this PC|Read \d+ files?: |Read 1 file: )/.test(String(m.tool ?? '')) || /FILE CONTENT/.test(String(m.fullResult ?? m.result ?? ''));
   function normalise(session) {
     session.parentId ??= null;
     session.branchFrom ??= null;
@@ -87,6 +89,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     session.incognito ??= false;
     session.messages ??= [];
     for (const m of session.messages) {
+      if (m.kind === 'tool_call' && m.pcTainted === undefined && legacyPcStep(m)) m.pcTainted = true; // chats saved before the flag: marked once, here, by the step's title
       m.id ??= randomUUID();
       m.at ??= session.createdAt ?? new Date().toISOString();
       m.kind ??= 'text';
@@ -225,7 +228,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
       at: new Date().toISOString(),
     };
     // Optional details: tool steps (tool, status, result) and which model answered (Auto).
-    for (const key of ['tool', 'status', 'result', 'note', 'model', 'providerId', 'job', 'auto', 'fellBackFrom', 'fellBackReason', 'fellBackTries', 'needsSignIn', 'serverId', 'fellBackKind', 'fellBackProvider', 'noAutoLoad', 'pcResults', 'pcSources', 'from', 'to', 'handover']) {
+    for (const key of ['tool', 'status', 'result', 'note', 'model', 'providerId', 'job', 'auto', 'fellBackFrom', 'fellBackReason', 'fellBackTries', 'needsSignIn', 'serverId', 'fellBackKind', 'fellBackProvider', 'noAutoLoad', 'pcTainted', 'pcResults', 'pcSources', 'from', 'to', 'handover']) {
       if (message[key] !== undefined && message[key] !== null) entry[key] = typeof message[key] === 'string' ? message[key].slice(0, 2000) : message[key];
     }
     // W6-18: the model's own, longer copy of a step's result, and where the whole of it was saved.

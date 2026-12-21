@@ -1,5 +1,5 @@
 /**
- * SEARCH-PC: the two tools the model (or the Quick ask bar) gets, and what file text looks like when it reaches a model (SP-3).
+ * SEARCH-PC: the two tools the model gets in a chat, and what file text looks like when it reaches a model (SP-3).
  *
  *   search_pc    names, folders, dates and (to the person only) snippets of files the Windows Search index found, minus everything pcExclusions refuses.
  *   read_pc_file the text of ONE result of a search in this turn: by `ref`, never by a path the model typed.
