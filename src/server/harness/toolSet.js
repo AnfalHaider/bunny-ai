@@ -62,6 +62,7 @@ export function codeReadyLists() {
 }
 /** A model id as the lists compare it: lower case, no provider prefix, no ":free" style suffix. */
 export const modelKey = (id) => String(id ?? '').toLowerCase().split('/').pop().replace(/:.*$/, '').trim();
+export const normaliseModelId = modelKey; // the name the other pieces (D, F, H) import
 /** Test hooks: forget the cached lists, or set them. */
 export const resetCodeReadyCache = () => { listCache = undefined; };
 export const setCodeReadyLists = (lists) => { listCache = lists; };
