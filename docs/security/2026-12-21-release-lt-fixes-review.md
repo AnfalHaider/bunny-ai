@@ -1,0 +1,71 @@
+# Security release check: release-lt-fixes at 2f6af409
+
+Date: 2026-12-21. Reviewer: Security. Asked by the Chief of Staff.
+
+**Candidate:** `claude/lt-integration` at 2f6af409, on 9ecc2561 (release 0.1.17). The Chief of Staff reports the gate passed 13/13 there.
+
+**Verdict: PASS from Security.** This doesn't replace the owner's go on the HIGH pieces listed below.
+
+## Pieces and ratings
+
+| Piece | Signed at | Rating |
+|---|---|---|
+| sk1-computer-keys | cfe06600 | **HIGH** (a security control: what reaches PowerShell) |
+| lt3-screen-safety | cfe06600 | **HIGH** (a security control: the look-first rule and walls) |
+| lt3-followups | cfe06600 | MEDIUM (rides with LT-3) |
+| e7-lan-adapter | a7ca7718 | **HIGH** (remote access: which network phone access opens on) |
+| lt-d (E5, E6, E8 to E11) | 70d8e906 | MEDIUM |
+| lt-c-attach | a7ca7718 | MEDIUM |
+| lt1-remotetrigger (LT-1, E13) | 802c2bbc | MEDIUM |
+| lt2-auto-fallback (LT-2, with E4) | c7147231 | MEDIUM |
+| lt2-sec-followups | 4ff8fa23 | MEDIUM |
+
+## Since my a7ca7718 integration check
+
+**Merges.** None of them changes signed code.
+
+| Merge | Brings in | What `git show --cc` shows on `src` and `electron` |
+|---|---|---|
+| 12acea20 | lt1 at 564adf4e | nothing |
+| 45f6b177 | lt2-on-e4 at c7147231 | two clean unions in `app.js` (below) |
+| 3870a95c | lt1 at 802c2bbc | nothing |
+| 66c8d9f2 | lt2-sec-followups at 4ff8fa23 | nothing |
+
+The two unions in 45f6b177's `app.js`:
+- The `sessions.update` call keeps lt-d's `contextReal` and drops `providerId`/`model`, as LT-2 intends (the model is written only after it answers).
+- `logStep` keeps LT-2's model line, and lt-d's `hookReports` loop follows it.
+
+**My merge warning is met.** At 45f6b177 and at 2f6af409, `claude-code.js` has both:
+- LT-2's `INIT_NEXT_STEP` sentence (line 27, used at 293);
+- E13 at 802c2bbc: the two `stopped || signal?.aborted` checks (343 and 345), `spawnPlan(resumeId, plan.retry)` (346), and the `notice` event (349).
+
+**Commits outside any signed piece:**
+- **1ec204cf.** Test only (`test/browser-kind.test.js`). Each case now reads the page before clicking, as LT-3's rule against clicking an unread element number requires, and the fake pages list the elements. No assertion was removed or loosened.
+- **7a565334.** One CSS rule moved to `docs/design/bunny-app-bindings.css`.
+- **0463851c and 2f6af409.** `chat.js` `openSession` repaints the model picker for a chat with no model of its own (`else renderPicker()`), plus e2e. Display only.
+
+## Checks at 2f6af409
+
+I ran these test files with `node --test`: 125/125 pass.
+- electron-parses
+- browser-kind
+- lt1-init-retry
+- engine-app
+- engine-events
+- lt2-credits
+- schedule-failures
+- attach-files
+- chooser-gate
+- lan-adapter
+- screen-safety
+- computer-keys
+- hook-step-e10
+
+I didn't run e2e or the gate myself; the Chief of Staff reports the gate result.
+
+## Open items for v0.1.18 (none blocking)
+
+- lt-c: compare `lstat` with the handle's `dev`/`ino`, so a file swapped for a link after the check isn't followed.
+- E13: use `--fork-session` on the first start of a resumed chat. First confirm the flag exists in the pinned 2.1.311.
+- LT-2 N3: empty `keyRests` when a key rest ends.
+- 0.1.17: the 10-minute `knownCache` gap.
