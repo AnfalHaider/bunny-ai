@@ -11,7 +11,7 @@ import path from 'node:path';
 
 import { streamChat } from '../src/server/chat.js';
 import { PROVIDERS } from '../src/providers/catalog.js';
-import { codeReadyIds, isCodeReady, codeState } from '../src/providers/codeReady.js';
+import { codeReadyIds, isCodeReady, codeState, normModelId, looksSmall } from '../src/providers/codeReady.js';
 import { normalizeModels } from '../src/providers/discovery.js';
 import { codeReadyOnly } from '../src/ui/model-abilities.js';
 
@@ -81,7 +81,13 @@ test('F: three states: listed ready, listed notReady or small, unknown (never "n
   assert.equal(codeState('weak-one', f), 'notReady');
   assert.equal(codeState('nvidia/nemotron-3-nano-omni-30b', f), 'notReady', 'small-model rule: nano');
   assert.equal(codeState('qwen3-30b-a3b', f), 'notReady', 'small-model rule: A3B class');
-  assert.equal(codeState('gpt-5-mini', f), 'notReady');
+  assert.equal(codeState('gpt-5-mini', f), 'unknown', 'mini alone is not weak');
+  assert.equal(codeState('openai/gpt-4o-mini', f), 'unknown');
+  assert.equal(codeState('o4-mini', f), 'unknown');
+  assert.equal(codeState('llama-3.1-8b-instruct', f), 'notReady', '8B dense');
+  assert.equal(codeState('llama-3.1-70b-instruct', f), 'unknown');
+  assert.equal(codeState('qwen3-235b-a22b', f), 'unknown');
+  assert.equal(codeState('phi-4-tiny', f), 'notReady');
   assert.equal(codeState('moonshotai/kimi-k3.1-pro', f), 'unknown', 'not in models is not "not ready"');
   assert.ok(isCodeReady('good-model', f) && !isCodeReady('kimi', f));
   fs.writeFileSync(f, '{not json');
@@ -100,4 +106,39 @@ test('F: Auto in a Code job leaves out notReady models, keeps unknown ones, puts
   assert.deepEqual(codeReadyOnly([c]), { models: [c], none: false, dropped: false });
   assert.deepEqual(codeReadyOnly([b]), { models: [b], none: true, dropped: false });
   assert.deepEqual(codeReadyOnly([]), { models: [], none: false, dropped: false });
+});
+
+test('F: ids match across a provider prefix, ":free" and "models/"', (t) => {
+  assert.equal(normModelId('nvidia/nemotron-3-nano-omni-30b:free'), 'nemotron-3-nano-omni-30b');
+  assert.equal(normModelId('models/Gemini-X'), 'gemini-x');
+  assert.equal(normModelId('a/b/c:free'), 'c');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunny-cr-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const f = path.join(dir, 'codeReady.json');
+  fs.writeFileSync(f, JSON.stringify({ models: [{ id: 'good-one' }], notReady: [{ id: 'nemotron-3-nano-omni-30b' }] }));
+  assert.equal(codeState('openrouter/Good-One:free', f), 'ready');
+  assert.equal(codeState('nvidia/nemotron-3-nano-omni-30b:free', f), 'notReady');
+  assert.ok(looksSmall('x/foo-nano') && !looksSmall('gpt-4o-mini'));
+});
+
+test('F: a provider that answers 400 to the forced tool_choice is asked again without it, silently', async (t) => {
+  const seen = []; let n = 0;
+  const server = createServer((req, res) => {
+    let raw = ''; req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}'); seen.push(body); n += 1;
+      if (body.tool_choice) { res.writeHead(400, j); res.end('{"error":{"message":"tool_choice is not supported for this model"}}'); return; }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(sse({ content: 'planned' }) + 'data: [DONE]\n\n');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const tools = [{ type: 'function', function: { name: 'update_tasks', description: 'plan', parameters: { type: 'object', properties: {} } } }];
+  const notices = [];
+  const out = await run({ baseUrl: `http://127.0.0.1:${server.address().port}/v1`, tools, runTool: async () => 'ok', firstToolChoice: 'update_tasks', onToolsRefused: (m) => notices.push(m) });
+  assert.equal(out, 'planned');
+  assert.equal(seen.length, 2);
+  assert.ok(seen[0].tool_choice && !seen[1].tool_choice && seen[1].tools, 'tools stay, only the forcing goes');
+  assert.deepEqual(notices, [], 'no notice about tools: the tools were not refused');
 });

@@ -8,11 +8,14 @@ import { fileURLToPath } from 'node:url';
 const DEFAULT_FILE = fileURLToPath(new URL('./codeReady.json', import.meta.url));
 let cache = { file: null, mtime: -1, ready: new Set(), not: new Set() };
 
-function idOf(entry) {
-  const raw = typeof entry === 'string' ? entry : (entry?.id ?? entry?.model ?? '');
-  return String(raw).trim().replace(/^models\//, '').toLowerCase();
+/** One id form for every comparison: lower case; no provider prefix (up to the last "/", which also drops "models/"); no ":tag" such as ":free". */
+export function normModelId(id) {
+  let s = String(id ?? '').trim().toLowerCase();
+  s = s.slice(s.lastIndexOf('/') + 1);
+  return s.replace(/:[^:]*$/, '');
 }
-const norm = (id) => String(id ?? '').trim().replace(/^models\//, '').toLowerCase();
+const norm = normModelId;
+function idOf(entry) { return norm(typeof entry === 'string' ? entry : (entry?.id ?? entry?.model ?? '')); }
 const ids = (list) => new Set((Array.isArray(list) ? list : []).map(idOf).filter(Boolean));
 
 function load(file) {
@@ -34,8 +37,13 @@ function load(file) {
 /** The ids listed as passing (lower case). Re-read only when the file changes. */
 export function codeReadyIds(file = DEFAULT_FILE) { return load(file).ready; }
 
-/** Small-model rule: nano, mini and A1B to A3B-class (about 3B active parameters or fewer) are not trusted with Code jobs until a record says so. */
-export function looksSmall(id) { return /(^|[^a-z0-9])(nano|mini)([^a-z0-9]|$)|(^|[^a-z0-9])a[1-3]b([^a-z0-9]|$)/i.test(norm(id)); }
+/** The one small-model rule (pieces A, D and F import it): nano, tiny, micro; A1B to A3B active parameters; 8B or fewer dense. Not "mini": gpt-4o-mini and o4-mini are unknown until a record says otherwise. */
+export function looksSmall(id) {
+  const k = norm(id);
+  if (/(^|[^a-z0-9])(nano|tiny|micro)([^a-z0-9]|$)/.test(k) || /(^|[^a-z0-9])a[1-3](?:\.\d+)?b([^a-z0-9]|$)/.test(k)) return true;
+  const dense = /(^|[^a-z0-9.])(\d+(?:\.\d+)?)b([^a-z0-9]|$)/.exec(k);
+  return Boolean(dense && Number(dense[2]) <= 8);
+}
 
 /** Tri-state: 'ready' (listed in models), 'notReady' (listed in notReady, or small and not listed as ready), 'unknown' (anything else: allowed as before). Never "not in models" alone. */
 export function codeState(id, file = DEFAULT_FILE) {

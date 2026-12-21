@@ -140,7 +140,10 @@ export async function* streamChat({
       let refused = err;
       for (let again = 0; again < 3 && refused; again += 1) {
         if (signal?.aborted) throw refused;
-        if (offerTools && refusesTools(refused)) {
+        if (body.tool_choice && refusesToolChoice(refused)) {
+          // v0.1.20 F: a model that will not take a forced tool_choice (a 400) is asked again without it, silently, once
+          delete body.tool_choice;
+        } else if (offerTools && refusesTools(refused)) {
           // PV-1: a model or provider that refuses tools would fail every message while any tool is on. Ask again with less, and stay with that.
           // WEB-ACCESS: first without the connectors' tools (one odd schema is enough to be refused) but with Bunny's own (web search, reading pages); only then with none.
           if (Array.isArray(coreTools) && coreTools.length && activeTools !== coreTools) {
@@ -425,6 +428,10 @@ export function contextCharsFor(contextTokens, workspace = false, { real = false
  * One round of streaming.
  * @returns {AsyncGenerator<string, {text: string, toolCalls: object[]}>}
  */
+/** v0.1.20 F: a 400 or 422 (or any error naming tool_choice) on a request that forced a tool. */
+function refusesToolChoice(err) {
+  return /tool_choice/i.test(String(err?.message ?? '')) || (err?.code === 'chat.http' && (err.status === 400 || err.status === 422));
+}
 /** A1: waits between tries of one round (milliseconds), growing; a provider's Retry-After replaces the wait when it asks for longer (up to MAX_RETRY_WAIT_MS). */
 export const RETRY_WAITS = [1_000, 3_000, 8_000];
 const MAX_RETRY_WAIT_MS = 60_000;
