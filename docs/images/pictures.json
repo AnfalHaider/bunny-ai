@@ -178,5 +178,60 @@
     },
     "alt": "The Working folder card's Project instructions block, with AGENTS.md marked \"changed since it was read\"",
     "usedBy": ["README.md"]
+  },
+  "automation-status.png": {
+    "scene": "automation-status",
+    "viewport": [1100, 760],
+    "theme": "light",
+    "scale": 1,
+    "capture": {
+      "locator": "#schedule-list"
+    },
+    "alt": "The Automation page: a paused task with the reason, a failed run, and a run that another model carried out, each on its own line under the task",
+    "usedBy": ["README.md"]
+  },
+  "automation-status-390.png": {
+    "scene": "automation-status",
+    "viewport": [390, 844],
+    "theme": "light",
+    "scale": 1,
+    "capture": {
+      "locator": "#schedule-list"
+    },
+    "alt": "The same Automation rows at phone width",
+    "usedBy": ["README.md"]
+  },
+  "engine-chip-account.png": {
+    "scene": "engine-chip-account",
+    "viewport": [1424, 861],
+    "theme": "light",
+    "scale": 1,
+    "capture": {
+      "locator": "#composer"
+    },
+    "alt": "The message box of a chat on Claude Code, with the model chip reading Claude Code (account)",
+    "usedBy": ["README.md"]
+  },
+  "phone-adapter.png": {
+    "scene": "phone-adapter",
+    "viewport": [1100, 760],
+    "theme": "light",
+    "scale": 1,
+    "capture": {
+      "locator": "#remote-adapter-row"
+    },
+    "alt": "Settings, Phone access: the row naming the network adapter Bunny opens on, with a list to choose another",
+    "usedBy": ["README.md"]
+  },
+  "phone-adapter-390.png": {
+    "scene": "phone-adapter",
+    "viewport": [390, 844],
+    "theme": "light",
+    "scale": 1,
+    "capture": {
+      "locator": "#remote-adapter-row"
+    },
+    "alt": "The adapter row at phone width",
+    "usedBy": ["README.md"]
   }
 }
