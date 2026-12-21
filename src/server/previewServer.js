@@ -2,12 +2,13 @@
  * v0.1.20 piece E: preview_folder. A static, read-only web server for the chat's own folder, so a page the model built can be looked at in the browser panel
  * (a file:// address cannot be opened there).
  *
- *   - listens on 127.0.0.1 only, on a random port; one server per chat; GET and HEAD only;
+ *   - listens on 127.0.0.1 only, on a random port; one server per chat; GET and HEAD only; every address starts with a random 128-bit token (Security W1), so a page elsewhere cannot scan for it;
  *   - serves files inside the root and nothing else: no `..`, no absolute or drive paths, no symlink or junction that leaves the root, no directory listing, no dot-files;
  *   - the Host header must be this server's own address (a page on another site cannot reach it by a name that points here);
  *   - closes when the chat's reply ends (closeFor) or after 30 minutes with no request; closeAll() on quit.
  * Nothing is written to disk.
  */
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { realpathSync, statSync, createReadStream, existsSync } from 'node:fs';
 import { extname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -74,7 +75,8 @@ export function createPreviewStore({ idleMs = IDLE_MS } = {}) {
       top = ok;
     }
     await closeFor(owner);
-    const entry = { port: 0, root: top, timer: null, server: null };
+    const token = randomBytes(16).toString('hex'); // 128 bits: the address is not guessable by another page on this computer
+    const entry = { port: 0, root: top, token, timer: null, server: null };
     const touch = () => { clearTimeout(entry.timer); entry.timer = setTimeout(() => { closeFor(owner).catch(() => {}); }, idleMs); entry.timer.unref?.(); };
     entry.server = createServer((req, res) => {
       touch();
@@ -82,7 +84,9 @@ export function createPreviewStore({ idleMs = IDLE_MS } = {}) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'Read-only preview.', { allow: 'GET, HEAD' });
       const host = String(req.headers.host ?? '').toLowerCase();
       if (host !== `127.0.0.1:${entry.port}` && host !== `localhost:${entry.port}`) return send(403, 'Not this address.');
-      const file = resolveRequest(entry.root, req.url);
+      const lead = `/${entry.token}/`;
+      if (!String(req.url ?? '').startsWith(lead)) return send(404, 'Not found.'); // no token, no page
+      const file = resolveRequest(entry.root, `/${String(req.url).slice(lead.length)}`);
       if (!file) return send(404, 'Not found.');
       res.writeHead(200, { 'content-type': contentType(file), 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'cross-origin-resource-policy': 'same-origin' });
       if (req.method === 'HEAD') return res.end();
@@ -93,7 +97,7 @@ export function createPreviewStore({ idleMs = IDLE_MS } = {}) {
     entry.port = entry.server.address().port;
     servers.set(owner, entry);
     touch();
-    return { url: `http://127.0.0.1:${entry.port}/`, port: entry.port, root: entry.root };
+    return { url: `http://127.0.0.1:${entry.port}/${token}/`, port: entry.port, root: entry.root };
   }
 
   return {

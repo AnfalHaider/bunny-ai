@@ -29,7 +29,8 @@ function killOwnTree() {
 
 // The guard itself runs as plain Node (ELECTRON_RUN_AS_NODE); the program it starts must not inherit that or other Electron-internal variables.
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ELECTRON_/i.test(k)));
-const child = spawn(command, args, { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true, env });
+const wantsInput = process.argv[4] === 'stdin'; // only a program started interactive gets a stdin; any other reads end-of-file as before
+const child = spawn(command, args, { stdio: [wantsInput ? 'pipe' : 'ignore', 'inherit', 'inherit'], windowsHide: true, env });
 child.stdin?.on('error', () => {}); // v0.1.20 (process_input): the program's own stdin; the server writes answers to a prompt as one JSON line {"in": "text"} on ours
 child.on('exit', (code) => process.exit(code ?? 1));
 child.on('error', (err) => { process.stderr.write(`${err.message}\n`); process.exit(1); });

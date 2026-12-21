@@ -23,9 +23,10 @@ const get = (url, { method = 'GET', headers = {} } = {}) => new Promise((resolve
 });
 
 // a request line exactly as written (the URL parser would tidy "/../" away)
-const raw = (url, path) => new Promise((resolve, reject) => {
+const raw = (url, path, { token = true } = {}) => new Promise((resolve, reject) => {
   const u = new URL(url);
-  const req = http.request({ host: u.hostname, port: u.port, path, method: 'GET' }, (res) => { let body = ''; res.on('data', (c) => { body += c; }); res.on('end', () => resolve({ status: res.statusCode, body })); });
+  const lead = token ? u.pathname.replace(/\/$/, '') : '';
+  const req = http.request({ host: u.hostname, port: u.port, path: `${lead}${path}`, method: 'GET' }, (res) => { let body = ''; res.on('data', (c) => { body += c; }); res.on('end', () => resolve({ status: res.statusCode, body })); });
   req.on('error', reject); req.end();
 });
 
@@ -40,14 +41,14 @@ test('process_input: a running program that asks is reported as waiting, the ans
   const d = await dir(t, { 'ask.mjs': "process.stdout.write('Enter pairing code: '); process.stdin.once('data', (b) => { process.stdout.write(`\\nGot ${b.toString().trim().length} characters\\n`); process.exit(0); }); setTimeout(() => process.exit(3), 20000);" });
   const store = createProcessStore();
   t.after(() => store.stopAll());
-  const p = store.start({ command: 'x', cwd: d, owner: 'chat1', launch: { file: process.execPath, args: [join(d, 'ask.mjs')], env: process.env } });
+  const p = store.start({ command: 'x', cwd: d, owner: 'chat1', interactive: true, launch: { file: process.execPath, args: [join(d, 'ask.mjs')], env: process.env } });
   const first = await store.settle(p.id, 'chat1', 8);
   assert.equal(first.running, true);
   assert.match(first.waiting, /Enter pairing code:/, 'it says it is waiting, in place of hanging');
   assert.throws(() => store.write(p.id, 'other-chat', '1'), /No program called/, 'only the chat that started it');
   assert.throws(() => store.write(p.id, 'chat1', 'a\nb'), /one line/);
   const SECRET = 'q7Z-482913-secret';
-  store.write(p.id, 'chat1', SECRET);
+  store.write(p.id, 'chat1', SECRET, { secret: true });
   const end = Date.now() + 8000;
   let r;
   do { await new Promise((ok) => setTimeout(ok, 200)); r = store.read(p.id, 'chat1'); } while (r.running && Date.now() < end);
@@ -76,7 +77,9 @@ test('preview_folder: serves files of the folder on 127.0.0.1 with the right typ
   const store = createPreviewStore();
   t.after(() => store.closeAll());
   const { url, port } = await store.open({ owner: 'c1', root: d });
-  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\/$/, 'a random 128-bit token in the address');
+  assert.equal((await raw(url, '/', { token: false })).status, 404, 'no token, no page');
+  assert.equal((await raw(url, '/', { token: false }).then(() => raw(`http://127.0.0.1:${port}/${'0'.repeat(32)}/`, '/', { token: false }))).status, 404, 'a wrong token');
   assert.equal(store.portFor('c1'), port); assert.equal(store.portFor('c2'), null);
   const home = await get(url);
   assert.equal(home.status, 200); assert.equal(home.body, '<p>home</p>'); assert.match(home.headers['content-type'], /text\/html/);
@@ -159,4 +162,26 @@ test('computer_screenshot is refused for a page the panel shows in this reply, a
   assert.match(PANEL_PAGE_ERROR, /^ERROR: use browser_screenshot for the page/);
   g.clear('c1');
   assert.equal(g.refusal('c1'), null);
+});
+
+test('process_input W2/W4: a secret the program echoes is taken out of what the model reads; a program not started interactive takes no input and gets end-of-file', async (t) => {
+  const d = await dir(t, {
+    'echo.mjs': "process.stdout.write('Code: '); process.stdin.once('data', (b) => { process.stdout.write(`\\nyou typed ${b.toString().trim()}\\n`); process.stderr.write(`again ${b.toString().trim()}\\n`); setTimeout(() => process.exit(0), 100); }); setTimeout(() => process.exit(3), 20000);",
+    'eof.mjs': "let n = 0; process.stdin.on('data', (b) => { n += b.length; }); process.stdin.on('end', () => { console.log(`eof after ${n}`); process.exit(0); }); setTimeout(() => process.exit(3), 15000);",
+  });
+  const store = createProcessStore();
+  t.after(() => store.stopAll());
+  const p = store.start({ command: 'x', cwd: d, owner: 'c', interactive: true, launch: { file: process.execPath, args: [join(d, 'echo.mjs')], env: process.env } });
+  await store.settle(p.id, 'c', 6);
+  store.write(p.id, 'c', 'tok-559281', { secret: true });
+  const end = Date.now() + 8000;
+  let all = '';
+  let r;
+  do { await new Promise((ok) => setTimeout(ok, 200)); r = store.read(p.id, 'c'); all += r.output; } while (r.running && Date.now() < end);
+  assert.match(all + store.log(p.id).output, /you typed \[hidden\]/, 'the echo is there, without the secret');
+  assert.ok(!all.includes('tok-559281') && !store.log(p.id).output.includes('tok-559281'));
+  const q = store.start({ command: 'x', cwd: d, owner: 'c', launch: { file: process.execPath, args: [join(d, 'eof.mjs')], env: process.env } });
+  assert.throws(() => store.write(q.id, 'c', 'x'), /interactive: true/);
+  const done = await store.settle(q.id, 'c', 8);
+  assert.match(done.output, /eof after 0/, 'end-of-file as before');
 });

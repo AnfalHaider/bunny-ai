@@ -44,21 +44,26 @@ export function processInputDefinition() {
     function: {
       name: 'process_input',
       description: 'Answer a prompt that a program started with start_process is waiting on ("waiting for input: ..."). Ask the person with ask_user first when it needs their answer; '
-        + 'set secret: true for a code or password, and the person types it into the card themselves: you never see or send it. The text is not kept in the chat or the log.',
+        + 'set secret: true for a code or password, and the person types it into the card themselves: you never see or send it. The text is not kept in the chat or the log. Only a program started with start_process interactive: true takes input.',
       parameters: { type: 'object', properties: { id: { type: 'string', description: 'The program\'s id, e.g. p1' }, text: { type: 'string', description: 'What to type (not for a secret)' }, secret: { type: 'boolean', description: 'true for a code or password: the person enters it' } }, required: ['id'] },
     },
   };
 }
 
 /** run_command that stopped at a prompt: what the model is told. */
-export const WAITING_COMMAND_ERROR = 'ERROR: the command is waiting for input. Next step: start it with start_process, then answer with process_input.';
+export const WAITING_COMMAND_ERROR = 'ERROR: the command is waiting for input. Next step: start it with start_process (interactive: true), then answer with process_input.';
+
+/** A secret the person typed never reaches the model: the program may echo it (a pipe has no terminal to hide it), so every copy is taken out of the kept output. */
+function redact(p) {
+  for (const secret of p.secrets ?? []) if (secret && p.out.includes(secret)) p.out = p.out.split(secret).join('[hidden]');
+}
 
 export function createProcessStore() {
   const procs = new Map();
   let counter = 0;
 
   /** F13: `launch` ({ file, args, env } from confine.js) starts the program through the low-integrity helper instead of PowerShell. */
-  function start({ command, cwd, owner, launch = null }) {
+  function start({ command, cwd, owner, launch = null, interactive = false }) {
     const running = [...procs.values()].filter((p) => p.owner === owner && p.exitCode === null);
     if (running.length >= MAX_RUNNING) {
       throw new Error(`${MAX_RUNNING} programs are already running in this chat. Stop one first.`);
@@ -71,12 +76,13 @@ export function createProcessStore() {
       ? ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', `${POWERSHELL_PRELUDE}
 ${translateChains(command)}`]
       : ['sh', '-c', command];
-    const child = spawn(process.execPath, [GUARD, String(process.pid), JSON.stringify(inner)],
+    const child = spawn(process.execPath, [GUARD, String(process.pid), JSON.stringify(inner), ...(interactive ? ['stdin'] : [])],
       { cwd, windowsHide: true, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...(launch ? launch.env : { ...process.env, ...(win ? NON_INTERACTIVE : {}) }), ELECTRON_RUN_AS_NODE: '1' } });
     child.stdin?.on('error', () => {}); // held open on purpose: its end tells the guard this server is gone
-    const p = { id, command, cwd, owner, child, out: '', read: 0, exitCode: null, started: Date.now() };
+    const p = { id, command, cwd, owner, child, out: '', read: 0, exitCode: null, started: Date.now(), interactive, secrets: [] };
     const add = (chunk) => {
       p.out += chunk.toString();
+      redact(p);
       if (p.out.length > MAX_KEPT * 2) {
         const cut = p.out.length - MAX_KEPT;
         p.out = p.out.slice(cut);
@@ -123,12 +129,14 @@ ${translateChains(command)}`]
   }
 
   /** Type an answer into a running program's prompt. The text is written to the program and kept nowhere. */
-  function write(id, owner, text) {
+  function write(id, owner, text, { secret = false } = {}) {
     const p = get(id, owner);
+    if (!p.interactive) throw new Error(`${p.id} was not started to take input. Stop it and start it again with interactive: true.`);
     if (p.exitCode !== null) throw new Error(`${p.id} has finished; there is no prompt to answer.`);
     const value = String(text ?? '');
     if (value.length > 4000 || /[\r\n\0]/.test(value)) throw new Error('An answer is one line of at most 4000 characters.');
     if (!p.child.stdin?.writable) throw new Error(`${p.id} cannot take input.`);
+    if (secret && value) { p.secrets.push(value); redact(p); } // before the program can echo it
     p.child.stdin.write(`${JSON.stringify({ in: value })}\n`);
     p.read = p.out.length; // what comes next is new output
     return { id: p.id, sent: true, characters: value.length };
