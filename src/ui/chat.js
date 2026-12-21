@@ -3839,11 +3839,21 @@ function readAloud(text) {
 }
 
 /**
- * Listen for a message instead of typing it.
- *
- * Not every browser can do this, and the app says so rather than pretending.
+ * VOICE-INPUT: speak a message instead of typing it. The window records with MediaRecorder only while the mic is held, then sends the clip to the connected provider that
+ * offers speech-to-text (Groq or OpenAI) through Bunny's own server. The clip stays in memory: nothing is saved, and the tracks are stopped as soon as the mic is let go.
+ * With no such provider connected the mic says which one would enable it, instead of failing.
  */
-let recognition = null;
+const MAX_TALK_MS = 120_000;
+const MIN_TALK_MS = 400;
+let recorder = null; // { rec, stream, chunks, startedAt, held, timer }
+let voiceInfo = null;
+
+async function voiceReady() {
+  try { voiceInfo = await getJSON('/api/voice'); } catch { voiceInfo = null; }
+  const mic = $('voice');
+  if (mic && voiceInfo && !voiceInfo.available && voiceInfo.message) mic.title = voiceInfo.message;
+  return Boolean(voiceInfo?.available);
+}
 
 function setTalking(on) {
   $('voice')?.classList.toggle('is-live', on);
@@ -3851,38 +3861,57 @@ function setTalking(on) {
   $('status').textContent = on ? say('chat.listening') : '';
 }
 
-function startVoiceInput() {
-  if (recognition) return;
-  const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
-  if (!Recognition) {
-    $('error').textContent = say('chat.noVoice');
-    return;
-  }
+function releaseMic(r) {
+  clearTimeout(r?.timer);
+  try { r?.stream?.getTracks().forEach((t) => t.stop()); } catch { /* already stopped */ }
+}
+
+async function startVoiceInput() {
+  if (recorder) return;
   $('error').textContent = '';
-  recognition = new Recognition();
-  recognition.lang = document.documentElement.lang || 'en';
-  recognition.interimResults = false;
-  recognition.continuous = true; // keep listening while the button is held
-  recognition.onresult = (event) => {
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const said = event.results[i]?.[0]?.transcript;
-      if (said && event.results[i].isFinal) $('input').value = `${$('input').value} ${said}`.trim();
-    }
-  };
-  recognition.onerror = () => { $('error').textContent = say('chat.voiceFailed'); };
-  recognition.onend = () => { recognition = null; setTalking(false); };
-  try {
-    recognition.start();
-    setTalking(true);
-  } catch {
-    recognition = null;
-    setTalking(false);
-    $('error').textContent = say('chat.voiceFailed');
-  }
+  const mine = { held: true, chunks: [], startedAt: 0, timer: 0, rec: null, stream: null };
+  recorder = mine;
+  if (!(await voiceReady())) { recorder = null; $('error').textContent = voiceInfo?.message ?? say('chat.voiceFailed'); return; }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { recorder = null; $('error').textContent = say('chat.noVoice'); return; }
+  try { mine.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { recorder = null; $('error').textContent = say('chat.voiceNoMic'); return; }
+  if (!mine.held) { releaseMic(mine); recorder = null; return; } // let go before the mic was ready
+  const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported?.(t)) ?? '';
+  mine.rec = new MediaRecorder(mine.stream, type ? { mimeType: type } : undefined);
+  mine.rec.ondataavailable = (e) => { if (e.data?.size) mine.chunks.push(e.data); };
+  mine.rec.onstop = () => finishVoiceInput(mine);
+  mine.startedAt = Date.now();
+  mine.rec.start();
+  mine.timer = setTimeout(stopVoiceInput, MAX_TALK_MS);
+  setTalking(true);
 }
 
 function stopVoiceInput() {
-  recognition?.stop();
+  if (!recorder) return;
+  recorder.held = false;
+  if (recorder.rec && recorder.rec.state !== 'inactive') recorder.rec.stop();
+}
+
+const toBase64 = (blob) => new Promise((resolve, reject) => { const f = new FileReader(); f.onload = () => resolve(String(f.result).split(',')[1] ?? ''); f.onerror = reject; f.readAsDataURL(blob); });
+
+async function finishVoiceInput(r) {
+  releaseMic(r);
+  setTalking(false);
+  const long = Date.now() - r.startedAt;
+  const clip = new Blob(r.chunks, { type: r.rec?.mimeType || 'audio/webm' });
+  r.chunks = [];
+  if (recorder === r) recorder = null;
+  if (long < MIN_TALK_MS || !clip.size) return; // a tap, not speech
+  $('status').textContent = say('chat.voiceTranscribing');
+  try {
+    const out = await sendJSON('/api/voice/transcribe', 'POST', { audio: await toBase64(clip), mime: clip.type, language: document.documentElement.lang || '' });
+    if (out?.text) $('input').value = `${$('input').value} ${out.text}`.trim();
+    else $('error').textContent = say('chat.voiceNothing');
+  } catch (err) {
+    $('error').textContent = err?.message || say('chat.voiceFailed');
+  } finally {
+    $('status').textContent = '';
+    $('input').dispatchEvent(new Event('input'));
+  }
 }
 
 /**
@@ -4765,6 +4794,7 @@ async function boot() {
     } catch { $('error').textContent = "The file chooser didn't open; try again."; } // no click after an await (a browser may refuse it): say so
   });
   bindPushToTalk();
+  voiceReady().catch(() => {}); // the mic says which provider would enable it, when none is connected
   bindUpdates();
   $('file-input').addEventListener('change', async (e) => {
     await addFiles(e.target.files);

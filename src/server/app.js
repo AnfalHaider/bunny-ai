@@ -32,6 +32,7 @@ import { dpapiSecretStore } from '../providers/secretStore.js';
 import { ConnectError } from '../providers/errors.js';
 import { offlineProbe, offlineDiscover } from '../providers/offline.js';
 import { createSessionStore } from './sessions.js';
+import { NEEDS_PROVIDER_MESSAGE, speechProvider, transcribe } from './transcribe.js'; // VOICE-INPUT
 import { createProjectStore } from './projects.js';
 import { assemble as assembleProjectContext, engineBlock as projectEngineBlock, recentWorkPart } from './projectContext.js';
 import { createArtifactStore } from './artifacts.js';
@@ -246,7 +247,7 @@ export function readFileUrlIn(workspace, url) {
   return workspace.readFileUrl(String(url).trim());
 }
 
-export async function createApp({ localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
+export async function createApp({ speechFetch = null, localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
   // what the network is called (Windows: its name and Private/Public); a test that names its own local address is not asked of Windows
   const networkProfile = networkProfileOverride ?? (lanAddressOverride ? async () => null : networkProfileOf);
   await mkdir(dataDir, { recursive: true });
@@ -872,6 +873,29 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     }
 
     if (path === '/api/health') return sendJson(res, 200, { ok: true, fake, windowOnlyLock: Boolean(folderPickerOnly) }); // BROWSER: a page in a browser can say "Change this in Bunny's window." early
+
+    // ---- VOICE-INPUT: hold-to-talk. GET says whether a connected provider can turn speech into text; POST sends one clip (base64 in JSON, in memory only) to that provider and returns the words. The window's alone.
+    if (path === '/api/voice' && method === 'GET') {
+      if (req.bunnyRemote || req.bunnyDevice) return sendJson(res, 200, { available: false });
+      const found = speechProvider(registry.list());
+      return sendJson(res, 200, found ? { available: true, provider: found.provider.name } : { available: false, message: NEEDS_PROVIDER_MESSAGE });
+    }
+    if (path === '/api/voice/transcribe' && method === 'POST') {
+      if (req.bunnyRemote || req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Only Bunny's own window may do that." });
+      const body = await readBody(req, 10 * 1024 * 1024);
+      const found = speechProvider(registry.list());
+      if (!found) return sendJson(res, 409, { code: 'voice.noProvider', message: NEEDS_PROVIDER_MESSAGE });
+      if (fake && !speechFetch) return sendJson(res, 200, { text: 'this is a test transcript', provider: found.provider.name });
+      try {
+        const apiKey = await providerKey(found.provider.id);
+        if (!apiKey) return sendJson(res, 409, { code: 'voice.noProvider', message: NEEDS_PROVIDER_MESSAGE });
+        const audio = Buffer.from(String(body.audio ?? ''), 'base64');
+        const done = await transcribe({ provider: found.provider, model: found.model, apiKey, audio, mime: body.mime, fetchImpl: speechFetch ?? globalThis.fetch, language: String(body.language ?? '') });
+        return sendJson(res, 200, { text: done.text, provider: done.providerName });
+      } catch (err) {
+        return sendJson(res, err.code === 'voice.tooLong' ? 413 : 502, { code: err.code ?? 'voice.failed', message: err.message });
+      }
+    }
 
     // ---- LOCAL-MODELS: the card's state and the window's buttons. Writes are the window's alone (LM-13); a device may only read what runs. ----
     if (path === '/api/local-models' && method === 'GET') { const st = await localModels.status(); await localModels.refreshReady?.(); return sendJson(res, 200, st); }

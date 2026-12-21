@@ -57,17 +57,31 @@ test('a reply can be read aloud', async ({ page }) => {
   expect(spoken[0]).toContain('This is a local test reply');
 });
 
-test('voice input says so when the browser cannot listen', async ({ page }) => {
-  // A browser with no speech recognition at all.
-  await page.addInitScript(() => {
-    delete window.SpeechRecognition;
-    delete window.webkitSpeechRecognition;
-  });
-
+test('voice input: with no speech-to-text provider connected the mic says which one would enable it', async ({ page, request }) => {
+  await request.delete('/api/providers/groq').catch(() => {});
+  await request.delete('/api/providers/openai').catch(() => {});
   await page.goto('/');
+  await expect(page.locator('#voice')).toHaveAttribute('title', /Groq or OpenAI/);
   await page.locator('#voice').click();
-  // The app says so rather than pretending to listen.
-  await expect(page.locator('#error')).toContainText(/type instead/i);
+  await expect(page.locator('#error')).toContainText(/Groq or OpenAI/);
+});
+
+test('voice input: held mic records, the clip goes to the connected provider, the words land in the box', async ({ page, request }) => {
+  await request.post('/api/providers/groq/connect', { data: { apiKey: 'gsk_1234567890abcdef' } });
+  await page.addInitScript(() => {
+    // an invented microphone and recorder: no real audio is used or saved
+    navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [{ stop() { window.__micStopped = true; } }] });
+    window.MediaRecorder = class { static isTypeSupported() { return true; } constructor() { this.state = 'inactive'; this.mimeType = 'audio/webm'; } start() { this.state = 'recording'; } stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['invented clip'], { type: 'audio/webm' }) }); this.onstop?.(); } };
+  });
+  await page.goto('/');
+  const mic = page.locator('#voice');
+  await mic.dispatchEvent('pointerdown');
+  await expect(page.locator('#composer')).toHaveClass(/is-talking/);
+  await page.waitForTimeout(600);
+  await mic.dispatchEvent('pointerup');
+  await expect(page.locator('#input')).toHaveValue('this is a test transcript');
+  expect(await page.evaluate(() => window.__micStopped)).toBe(true); // the mic is let go as soon as the button is
+  await request.delete('/api/providers/groq').catch(() => {});
 });
 
 test('the version is shown, and a newer GitHub release is reported', async ({ page, request }) => {
