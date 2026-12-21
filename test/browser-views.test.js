@@ -399,3 +399,15 @@ test('SIGN-IN-ONCE: "clearData" empties the panel\'s partition (storage and cach
   const none = createBrowserViews({ WebContentsView: class {}, session, getWindow: () => null, getOwnPort: () => OWN_PORT });
   assert.equal((await none.handle(page, { op: 'clearData' })).ok, false);
 });
+
+test('SIGN-IN-ONCE (Security): a partitioned (CHIPS) session cookie is never set again as an ordinary one: one that says so, and the Secure + SameSite=None shape a partitioned cookie must have, are left alone; an ordinary Secure cookie is kept', () => {
+  const calls = [];
+  const ses = { cookies: Object.assign(new EventEmitter(), { set: async (d) => { calls.push(d); } }) };
+  keepSessionCookies(ses, { now: () => NOW });
+  changed(ses, { name: 'embed', value: '1', domain: 'widget.example', path: '/', secure: true, sameSite: 'no_restriction', session: true, partitionKey: { topLevelSite: 'https://news.example' } });
+  changed(ses, { name: 'embed2', value: '1', domain: 'widget.example', path: '/', secure: true, sameSite: 'no_restriction', session: true });
+  assert.deepEqual(calls, [], 'neither is widened into a cookie every site can read');
+  changed(ses, { name: 'sid', value: '1', domain: 'example.com', path: '/', secure: true, sameSite: 'lax', session: true });
+  changed(ses, { name: 'plain', value: '1', domain: 'example.com', path: '/', secure: false, sameSite: 'no_restriction', session: true });
+  assert.deepEqual(calls.map((c) => c.name), ['sid', 'plain'], 'a Secure Lax cookie and a non-Secure SameSite=None cookie are kept');
+});

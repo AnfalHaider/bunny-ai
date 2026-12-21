@@ -56,6 +56,9 @@ export const SESSION_COOKIE_DAYS = 30;
 export function keepSessionCookies(ses, { days = SESSION_COOKIE_DAYS, now = () => Date.now() } = {}) {
   const onChanged = (_event, cookie, _cause, removed) => {
     if (removed || !cookie?.session || !cookie.name) return; // a deleted cookie stays deleted; a cookie that already has an expiry is kept by Electron itself
+    // CHIPS (partitioned) cookies belong to one top-level site. Electron's cookies.set cannot carry the partition (and its cookie object does not say which cookies have one),
+    // so setting one again would turn it into a cookie every site can read. A partitioned cookie is always Secure and SameSite=None, so that shape is left alone: it ends with the window, as before.
+    if (cookie.partitionKey || (cookie.secure && cookie.sameSite === 'no_restriction')) return;
     const host = String(cookie.domain ?? '').replace(/^\./, '');
     if (!host) return;
     const details = {
