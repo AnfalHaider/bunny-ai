@@ -6,8 +6,6 @@
  * Server state is fetched, never guessed; the DOM is rebuilt from `state`.
  */
 
-import { loadEngines, paintEngineChip } from './engine-chip.js';
-import { openNoFolderCard, openSwitchCard, switchDivider } from './engine-switch.js';
 import { confineBlock, loadView as loadFolderRules, projectInstructions, trustCard } from './folder-rules-ui.js';
 import {
   getJSON, sendJSON, streamMessage, streamComplete, applyTheme, applyAppearance,
@@ -17,7 +15,7 @@ import {
 } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import { confirmRewind, openRewindPanel } from './rewind.js';
-import { PROVIDER_SENTENCE, contextPartCount, engineLine, memoryPanel, openContextView, suggestionCard, askRememberWhere } from './project-context.js';
+import { PROVIDER_SENTENCE, contextPartCount, memoryPanel, openContextView, suggestionCard, askRememberWhere } from './project-context.js';
 import { orderProviders } from './provider-order.js';
 import { thinkingLevels } from './thinking.js';
 import { createWorking, fmtDuration } from './bunny-working.js';
@@ -282,8 +280,6 @@ function renderComposerHeader() {
   // Before the first message there is no session yet: what the person chose is held in pendingMode, not forgotten.
   if (permMode) permMode.value = (state.sessionId ? state.session?.permissionMode : state.pendingMode) ?? state.settings?.defaultPermissionMode ?? 'smart';
   syncModeMenu();
-  const canSwitch = Boolean(state.sessionId && state.session?.messages?.length && !state.incognito && !isDevicePage());
-  paintEngineChip({ canSwitch, busy: Boolean(state.streaming), onSwitch: (row) => switchEngineTo(row.id), onFix: (row, what) => fixEngine(row, what), deviceNote: isDevicePage() ? 'The engine can be changed only on the PC.' : '', chip: $('engine-chip'), menu: $('engine-menu'), session: state.sessionId ? state.session : null, settings: state.settings, chosen: state.pendingEngine ?? null, onPick: async (choice) => { if (state.sessionId) { try { state.session = await sendJSON(`/api/sessions/${state.sessionId}`, 'PATCH', { engine: choice }); } catch (err) { $('error').textContent = err.message; } } else state.pendingEngine = choice.id === 'bunny' ? { id: 'bunny' } : choice; renderComposerHeader(); } });
   showTrustCard().catch(() => {}); // FOLDER-RULES: the card for a folder with instruction files (once per chat and folder)
   if (effortLevel) effortLevel.value = (state.sessionId ? state.session?.effort : state.pendingEffort) ?? state.settings?.defaultEffort ?? 'medium';
   // PROJECT-CONTEXT: the one quiet sign in a project chat; it opens "What this chat was given"
@@ -373,20 +369,6 @@ function renderPicker() {
     'aria-expanded': 'false',
     className: 'picker-trigger',
   });
-  // LT-2: a chat on Claude Code or Codex signed in with an account is answered by that engine's own model, never by the Bunny model the chip would otherwise show
-  const engine = state.sessionId ? state.session?.engine : null;
-  if (engine && engine.id !== 'bunny' && engine.auth !== 'local') {
-    const name = engine.id === 'codex' ? 'Codex' : 'Claude Code';
-    trigger.append(chipDot(name), element('span', { className: 'label', textContent: `${name} (account)` }));
-    trigger.title = `${name} answers this chat with its own model (signed in with your account). The Bunny model list does not apply here.`;
-    trigger.setAttribute('aria-label', `Model: ${name}, your account`);
-    trigger.append(icon('chevron'));
-    host.append(trigger);
-    const hintEngine = $('local-hint');
-    if (hintEngine) { hintEngine.hidden = true; hintEngine.textContent = ''; }
-    trigger.addEventListener('click', () => flashStatus(trigger.title, 6000));
-    return;
-  }
   if (state.modelAuto && state.models.length) {
     const pick = state.autoPick;
     trigger.classList.add('is-auto');
@@ -1215,7 +1197,7 @@ function renderProjects() {
       element('p', { className: 'modal-sub', textContent: 'New chats here start in Code mode in this folder.' }));
     form.append(instructions, element('label', { className: 'pm-tick' }, useMem, ' Use project memory'), element('label', { className: 'pm-tick' }, shareRecent, ' Share recent work between chats'),
       memoryPanel(current, { onChange: () => {} }),
-      element('p', { className: 'modal-sub', textContent: PROVIDER_SENTENCE }), element('p', { className: 'modal-sub', textContent: engineLine(state.sessions, current.id) }));
+      element('p', { className: 'modal-sub', textContent: PROVIDER_SENTENCE }));
     form.append(element('div', { className: 'actions' },
       button('Save', { type: 'submit', className: 'primary' }),
       button('Cancel', { className: 'ghost', onclick: close }),
@@ -1524,8 +1506,8 @@ function signInStep(info) {
 function renderMessage(m, { skipThinking = false } = {}) {
   const wrap = element('div', { className: `msg ${m.role}`, dataset: { role: m.role, id: m.id ?? '' } });
 
-  // ENGINE-SWITCH: the divider "Now on Codex CLI" stays in the transcript
-  if (m.kind === 'engine-switch') { wrap.className = 'msg engine-switch'; wrap.append(switchDivider(m)); return wrap; }
+  // ENGINES-OUT: a chat that was on Claude Code or Codex says, once, that it now runs on Bunny's own engine (the words are the server's, from Design's drawing)
+  if (m.kind === 'engine-switch') { wrap.className = 'msg engine-switch'; wrap.append(element('div', { className: 'es-divider', role: 'separator' }, element('span', { textContent: String(m.content ?? '') }))); return wrap; }
 
   // Tool call block: collapsible, shows the tool name, args and result
   if (m.kind === 'tool_call') {
@@ -2892,7 +2874,7 @@ async function openChatInPlace(id, { push = true } = {}) {
   if (typed.trim()) (state.drafts ??= new Map()).set(leaving ?? 'new', typed);
   $('input').value = '';
   $('error').textContent = '';
-  state.pendingFolder = null; state.pendingMode = null; state.pendingEffort = null; state.pendingEngine = null; // what was being set up for an unsent new chat does not follow
+  state.pendingFolder = null; state.pendingMode = null; state.pendingEffort = null; // what was being set up for an unsent new chat does not follow
   if (state.pendingFiles?.length) { state.pendingFiles = []; renderPendingFiles(); }
   if (push && id !== leaving) history.pushState(null, '', `./index.html?s=${id}`);
   try {
@@ -3284,10 +3266,8 @@ async function send() {
     if (permission) await sessionSetting(session.id, 'permissionMode', permission);
     const effort = $('effort-level')?.value;
     if (effort) await sessionSetting(session.id, 'effort', effort);
-    if (state.pendingEngine) { try { await sendJSON(`/api/sessions/${session.id}`, 'PATCH', { engine: state.pendingEngine }); } catch { /* the chat then uses the default engine */ } }
     state.pendingMode = null;
     state.pendingEffort = null;
-    state.pendingEngine = null;
   }
 
   state.messages.push({ id: `pending-u-${Date.now()}`, role: 'user', content: text, local: true, attachments: files });
@@ -4100,39 +4080,7 @@ async function useFolder(path) {
 
 
 // ---------------------------------------------------------------------------
-// ENGINE-SWITCH (Design's drawing v2) and the trust card of FOLDER-RULES v4
-
-/** "Switch this chat to <engine>": the card says what the new engine gets, then the window asks the server (a window-only route), then the chat is read again so the divider shows. */
-async function switchEngineTo(to) {
-  const sid = state.sessionId;
-  if (!sid || state.streaming) return;
-  const session = state.session;
-  const useBunnyEngine = state.settings?.useBunnyEngine !== false;
-  if (to !== 'bunny' && (session?.workMode !== 'code' || !session?.folder)) {
-    const pick = await openNoFolderCard();
-    if (pick === 'bunny') return switchEngineTo('bunny');
-    if (pick === 'folder') await chooseFolder();
-    return;
-  }
-  let view = null;
-  try { if (to !== 'bunny') view = await loadFolderRules(sid); } catch { view = null; }
-  const restrictedAgain = Array.isArray(session?.engine?.restrictedFor) && session.engine.restrictedFor.includes(to);
-  if (!(await openSwitchCard({ to, session, folder: session?.folder ?? '', view, useBunnyEngine, restrictedAgain }))) return;
-  try {
-    await sendJSON(`/api/sessions/${sid}/engine`, 'POST', { to });
-    await refreshSession();
-    renderComposerHeader();
-  } catch (err) { flashStatus(err.message, 8000); }
-}
-
-/** An engine that is not ready: Download starts the download here; Sign in and a switched-off engine lead to Settings → Engines, where those are done. */
-async function fixEngine(row, what) {
-  if (what === 'download') {
-    try { await sendJSON(`/api/engines/${row.id}/download`, 'POST', {}); flashStatus(`${row.label} is downloading. Choose Switch again when it is ready.`, 8000); } catch (err) { flashStatus(err.message, 8000); }
-    return;
-  }
-  openSettings('engines');
-}
+// the trust card of FOLDER-RULES v4
 
 let trustSeen = '';
 const trustDismissed = new Set();
@@ -4203,7 +4151,7 @@ async function openWorkingFolder() {
       if (!total) block.append(element('div', { className: 'hint', textContent: 'Nothing is allowed for this chat.' }));
       for (const k of allowed.kinds ?? []) block.append(element('div', { className: 'allowed-row', title: k.title ?? '' }, element('span', { textContent: k.label }), button('Forget', { className: 'link', 'aria-label': `Forget ${k.label}`, onclick: async () => { await sendJSON(`/api/sessions/${sid}/allow-kinds/${k.i}`, 'DELETE'); await paint(); } })));
       for (const k of allowed.replyOnly ?? []) block.append(element('div', { className: 'allowed-row' }, element('span', {}, k.label, element('small', { textContent: ` (${k.note})` })), element('span', { className: 'hint', textContent: 'ends with this reply' })));
-      block.append(element('div', { className: 'hint', textContent: 'Only for this chat. They are cleared when you change folder, switch engine or turn on Plan mode. Rules saved for this folder are in Settings, Code.' }));
+      block.append(element('div', { className: 'hint', textContent: 'Only for this chat. They are cleared when you change folder or turn on Plan mode. Rules saved for this folder are in Settings, Code.' }));
       body.append(block);
     }
     foot.append(button('Change folder', { className: 'btn btn-ghost', onclick: async () => { close(); await chooseFolder(); } }), button('Close', { className: 'btn btn-ghost', onclick: close }));
@@ -4219,8 +4167,8 @@ async function openWorkingFolder() {
       } catch (err) { status.textContent = err.message; sw.checked = false; sw.disabled = false; return; }
       await paint();
     });
-    // FOLDER-RULES v4: the project's instruction files, one set for every engine
-    try { if (state.session?.workMode === 'code' && state.session?.folder) body.append(projectInstructions({ sid, view: await loadFolderRules(sid), engineId: state.session?.engine?.id ?? 'bunny', device: isDevicePage(), onChanged: () => { paint(); showTrustCard(true); } })); } catch { /* the block is a convenience: the card works without it */ }
+    // FOLDER-RULES v4: the project's instruction files, one set, frozen when the person says Follow them
+    try { if (state.session?.workMode === 'code' && state.session?.folder) body.append(projectInstructions({ sid, view: await loadFolderRules(sid), device: isDevicePage(), onChanged: () => { paint(); showTrustCard(true); } })); } catch { /* the block is a convenience: the card works without it */ }
     try { if (state.session?.workMode === 'code' && state.session?.folder) { const cb = await confineBlock({ sid, device: isDevicePage(), onChanged: () => paint() }); if (cb) body.append(cb); } } catch { /* a convenience */ }
     box.replaceChildren(element('div', { className: 'modal-head' }, element('h3', { className: 'modal-title', textContent: 'Working folder' })), body, foot);
   };
@@ -4363,7 +4311,6 @@ window.addEventListener('message', async (e) => {
   try {
     const settings = await getJSON('/api/settings');
     state.settings = settings;
-    loadEngines().then(() => renderComposerHeader()).catch(() => {}); // the engine chip lists what is downloaded
     applyProfile(settings);
     applyAppearanceNow(settings);
     renderSidebar(); // "Label chats by status" is read when the list is drawn
@@ -4458,7 +4405,6 @@ async function closeSettings() {
   try {
     const settings = await getJSON('/api/settings');
     state.settings = settings;
-    loadEngines().then(() => renderComposerHeader()).catch(() => {}); // the engine chip lists what is downloaded
     applyProfile(settings);
     applyCapabilities(settings);
     applyAppearanceNow(settings);
@@ -4664,6 +4610,8 @@ async function runImport() {
 // boot
 
 async function boot() {
+  // ENGINES-OUT: one small dot on "Usage and data" while the programs or the sign-in of Claude Code or Codex are still on this PC (the group that deletes them is there)
+  getJSON('/api/engines').then((r) => { const dot = $('usage-dot'); if (dot) dot.hidden = !r?.leftovers?.any; }).catch(() => {});
   $('new-chat').addEventListener('click', () => startNewChat({ incognito: state.incognito }));
   $('send').addEventListener('click', send);
   $('stop').addEventListener('click', () => { state.streaming?.abort(); cancelQueued(); });
@@ -4960,7 +4908,6 @@ async function boot() {
     state.providers = await getJSON('/api/providers');
     const settings = await getJSON('/api/settings');
     state.settings = settings;
-    loadEngines().then(() => renderComposerHeader()).catch(() => {}); // the engine chip lists what is downloaded
     setZoom(Number(settings.uiZoom) || 1, { save: false }); // the zoom you left it at
     state.models = visibleModels(await getJSON('/api/models'));
     loadArtifacts().catch(() => {});

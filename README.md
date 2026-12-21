@@ -161,7 +161,7 @@ If your PC has more than one network connection (Wi-Fi, Ethernet, a VPN, the vir
 ### 12. "Do this one in Claude Code" (removed in 0.1.19)
 Claude Code and Codex CLI are no longer part of Bunny. Code chats run on my own engine, the one every Code chat already used by default.
 **You do:** nothing. A chat that was on Claude Code or Codex carries on here, with a line in the chat saying so, and everything it did is still in the transcript.
-**You see:** the same chat on my engine. If you downloaded either program, **Settings → Engines** lists what is still on your PC and has one button, **Delete these files**, which signs out of Claude Code and removes the downloaded programs. Nothing is deleted until you press it.
+**You see:** the same chat on my engine. If you downloaded either program, **Settings → Usage and data** has a group, **Left over from Claude Code and Codex**, that says what is still on your PC and has one button, which signs out of Claude Code first and then deletes the downloaded programs. Nothing is deleted until you press it and confirm.
 
 <!-- V0115:begin examples-note -->
 > **🆕 v0.1.15 (not released yet):**
@@ -255,18 +255,14 @@ Link your GitHub or Google account if you want. There's still no cloud account: 
 ### Claude Code and Codex CLI were removed (0.1.19)
 Bunny no longer runs Code chats on Claude Code or Codex CLI, and nothing downloads them. Chats that used them continue on my own engine; the chat says so in one line and its messages, steps and checkpoints stay.
 
-- **Settings → Engines** appears only while their downloaded programs or your Claude sign-in are still on this PC. It lists exactly what is there, and **Delete these files** removes it: it signs out of Claude Code first, then deletes the downloaded programs and the saved login. Nothing is deleted unless you press the button, and it cannot be undone.
+- **Settings → Usage and data → Left over from Claude Code and Codex** appears only while their downloaded programs or your Claude sign-in are still on this PC (a small dot on **Usage and data** says so). It lists exactly what is there, and its button asks you to confirm, signs out of Claude Code first, then deletes the downloaded programs and the saved login. If the sign-out fails nothing is deleted, and you can try again or delete anyway. It cannot be undone, and only Bunny's window can press it, not a phone.
 - **The engine chip, the switch and the engine settings** are gone from the chat box and from Settings.
 
-<details><summary>What the engine screens looked like until 0.1.18</summary>
+<p align="center"><img src="docs/images/engines-left-over.png" alt="Settings, Usage and data: the group &quot;Left over from Claude Code and Codex&quot;, saying what is still on this PC and offering one button to delete it" width="620" /></p>
 
-<p align="center"><img src="docs/images/engine-chip-account.png" alt="The message box of a chat on Claude Code, with the model chip reading Claude Code (account)" width="520" /></p>
+<p align="center"><img src="docs/images/engines-moved-chat.png" alt="A chat that used Claude Code, with the one line saying it now runs on Bunny's own engine" width="620" /></p>
 
-<p align="center"><img src="docs/images/engine-switch-menu.png" alt="The engine chip's menu &quot;Switch this chat to…&quot; listing Bunny, Claude Code and Codex CLI" width="520" /></p>
 
-<p align="center"><img src="docs/images/engine-switch-confirm.png" alt="The confirm card &quot;Switch this chat to Codex CLI?&quot; saying what the new engine gets" width="700" /></p>
-
-</details>
 
 ### Everything says Bunny
 Plugins, skills and downloads from other apps are shown in my words: a `SKILL.md` is a skill file, a `CLAUDE.md` is my instructions. Plugins made in another app's layout install and work in me. Hooks and scripts made for other apps are listed and say plainly that they don't run in me yet.
@@ -346,7 +342,7 @@ flowchart TD
 ### Your project's instruction files
 A folder can carry `AGENTS.md` or `CLAUDE.md` (and Cursor's `.cursorrules`, read as it is, and `.cursor/rules` files marked `alwaysApply`, which I add after the main file). The first time you open such a folder in a chat, I show them in a card instead of quietly obeying them: **Read** shows the text, **Follow them** uses it, and **Not now** asks again later.
 
-Once you follow a folder, **Bunny, Claude Code and Codex CLI all get the same text, the text you were shown**, and none of them reads the files by itself. If somebody edits a file afterwards, the Working folder card says **changed since it was read** and keeps using the old text until you choose **Read again**, which shows the difference first; **Use the new text** or **Keep the old text** then decides. A file that isn't used is listed as such, and **Ask me again for this folder** forgets your answer. Only my own window can answer, not a phone.
+Once you follow a folder, **Bunny gets the text you were shown**, and does not read the files by itself. If somebody edits a file afterwards, the Working folder card says **changed since it was read** and keeps using the old text until you choose **Read again**, which shows the difference first; **Use the new text** or **Keep the old text** then decides. A file that isn't used is listed as such, and **Ask me again for this folder** forgets your answer. Only my own window can answer, not a phone.
 
 <p align="center"><img src="docs/images/folder-trust.png" alt="The card &quot;Trust this folder?&quot; with two separate questions: follow the folder's instruction files, and run in Auto here" width="700" /></p>
 

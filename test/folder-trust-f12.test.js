@@ -138,10 +138,8 @@ test('Smart in the real app: untrusted folders ask; a trusted folder is Auto, gi
 
 test('the judge is on by default: nothing saved means on; only an explicit off turns it off (static check of the three places)', async () => {
   const app = await readFile(new URL('../src/server/app.js', import.meta.url), 'utf8');
-  const svc = await readFile(new URL('../src/server/engines/service.js', import.meta.url), 'utf8');
   const html = await readFile(new URL('../src/ui/settings.html', import.meta.url), 'utf8');
   assert.match(app, /permissionMode === 'auto' && settings\.autoJudgeEnabled !== false && !textOnly/);
-  assert.match(svc, /settings\.autoJudgeEnabled !== false \? rulesWithoutBroadAllow/);
   assert.doesNotMatch(html, /data-cap="autoJudgeEnabled" data-cap-default="off"/);
 });
 

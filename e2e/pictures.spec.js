@@ -26,8 +26,8 @@ async function begin(page, request, entry) {
   await request.put('/api/settings', { data: {
     displayName: 'Sam', callName: 'Sam', theme: entry.theme, interfaceFont: 'inter', responseFont: 'inter', codeFont: 'Bunny JetBrains Mono', motion: 'reduced',
     transcriptSize: 'medium', transcriptWidth: 'narrow', language: 'en', codeThemeLight: 'bunny-light', codeThemeDark: 'bunny-dark', autoContinueSteps: 500, autoContinueMinutes: 120, firstReplyWaitSeconds: 30, fallbackWhenBusy: true,
-    // the shipped defaults of what a scene may have changed (resetProfile does not touch settings, so one scene's change would reach the next picture): the Auto check on, instruction files followed and not yet trusted, Bunny's own engine
-    autoJudgeEnabled: true, folderRulesEnabled: true, folderRulesTrusted: [], engine: 'bunny', useBunnyEngine: true,
+    // the shipped defaults of what a scene may have changed (resetProfile does not touch settings, so one scene's change would reach the next picture): the Auto check on, instruction files followed and not yet trusted
+    autoJudgeEnabled: true, folderRulesEnabled: true, folderRulesTrusted: [],
     // the same for the rest a screen can show (the gate runs this after the other specs, on the same server, and they leave settings behind): explicit, because the e2e server's own default for the confine setting is off
     // null is "never set", which is what a fresh install has (a chat made without a mode starts in Manual there; Settings draws that row as Smart): not a value the person chose
     defaultPermissionMode: null, transcriptView: null, statusLabels: null,

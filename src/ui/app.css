@@ -2232,63 +2232,8 @@ details.thinking[open] summary::before { transform: rotate(90deg); }
 @font-face { font-family: "Bunny IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/ibm-plex-mono-400.woff2") format("woff2"); }
 @font-face { font-family: "Bunny IBM Plex Mono"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/ibm-plex-mono-600.woff2") format("woff2"); }
 
-/* CLI-ENGINES: the engine chip and its one-line menu */
-#engine-chip.restricted .engine-text::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: #a5600b; vertical-align: middle; }
-#engine-chip[aria-disabled="true"] { cursor: default; }
-#engine-menu { min-width: 220px; padding: 5px; }
-#engine-menu button { display: flex; justify-content: space-between; gap: 18px; width: 100%; border: 0; background: transparent; padding: 6px 10px; border-radius: 8px; font: inherit; cursor: pointer; text-align: left; color: inherit; }
-#engine-menu button:hover, #engine-menu button.on { background: var(--bg-sidebar); }
-#engine-menu small { color: var(--text-dim); }
 
-/* CLI-ENGINES: Settings -> Engines (the owner's approved drawing v12): one compact row per engine */
-#engines-section .er { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto 28px; gap: 10px; align-items: center; padding: 7px 12px; min-height: 53px; box-sizing: border-box; border-top: 1px solid var(--line); }
-#engines-section .er:first-child { border-top: 0; }
-#engines-section .ti { width: 32px; height: 32px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font: 700 12px ui-monospace, Consolas, monospace; }
-#engines-section .l1 b { font-weight: 600; line-height: 1.25; }
-#engines-section .l2 { font-size: 12px; line-height: 1.3; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#engines-section .act2 { display: contents; }
-#engines-section .cc, #engines-section .bt { min-width: 0; }
-#engines-section .bt { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
-#engines-section .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; font-size: 13px; }
-#engines-section .seg button { border: 0; background: transparent; padding: 2px 13px; line-height: 1.4; color: var(--text-dim); cursor: pointer; font: inherit; }
-#engines-section .seg button.on { background: var(--text); color: var(--bg); font-weight: 700; }
-#engines-section .seg button:disabled { opacity: .5; cursor: not-allowed; }
-#engines-section .rc { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #1f7a4a; margin-left: 5px; vertical-align: middle; }
-#engines-section .btn2 { border: 1px solid var(--line); border-radius: 9px; padding: 3px 11px; line-height: 1.4; font: inherit; font-size: 13px; background: transparent; color: var(--text); cursor: pointer; white-space: nowrap; }
-#engines-section .btn2.pri { background: var(--text); color: var(--bg); border-color: var(--text); }
-#engines-section .bar { display: block; height: 5px; width: 90px; border-radius: 99px; background: var(--line); overflow: hidden; }
-#engines-section .bar i { display: block; height: 100%; background: var(--accent); }
-#engines-section .mnw { position: relative; }
-#engines-section .mn { width: 28px; height: 28px; border: 0; background: transparent; cursor: pointer; color: var(--text-dim); font-weight: 700; letter-spacing: 1px; }
-#engines-section .mn.none { visibility: hidden; }
-#engines-section .menu2 { position: absolute; right: 0; top: 30px; z-index: 5; min-width: 210px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 5px; box-shadow: 0 10px 28px rgba(20, 22, 40, .2); }
-#engines-section .menu2 button { display: flex; justify-content: space-between; gap: 18px; width: 100%; border: 0; background: transparent; padding: 6px 10px; border-radius: 8px; font: inherit; color: var(--text); cursor: pointer; text-align: left; }
-#engines-section .menu2 button:hover { background: var(--bg-sidebar); }
-#engines-section .menu2 button[data-act="remove"] { color: #a3243b; }
-:root[data-theme="dark"] #engines-section .menu2 button[data-act="remove"] { color: var(--bad); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #engines-section .menu2 button[data-act="remove"] { color: var(--bad); } }
-#engines-section .menu2 small { color: var(--text-dim); }
-#engines-section .rec-row { display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: baseline; font-size: 12.5px; padding: 3px 0; }
-#engines-section .rec-row .when { color: var(--text-dim); }
-#engines-section .rec-row code { white-space: nowrap; font-size: 11.5px; }
-#engines-section .window-only { margin: 10px 12px; }
-.engine-confirm .modal-body { line-height: 1.45; }
-@media (max-width: 620px) {
-  #engines-section .er { grid-template-columns: 32px minmax(0, 1fr) 28px; row-gap: 4px; padding: 6px 12px; }
-  #engines-section .nm { grid-column: 2; }
-  #engines-section .mnw, #engines-section .mn.none { grid-column: 3; grid-row: 1; }
-  #engines-section .act2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; grid-column: 1 / 4; grid-row: 2; }
-  #engines-section .bt { margin-left: auto; }
-}
 
-/* CLI-ENGINES, ENGINE-RULES: the warning while Bunny's engine is off, and the engine's own rules editor */
-#engines-section .lead.warn { border-left: 3px solid var(--warn); padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--text); }
-#engines-section .lead.warn b { color: var(--text); }
-#engines-section #engine-rules .row.stack { align-items: stretch; text-align: left; }
-#engines-section #engine-rules .floor { border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; margin: 8px 0; background: var(--bg-sidebar); }
-#engines-section #engine-rules .floor-h { font-size: 13px; font-weight: 600; }
-#engines-section #engine-rules .floor ul { margin: 6px 0; padding-left: 18px; list-style: disc; font-size: 13px; color: var(--text-dim); }
-#engines-section #engine-rules .floor .d { font-size: 13px; color: var(--text-dim); }
 
 /* ---------- SEARCH-PC: the result list, the Settings rows and the one-time dialog (tokens only) ---------- */
 .linklike { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
@@ -2465,20 +2410,6 @@ html.no-dvh .app { height: var(--vv-h, 100vh); }
 .rp-btn.rp-quiet { background: none; border-color: transparent; color: var(--text-dim); }
 
 /* ENGINE-RULES editor as drawn (v12): Deny / Ask / Allow lists, one row per rule with Remove, an add line per list, then the locked floor */
-#engines-section #engine-rules .rg { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 8px 0; width: 100%; text-align: left; }
-#engines-section #engine-rules .gh2 { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 7px 12px; font-size: 13px; font-weight: 600; background: var(--bg-sidebar); }
-#engines-section #engine-rules .gh2 span { font-weight: 400; font-size: 12px; color: var(--text-dim); }
-#engines-section #engine-rules .rr { display: flex; gap: 8px; align-items: center; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 13px; min-width: 0; }
-#engines-section #engine-rules .rr.none { color: var(--text-dim); }
-#engines-section #engine-rules .rr .k { font-size: 11.5px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; color: var(--text-dim); flex: none; }
-#engines-section #engine-rules .rr code { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 12.5px ui-monospace, Consolas, monospace; }
-#engines-section #engine-rules .rm { margin-left: auto; border: 0; background: transparent; color: var(--text-dim); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; padding: 2px 4px; flex: none; }
-#engines-section #engine-rules .rm:hover { color: var(--text); }
-#engines-section #engine-rules .ra { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 7px 12px; border-top: 1px solid var(--line); }
-#engines-section #engine-rules .ra input { flex: 1; min-width: 12ch; box-sizing: border-box; font: 12.5px ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-radius: 9px; padding: 4px 8px; background: transparent; color: var(--text); }
-#engines-section #engine-rules .rg > .err { padding: 0 12px 7px; font-size: 12.5px; color: #a3243b; }
-:root[data-theme="dark"] #engines-section #engine-rules .rg > .err { color: var(--bad); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #engines-section #engine-rules .rg > .err { color: var(--bad); } }
 
 /* OFFICE-MAKE: the card for a Word, Excel or PowerPoint file made in a chat with no folder: name, kind and size, then Open, Save as… and Show in folder */
 .made-card { flex-wrap: wrap; max-width: 520px; }
@@ -2531,15 +2462,6 @@ dialog.cz-pin-card pre.code { white-space: pre-wrap; overflow-wrap: anywhere; ma
 .field-err:empty { display: none; }
 textarea.bad, input.bad { border-color: var(--bad); }
 /* ENGINE-SWITCH (v0.1.15, Design's drawing v2) and FOLDER-RULES v4: the switch menu on the engine chip, its confirm card, the divider and handover line in the transcript, the trust card, the Project instructions block */
-#engine-menu .es-head { padding: 7px 12px; font-size: var(--fs-sm); color: var(--text-dim); border-bottom: 1px solid var(--line); }
-#engine-menu .es-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--line); }
-#engine-menu .es-row:last-child { border-bottom: 0; }
-#engine-menu .es-row.is-idle .es-text { opacity: .65; }
-#engine-menu .es-text { display: grid; min-width: 0; }
-#engine-menu .es-text b { font-weight: var(--fw-medium, 600); }
-#engine-menu .es-text small { color: var(--text-dim); font-size: var(--fs-xs); }
-#engine-menu .es-now { font-size: var(--fs-xs); border: 1px solid var(--ok); color: var(--ok); border-radius: 99px; padding: 0 var(--sp-3); }
-#engine-menu .es-act { font: inherit; font-size: var(--fs-sm); color: var(--accent); border: 1px solid var(--accent); background: var(--accent-soft); border-radius: var(--r-md); padding: 1px var(--sp-4); cursor: pointer; }
 .engine-switch-card .es-p { margin: 0 0 var(--sp-4); }
 .msg.engine-switch { background: none; border: 0; padding: 0; margin: var(--sp-5) 0; }
 .es-divider { display: flex; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); color: var(--text-dim); }
@@ -2659,9 +2581,6 @@ textarea.bad, input.bad { border-color: var(--bad); }
 @media (max-width: 600px) { .tr-l1 .tr-chip { flex: 0 1 auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; } }
 
 /* v0.1.16: the Claude Code sign-in dialog: the paste-the-code row */
-.engine-confirm .signin-code-row { display: flex; gap: var(--sp-3); margin: var(--sp-3) 0; }
-.engine-confirm .signin-code-row input { flex: 1; min-width: 0; }
-.engine-confirm .modal-body > button { margin: var(--sp-3) var(--sp-3) 0 0; }
 
 /* LOCAL-MODELS (design-local-models @ 4ee59efc): the Bunny local card, its model rows, fit badges and the plain error lines */
 .lm-card-host { display: grid; gap: 0; }
@@ -2712,3 +2631,14 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .lm-own .lm-model small, .lm-folders .lm-row .desc { word-break: break-all; }
 
 .lm-running-line { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+/* ENGINES-OUT (0.1.19, Design's drawing 4ffb75e4): the leftover group in Settings > Usage and data, and the dot on its nav row while it exists */
+.nav-dot { display: inline-block; width: 8px; height: 8px; margin-left: var(--sp-4); border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.nav-dot[hidden] { display: none; }
+.left-card .row { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.left-card .name { font-weight: var(--fw-medium, 600); }
+.left-card .desc { color: var(--text-dim); }
+.left-card .left-acts { display: flex; gap: var(--sp-3); flex-wrap: wrap; align-items: center; }
+.left-card .left-del-anyway { border-color: var(--bad); color: var(--bad); background: transparent; }
+@media (max-width: 620px) { .left-card .left-acts .btn { width: 100%; white-space: normal; } }
+.engine-switch-card .es-note { color: var(--text-dim); font-size: var(--fs-sm); }

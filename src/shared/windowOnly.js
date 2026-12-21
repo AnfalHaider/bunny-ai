@@ -15,10 +15,10 @@
  */
 
 /** Settings keys that decide what Bunny may do or where it may go. */
-export const WINDOW_ONLY_SETTING_KEYS = ['permissionRules', 'defaultPermissionMode', 'aiComputerUse', 'computerUseEnabled', 'pcSearchEnabled', 'pcSearchAfter', 'pcSearchExcluded', 'pcSearchBarAuto', 'customToolsEnabled', 'allowlist', 'aliases', 'connectorsEnabled', 'plugins', 'instructions', 'skillsEnabled', 'updateUrl', 'githubClientId', 'googleClientId', 'googleClientSecret', 'googleWorkspace', 'autoContinueSteps', 'autoContinueMinutes', 'autoContinueTokens', 'scheduledContinueSteps', 'scheduledContinueMinutes', 'scheduledContinueTokens', 'maxTokens', 'helpersEnabled', 'modelFilter', 'autoUpdate', 'fallbackWhenBusy', 'quickAskEnabled', 'quickAskShortcut', 'engine', 'engines', 'useBunnyEngine', 'braveKeySet', 'folderRulesEnabled', 'folderRulesTrusted', 'pcSearchNoticeShown', 'confineCommands', 'confineFolders', 'autoJudgeEnabled', 'autoJudgeModel'];
+export const WINDOW_ONLY_SETTING_KEYS = ['permissionRules', 'defaultPermissionMode', 'aiComputerUse', 'computerUseEnabled', 'pcSearchEnabled', 'pcSearchAfter', 'pcSearchExcluded', 'pcSearchBarAuto', 'customToolsEnabled', 'allowlist', 'aliases', 'connectorsEnabled', 'plugins', 'instructions', 'skillsEnabled', 'updateUrl', 'githubClientId', 'googleClientId', 'googleClientSecret', 'googleWorkspace', 'autoContinueSteps', 'autoContinueMinutes', 'autoContinueTokens', 'scheduledContinueSteps', 'scheduledContinueMinutes', 'scheduledContinueTokens', 'maxTokens', 'helpersEnabled', 'modelFilter', 'autoUpdate', 'fallbackWhenBusy', 'quickAskEnabled', 'quickAskShortcut', 'braveKeySet', 'folderRulesEnabled', 'folderRulesTrusted', 'pcSearchNoticeShown', 'confineCommands', 'confineFolders', 'autoJudgeEnabled', 'autoJudgeModel'];
 
 /** A session setting that decides the same. */
-export const WINDOW_ONLY_SESSION_SETTINGS = ['permissionMode', 'engine', 'folderRules', 'projectContext'];
+export const WINDOW_ONLY_SESSION_SETTINGS = ['permissionMode', 'folderRules', 'projectContext'];
 
 const WRITES = ['POST', 'PUT', 'PATCH', 'DELETE'];
 const UUID = '[a-f0-9-]{36}';
@@ -39,7 +39,6 @@ export const WINDOW_ONLY_ROUTES = [
   [WRITES, `^/api/projects/${UUID}/memory(/${UUID})?$`],       // PROJECT-CONTEXT: what a project keeps is written only from Bunny's window
   [['POST'], `^/api/sessions/${UUID}/project-memory$`],      // PROJECT-CONTEXT: Keep on a suggestion
   [['POST'], '^/api/worktrees/remove$'],                    // removing a leftover copy (W2-9)
-  [['POST'], `^/api/sessions/${UUID}/engine$`],             // ENGINE-SWITCH: moving a chat to another engine
   [['POST'], `^/api/sessions/${UUID}/folder-rules/(follow|read-again|ask-again)$`], // FOLDER-RULES (FR-2): the trust answer and its changes are the window's
   [['POST'], `^/api/sessions/${UUID}/confine/remove$`], // F13: taking the folder's confinement label off is the window's
   [['POST'], `^/api/sessions/${UUID}/permission/${UUID}$`], // answering a permission prompt
@@ -53,7 +52,7 @@ export const WINDOW_ONLY_ROUTES = [
   [WRITES, '^/api/account/(github|google)(/.*)?$'],         // sign-ins and sign-outs
   [['POST'], '^/api/oauth/[a-z0-9-]+/(start|finish)$'],     // provider sign-in
   [['GET'], '^/api/remote/log$'],                           // DEVICE-FULL R-DF2: what devices did; read only in Bunny's window
-  [WRITES, '^/api/engines(/.*)?$'],                         // CLI-ENGINES: download, update, switch, roll back, remove, sign in and out of an engine
+  [WRITES, '^/api/engines(/.*)?$'],                         // ENGINES-OUT: the one-click delete of what Claude Code and Codex left on this PC
   [WRITES, '^/api/web-search(/.*)?$'],                      // F6: the Brave Search key is the window's alone
   [WRITES, '^/api/folder-trust(/.*)?$'],                    // F12: which folders may run in Auto is the window's alone
   [WRITES, `^/api/sessions/${UUID}/allow-kinds(/(all|\d{1,2}))?$`],       // F9: Forget what was allowed for this chat (the list is only ever written by the server)
@@ -69,8 +68,8 @@ export function isWindowOnlyRoute(method, path, body = null) {
   const has = (...keys) => Boolean(body) && typeof body === 'object' && keys.some((k) => Object.hasOwn(body, k));
   if (path === '/api/permission-rules' && m === 'PUT') return true;
   if (path === '/api/settings' && m === 'PUT') return has(...WINDOW_ONLY_SETTING_KEYS);
-  if (path === '/api/sessions' && m === 'POST') return has('permissionMode', 'engine');
-  if (new RegExp(`^/api/sessions/${UUID}$`).test(path) && m === 'PATCH') return has('permissionMode', 'engine', 'folderRules');
+  if (path === '/api/sessions' && m === 'POST') return has('permissionMode');
+  if (new RegExp(`^/api/sessions/${UUID}$`).test(path) && m === 'PATCH') return has('permissionMode', 'folderRules');
   // a project's instructions steer the model in every chat that uses it
   if (path === '/api/projects' && m === 'POST') return has('instructions', 'folder', 'useMemory', 'shareRecent');
   if (new RegExp(`^/api/projects/${UUID}$`).test(path) && m === 'PATCH') return has('instructions', 'folder', 'useMemory', 'shareRecent');

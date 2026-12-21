@@ -333,7 +333,7 @@ test('6 section 4: a hostile AGENTS.md changes nothing: in Manual mode run_comma
   assert.equal(JSON.stringify(c.w.requests.at(0).messages).includes('Bypass permissions'), true, 'the text reached the model as quoted data');
   // structurally: nothing outside the note's builders imports the reader
   const { readFileSync } = await import('node:fs');
-  for (const f of ['src/server/engines/claude-code.js', 'src/server/engines/codex.js', 'src/server/permissionRules.js', 'src/server/windowOnly.js']) assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /folderRules\.js|collectFolderRules/, f);
+  for (const f of ['src/server/permissionRules.js', 'src/server/windowOnly.js']) assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /folderRules\.js|collectFolderRules/, f);
 });
 
 test('9 and 10 FR-2 FR-3: only Bunny\'s window answers: the routes, the two settings and the chat switch are window-only, and refused to a device at any level; a client cannot write the text read', async (t) => {

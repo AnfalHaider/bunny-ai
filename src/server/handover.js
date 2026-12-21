@@ -17,7 +17,7 @@
  * Cleaning: the two fence words and every C0 control character (except tab and newline) are removed from every piece, so nothing in the chat can close the fence.
  */
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { holdsPcText } from '../pcService.js';
+import { holdsPcText } from './pcService.js';
 export { holdsPcText };
 
 export const HANDOVER_OPEN = '<<<BUNNY HANDOVER';

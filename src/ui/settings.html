@@ -540,11 +540,10 @@
       </div>
       <div class="rules" id="perm-rules">
         <h3>Permission rules</h3>
-        <p class="lead" id="rules-engine-off" hidden></p>
         <p class="lead">Rules are checked before the permission mode. Deny always wins, then Ask, then Allow. Plan mode still refuses edits whatever the rules say. A command pattern like <code>npm test*</code> matches what Bunny is about to run; a path pattern like <code>secrets/**</code> matches the files Bunny's own tools read or edit (not what a command does). Simple wildcards only: <code>*</code> and <code>**</code>.</p>
         <p class="lead"><b>Only from Bunny's window.</b> In the desktop app, the rules, the permission mode, connectors, schedules, hooks, skills, sign-ins, providers, automatic updates, "use another model when busy" and the other settings that decide what Bunny may do change only from this window. Anything else on this computer that tries gets "Change this in Bunny's window.", which means the request was refused and nothing was changed.</p>
         <p class="lead"><b>A guard rail, not a sandbox.</b> Command rules read the command Bunny is about to run; they do not cover custom tools, MCP or local connectors, computer-use typing, the browser tools or schedules, and a wrapper such as <code>cmd /c</code> or <code>powershell -Command</code> can hide what it runs (Bunny asks about those when you have a Deny or Ask rule).</p>
-        <p class="lead"><b>Allow for this chat.</b> When Bunny asks, the card can offer to allow that kind of action for this chat only: the same program and sub-command (such as <code>npm run</code>), edits in one folder, one connector tool, or the actions on one website. It never covers a command with more than one part, the project's top folder, files that run later, or anything that sends or buys. The list is in the Working folder card, with Forget, and it is cleared when you change folder, turn on Plan mode or switch engine. Ticking "Also save as a rule" adds one Allow rule here, and shows its exact text first.</p>
+        <p class="lead"><b>Allow for this chat.</b> When Bunny asks, the card can offer to allow that kind of action for this chat only: the same program and sub-command (such as <code>npm run</code>), edits in one folder, one connector tool, or the actions on one website. It never covers a command with more than one part, the project's top folder, files that run later, or anything that sends or buys. The list is in the Working folder card, with Forget, and it is cleared when you change folder or turn on Plan mode. Ticking "Also save as a rule" adds one Allow rule here, and shows its exact text first.</p>
         <p class="lead"><b>Installing.</b> Anything the AI installs (a plugin, a skill, a connector, a tool) asks on one card in every mode, listing every part and where it came from. "Install and switch on" switches on exactly what the card listed; "Install, keep off" leaves it off. Nothing in a source runs while it is installed.</p>
         <div class="tabs2" role="tablist" aria-label="Where the rules apply">
           <button type="button" class="tab" role="tab" id="rules-tab-all" aria-selected="true">All folders</button>
@@ -651,30 +650,6 @@
       </div>
     </div>
   </section>
-
-  <section data-section="engines" id="engines-section">
-    <h2>Engines</h2>
-    <div id="engines-retired" hidden>
-      <p class="lead"><b>Claude Code and Codex were removed.</b> Chats that used them now continue on Bunny's engine. These files are still on this PC:</p>
-      <div class="group" id="engines-left-list"></div>
-      <p class="lead" id="engines-left-sign"></p>
-      <div class="row"><div class="meta-col"><div class="name">Delete them</div><div class="desc">Nothing is deleted until you press the button. This cannot be undone.</div></div><div class="right"><button type="button" class="btn btn-danger" id="engines-clean">Delete these files</button></div></div>
-      <p class="lead" id="engines-clean-said" role="status" aria-live="polite"></p>
-    </div>
-    <div class="group" id="engines-list" aria-live="polite">Loading…</div>
-    <div class="group" id="engines-defaults">
-      <div class="row"><div class="meta-col"><div class="name">Engine for new chats</div><div class="desc">A Code chat with a folder runs on this engine. It is fixed when the chat's first message is sent; a change here applies to new chats.</div></div><div class="right"><select id="engine-default" aria-label="Engine for new chats"><option value="bunny">Bunny</option></select></div></div>
-      <div class="row"><div class="meta-col"><div class="name">Use Bunny's engine</div><div class="desc">On: your Bunny rules decide each step. Off: new chats follow the engine's own rules, which you set here.</div></div><div class="right"><label class="switch"><input type="checkbox" id="engine-bunny-rules" checked aria-label="Use Bunny's engine" /><span id="engine-bunny-rules-state">on</span></label></div></div>
-    </div>
-    <p class="lead warn" id="engines-warning" hidden></p>
-    <div class="group" id="engine-rules" hidden></div>
-    <p class="lead" id="engines-note" hidden><b>Local mode for Claude Code.</b> Not supported by Anthropic. Claude Code may stop working with your models after an update.</p>
-    <p class="lead" id="engines-window-only" hidden>Only Bunny's window can change engines.</p>
-    <h3>What was done</h3>
-    <div id="engines-record" class="d"></div>
-    <script type="module" src="./engines.js"></script>
-  </section>
-
   <section data-section="usage">
     <h2>Usage and data</h2>
     <div class="group" id="usage">
@@ -682,6 +657,8 @@
     </div>
       <h3 class="grp-head">Where your data is</h3>
     <div class="group" id="storage"></div>
+    <h3 class="grp-head" id="left-head" hidden>Left over from Claude Code and Codex</h3>
+    <div class="group left-card" id="left-card" hidden></div>
 
   </section>
 
@@ -851,11 +828,6 @@
           <details id="licences"><summary>Fonts and their licences</summary><ul id="licence-list" class="licence-list"></ul></details>
         </div>
       </div>
-      <div class="row" id="engine-licences-row">
-        <div class="meta-col">
-          <div class="name">Engine licences</div>
-          <div class="desc">Engines are not part of Bunny: each is downloaded on your click, unmodified. Claude Code is used under the Anthropic Commercial Terms. Codex CLI is Apache-2.0.</div>
-        </div>
       </div>
     </div>
   </section>
@@ -2054,5 +2026,6 @@
     }
   }).catch(() => { list.textContent = 'The list could not be loaded.'; });
 </script>
+<script type="module" src="./engine-leftovers.js"></script>
 </body>
 </html>

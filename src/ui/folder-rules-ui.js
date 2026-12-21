@@ -1,4 +1,4 @@
-// FOLDER-RULES v4 + ONE-INSTRUCTIONS (v0.1.15, Design's drawing v4): the folder's instruction files, one set for every engine, frozen when the person says Follow them.
+// FOLDER-RULES v4 + ONE-INSTRUCTIONS (v0.1.15, Design's drawing v4): the folder's instruction files, one set, frozen when the person says Follow them.
 // This file draws: the trust card in the chat, the "Project instructions" block of the Working folder card, "View what was read", and Read again (the diff first, then Use the new text or Keep the old text).
 // Everything comes from the server's view (GET /api/sessions/:id/folder-rules); the answers (Follow them, Read again, Ask me again, the chat's own switch) are Bunny's window's alone, and a device page shows them
 // as "answer this on the PC". Nothing here reads a file itself.
@@ -18,17 +18,16 @@ export function fileChip(file) {
   return { text: file.kind === 'main' ? 'in use' : 'added', tone: 'ok' };
 }
 /** The note under the list, by where the folder stands. */
-export function blockNote(view, { engineId = 'bunny' } = {}) {
+export function blockNote(view) {
   const files = view?.files ?? [];
-  if (!view?.enabled) return 'Switched off in Settings, so no engine gets them.';
-  if (view.chatSwitch === false) return 'Switched off for this chat, so no engine gets them.';
-  if (!view.trusted) return files.length ? 'Not followed yet, so no engine gets them.' : '';
+  if (!view?.enabled) return 'Switched off in Settings, so Bunny does not send them.';
+  if (view.chatSwitch === false) return 'Switched off for this chat, so Bunny does not send them.';
+  if (!view.trusted) return files.length ? 'Not followed yet, so Bunny does not send them.' : '';
   const parts = [];
-  if (files.some((f) => f.state === 'changed')) parts.push('A followed file changed on disk. Every engine still gets the text it was shown. Read again to look at the change.');
-  else if (files.some((f) => f.state === 'gone')) parts.push('A followed file is no longer on disk. Every engine still gets the text it was shown. Read again to look at it.');
+  if (files.some((f) => f.state === 'changed')) parts.push('A followed file changed on disk. Bunny still sends the text it was shown. Read again to look at the change.');
+  else if (files.some((f) => f.state === 'gone')) parts.push('A followed file is no longer on disk. Bunny still sends the text it was shown. Read again to look at it.');
   else parts.push('Followed for this folder.');
   if (files.some((f) => f.state === 'waiting')) parts.push('A new file is waiting for your answer.');
-  if (engineId !== 'bunny') parts.push(`This chat runs on ${engineId === 'codex' ? 'Codex CLI' : 'Claude Code'}. It gets the same text as Bunny and the other engine.`);
   return parts.join(' ');
 }
 
@@ -45,7 +44,7 @@ function modal(label) {
   return { box, close };
 }
 
-/** View what was read: the exact text the engines are sent, per file, read only. */
+/** View what was read: the exact text Bunny sends, per file, read only. */
 export async function openViewRead(sid, startName = null) {
   const { box, close } = modal('What this chat was given');
   let data;
@@ -58,7 +57,7 @@ export async function openViewRead(sid, startName = null) {
   const first = shown.find((f) => f.name === startName) ?? shown[0];
   if (first) show(first); else view.textContent = 'Nothing was read yet: no file is followed in this folder.';
   box.append(el('div', { className: 'modal-head' }, el('h3', { className: 'modal-title', textContent: 'What this chat was given' }),
-    el('p', { className: 'modal-sub', textContent: 'One text, the same for Bunny, Claude Code and Codex CLI. If a file in the folder changes, Read again shows the difference first.' })),
+    el('p', { className: 'modal-sub', textContent: 'One text, the same in every reply. If a file in the folder changes, Read again shows the difference first.' })),
     el('div', { className: 'modal-body' }, tabs, view), el('div', { className: 'modal-foot' }, btn('Close', { className: 'btn btn-primary', onclick: close })));
 }
 
@@ -89,7 +88,7 @@ export async function openReadAgain(sid, onDone = () => {}) {
     const head = el('div', { className: 'fr-dh' }, el('b', { textContent: f.name }), el('span', { className: `fr-chip ${f.status === 'same' ? 'ok' : 'warn'}`, textContent: f.status === 'same' ? 'same' : f.status === 'removed' ? 'will no longer be followed' : 'changed' }));
     body.append(head);
     if (f.status === 'changed') { const pre = el('pre', { className: 'fr-diff' }); for (const row of lineDiff(f.frozen, f.now)) pre.append(el('div', { className: `fr-l fr-${row.t === '+' ? 'add' : row.t === '-' ? 'del' : 'same'}`, textContent: `${row.t} ${row.s}` })); body.append(pre); }
-    if (f.status === 'removed') body.append(el('p', { className: 'modal-sub', textContent: 'The file is gone from the folder. Until you choose, every engine still gets the text it was shown.' }));
+    if (f.status === 'removed') body.append(el('p', { className: 'modal-sub', textContent: 'The file is gone from the folder. Until you choose, Bunny still sends the text it was shown.' }));
   }
   if (d.added.length) body.append(el('p', { className: 'modal-sub', textContent: `New files, not followed yet (Read again never adds them): ${d.added.map((f) => f.name).join(', ')}. Choose Follow them to add them.` }));
   const answer = async (use) => {
@@ -138,7 +137,7 @@ export async function openFollowCard(sid) {
     box.append(el('div', { className: 'modal-head' }, el('h3', { className: 'modal-title', textContent: 'This folder has instruction files' }),
       el('p', { className: 'modal-sub', textContent: view.folder })),
       el('div', { className: 'modal-body' },
-        el('p', { className: 'es-p', textContent: 'If I follow them, they steer what I do here whichever engine this chat uses, including commands run in Auto mode. Bunny, Claude Code and Codex CLI all get the same text.' }),
+        el('p', { className: 'es-p', textContent: 'If I follow them, they steer what I do here, including commands run in Auto mode.' }),
         list, reader,
         el('p', { className: 'modal-sub', textContent: 'Read them first. Follow them only if you trust whoever wrote them, for example if you cloned this project from someone else. They stay under your rules.' }), status),
       el('div', { className: 'modal-foot' }, later, follow));
@@ -160,7 +159,7 @@ export function trustCard({ sid, view, onAnswered, device = false, auto = null }
   if (waiting.length) {
     const q = el('div', { className: 'fr-q' });
     q.append(el('b', { textContent: 'Follow its instruction files?' }),
-      el('p', { className: 'fr-p', textContent: `The project has instruction files (${waiting.map((f) => f.name).join(', ')}). If I follow them, they steer what I do here whichever engine this chat uses, including commands run in Auto mode.` }));
+      el('p', { className: 'fr-p', textContent: `The project has instruction files (${waiting.map((f) => f.name).join(', ')}). If I follow them, they steer what I do here, including commands run in Auto mode.` }));
     if (device) q.append(el('span', { className: 'modal-sub', textContent: DEVICE_NOTE }));
     else q.append(el('div', { className: 'fr-acts' },
       btn('Follow them', { className: 'btn btn-primary', onclick: async () => { const ok = await openFollowCard(sid).catch(() => false); if (ok) { q.remove(); answered(true, true); } } }),
@@ -181,7 +180,7 @@ export function trustCard({ sid, view, onAnswered, device = false, auto = null }
 }
 
 /** The "Project instructions" block of the Working folder card. */
-export function projectInstructions({ sid, view, engineId = 'bunny', device = false, onChanged = () => {} }) {
+export function projectInstructions({ sid, view, device = false, onChanged = () => {} }) {
   const block = el('div', { className: 'fr-block' });
   const total = view.files.length + view.notUsed.length;
   const sw = el('input', { type: 'checkbox', id: 'fr-switch', checked: view.chatSwitch !== false, disabled: device || !view.enabled, 'aria-label': 'Use project instructions in this chat' });
@@ -192,7 +191,7 @@ export function projectInstructions({ sid, view, engineId = 'bunny', device = fa
   for (const s of view.skipped) block.append(el('div', { className: 'fr-row' }, el('span', { className: 'fr-n', textContent: s.name }), el('small', { textContent: '' }), el('span', { className: 'fr-chip warn', textContent: 'skipped' }), el('small', { className: 'fr-why', textContent: `It ${s.why}.` })));
   for (const l of view.leftOut) block.append(el('div', { className: 'fr-row' }, el('span', { className: 'fr-n', textContent: l.name }), el('small', { textContent: '' }), el('span', { className: 'fr-chip warn', textContent: 'left out: too much text' })));
   const note = el('div', { className: 'fr-note' });
-  note.append(blockNote(view, { engineId }));
+  note.append(blockNote(view));
   const links = el('div', { className: 'fr-links' });
   if (device) links.append(el('span', { className: 'modal-sub', textContent: DEVICE_NOTE }));
   else {
