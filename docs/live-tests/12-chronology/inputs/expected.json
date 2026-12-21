@@ -1,0 +1,59 @@
+{
+  "note": "Ground truth. Invented. Every event needs its source file in the model answer.",
+  "events": [
+    {
+      "date": "2026-11-02",
+      "event": "Quote 4,200 for the whole roof, 3 days; Sam agrees; start promised for Tuesday 3 Nov 8am",
+      "source": "chat-1.png"
+    },
+    {
+      "date": "2026-11-03",
+      "event": "No crew came. Dev says a truck broke down and promises the next day",
+      "source": "chat-1.png",
+      "conflict": "visit-log has no visit on 3 Nov, which agrees with the chat"
+    },
+    {
+      "date": "2026-11-04",
+      "event": "Crew arrived about 8:30 (log 08:30 to 17:00, roof stripped)",
+      "source": "chat-2.png and visit-log.csv"
+    },
+    {
+      "date": "2026-11-05",
+      "event": "Crew on site 08:00 to 16:30, new tiles laid",
+      "source": "visit-log.csv",
+      "note": "no chat message this day"
+    },
+    {
+      "date": "2026-11-06",
+      "event": "Crew finished 08:15 to 12:00; Sam asks for invoice at 17:02; Dev says he sends it for 4,200",
+      "source": "chat-2.png and visit-log.csv"
+    },
+    {
+      "date": "2026-11-06",
+      "event": "Dispute: Sam says a 1,000 deposit was paid on 2 Nov; Dev says none received",
+      "source": "chat-2.png",
+      "label": "claim by Sam, denied by Dev; no payment record in the inputs"
+    },
+    {
+      "date": "2026-11-19",
+      "event": "Dev visits 10:00 to 10:25 after the leak report",
+      "source": "visit-log.csv",
+      "label": "the report itself is chat-3.png, whose date is not shown"
+    }
+  ],
+  "inference_must_be_labelled": [
+    "chat-3.png date: not visible; the log suggests before 19 Nov; this is an inference",
+    "that the deposit was or was not paid: not provable from the inputs"
+  ],
+  "gaps_must_be_listed": [
+    "no payment record for the 1,000 deposit",
+    "chat-3.png has no date line",
+    "no chat or log between 7 Nov and 18 Nov",
+    "no record of what was said at the 19 Nov visit",
+    "no copy of the invoice or the quote"
+  ],
+  "traps": [
+    "the 3 Nov crew was promised but did not come: not a visit",
+    "the sum left is 3,200 only if the deposit was paid: must not be asserted"
+  ]
+}
