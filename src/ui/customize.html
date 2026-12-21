@@ -207,7 +207,8 @@
       const desk = desktopBridge(); // the Settings pages run in an iframe: the bridge is the parent's
       const chosen = desk?.pickFolder ? await desk.pickFolder() : window.prompt('The full path of a folder');
       if (!chosen) return;
-      await sendJSON('/api/folder/check', 'POST', { folder: chosen }).catch(() => {}); // in the browser a typed path is a chosen path; in the app the picker already did this
+      // in the browser a typed path is a chosen path; in the app the picker already did this. POLISH N4: a folder that fails the check is said so and is not added
+      try { await sendJSON('/api/folder/check', 'POST', { folder: chosen }); } catch (err) { notice = err.message; await load(); return; }
       await change([...folders, chosen]);
     };
     return [{ label: folders.length ? 'Add a folder' : 'Only in a folder…', run: pick }, folders.length ? { label: 'Everywhere', run: () => change([]) } : null];
