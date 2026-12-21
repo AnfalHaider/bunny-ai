@@ -34,25 +34,30 @@ const ledger = (ctx) => {
 };
 const bucket = (ctx) => (ctx.state.g ??= { guessed: 0, links: new Set(), names: new Set() });
 
-/** Top-level small text files of the work folder, as text: where a task's own sites and names are written. */
-function folderText(ctx) {
+/**
+ * The files of the work folder that the person's own words name ("the sites in links.md"), as text. Not every file of the folder: a README full of badge and docs links
+ * is not a list of sites to follow, and its tool names are not names to keep off the web.
+ */
+function namedFilesText(ctx) {
   const root = ctx.root;
   if (!root) return '';
-  if (ctx.state.g?.folderText !== undefined) return ctx.state.g.folderText;
+  const g = bucket(ctx);
+  if (g.folderText !== undefined) return g.folderText;
+  const said = (ctx.typed ?? []).join('\n').toLowerCase();
   let text = '';
   try {
-    for (const e of readdirSync(root, { withFileTypes: true }).filter((x) => x.isFile() && /\.(md|txt|json|csv|html?)$/i.test(x.name)).slice(0, FILE_LIMIT)) {
+    for (const e of readdirSync(root, { withFileTypes: true }).filter((x) => x.isFile() && /\.(md|txt|json|csv|html?)$/i.test(x.name) && said.includes(x.name.toLowerCase())).slice(0, FILE_LIMIT)) {
       try { const full = join(root, e.name); if (statSync(full).size <= FILE_BYTES * 5) text += `\n${readFileSync(full, 'utf8').slice(0, FILE_BYTES)}`; } catch { /* unreadable */ }
     }
   } catch { /* no folder */ }
-  bucket(ctx).folderText = text;
+  g.folderText = text;
   return text;
 }
 
-/** The sites the person gave: addresses in their own typed words, and in the folder's top-level files. @returns {string[]} origins (with the written start address kept in `starts`) */
+/** The sites the person gave: addresses in their own typed words, and in a file their words name. @returns {string[]} origins (with the written start address kept in `starts`) */
 export function givenSites(ctx) {
   const found = new Map(); // origin -> first address as written
-  for (const text of [...(ctx.typed ?? []), folderText(ctx)]) for (const m of String(text).matchAll(URL_RE)) { const o = originOf(m[0]); if (o && !found.has(o)) found.set(o, trimUrl(m[0])); }
+  for (const text of [...(ctx.typed ?? []), namedFilesText(ctx)]) for (const m of String(text).matchAll(URL_RE)) { const o = originOf(m[0]); if (o && !found.has(o)) found.set(o, trimUrl(m[0])); }
   return [...found.entries()].map(([origin, start]) => ({ origin, start }));
 }
 
@@ -85,7 +90,7 @@ export function researchGate(ctx, name, args) {
     // a name that only the person's files or the given pages carry: the real web has other things under it
     const query = String(args?.query ?? args?.q ?? '');
     const typedText = (ctx.typed ?? []).join('\n').toLowerCase();
-    const local = `${folderText(ctx)}\n${[...g.names].join('\n')}`.toLowerCase();
+    const local = `${namedFilesText(ctx)}\n${[...g.names].join('\n')}`.toLowerCase(); // only the named files and the pages read from given sites
     for (const n of namesIn(query)) {
       if (COMMON.has(n) || typedText.includes(n)) continue;
       if (local.includes(n)) return { error: `ERROR: "${n}" comes from the person's files; searching the real web for it finds other things. Use the given pages. Next step: follow the links on ${sites[0].start}.` };
