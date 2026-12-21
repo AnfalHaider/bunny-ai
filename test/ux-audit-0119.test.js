@@ -74,6 +74,14 @@ test('N1: the connector confirm masks secret-looking values in the settings AND 
   assert.doesNotMatch(shownCommand('npx', ['--api-key=sk-verysecret'], {}), /verysecret/);
 });
 
+test('mask-paths-0119: a value is shown only when it starts like a path (C:\\ C:/ . / \\) or with - or @; a base64 token with a / inside is masked', async () => {
+  const { maskedArgs } = await import('../src/ui/mask-secrets.js');
+  assert.deepEqual(maskedArgs(['--token', 'abc/def+ghi==']), ['--token', '••••hi==']);
+  assert.deepEqual(maskedArgs(['--api-key', './key.txt', '--token', 'C:\\keys\\k', '--secret', 'C:/keys/k', '--password', '/etc/pw', '--key', '\\\\host\\k']), ['--api-key', './key.txt', '--token', 'C:\\keys\\k', '--secret', 'C:/keys/k', '--password', '/etc/pw', '--key', '\\\\host\\k']);
+  assert.deepEqual(maskedArgs(['--no-auth', '@someone/server-x', '--token', '@scope/pkg', '--key', '-v']), ['--no-auth', '@someone/server-x', '--token', '@scope/pkg', '--key', '-v']);
+  assert.deepEqual(maskedArgs(['API_KEY=ab/cd+ef==', 'TOKEN=./t.txt']), ['API_KEY=••••ef==', 'TOKEN=./t.txt']);
+});
+
 test('merge guard: the doing step is bold and its box tinted in the built app.css (agent-like-claude), and README has no unpaired V0115 markers', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../src/ui/app.css', import.meta.url), 'utf8');
