@@ -18,7 +18,7 @@ import { startApp, post } from './helpers.js';
 const j = { 'content-type': 'application/json' };
 
 /** A chat against a scripted provider. `messages` are sent one after the other; each reply follows its own script (tool calls or text). */
-async function chat(t, { mode = 'auto', workMode = 'code', folder = true, deny = false, scripts }) {
+async function chat(t, { mode = 'auto', workMode = 'code', folder = true, deny = false, appOptions = {}, settings = null, scripts }) {
   const dir = await mkdtemp(join(tmpdir(), 'bunny-rt3-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const seen = [];
@@ -41,7 +41,8 @@ async function chat(t, { mode = 'auto', workMode = 'code', folder = true, deny =
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { server.closeAllConnections?.(); server.close(); });
-  const { base, app } = await startApp(t, { fake: false });
+  const { base, app } = await startApp(t, { fake: false, ...appOptions });
+  if (settings) await fetch(`${base}/api/settings`, { method: 'PUT', headers: j, body: JSON.stringify(settings) });
   await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
   const { body: session } = await post(base, '/api/sessions', { title: 'RT3' });
   const patch = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: j, body: JSON.stringify({ value }) });
@@ -295,11 +296,44 @@ test('RT4 security: text a command printed is not carried into the compaction su
   assert.match(record, /Never touch the billing folder/, 'the person\'s own rules are still kept');
 });
 
-test('RT4 security: with open task steps the stalled-steps card is waived at most three times in one reply, then it asks', async (t) => {
-  // the card is waived (no card) once here; the cap itself is the constant 3 in app.js, checked by reading the saved steps of a longer run below
-  const c = await chat(t, { scripts: [[{ name: 'update_tasks', args: { tasks: [{ text: 'a', done: true }, { text: 'b' }, { text: 'c' }] } }, ...stall(), 'All the steps are done.']] });
+const stallOpen = [{ name: 'update_tasks', args: { tasks: [{ text: 'a', done: true }, { text: 'b' }, { text: 'c' }] } }, ...stall(), 'All the steps are done.'];
+const cards = async (c) => (await c.saved()).messages.filter((m) => m.kind === 'tool_call' && m.tool === 'Asked: limit check');
+
+test('RT4 security: with open task steps the stalled-steps card is waived (up to three times in a reply)', async (t) => {
+  const c = await chat(t, { scripts: [stallOpen] });
   await writeFile(join(c.dir, 'a.txt'), 'a'); await writeFile(join(c.dir, 'b.txt'), 'b');
   await c.send('keep going on the job');
-  const asked = (await c.saved()).messages.filter((m) => m.kind === 'tool_call' && m.tool === 'Asked: limit check');
-  assert.equal(asked.length, 0, 'one stall inside the three waivers: no card');
+  assert.equal((await cards(c)).length, 0, 'one stall inside the waivers: no card');
+});
+
+test('RT4 security: once the waivers are used the stalled card appears, even with steps open (waivers set to 0 through the test seam)', async (t) => {
+  const c = await chat(t, { appOptions: { stallWaivers: 0 }, scripts: [stallOpen] });
+  await writeFile(join(c.dir, 'a.txt'), 'a'); await writeFile(join(c.dir, 'b.txt'), 'b');
+  await c.send('keep going on the job', { answer: true });
+  const asked = await cards(c);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].question.question, /no new progress in 25 steps/);
+});
+
+test('RT4 security: the model\'s own task list never waives the spending card; it shows minutes, steps and tokens in plain words', async (t) => {
+  const big = 'x'.repeat(60_000);
+  const reads = Array.from({ length: 14 }, (_, i) => ({ name: 'read_file', args: { path: i % 2 ? 'big1.txt' : 'big2.txt' } }));
+  const c = await chat(t, { settings: { autoContinueTokens: 100_000 }, scripts: [[{ name: 'update_tasks', args: { tasks: [{ text: 'a', done: true }, { text: 'b' }, { text: 'c' }] } }, ...reads, 'All the steps are done.']] });
+  await writeFile(join(c.dir, 'big1.txt'), big); await writeFile(join(c.dir, 'big2.txt'), big + 'y');
+  await c.send('read the files', { answer: true });
+  const asked = await cards(c);
+  assert.ok(asked.length >= 1, 'the card appears although steps are open');
+  assert.match(asked[0].question.question, /^This job has been running for \d+ minutes? and has made \d+ steps?, using about [\d.]+M tokens\. Keep going\?$/);
+  assert.ok(asked[0].question.choices.some((x) => x.label === "Keep going, and don't ask again for this job"), 'the person\'s one-click way through');
+});
+
+test('RT4 item 9 (Windows): a path that differs only in case is the same file for the read check', { skip: process.platform !== 'win32' && 'Windows paths only' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-rt4-case-'));
+  try {
+    await writeFile(join(dir, 'Old.txt'), 'x');
+    const ws = createWorkspace(dir, { readLog: new Map() });
+    await ws.run('read_file', { path: 'OLD.TXT' });
+    await ws.run('write_file', { path: 'old.txt', content: 'y' });
+    assert.equal(await readFile(join(dir, 'Old.txt'), 'utf8'), 'y');
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

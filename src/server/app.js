@@ -248,7 +248,7 @@ export function readFileUrlIn(workspace, url) {
   return workspace.readFileUrl(String(url).trim());
 }
 
-export async function createApp({ localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
+export async function createApp({ localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, stallWaivers = 3, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
   // what the network is called (Windows: its name and Private/Public); a test that names its own local address is not asked of Windows
   const networkProfile = networkProfileOverride ?? (lanAddressOverride ? async () => null : networkProfileOf);
   await mkdir(dataDir, { recursive: true });
@@ -2537,6 +2537,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         } catch { kept = doomed.worktree.branch; /* the copy could not be removed: it is listed in Settings as a leftover, never deleted by itself */ }
       }
       await sessions.remove(sessionMatch[1]);
+      readLogs.delete(sessionMatch[1]); longJobGo.delete(sessionMatch[1]); // RT4: what the model had read, and its limit choice, go with the chat
       await removeScreens(screensDir, screenIdsOf(doomed?.messages)).catch(() => {}); // LT-3
       return sendJson(res, 200, { ok: true, ...(kept ? { keptBranch: kept } : {}) });
     }
@@ -4837,10 +4838,12 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
               if (scheduledTask || textOnly) return false; // nobody is there to answer (a scheduled task, or the quick bar: a repeated look-up must not wait for a card)
               // RT4 (item 6): a long job is not stopped by a card while its task list has open steps, or after the person said not to ask again for this job.
               // The step and time caps from Settings still end it; a step repeated three times still asks.
-              // The task list is the model's own words, so it can only waive the card a few times in one reply (autoGo); the person's own choice (longJobGo) is theirs, and lasts for this message only.
-              if (kind !== 'repeat' && (longJobGo.has(id) || (autoGo < 3 && currentTasks.some((t) => !t.done)))) { if (!longJobGo.has(id)) autoGo += 1; return true; }
+              // The task list is the model's own words, so it never waives the spending card ('tokens'); it may waive the 'stalled' card up to stallWaivers times in one reply.
+              // The person's own "don't ask again for this job" (longJobGo) is theirs: it waives both, for this message only. A step repeated three times always asks.
+              if (kind !== 'repeat' && longJobGo.has(id)) return true;
+              if (kind === 'stalled' && autoGo < stallWaivers && currentTasks.some((t) => !t.done)) { autoGo += 1; return true; }
               const minutes = Math.max(1, Math.round((Date.now() - replyStartedAt) / 60_000));
-              const question = kind === 'tokens' ? `This job has been running for ${minutes} minute${minutes === 1 ? '' : 's'} and has made ${stepsTaken.length} step${stepsTaken.length === 1 ? '' : 's'}. Keep going?`
+              const question = kind === 'tokens' ? `This job has been running for ${minutes} minute${minutes === 1 ? '' : 's'} and has made ${stepsTaken.length} step${stepsTaken.length === 1 ? '' : 's'}, using about ${Math.round(inputTokens / 100_000) / 10}M tokens. Keep going?`
                 : kind === 'repeat' ? `I have run the same step (${String(step).slice(0, 60)}) three times in a row. Keep trying, or stop here?`
                   : 'I have made no new progress in 25 steps. Keep going, or stop here?';
               const q = cleanQuestion({ question, choices: [{ label: 'Keep going', recommended: kind === 'tokens' }, ...(kind === 'repeat' ? [] : [{ label: "Keep going, and don't ask again for this job" }]), { label: 'Stop here', recommended: kind !== 'tokens' }] });
@@ -4852,7 +4855,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
               // a go-ahead word that is followed by stop, don't, no or wait ("yes, stop") is a stop
               const GO = /^\s*(keep (going|trying)|carry on|go on|continue|yes)\b/i;
               const goesThenStops = typedStop(typedSaid); // W6-polish: "yes, no problem" and "continue, don't stop" go on
-              if (said === "Keep going, and don't ask again for this job") longJobGo.add(id); // RT4 (item 6): cleared when a reply starts with no open steps
+              if (said === "Keep going, and don't ask again for this job") longJobGo.add(id); // RT4 (item 6): lasts for this message; cleared when the next reply starts
               const goOn = said === 'Keep going' || said === "Keep going, and don't ask again for this job" || (!answer.skipped && GO.test(typedSaid) && !goesThenStops && !(Array.isArray(answer.choices) && answer.choices.length));
               // "yes, but skip X": carrying on is not the whole answer, the model gets the person's words too
               if (goOn && typedSaid && typedSaid.toLowerCase().replace(/[^a-z ]+/g, '').trim() !== 'keep going') return { go: true, answer: `The person answered your question ("${q.question.slice(0, 200)}"): ${typedSaid}` };

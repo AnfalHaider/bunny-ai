@@ -367,7 +367,8 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   }
 
   // RT4 (item 9): readLog (a Map kept per chat) remembers when each file was last read or written by the model, so write_file can refuse to overwrite a file the model never read
-  const noteSeen = async (abs) => { if (readLog) readLog.set(abs, await stat(abs).then((s) => s.mtimeMs, () => null)); };
+  const seenKey = (abs) => (process.platform === 'win32' ? resolve(abs).toLowerCase() : resolve(abs)); // Windows paths differ only in case
+  const noteSeen = async (abs) => { if (readLog) readLog.set(seenKey(abs), await stat(abs).then((s) => s.mtimeMs, () => null)); };
 
   async function read_file({ path, start_line, end_line } = {}) {
     const abs = await inside(path);
@@ -546,7 +547,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     if (readLog) {
       const now = await stat(abs).catch(() => null);
       if (now?.isFile() && now.size > 0) {
-        const seen = readLog.get(abs);
+        const seen = readLog.get(seenKey(abs));
         if (seen === undefined) throw new Error(`${show(abs)} already exists and you have not read it in this chat. Read it first (read_file), then edit it with edit_file or write the whole file.`);
         if (seen !== now.mtimeMs) throw new Error(`${show(abs)} changed since you read it. Read it again first, then edit it or write the whole file.`);
       }
