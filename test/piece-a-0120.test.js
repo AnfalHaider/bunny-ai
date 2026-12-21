@@ -295,15 +295,3 @@ test('a web address in the person\'s words is not a path outside the folder (htt
   assert.equal(pointsOutside(['read d:/other/file.txt'], FOLDER), true);
   assert.equal(names(offeredTools(defs(), codeCtx(['browse http://localhost:3000/ please']))).includes('search_pc'), false);
 });
-
-test('the tools the small profile leaves out are not lost: their names and definitions go to the reply\'s state for the deferral loader (find_tools)', () => {
-  setCodeReadyLists({ ready: [], notReady: ['weak-one'] });
-  try {
-    const many = [...defs(), def('browser_open'), def('start_process'), def('preview_folder'), ...Array.from({ length: 20 }, (_, i) => def(`tool_${i}`))];
-    const ctx = codeCtx(['hi'], { model: 'weak-one', state: {} });
-    const offered = names(offeredTools(many, ctx));
-    assert.ok(offered.length <= SMALL_PROFILE_MAX);
-    for (const n of ['browser_open', 'start_process', 'preview_folder', 'tool_3']) { assert.ok(!offered.includes(n)); assert.ok(ctx.state.deferMore.includes(n), n); }
-    assert.deepEqual(ctx.state.deferredDefs.map((d) => d.function.name), ctx.state.deferMore);
-  } finally { resetCodeReadyCache(); }
-});

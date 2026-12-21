@@ -89,13 +89,7 @@ export function offeredTools(defs, ctx) {
   if (smallProfile(ctx) && list.length > SMALL_PROFILE_MAX) {
     const byName = new Map(list.map((d) => [d?.function?.name, d]));
     const kept = SMALL_PROFILE_ORDER.filter((n) => byName.has(n)).slice(0, SMALL_PROFILE_MAX).map((n) => byName.get(n));
-    if (kept.length) {
-      // the rest are not gone: their names (and definitions) go to the reply's state so the loader that defers tools (find_tools) can offer them on request
-      const keptSet = new Set(kept);
-      const rest = list.filter((d) => !keptSet.has(d));
-      if (ctx.state) { ctx.state.deferMore = rest.map((d) => d?.function?.name).filter(Boolean); ctx.state.deferredDefs = rest.map((d) => registerCtx({ ...d }, ctx)); }
-      list = kept; changed = true;
-    }
+    if (kept.length) { list = kept; changed = true; } // app.js defers whatever this leaves out behind find_tools (it compares the list before and after)
   }
   void changed;
   return list.map((def) => registerCtx({ ...def }, ctx));
