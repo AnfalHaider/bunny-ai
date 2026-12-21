@@ -159,7 +159,7 @@ test('PG-3: a deny on helpers refuses run_subagent and tells the model', async (
 test('PG3-a: an allow on chat:message never skips the card, in every mode; an allow on chat:start is not a card for the person to see', async (t) => {
   const env = await setup(t);
   for (const mode of ['ask', 'accept', 'auto']) {
-    const r = await run(env, mode, 'call message_session {"id":"nope","message":"hi"}', { rules: [rule('agent', 'allow', 'chat:message')], answer: false });
+    const r = await run(env, mode, 'call message_session {"session_id":"nope","message":"hi"}', { rules: [rule('agent', 'allow', 'chat:message')], answer: false });
     assert.ok(r.cards.length >= 1, `${mode}: a message to another chat still asks`);
   }
 });

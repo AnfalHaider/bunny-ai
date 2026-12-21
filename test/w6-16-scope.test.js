@@ -195,7 +195,7 @@ test('W6-16 (review): a helper gets the scoped skills text, never the whole list
   const x = await setup(t);
   const only = await x.app.skills.add({ name: 'OnlyA', instructions: 'ONLY-A-SKILL-TEXT', enabled: true });
   await x.app.skills.update(only.id, { folders: [x.dirs.A] });
-  x.queue.push({ name: 'run_subagent', args: { task: 'look around', label: 'scout' } });
+  x.queue.push({ name: 'run_subagent', args: { title: 'scout', task: 'look around' } });
   await x.say(x.dirs.B);
   const helperRequests = x.seen.filter((b) => b.messages.some((m) => m.role === 'system' && /helper agent/.test(String(m.content))));
   assert.ok(helperRequests.length > 0, 'a helper was really started');

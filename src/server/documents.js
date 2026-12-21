@@ -409,3 +409,112 @@ export async function readDocument(buf, { name = '', mime = '' } = {}) {
     truncated,
   };
 }
+
+// ---------------------------------------------------------------- pictures (v0.1.20 piece A: read_file on a picture file)
+
+export const FILE_PICTURE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+export const PICTURE_MAX_SIDE = 1568;      // the long side a picture is shown at
+export const PICTURE_MAX_BYTES = 20_000_000; // a picture file bigger than this is not opened
+export const PICTURE_SEND_BYTES = 3_000_000; // an unscaled picture bigger than this is not sent when it cannot be scaled
+
+/** The picture type a file name says ('png', 'jpg', 'jpeg', 'gif', 'webp'), or null. */
+export function pictureType(name) {
+  const ext = extname(String(name ?? '')).slice(1).toLowerCase();
+  return Object.hasOwn(FILE_PICTURE_MIME, ext) ? ext : null;
+}
+
+/** { type, width, height } read from the file's own header (PNG, JPEG, GIF, WebP), or null when it is not a picture of those kinds. */
+export function pictureInfo(bytes) {
+  const b = Buffer.from(bytes);
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47 && b.toString('latin1', 12, 16) === 'IHDR') return { type: 'png', width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (b.length > 10 && /^GIF8[79]a/.test(b.toString('latin1', 0, 6))) return { type: 'gif', width: b.readUInt16LE(6), height: b.readUInt16LE(8) };
+  if (b.length > 30 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') {
+    const kind = b.toString('latin1', 12, 16);
+    if (kind === 'VP8 ') return { type: 'webp', width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+    if (kind === 'VP8L') { const v = b.readUInt32LE(21); return { type: 'webp', width: (v & 0x3fff) + 1, height: ((v >> 14) & 0x3fff) + 1 }; }
+    if (kind === 'VP8X') return { type: 'webp', width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) };
+    return null;
+  }
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i += 1; continue; }
+      const marker = b[i + 1];
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
+      if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) return { type: 'jpg', height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+  }
+  return null;
+}
+
+const SCALE_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$src = [System.Drawing.Image]::FromFile($args[0])
+$k = [double]$args[2] / [Math]::Max($src.Width, $src.Height)
+$w = [int][Math]::Max(1, [Math]::Round($src.Width * $k)); $h = [int][Math]::Max(1, [Math]::Round($src.Height * $k))
+$bmp = New-Object System.Drawing.Bitmap $w, $h
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+$g.DrawImage($src, 0, 0, $w, $h)
+$bmp.Save($args[1], [System.Drawing.Imaging.ImageFormat]::Png)
+$g.Dispose(); $bmp.Dispose(); $src.Dispose()
+`;
+
+/**
+ * A copy of the picture whose long side is at most `maxSide`: { data: Buffer (PNG), width, height }, or null when this computer cannot do it (the caller then decides).
+ * Inside Bunny's window it uses Electron's own image code; on Windows otherwise the .NET drawing code. No picture leaves the computer here.
+ */
+export async function scalePicture(bytes, { maxSide = PICTURE_MAX_SIDE } = {}) {
+  const buf = Buffer.from(bytes);
+  if (process.versions?.electron) {
+    try {
+      const { nativeImage } = await import('electron');
+      const img = nativeImage.createFromBuffer(buf);
+      if (!img.isEmpty()) {
+        const { width, height } = img.getSize();
+        const k = Math.min(1, maxSide / Math.max(width, height));
+        const out = img.resize({ width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)), quality: 'good' });
+        const size = out.getSize();
+        return { data: out.toPNG(), width: size.width, height: size.height };
+      }
+    } catch { /* fall through to the other way */ }
+  }
+  if (process.platform !== 'win32') return null;
+  const dir = join(tmpdir(), `bunny-scale-${randomUUID()}`);
+  try {
+    await mkdir(dir, { recursive: true });
+    const input = join(dir, 'in'); const output = join(dir, 'out.png'); const script = join(dir, 'scale.ps1');
+    await writeFile(input, buf); await writeFile(script, `﻿${SCALE_SCRIPT}`, 'utf8');
+    await new Promise((resolve, reject) => {
+      execFile(powershellPath() ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, input, output, String(maxSide)],
+        { timeout: 60_000, windowsHide: true, maxBuffer: 1 << 20 }, (err) => (err ? reject(err) : resolve()));
+    });
+    const data = await readFile(output);
+    const info = pictureInfo(data);
+    return info ? { data, width: info.width, height: info.height } : null;
+  } catch { return null; } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
+
+/**
+ * A picture file for a model that can look at pictures:
+ * { ok: true, text: 'Picture: name, WxH', dataUrl, width, height, scaled } or { ok: false, reason }. `scale` is replaceable for tests.
+ */
+export async function readPicture(bytes, name, { scale = scalePicture } = {}) {
+  const buf = Buffer.from(bytes);
+  const info = pictureInfo(buf);
+  if (!info || !info.width || !info.height) return { ok: false, reason: `${name} is not a picture Bunny can read (a PNG, JPEG, GIF or WebP that is not damaged).` };
+  const label = `Picture: ${name}, ${info.width}x${info.height}`;
+  if (Math.max(info.width, info.height) <= PICTURE_MAX_SIDE) {
+    return { ok: true, text: label, dataUrl: `data:${FILE_PICTURE_MIME[info.type === 'jpg' ? 'jpeg' : info.type]};base64,${buf.toString('base64')}`, width: info.width, height: info.height, scaled: false };
+  }
+  const small = await scale(buf, { maxSide: PICTURE_MAX_SIDE }).catch(() => null);
+  if (small?.data) {
+    return { ok: true, text: `${label} (shown scaled down to ${small.width}x${small.height})`, dataUrl: `data:image/png;base64,${Buffer.from(small.data).toString('base64')}`, width: small.width, height: small.height, scaled: true };
+  }
+  if (buf.length <= PICTURE_SEND_BYTES) {
+    return { ok: true, text: label, dataUrl: `data:${FILE_PICTURE_MIME[info.type === 'jpg' ? 'jpeg' : info.type]};base64,${buf.toString('base64')}`, width: info.width, height: info.height, scaled: false };
+  }
+  return { ok: false, reason: `${name} is ${info.width}x${info.height} and could not be scaled down on this computer, so it is too large to show the model.` };
+}

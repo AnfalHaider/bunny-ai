@@ -64,7 +64,7 @@ test('10: the folder listing and the folder-first rule are in the instructions o
   const c = await chat(t, { files: { 'board.md': '# Lantern board\n- [ ] one', 'log.md': '# log' }, folders: ['out'], scripts: ['Done.'] });
   await c.send('Read the task board for the Lantern project and write a brief');
   const sys = systemOf(c.seen[0]);
-  assert.match(sys, /What is in the folder \(top level\): .*board\.md \(\d+ B\)/);
+  assert.match(sys, /Folder map \(names to two levels[^]*- board\.md/); // piece A: the starting context (was: the top level with sizes)
   assert.match(sys, /log\.md/);
   assert.match(sys, /Look in the chosen folder FIRST/);
   assert.match(sys, /Never take a project name to mean a public repository/);
