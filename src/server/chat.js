@@ -767,7 +767,7 @@ export function asksForPastedData(text) {
 /** RT4 (item 10): what the model is told after the person clicks No: plain, and it names what was declined. */
 export function declinedText(what) {
   const w = String(what ?? 'this').replace(/\s+/g, ' ').trim().slice(0, 120) || 'this';
-  return `The person declined ${w}. Don't retry it; choose another way or ask.`;
+  return `The person declined ${w}. Don't do it, and don't do the same thing another way; carry on with the rest of the job without it, or ask the person.`;
 }
 
 /** RT4 (item 4): a failed tool comes back as "ERROR: ..." with one next step for the kinds of failure that have one. */
@@ -776,7 +776,7 @@ export function toolErrorText(message) {
   let hint = 'Read the message, change something, and try a different approach.';
   if (/not found|no such file|ENOENT|does not exist|cannot find|could not find/i.test(m)) hint = 'List the folder to see the real name, then try again with it.';
   else if (/appears \d+ times|more than once|not unique|matches \d+/i.test(m)) hint = 'Read the file again and add lines around the snippet so it matches exactly once.';
-  else if (/permission|EACCES|EPERM|not allowed|denied|blocked/i.test(m)) hint = 'Do not repeat it; choose another way or ask the person.';
+  else if (/permission|EACCES|EPERM|not allowed|denied|blocked/i.test(m)) hint = "Bunny or the person blocked this. Don't repeat it or get the same result another way; carry on without it, or ask the person.";
   else if (/timed out|timeout|ETIMEDOUT/i.test(m)) hint = 'Try once more with a smaller step, or use another source.';
   else if (/ECONN|ENOTFOUND|network|fetch failed|getaddrinfo|unreachable/i.test(m)) hint = 'Check the address, or use another source.';
   return `ERROR: ${m.replace(/^The tool failed:\s*/i, '')} Next step: ${hint}`;

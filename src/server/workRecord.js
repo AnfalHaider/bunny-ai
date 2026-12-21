@@ -9,11 +9,19 @@ const RULE_LIMIT = 8;
 const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 /** Sentences in the person's own messages that set a boundary ("don't push until I say", "never touch the config", "always ..."). */
+/** Only what the person typed themselves counts: never a pasted block (code fences, quoted lines, indented text, a long message) and never a message that carries attachments. */
+function typedByPerson(m) {
+  if (Array.isArray(m.attachments) && m.attachments.length) return '';
+  const text = String(m.content ?? '').replace(/```[\s\S]*?(```|$)/g, ' ').replace(/~~~[\s\S]*?(~~~|$)/g, ' ');
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() && !/^\s*>/.test(l) && !/^( {4}|\t)/.test(l));
+  return lines.length > 6 ? '' : lines.join('\n'); // a paste is long; a person's own instruction is a few lines
+}
+
 export function statedRules(messages) {
   const out = [];
   for (const m of messages) {
     if (m.role !== 'user' || (m.kind && m.kind !== 'text')) continue;
-    for (const sentence of String(m.content ?? '').split(/(?<=[.!?\n])\s+/)) {
+    for (const sentence of typedByPerson(m).split(/(?<=[.!?\n])\s+/)) {
       const s = clip(sentence, 200);
       if (s.length < 8) continue;
       if (/\b(don'?t|do not|never|must not|mustn'?t|only (use|edit|change|touch|work)|always|until i (say|tell|confirm)|without asking|stay (in|within)|leave .* alone)\b/i.test(s) && !out.includes(s)) out.push(s);
