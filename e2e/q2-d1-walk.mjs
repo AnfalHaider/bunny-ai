@@ -33,7 +33,8 @@ for (const size of ['desktop', 'phone']) for (const theme of ['light', 'dark']) 
     ok(await btn.count(), 'no Add a provider control: ' + (await page.locator('main, .greeting-wrap, #welcome').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 120));
     ok(await btn.isVisible(), 'not visible'); await shot('greeting');
     const box = await btn.boundingBox(); ok(box && box.width >= 80 && box.height >= 28, 'button too small: ' + JSON.stringify(box));
-    await Promise.all([page.waitForURL(/providers\.html/, { timeout: 5000 }).catch(() => {}), btn.click()]); ok(/providers\.html/.test(page.url()), 'did not open Providers: ' + page.url());
+    await btn.click(); // Add a provider opens Settings over the chat (0.1.19), not a new page
+    await page.waitForSelector('#settings-backdrop:not([hidden])', { timeout: 5000 }).catch(() => {}); ok(await page.locator('#settings-backdrop').isVisible(), 'Settings did not open over the chat'); ok(/providers\.html/.test((await page.locator('#settings-frame').getAttribute('src')) ?? ''), 'Settings did not show Providers: ' + (await page.locator('#settings-frame').getAttribute('src'))); ok(!/providers\.html/.test(page.url()), 'the chat page was left: ' + page.url());
   });
   await row(`P-${tag}`, `Providers: the custom provider form comes after Popular providers (${tag})`, async () => {
     await page.goto('/src/ui/providers.html'); await page.waitForTimeout(800); await shot('providers');
