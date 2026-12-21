@@ -30,6 +30,8 @@ export async function startApp(t, overrides = {}) {
     discover: async () => MODELS,
     // S-1: these suites call the API with no browser; the guard has its own suite (request-guard.test.js).
     localGuard: false,
+    // ENGINES-OUT-1: the engine code stays one more release, so the suites that exercise it start with the engines on; engines-retired.test.js starts the real default
+    enginesRetired: false,
     ...overrides,
   };
   // `null` means "use the real one" rather than the stub.

@@ -105,6 +105,7 @@ import { apply as applyRewind, plan as planRewind, publicPlan as publicRewindPla
 import { OFFICE_EXT, OFFICE_KIND, OFFICE_TOOLS, OfficeError, buildOffice, describeOffice, madeLine, officeToolDefinitions, outline as officeOutline, validateOffice } from './officeMake.js';
 import { createEngineService, engineSettings, validateEngineSettings } from './engines/service.js';
 import { buildHandover, handoverSaid } from './engines/handover.js'; // ENGINE-SWITCH
+import { ENGINES_RETIRED_DEFAULT, leftovers as engineLeftovers, moveEngineChat, moveEngineChats, removeLeftovers as removeEngineLeftovers } from './enginesRetired.js'; // ENGINES-OUT-1
 import { bunnyNote, cleanName, collectFolderRules, engineBlock, listDir, systemLine as folderSystemLine } from './folderRules.js'; // FOLDER-RULES, ONE-INSTRUCTIONS
 import { looksSecret, redactSecrets } from './secretLike.js';
 import { replyCaps as capsFor } from './caps.js';
@@ -246,7 +247,7 @@ export function readFileUrlIn(workspace, url) {
   return workspace.readFileUrl(String(url).trim());
 }
 
-export async function createApp({ localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
+export async function createApp({ enginesRetired = ENGINES_RETIRED_DEFAULT, localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
   // what the network is called (Windows: its name and Private/Public); a test that names its own local address is not asked of Windows
   const networkProfile = networkProfileOverride ?? (lanAddressOverride ? async () => null : networkProfileOf);
   await mkdir(dataDir, { recursive: true });
@@ -555,6 +556,9 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     aliases: {},        // short name -> real model id
     allowlist: [],      // model ids the picker is allowed to offer
   });
+
+  // ENGINES-OUT-1: chats that were on Claude Code or Codex continue on Bunny's engine (the hand-over runs on their next reply); a chat this misses moves when it is next sent to
+  if (enginesRetired) await moveEngineChats({ sessions }).catch(() => {});
 
   // ENGLISH ONLY (owner, 2026-11-24: "dont need language translations just yet, keep only english for now"): a saved language that is not English goes back to English.
   if (settings.language && settings.language !== 'en') settings = { ...settings, language: 'en' };
@@ -1090,7 +1094,15 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     // The Windows user name rides along (never saved), so Bunny can greet you before you set a name.
     if (path === '/api/settings' && method === 'GET') return sendJson(res, 200, req.bunnyRemote ? remoteSettings(settings) : { ...settings, folderRulesTrusted: (Array.isArray(settings.folderRulesTrusted) ? settings.folderRulesTrusted : []).map((e) => ({ folder: e.folder, files: e.files, frozen: (e.frozen ?? []).map(({ name, size, sha256, readAt }) => ({ name, size, sha256, readAt })) })), systemUserName: systemUserName(fake ? { ...process.env, BUNNY_FAKE_UPSTREAM: '1' } : process.env) }); // R4: a device reads display settings only
     // ---- CLI-ENGINES: what is downloaded, and the window's buttons (device access is refused for all of these: remoteRoute, route's belt and windowOnly) ----
-    if (path === '/api/engines' && method === 'GET') return sendJson(res, 200, await engines.status(settings));
+    // ENGINES-OUT-1: the engines are retired. Nothing is listed, downloaded or signed in; what they left in the profile is shown, and removed only on the person's click.
+    if (path === '/api/engines' && method === 'GET') return sendJson(res, 200, enginesRetired ? { retired: true, engines: [], leftovers: await engineLeftovers({ dataDir }) } : await engines.status(settings));
+    if (path === '/api/engines/cleanup' && method === 'POST') {
+      if (windowOnly(req, res)) return;
+      const body = await readBody(req);
+      if (body?.confirm !== true) return sendJson(res, 400, { code: 'engine.cleanupConfirm', message: 'Nothing was deleted. Press the button to remove the downloaded engines and the Claude sign-in.' });
+      try { return sendJson(res, 200, await removeEngineLeftovers({ dataDir, signOut: (id) => engines.signOut(id) })); } catch (err) { return sendJson(res, 409, { code: 'engine.cleanupFailed', message: `Some files could not be removed: ${String(err?.message ?? err).slice(0, 200)}. Close anything that uses them and try again.` }); }
+    }
+    if (enginesRetired && path.startsWith('/api/engines/') && ['POST', 'DELETE'].includes(method)) return sendJson(res, 410, { code: 'engine.retired', message: 'Claude Code and Codex are no longer part of Bunny.' });
     if (path === '/api/engines/record' && method === 'GET') return sendJson(res, 200, { record: await engines.store.record() });
     const engineMatch = path.match(/^\/api\/engines\/(claude-code|codex)(?:\/(download|cancel|rollback|signin|signin\/code|signout))?$/);
     if (engineMatch && ['POST', 'DELETE'].includes(method)) {
@@ -1122,6 +1134,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         return sendJson(res, 400, { code: 'settings.badWait', message: 'Use a whole number of seconds from 10 to 600. Not saved.' });
       }
       if (deviceRefusedBody(req, res, method, path, patch)) return;
+      if (enginesRetired && ['engine', 'engines', 'useBunnyEngine'].some((k) => Object.hasOwn(patch, k))) return sendJson(res, 410, { code: 'engine.retired', message: 'Claude Code and Codex are no longer part of Bunny.' });
       { const bad = validateEngineSettings(patch); if (bad) return sendJson(res, 400, { code: 'settings.badEngine', message: bad }); }
       if (patch.useBunnyEngine === false && !(await engines.status(settings)).engines.some((e) => e.enabled && e.downloaded && e.ownRules)) return sendJson(res, 409, { code: 'settings.noEngine', message: 'Download an engine first: chats need one to run on while Bunny\'s engine is off.' });
       if (Object.hasOwn(patch, 'folderRulesEnabled') && typeof patch.folderRulesEnabled !== 'boolean') return sendJson(res, 400, { code: 'folderRules.bad', message: "Following the folder's instructions files is on or off." });
@@ -2447,6 +2460,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const id = switchMatch[1];
       const body = await readBody(req);
       const to = body?.to;
+      if (enginesRetired && to !== 'bunny') return sendJson(res, 410, { code: 'engine.retired', message: 'Claude Code and Codex are no longer part of Bunny.' });
       if (!['bunny', 'claude-code', 'codex'].includes(to)) return sendJson(res, 400, { code: 'engine.unknown', message: 'Choose Bunny, Claude Code or Codex.' });
       const session = await sessions.get(id);
       if (!session) return sendJson(res, 404, { code: 'session.notFound', message: 'No such session' });
@@ -4636,9 +4650,10 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
 
       // CLI-ENGINES: a Code chat with a folder may run on an engine (Claude Code or Codex). The engine and its auth mode are fixed at the chat's first message.
       // A device at the Chats level never runs one (req.bunnyRemote); schedules, Quick ask and Chat mode stay on Bunny's own engine.
+      if (enginesRetired) session = await moveEngineChat(sessions, session).catch(() => session); // a chat still on an engine (it was not moved at start) moves now
       {
         const cfg = engineSettings(settings);
-        const wanted = session.engine?.id ?? (cfg.engine !== 'bunny' && cfg.engines[cfg.engine].enabled ? cfg.engine : null);
+        const wanted = enginesRetired ? null : (session.engine?.id ?? (cfg.engine !== 'bunny' && cfg.engines[cfg.engine].enabled ? cfg.engine : null));
         if (wanted && wanted !== 'bunny' && workMode === 'code' && workspace && !req.bunnyRemote && !scheduledTask) {
           // the rules this chat follows are fixed at its first message: Bunny's (the default) or the engine's own (ENGINE-RULES, when the person turned Bunny's engine off)
           const wantRules = cfg.useBunnyEngine === false ? 'engine' : 'bunny';
