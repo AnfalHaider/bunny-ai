@@ -115,7 +115,7 @@ test('the project page: memory is listed with Edit and Delete, an item can be ad
   await page.locator('#edit-project').click();
   const form = page.locator('.project-form');
   await expect(form).toContainText('Hosting is a static bucket.');
-  await expect(form).toContainText('go to the provider of the engine each chat runs on');
+  await expect(form).toContainText('go to the provider of the model each chat uses');
   await form.locator('.pm-add select').selectOption('decision');
   await form.locator('.pm-add input').fill('Ship as one HTML page.');
   await form.locator('.pm-add').getByRole('button', { name: 'Add' }).click();

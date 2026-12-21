@@ -99,14 +99,6 @@ async function codeChatWith(page, api, folder, { mode = 'ask', title = 'Instruct
   return made;
 }
 
-/** The stand-in Codex CLI downloaded, so the engine chip shows; taken away again when the scene is over. */
-async function withEngines(api) {
-  await api.request.put('/api/settings', { data: { engine: 'bunny', useBunnyEngine: true, folderRulesEnabled: true, folderRulesTrusted: [] } });
-  await api.request.post('/api/engines/codex/download', { data: {} });
-  for (let i = 0; i < 60; i += 1) { if ((await (await api.request.get('/api/engines')).json()).engines.find((e) => e.id === 'codex')?.downloaded) break; await new Promise((r) => setTimeout(r, 250)); }
-  api.cleanup(async () => { await api.request.delete('/api/engines/codex').catch(() => {}); await api.request.put('/api/settings', { data: { engine: 'bunny', useBunnyEngine: true, folderRulesTrusted: [] } }).catch(() => {}); });
-}
-
 /** Three invented tasks for the Automation page: one failed, one paused, one that ran on another model (the server's own list rows, made up). */
 const TASKS = (() => {
   const base = { prompt: 'Summarise the news about rabbits and send me the three most important items', everyMinutes: 60, providerId: 'openai', model: 'gpt-4o', permissionMode: 'plan', folder: null, lastRun: '2026-01-15T13:40:00.000Z', noticeSeen: true, createdAt: '2026-01-10T09:00:00.000Z' };
@@ -142,14 +134,19 @@ export const scenes = {
   // automation-status.png / automation-status-390.png: the Automation page, one row each for a paused task, a failed run and a run that a different model carried out. Locator: #schedule-list.
   'automation-status': async (page, api) => { await taskRows(page, api); },
 
-  // engine-chip-account.png: the message box of a chat that runs on Claude Code with the person's account: the model chip reads "Claude Code (account)". Locator: #composer.
-  'engine-chip-account': async (page, api) => {
-    await api.request.post('/api/providers/anthropic/connect', { data: { apiKey: 'sk-test-000000000000' } });
-    const made = await api.seed({ title: 'On Claude Code' });
-    const set = await api.request.patch(`/api/sessions/${made.id}`, { data: { engine: { id: 'claude-code', auth: 'account' } } });
-    if (!set.ok()) throw new Error(`the engine was not accepted: ${await set.text()}`);
+  // engines-left-over.png: Settings > Usage and data > "Left over from Claude Code and Codex" (ENGINES-OUT, Design's drawing 4ffb75e4). The leftovers are an invented 770 MB, answered by the page's own request. Locator: #left-card.
+  'engines-left-over': async (page, api) => {
+    await page.route('**/api/engines', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { leftovers: { programs: [{ id: 'claude-code', name: 'Claude Code', bytes: 380e6 }, { id: 'codex', name: 'Codex', bytes: 390e6 }], signIn: true, programBytes: 770e6, bytes: 770e6, any: true } } }) : route.continue()));
+    await api.open('/src/ui/settings.html?embed=1&section=usage');
+    await page.waitForSelector('#left-card .row');
+  },
+
+  // engines-moved-chat.png: a chat that was on Claude Code, the first time it is opened after the update: one plain line, once. Locator: #messages.
+  'engines-moved-chat': async (page, api) => {
+    const made = await api.seed({ title: 'Add a notes search', messages: [user('Add a search box to the notes list that filters by title.', 10), assistant('I added a search box above the list. It filters notes by title as you type, and the tests pass.', 11), { role: 'assistant', kind: 'engine-switch', content: "Claude Code is no longer part of Bunny. This chat now runs on Bunny's own engine.", from: 'claude-code', to: 'bunny', retired: true }] });
     await api.open(`/?s=${made.id}`);
-    await page.locator('#picker-button', { hasText: 'Claude Code (account)' }).waitFor();
+    await page.waitForSelector('.msg.engine-switch');
+    await page.addStyleTag({ content: '#pane { display: none !important; }' });
   },
 
   // phone-adapter.png / phone-adapter-390.png: Settings, "Phone access": the row that says which network adapter Bunny opens on, with the list to choose another. Locator: #remote-adapter-row.
@@ -308,26 +305,6 @@ export const scenes = {
     await page.addInitScript(() => { try { localStorage.setItem('bunny.workMode', 'code'); } catch { /* storage blocked */ } });
     await api.open(`/?s=${made.id}`);
     await page.locator('#fr-trust-card').waitFor({ state: 'visible', timeout: 15_000 });
-  },
-
-  // engine-switch-menu.png: the engine chip's menu "Switch this chat to…" with the reasons. Locator: #engine-menu (opened from #engine-chip).
-  'engine-switch-menu': async (page, api) => {
-    await withEngines(api);
-    await api.request.post('/api/providers/anthropic/connect', { data: { apiKey: 'sk-test-000000000000' } });
-    await codeChatWith(page, api, project('notes-app-engines', RULES));
-    await page.locator('#engine-chip').waitFor({ state: 'visible' });
-    await page.locator('#engine-chip').click();
-    await page.locator('#engine-menu').waitFor({ state: 'visible' });
-  },
-
-  // engine-switch-confirm.png: the confirm card "Switch this chat to Codex CLI?". Locator: .engine-switch-card.
-  'engine-switch-confirm': async (page, api) => {
-    await withEngines(api);
-    await api.request.post('/api/providers/anthropic/connect', { data: { apiKey: 'sk-test-000000000000' } });
-    await codeChatWith(page, api, project('notes-app-engines', RULES));
-    await page.locator('#engine-chip').click();
-    await page.locator('#engine-menu .es-row', { hasText: 'Codex CLI' }).getByRole('button', { name: 'Switch' }).click();
-    await page.locator('.engine-switch-card').waitFor({ state: 'visible' });
   },
 
   // project-instructions-changed.png: the Working folder card's "Project instructions" block with AGENTS.md "changed since it was read". Locator: .modal[aria-label="Working folder"] .fr-block:not(#confine-block).

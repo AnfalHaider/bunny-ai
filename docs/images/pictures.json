@@ -1,57 +1,87 @@
 {
   "artifact.png": {
     "scene": "artifact",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "Bunny made a carrot-themed to-do app and opened it beside the chat",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "blocked-asked.png": {
     "scene": "blocked-asked",
-    "viewport": [1600, 1000],
+    "viewport": [
+      1600,
+      1000
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "A step denied by a rule, tagged in amber, then a card Asked because of your rule git push",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "capability.png": {
     "scene": "capability",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "A card asking to switch to Code mode so Bunny can read the project folder",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "custom-provider.png": {
     "scene": "custom-provider",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "The form to add a custom OpenAI-compatible provider",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "folded-code.png": {
     "scene": "folded-code",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "A 253-line script folded to a few lines with a Show all button",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "helpers.png": {
     "scene": "helpers",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "Two helpers reviewed the code and wrote a product blurb; their chats are nested in the sidebar",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "hero-dark.png": {
     "exempt": "hand-made art (Design); not a screen"
@@ -61,177 +91,246 @@
   },
   "keep-going.png": {
     "scene": "keep-going",
-    "viewport": [1600, 1000],
+    "viewport": [
+      1600,
+      1000
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "A long job: task list ticking, a failed test fixed, \"Still working · step 13\" in the top bar",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "permission-rules.png": {
     "scene": "permission-rules",
-    "viewport": [1600, 1000],
+    "viewport": [
+      1600,
+      1000
+    ],
     "theme": "light",
     "scale": 1,
     "capture": {
       "locator": "section[data-section=\"permissions\"]"
     },
     "alt": "Settings, Permissions: permission rules with Deny, Ask and Allow lists",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "plan-undo.png": {
     "scene": "plan-undo",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "A checklist ticked off step by step, tests passing, and an Undo button",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "providers.png": {
     "scene": "providers",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "Popular providers such as Nvidia and OpenCode Console, each with a Connect or Sign in button",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "settings-wait.png": {
     "scene": "settings-wait",
-    "viewport": [860, 900],
+    "viewport": [
+      860,
+      900
+    ],
     "theme": "light",
     "scale": 1,
     "capture": {
       "locator": "section[data-section=\"models\"]"
     },
     "alt": "Settings: Try another model when yours is busy, with Wait for a first reply under it",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "sign-in.png": {
     "scene": "sign-in",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "GitHub and Google sign-in in Settings",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "terminal.png": {
     "scene": "terminal",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "A preview server started by Bunny, with its own tab and live output in the Terminal pane",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "working-line.png": {
     "scene": "working-line",
-    "viewport": [1600, 1000],
+    "viewport": [
+      1600,
+      1000
+    ],
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
     "alt": "The working line: the hopping bunny, \"Binkying… thinking · 1s\", opened to show the thinking",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "folder-trust.png": {
     "scene": "folder-trust",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": {
       "locator": "#fr-trust-card"
     },
     "alt": "The card \"Trust this folder?\" with two separate questions: follow the folder's instruction files, and run in Auto here",
-    "usedBy": ["README.md"]
-  },
-  "engine-switch-menu.png": {
-    "scene": "engine-switch-menu",
-    "viewport": [1424, 861],
-    "theme": "light",
-    "scale": 1,
-    "capture": {
-      "locator": "#engine-menu"
-    },
-    "alt": "The engine chip's menu \"Switch this chat to…\" listing Bunny, Claude Code and Codex CLI",
-    "usedBy": ["README.md"]
-  },
-  "engine-switch-confirm.png": {
-    "scene": "engine-switch-confirm",
-    "viewport": [1424, 861],
-    "theme": "light",
-    "scale": 1,
-    "capture": {
-      "locator": ".engine-switch-card"
-    },
-    "alt": "The confirm card \"Switch this chat to Codex CLI?\" saying what the new engine gets",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "project-instructions-changed.png": {
     "scene": "project-instructions-changed",
-    "viewport": [1424, 861],
+    "viewport": [
+      1424,
+      861
+    ],
     "theme": "light",
     "scale": 1,
     "capture": {
       "locator": ".modal[aria-label=\"Working folder\"] .fr-block:not(#confine-block)"
     },
     "alt": "The Working folder card's Project instructions block, with AGENTS.md marked \"changed since it was read\"",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "automation-status.png": {
     "scene": "automation-status",
-    "viewport": [1100, 760],
+    "viewport": [
+      1100,
+      760
+    ],
     "theme": "light",
     "scale": 1,
     "capture": {
       "locator": "#schedule-list"
     },
     "alt": "The Automation page: a paused task with the reason, a failed run, and a run that another model carried out, each on its own line under the task",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "automation-status-390.png": {
     "scene": "automation-status",
-    "viewport": [390, 844],
+    "viewport": [
+      390,
+      844
+    ],
     "theme": "light",
     "scale": 1,
     "capture": {
       "locator": "#schedule-list"
     },
     "alt": "The same Automation rows at phone width",
-    "usedBy": ["README.md"]
-  },
-  "engine-chip-account.png": {
-    "scene": "engine-chip-account",
-    "viewport": [1424, 861],
-    "theme": "light",
-    "scale": 1,
-    "capture": {
-      "locator": "#composer"
-    },
-    "alt": "The message box of a chat on Claude Code, with the model chip reading Claude Code (account)",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "phone-adapter.png": {
     "scene": "phone-adapter",
-    "viewport": [1100, 760],
+    "viewport": [
+      1100,
+      760
+    ],
     "theme": "light",
     "scale": 1,
     "capture": {
       "locator": "#remote-adapter-row"
     },
     "alt": "Settings, Use Bunny in a browser: the row naming the network adapter Bunny opens on, with a list to choose another",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
   },
   "phone-adapter-390.png": {
     "scene": "phone-adapter",
-    "viewport": [390, 844],
+    "viewport": [
+      390,
+      844
+    ],
     "theme": "light",
     "scale": 1,
     "capture": {
       "locator": "#remote-adapter-row"
     },
     "alt": "The adapter row at phone width",
-    "usedBy": ["README.md"]
+    "usedBy": [
+      "README.md"
+    ]
+  },
+  "engines-left-over.png": {
+    "scene": "engines-left-over",
+    "viewport": [
+      900,
+      700
+    ],
+    "theme": "light",
+    "scale": 1,
+    "capture": {
+      "locator": "#left-card"
+    },
+    "alt": "Settings, Usage and data: the group \"Left over from Claude Code and Codex\", saying what is still on this PC and offering one button to delete it",
+    "usedBy": [
+      "README.md"
+    ]
+  },
+  "engines-moved-chat.png": {
+    "scene": "engines-moved-chat",
+    "viewport": [
+      1100,
+      760
+    ],
+    "theme": "light",
+    "scale": 1,
+    "capture": {
+      "locator": "#messages"
+    },
+    "alt": "A chat that used Claude Code, with the one line saying it now runs on Bunny's own engine",
+    "usedBy": [
+      "README.md"
+    ]
   }
 }

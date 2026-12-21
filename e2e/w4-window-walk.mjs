@@ -19,7 +19,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const rows = []; const refusals = [];
 const row = (id, expected, actual, ok) => { rows.push({ id, ok: Boolean(ok) }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}\n   expected: ${expected}\n   actual:   ${actual}`); };
 
-const SETTINGS_SECTIONS = ['profile', 'appearance', 'bunny', 'capabilities', 'models', 'permissions', 'code', 'engines', 'usage', 'quickask', 'desktop', 'about'];
+const SETTINGS_SECTIONS = ['profile', 'appearance', 'bunny', 'capabilities', 'models', 'permissions', 'code', 'usage', 'quickask', 'desktop', 'about'];
 let app = null; let win = null; let origin = '';
 try {
   const env = { ...process.env, BUNNY_DATA_DIR: DATA, BUNNY_FAKE_UPSTREAM: '1' };

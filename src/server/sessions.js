@@ -140,11 +140,11 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
       branch: session.branch ?? null,
       worktree: session.worktree ? { branch: session.worktree.branch } : null, // W2-9: the branch only, never the path
       permissionMode: session.permissionMode ?? 'ask',
+      engineId: session.engine?.id ?? null, // ENGINES-OUT: so the start-up move can skip every chat that is not on an engine without reading it
       effort: session.effort ?? null,
       pinned: Boolean(session.pinned),
       archived: Boolean(session.archived),
       incognito: Boolean(session.incognito),
-      engine: session.engine?.id ?? null, // PROJECT-CONTEXT: which engine a chat uses, for the project page's "where this text goes" line
       // A chat a helper agent or another chat started: who made it, and how its work is going.
       agent: session.agent ?? null,
       agentStatus: session.agentStatus ?? null,
@@ -308,18 +308,11 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     if (patch.incognito !== undefined) session.incognito = Boolean(patch.incognito);
     if (patch.remoteAuto !== undefined) { if (patch.remoteAuto) session.remoteAuto = String(patch.remoteAuto); else delete session.remoteAuto; } // R6: set to Auto by another device (its id)
     if (patch.agentStatus !== undefined) session.agentStatus = patch.agentStatus;
-    if (patch.engine !== undefined) { // CLI-ENGINES: the chat's engine, its auth mode and its own session, fixed at the first message (only the server sets it)
+    if (patch.engine !== undefined) { // ENGINES-OUT: the only engine record left is Bunny's own, with where an old Claude Code or Codex chat came from and whether the hand-over is still owed (only the server sets it)
       const e = patch.engine;
-      const engineWas = session.engine?.id ?? 'bunny';
-      // ENGINE-SWITCH: where the chat came from, when it switched, whether Bunny's engine still owes its first note, and the engines Bunny's check failed for (restrictedFor: only the server sets it; the old
-      // `restricted: true` is read as the list of that chat's own engine)
-      const ENGINE_IDS = ['bunny', 'claude-code', 'codex'];
-      const restrictedFor = (e && typeof e === 'object') ? [...new Set((Array.isArray(e.restrictedFor) ? e.restrictedFor : (e.restricted ? [e.id] : [])).filter((x) => ['claude-code', 'codex'].includes(x)))] : [];
-      const carried = (e && typeof e === 'object') ? { ...(ENGINE_IDS.includes(e.from) ? { from: e.from } : {}), ...(typeof e.switchedAt === 'string' ? { switchedAt: e.switchedAt.slice(0, 40) } : {}), ...(e.handoverPending === true ? { handoverPending: true } : {}), ...(restrictedFor.length ? { restrictedFor } : {}) } : {};
-      if (e && typeof e === 'object' && e.id === 'bunny') session.engine = { id: 'bunny', rules: 'bunny', ...carried }; // the person chose Bunny's own engine for this chat, explicitly
-      else if (e && typeof e === 'object' && ['claude-code', 'codex'].includes(e.id)) session.engine = { id: e.id, auth: e.auth === 'local' ? 'local' : 'account', rules: e.rules === 'engine' ? 'engine' : 'bunny', ...(e.rulesFixed ? { rulesFixed: true } : {}), ...carried, ...(typeof e.sessionId === 'string' ? { sessionId: e.sessionId.slice(0, 200) } : {}), ...(typeof e.version === 'string' ? { version: e.version.slice(0, 40) } : {}), ...(typeof e.ctxHash === 'string' ? { ctxHash: e.ctxHash.slice(0, 64) } : {}) };
-      else delete session.engine;
-      if ((session.engine?.id ?? 'bunny') !== engineWas) delete session.allowKinds; // F9 (Security): what was allowed for this chat is cleared when it moves to another engine (ENGINE-SWITCH)
+      const carried = (e && typeof e === 'object') ? { ...(['claude-code', 'codex'].includes(e.from) ? { from: e.from } : {}), ...(typeof e.switchedAt === 'string' ? { switchedAt: e.switchedAt.slice(0, 40) } : {}), ...(e.handoverPending === true ? { handoverPending: true } : {}) } : {};
+      if (e && typeof e === 'object' && e.id === 'bunny') session.engine = { id: 'bunny', rules: 'bunny', ...carried };
+      else delete session.engine; // no other engine exists
     }
     // FOLDER-RULES: the chat's own switch (window-only), and the hash of the frozen set the chat's engine session was last told (server-written). The text itself lives in the folder's trust record, not here.
     if (patch.folderRules !== undefined) { if (typeof patch.folderRules === 'boolean') session.folderRules = patch.folderRules; else delete session.folderRules; }

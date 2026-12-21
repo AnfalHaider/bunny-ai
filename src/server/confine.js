@@ -27,7 +27,6 @@ export const NOT_COVERED = [
   'The network: a confined command can still reach the internet.',
   'File tools: they are kept inside the project folder by their own checks, not by this.',
   'Custom tools you made (each runs its own PowerShell script after you approve it), local connectors, other connectors, the browser and computer use.',
-  'Engines: Codex has its own sandbox, and Claude Code on Windows has none.',
   'While the label is on, other low-rights programs on this PC can also write in this folder. Remove the label when you no longer need it.',
 ];
 

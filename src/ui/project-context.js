@@ -22,14 +22,7 @@ export const KIND_LABEL = { decision: 'Decision', convention: 'Convention', fact
 const GROUPS = [['decision', 'Decisions'], ['convention', 'Conventions'], ['fact', 'Facts'], ['open', 'Open work']];
 
 /** PC-5: where this text goes, said plainly. */
-export const PROVIDER_SENTENCE = "This project's instructions, memory and recent work go to the provider of the engine each chat runs on (for example Anthropic for Claude Code, OpenAI for Codex, or the chat's model provider for Bunny's engine).";
-
-export function engineLine(sessions, projectId) {
-  const names = { 'claude-code': 'Claude Code', codex: 'Codex CLI', bunny: 'Bunny' };
-  const used = new Set((sessions ?? []).filter((s) => s.projectId === projectId).map((s) => names[s.engine] ?? 'Bunny'));
-  if (!used.size) used.add('Bunny');
-  return `Chats in this project use: ${[...used].join(', ')}.`;
-}
+export const PROVIDER_SENTENCE = "This project's instructions, memory and recent work go to the provider of the model each chat uses.";
 
 /** The project's memory: grouped by kind, each item with its switch, Edit, Delete; add one; clear all (asks first, in the page). */
 export function memoryPanel(project, { onChange = () => {} } = {}) {

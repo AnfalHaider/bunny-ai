@@ -127,23 +127,6 @@ test('F9-8: an option after the sub-command that moves the command or changes wh
   assert.equal(commandMatches(pair, 'npm run lint', opts), true);
 });
 
-// F9-7: an engine's command in Bunny-rules mode follows the chat's kinds through the bridge
-import { createBridge } from '../src/server/engines/bridge.js';
-test('F9-7: the bridge lets an allowed "npm run" kind through without asking, still asks for a compound or a moved form, and a deny rule still wins', async () => {
-  const opts = { cwd: 'c:\work', resolve: (n) => (n === 'npm' ? 'c:\t\npm.cmd' : null) };
-  const kind = commandKind('npm run lint', opts).kind;
-  const asks = [];
-  const make = (rules = []) => createBridge({ mode: 'ask', rules, root: 'c:\work', protect: [], keyFolders: [], ask: async (summary) => { asks.push(summary); return false; }, allowed: async (call) => call.command !== undefined && commandMatches(kind, call.command, opts) });
-  const bridge = make();
-  const ok = await bridge.claude({ tool: 'Bash', input: { command: 'npm run test' } });
-  assert.equal(ok.allow, true); assert.equal(asks.length, 0);
-  for (const command of ['npm run test && npm run test', 'npm run test --prefix ..\\other', 'npm install evil']) {
-    const r = await bridge.claude({ tool: 'Bash', input: { command } });
-    assert.equal(r.allow, false, command);
-  }
-  assert.equal(asks.length, 3, 'each of those asked');
-});
-
 test('F9-8 (Security): the one-word pairs pytest, tsc and eslint check their FIRST argument too', () => {
   const opts = { cwd: 'c:\\work', resolve: (n) => ({ pytest: 'c:\\t\\pytest.exe', tsc: 'c:\\t\\tsc.cmd', eslint: 'c:\\t\\eslint.cmd' }[n] ?? null) };
   for (const cmd of ['pytest ..\\other\\tests', 'pytest -p evil_plugin', 'pytest --rootdir ..\\x', 'pytest --rootdir=..\\x', 'tsc -p ..\\x\\tsconfig.json', 'tsc --project ..\\x', 'eslint --config C:\\evil.js', 'eslint --config=C:\\evil.js', 'eslint -r evil', 'eslint --require evil', 'eslint --plugin evil', 'eslint --plugin=evil', 'eslint ..\\x\\a.js']) {

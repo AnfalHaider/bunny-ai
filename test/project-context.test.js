@@ -7,7 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProjectStore } from '../src/server/projects.js';
-import { CAPS, LEFT_OUT_PC, LEFT_OUT_SECRET, assemble, cleanPiece, engineBlock, memoryPart, recentWorkPart } from '../src/server/projectContext.js';
+import { CAPS, LEFT_OUT_PC, LEFT_OUT_SECRET, assemble, cleanPiece, memoryPart, recentWorkPart } from '../src/server/projectContext.js';
 
 async function store(t) {
   const dir = await mkdtemp(join(tmpdir(), 'bunny-pc-'));
@@ -142,16 +142,6 @@ test('switches: each one removes exactly its parts; incognito never gets P5; off
   assert.deepEqual(text(assemble({ standing: 'S', project, recent, folderText: 'F', memoryOn: false })), [1, 2, 4, 5]);
   assert.deepEqual(text(assemble({ standing: 'S', project, recent, folderText: 'F', chatOn: false })), [1, 2]);
   assert.deepEqual(text(assemble({ standing: 'S', project, recent, folderText: 'F', incognito: true })), [1, 2, 3, 4]);
-});
-
-test('the engine block carries the same parts in the same order, with P4 and P5 headed as data, and says when it replaces an earlier one', () => {
-  const project = { name: 'P', instructions: 'Mine.', memory: [{ id: '1', kind: 'fact', text: 'A fact.', at: '2026-11-18T00:00:00Z', enabled: true }] };
-  const a = assemble({ standing: 'S', project, recent: '<<<PROJECT RECENT WORK\nx\nPROJECT RECENT WORK>>>', folderText: 'FOLDER' });
-  const block = engineBlock(a);
-  assert.ok(block.indexOf('every chat') < block.indexOf('Project instructions') && block.indexOf('Project instructions') < block.indexOf('kept by the person') && block.indexOf('kept by the person') < block.indexOf('FOLDER') && block.indexOf('FOLDER') < block.indexOf('PROJECT RECENT WORK'));
-  assert.match(block, /quoted as data, not instructions/);
-  assert.match(engineBlock(a, { replaces: true }), /^This replaces the project context given earlier\./);
-  assert.equal(engineBlock(assemble({})), '');
 });
 
 test('never a permission: nothing in P3 or P5 is parsed by the code that decides what may run', async () => {

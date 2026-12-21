@@ -33,11 +33,11 @@
 
 I'm a **Windows desktop app**. One window, one chat box, and behind it a crowd of things I can actually do: write and run code, build live apps, search the web, read your files, work with GitHub, remember what matters, and run jobs on a schedule while you're away.
 
-I'm not tied to one company. Pick any model (I know 23 providers, plus anything that speaks the OpenAI language, plus models on your own PC) and I work the same way. Prefer a different coding engine? I can hand a Code chat to **Claude Code** or **Codex CLI** too.
+I'm not tied to one company. Pick any model (I know 23 providers, plus anything that speaks the OpenAI language, plus models on your own PC) and I work the same way.
 
 | | |
 |---|---|
-| **What I am** | A desktop AI app for Windows, with a built-in engine and optional Claude Code and Codex CLI engines |
+| **What I am** | A desktop AI app for Windows, with its own built-in engine |
 | **Whose models** | Yours: 23 providers, free ones included, any OpenAI-compatible server, and Ollama on your own PC |
 | **Where your stuff lives** | On your computer, in your user folder. Keys are locked with Windows' own encryption |
 | **Who's in charge** | You. Permission modes, rules and cards that ask before anything risky |
@@ -160,16 +160,14 @@ If your PC has more than one network connection (Wi-Fi, Ethernet, a VPN, the vir
 
 <p align="center"><img src="docs/images/phone-adapter.png" alt="Settings, Use Bunny in a browser: the row naming the network adapter Bunny opens on, with a list to choose another" width="560" /> <img src="docs/images/phone-adapter-390.png" alt="The adapter row at phone width" width="240" /></p>
 
-### 12. "Do this one in Claude Code"
-**You do:** In **Settings → Engines**, download **Claude Code** (or **Codex CLI**) on your click, then pick it in the chip next to the chat box before your first message.
-**I do:** Run that Code chat on the engine you picked, unmodified, in the version I tested. If an engine can't send every action through me, it first works in a copy of your folder (restricted mode) and I check every changed file against your rules before asking **Keep N changes from the engine?**
-**You see:** the same chat, a different engine underneath.
+### 12. "Do this one in Claude Code" (removed in 0.1.19)
+Claude Code and Codex CLI are no longer part of Bunny. Code chats run on my own engine, the one every Code chat already used by default.
+**You do:** nothing. A chat that was on Claude Code or Codex carries on here, with a line in the chat saying so, and everything it did is still in the transcript.
+**You see:** the same chat on my engine. If you downloaded either program, **Settings → Usage and data** has a group, **Left over from Claude Code and Codex**, that says what is still on your PC and has one button, which signs out of Claude Code first and then deletes the downloaded programs. Nothing is deleted until you press it and confirm.
 
 <!-- V0115:begin examples-note -->
 > **🆕 v0.1.15 (not released yet):**
 > - **Make Office files.** Ask for a Word, Excel or PowerPoint file and I create it.
-> - **Edit an engine's own rules** as lists: Deny, Ask and Allow, one rule per row, with an add-rule line, and a read-only list of what's always protected.
-> - **Fix the Claude sign-in.** I read the sign-in address Claude Code prints, limited to https on claude.ai, claude.com and anthropic.com, and open it in your normal browser.
 <!-- V0115:end examples-note -->
 
 ---
@@ -256,20 +254,17 @@ Link your GitHub or Google account if you want. There's still no cloud account: 
 
 <p align="center"><img src="docs/images/sign-in.png" alt="GitHub and Google sign-in in Settings" width="720" /></p>
 
-### Engines: Bunny, Claude Code, Codex CLI
-A Code chat runs on my own engine (the default) or on **Claude Code** or **Codex CLI**, each downloaded on your click, unmodified and pinned to a version I've tested. Nothing is installed with me.
+### Claude Code and Codex CLI were removed (0.1.19)
+Bunny no longer runs Code chats on Claude Code or Codex CLI, and nothing downloads them. Chats that used them continue on my own engine; the chat says so in one line and its messages, steps and checkpoints stay.
 
-- **Settings → Engines** has a **Local | Account** switch per engine, with the recommended one marked. Claude Code: Account is recommended; you sign in with your own Anthropic account and I never see or store that sign-in. Local runs it on my endpoint and your models, which Anthropic doesn't support, so it may stop working after an update. Codex CLI: Local is recommended; Account is greyed out while signing in to Codex is still being tested.
-- **Update** appears when a tested newer version is ready; **···** → **Roll back** returns to the earlier one I keep.
-- **Engine for new chats** sets the default; in a chat the engine chip lists the downloaded engines until your first message, then it's fixed for that chat.
-- **A chat on Claude Code with your account shows "Claude Code (account)"** where the model chip is, because the engine answers with its own model, not one from my list. If Claude Code offers a tool I don't expect, I turn that tool off, start once more and say so in the chat; if that isn't possible, I stop the run and say what to do next: switch that chat's engine to Bunny, or tell whoever looks after Bunny which tool it was.
+- **Settings → Usage and data → Left over from Claude Code and Codex** appears only while their downloaded programs or your Claude sign-in are still on this PC (a small dot on **Usage and data** says so). It lists exactly what is there, and its button asks you to confirm, signs out of Claude Code first, then deletes the downloaded programs and the saved login. If the sign-out fails nothing is deleted, and you can try again or delete anyway. It cannot be undone, and only Bunny's window can press it, not a phone.
+- **The engine chip, the switch and the engine settings** are gone from the chat box and from Settings.
 
-<p align="center"><img src="docs/images/engine-chip-account.png" alt="The message box of a chat on Claude Code, with the model chip reading Claude Code (account)" width="520" /></p>
-- **Use Bunny's engine** is on by default (my rules decide each step). Turn it off and new chats follow the engine's own rules, which you set in Settings → Engines. I ask first, and this is the warning:
+<p align="center"><img src="docs/images/engines-left-over.png" alt="Settings, Usage and data: the group &quot;Left over from Claude Code and Codex&quot;, saying what is still on this PC and offering one button to delete it" width="620" /></p>
 
-> Bunny's engine is off. Chats run on Claude Code and follow Claude Code's rules, which you set here. Bunny no longer checks each step against your Bunny rules, including your Deny rules: Claude Code asks you itself, and Bunny shows its questions. Bunny still blocks its own data, its keys and the engines' sign-ins. A command you allow can read any file on this PC that you can.
+<p align="center"><img src="docs/images/engines-moved-chat.png" alt="A chat that used Claude Code, with the one line saying it now runs on Bunny's own engine" width="620" /></p>
 
-The first Codex chat in a project can take a few minutes to start while Windows sets up its sandbox identity for that folder; later chats in the same project start in seconds.
+
 
 ### Everything says Bunny
 Plugins, skills and downloads from other apps are shown in my words: a `SKILL.md` is a skill file, a `CLAUDE.md` is my instructions. Plugins made in another app's layout install and work in me. Hooks and scripts made for other apps are listed and say plainly that they don't run in me yet.
@@ -340,12 +335,6 @@ flowchart TD
 <!-- V0115:begin office-files -->
 - **Office files.** Ask me for a Word, Excel or PowerPoint file and I make it.
 <!-- V0115:end office-files -->
-<!-- V0115:begin engine-rule-lists -->
-- **Rule lists for engines.** In **Settings → Engines**, an engine's own rules become Deny, Ask and Allow lists, one rule per row, with an add-rule line and a read-only list of what's always protected, whatever the rules say.
-<!-- V0115:end engine-rule-lists -->
-<!-- V0115:begin signin-open -->
-- **Claude sign-in opens.** I open the sign-in address Claude Code prints, limited to https on claude.ai, claude.com and anthropic.com, in your normal browser.
-<!-- V0115:end signin-open -->
 <!-- V0115:begin quick-ask-dependable -->
 - **Quick ask that just works.** When a model ignores its tools I run one web search myself; a "Search this PC is off" card links to the switch; the bar names the tools it really has.
 <!-- V0115:end quick-ask-dependable -->
@@ -353,7 +342,7 @@ flowchart TD
 ### Your project's instruction files
 A folder can carry `AGENTS.md` or `CLAUDE.md` (and Cursor's `.cursorrules`, read as it is, and `.cursor/rules` files marked `alwaysApply`, which I add after the main file). The first time you open such a folder in a chat, I show them in a card instead of quietly obeying them: **Read** shows the text, **Follow them** uses it, and **Not now** asks again later.
 
-Once you follow a folder, **Bunny, Claude Code and Codex CLI all get the same text, the text you were shown**, and none of them reads the files by itself. If somebody edits a file afterwards, the Working folder card says **changed since it was read** and keeps using the old text until you choose **Read again**, which shows the difference first; **Use the new text** or **Keep the old text** then decides. A file that isn't used is listed as such, and **Ask me again for this folder** forgets your answer. Only my own window can answer, not a phone.
+Once you follow a folder, **Bunny gets the text you were shown**, and does not read the files by itself. If somebody edits a file afterwards, the Working folder card says **changed since it was read** and keeps using the old text until you choose **Read again**, which shows the difference first; **Use the new text** or **Keep the old text** then decides. A file that isn't used is listed as such, and **Ask me again for this folder** forgets your answer. Only my own window can answer, not a phone.
 
 <p align="center"><img src="docs/images/folder-trust.png" alt="The card &quot;Trust this folder?&quot; with two separate questions: follow the folder's instruction files, and run in Auto here" width="700" /></p>
 
@@ -364,16 +353,6 @@ The same card asks a second question, **Run in Auto here?**: **Trust this folder
 <!-- V0115:begin rewind -->
 - **Rewind.** A list of a chat's checkpoints, one per reply that changed files, so you can go back further than one reply and see what each step restores before you confirm.
 <!-- V0115:end rewind -->
-<!-- V0115:begin engine-switch -->
-### Switch a chat to another engine
-Open the engine chip in a Code chat and pick **Switch this chat to…**. Bunny, Claude Code and Codex CLI are listed. An engine that can't take the chat says why on its row, with the button that fixes it (**Switch**, **Download**, **Sign in** or **Open Engines**), and a chat needs a working folder first.
-
-Before it happens, I say what the new engine gets: this chat's folder, the folder's instruction files you chose to follow, a summary of the conversation and the list of files this chat changed. Answers that used files from your PC are left out. Your files and **Undo** stay as they are, and a line in the chat shows where the engine changed. A switch waits until the current reply has finished, and only my own window can do it, not a phone.
-
-<p align="center"><img src="docs/images/engine-switch-menu.png" alt="The engine chip's menu &quot;Switch this chat to…&quot; listing Bunny, Claude Code and Codex CLI" width="520" /></p>
-
-<p align="center"><img src="docs/images/engine-switch-confirm.png" alt="The confirm card &quot;Switch this chat to Codex CLI?&quot; saying what the new engine gets" width="700" /></p>
-<!-- V0115:end engine-switch -->
 <!-- V0115:begin settings-overhaul -->
 - **A clearer Settings,** after every setting has been checked to work, stick and read clearly.
 <!-- V0115:end settings-overhaul -->

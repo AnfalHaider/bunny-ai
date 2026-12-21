@@ -33,7 +33,7 @@ import { ConnectError } from '../providers/errors.js';
 import { offlineProbe, offlineDiscover } from '../providers/offline.js';
 import { createSessionStore } from './sessions.js';
 import { createProjectStore } from './projects.js';
-import { assemble as assembleProjectContext, engineBlock as projectEngineBlock, recentWorkPart } from './projectContext.js';
+import { assemble as assembleProjectContext, recentWorkPart } from './projectContext.js';
 import { createArtifactStore } from './artifacts.js';
 import { normaliseAttachments, prepareAttachments, safeName, toModelMessage } from './attachments.js';
 import { parseImport } from './import.js';
@@ -103,9 +103,9 @@ import { createCustomTools, CUSTOM_PREFIX } from './customTools.js';
 import { createCheckpoints } from './checkpoints.js';
 import { apply as applyRewind, plan as planRewind, publicPlan as publicRewindPlan } from './rewind.js';
 import { OFFICE_EXT, OFFICE_KIND, OFFICE_TOOLS, OfficeError, buildOffice, describeOffice, madeLine, officeToolDefinitions, outline as officeOutline, validateOffice } from './officeMake.js';
-import { createEngineService, engineSettings, validateEngineSettings } from './engines/service.js';
-import { buildHandover, handoverSaid } from './engines/handover.js'; // ENGINE-SWITCH
-import { bunnyNote, cleanName, collectFolderRules, engineBlock, listDir, systemLine as folderSystemLine } from './folderRules.js'; // FOLDER-RULES, ONE-INSTRUCTIONS
+import { buildHandover } from './handover.js'; // the hand-over a chat moved off Claude Code or Codex gets
+import { leftovers as engineLeftovers, moveEngineChat, moveEngineChats, cleanUp as cleanUpEngines } from './engineLeftovers.js'; // ENGINES-OUT
+import { bunnyNote, cleanName, collectFolderRules, listDir, systemLine as folderSystemLine } from './folderRules.js'; // FOLDER-RULES, ONE-INSTRUCTIONS
 import { looksSecret, redactSecrets } from './secretLike.js';
 import { replyCaps as capsFor } from './caps.js';
 import { buildHistory, CONTINUE_NOTE } from './history.js';
@@ -398,7 +398,6 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
   const confineDeclined = new Set(); // chat ids whose person answered the label card with Deny: their commands run normally
   const customTools = createCustomTools({ dir: join(dataDir, 'tools') });
   const checkpoints = createCheckpoints({ dir: join(dataDir, 'checkpoints') });
-  const replyingChats = new Set(); // ENGINE-SWITCH: chats with a reply running (a switch waits for it)
   // W3 (S1): Stop reaches everything a chat started. A reply's own abort, and one for each background helper (it has no page connection to close), by chat id.
   const replyAborts = new Map(); // chat id -> AbortController of the reply running in it
   const helperAborts = new Map(); // child chat id -> { controller, parentId } of a background helper
@@ -416,7 +415,6 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     for (const c of family) stopChatWork(c);
     for (const c of family) { await stopChatProcesses(c).catch(() => {}); terminals.killOwned(c); }
   };
-  const engines = createEngineService({ dataDir }); // CLI-ENGINES: Claude Code and Codex, downloaded on the person's click (src/server/engines)
   // W2-9: a chat's own copy of its project (ADR-002)
   const worktrees = createWorktrees({ dataDir });
   /**
@@ -555,6 +553,11 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     aliases: {},        // short name -> real model id
     allowlist: [],      // model ids the picker is allowed to offer
   });
+
+  // ENGINES-OUT: chats that were on Claude Code or Codex continue on Bunny's engine (the hand-over runs on their next reply); a chat this misses moves when it is next sent to
+  await moveEngineChats({ sessions }).catch(() => {});
+  // the engine choices are gone: the three keys are dropped from the saved settings (once; a profile that never had them is not rewritten)
+  if (['engine', 'engines', 'useBunnyEngine'].some((k) => Object.hasOwn(settings, k))) { const { engine: _e, engines: _es, useBunnyEngine: _u, ...rest } = settings; settings = rest; await writeJson(settingsFile, settings).catch(() => {}); }
 
   // ENGLISH ONLY (owner, 2026-11-24: "dont need language translations just yet, keep only english for now"): a saved language that is not English goes back to English.
   if (settings.language && settings.language !== 'en') settings = { ...settings, language: 'en' };
@@ -1089,28 +1092,23 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
 
     // The Windows user name rides along (never saved), so Bunny can greet you before you set a name.
     if (path === '/api/settings' && method === 'GET') return sendJson(res, 200, req.bunnyRemote ? remoteSettings(settings) : { ...settings, folderRulesTrusted: (Array.isArray(settings.folderRulesTrusted) ? settings.folderRulesTrusted : []).map((e) => ({ folder: e.folder, files: e.files, frozen: (e.frozen ?? []).map(({ name, size, sha256, readAt }) => ({ name, size, sha256, readAt })) })), systemUserName: systemUserName(fake ? { ...process.env, BUNNY_FAKE_UPSTREAM: '1' } : process.env) }); // R4: a device reads display settings only
-    // ---- CLI-ENGINES: what is downloaded, and the window's buttons (device access is refused for all of these: remoteRoute, route's belt and windowOnly) ----
-    if (path === '/api/engines' && method === 'GET') return sendJson(res, 200, await engines.status(settings));
-    if (path === '/api/engines/record' && method === 'GET') return sendJson(res, 200, { record: await engines.store.record() });
-    const engineMatch = path.match(/^\/api\/engines\/(claude-code|codex)(?:\/(download|cancel|rollback|signin|signin\/code|signout))?$/);
-    if (engineMatch && ['POST', 'DELETE'].includes(method)) {
+    // ---- ENGINES-OUT (0.1.19): Claude Code and Codex are gone. What they left in the profile is listed, and removed only on the person's click (window only: devices are refused by deviceRefusal) ----
+    if (path === '/api/engines' && method === 'GET') return sendJson(res, 200, { leftovers: await engineLeftovers({ dataDir }) });
+    if (path === '/api/engines/cleanup' && method === 'POST') {
       if (windowOnly(req, res)) return;
-      const [, engineId, action] = engineMatch;
+      const body = await readBody(req);
+      if (body?.confirm !== true) return sendJson(res, 400, { code: 'engine.cleanupConfirm', message: 'Nothing was deleted. Press the button to delete the downloaded programs and their sign-ins.' });
       try {
-        if (method === 'DELETE' && !action) { await engines.store.remove(engineId); return sendJson(res, 200, { ok: true }); }
-        if (method === 'POST' && action === 'download') return sendJson(res, 202, engines.startDownload(engineId));
-        if (method === 'POST' && action === 'cancel') return sendJson(res, 200, { cancelled: engines.store.cancel(engineId) });
-        if (method === 'POST' && action === 'rollback') return sendJson(res, 200, await engines.store.rollback(engineId));
-        if (method === 'POST' && action === 'signin') return sendJson(res, 202, await engines.signIn(engineId));
-        if (method === 'POST' && action === 'signin/code') { const { code } = (await readBody(req)) ?? {}; return sendJson(res, 200, await engines.submitCode(engineId, code)); } // v0.1.16: the code goes to the waiting sign-in and nowhere else (not logged, not stored, not answered)
-        if (method === 'POST' && action === 'signout') return sendJson(res, 200, await engines.signOut(engineId));
-      } catch (err) { return sendJson(res, err.status ?? 409, { code: err.code ?? 'engine.failed', message: err.message }); }
-      return sendJson(res, 404, { code: 'engine.route', message: 'No such engine action.' });
+        const done = await cleanUpEngines({ dataDir, anyway: body.anyway === true });
+        if (!done.ok) return sendJson(res, 409, { code: done.code, message: "Couldn't sign out of Claude Code, so nothing was deleted.", signOut: done.signOut, removed: done.removed });
+        return sendJson(res, 200, done);
+      } catch (err) { return sendJson(res, 409, { code: 'engine.cleanupFailed', message: `Some files could not be deleted: ${String(err?.message ?? err).slice(0, 200)}. Close anything that uses them and try again.` }); }
     }
+
 
     if (path === '/api/settings' && method === 'PUT') {
       const body = await readBody(req);
-      const { systemUserName: _computed, ...patch } = body; // worked out each time, never saved
+      const { systemUserName: _computed, engine: _e, engines: _es, useBunnyEngine: _u, ...patch } = body; // worked out each time, never saved; the engine keys are gone (ENGINES-OUT): dropped, not saved
       if (Object.hasOwn(patch, 'language')) patch.language = 'en'; // English only for now: the translation tables stay in the repo, unused
       const unknown = Object.keys(patch).filter((k) => !WINDOW_ONLY_SETTING_KEYS.includes(k) && !ORDINARY_SETTING_KEYS.includes(k));
       if (unknown.length) return sendJson(res, 400, { code: 'settings.unknownKey', message: `Bunny AI has no setting called ${unknown.slice(0, 3).map((k) => JSON.stringify(k.slice(0, 40))).join(', ')}.` });
@@ -1122,8 +1120,6 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         return sendJson(res, 400, { code: 'settings.badWait', message: 'Use a whole number of seconds from 10 to 600. Not saved.' });
       }
       if (deviceRefusedBody(req, res, method, path, patch)) return;
-      { const bad = validateEngineSettings(patch); if (bad) return sendJson(res, 400, { code: 'settings.badEngine', message: bad }); }
-      if (patch.useBunnyEngine === false && !(await engines.status(settings)).engines.some((e) => e.enabled && e.downloaded && e.ownRules)) return sendJson(res, 409, { code: 'settings.noEngine', message: 'Download an engine first: chats need one to run on while Bunny\'s engine is off.' });
       if (Object.hasOwn(patch, 'folderRulesEnabled') && typeof patch.folderRulesEnabled !== 'boolean') return sendJson(res, 400, { code: 'folderRules.bad', message: "Following the folder's instructions files is on or off." });
       if (Object.hasOwn(patch, 'folderRulesTrusted')) { // FR-2: a list of { folder, files }, at most 200 folders; only Bunny's window writes it (window-only key, and refused to every device)
         const list = Array.isArray(patch.folderRulesTrusted) ? patch.folderRulesTrusted : null;
@@ -1135,7 +1131,6 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       if (Object.hasOwn(patch, 'confineCommands') && !CONFINE_VALUES.includes(patch.confineCommands)) return sendJson(res, 400, { code: 'confine.bad', message: 'Confine commands is off, on in Auto, or always on.' });
       delete patch.confineFolders; // F13: which folders carry the label (and what label they had) is written only by the server, when the person answers the card
       if (WINDOW_ONLY_SETTING_KEYS.some((k) => Object.hasOwn(patch, k)) && windowOnly(req, res)) return;
-      const rulesWas = engineSettings(settings).useBunnyEngine;
       // SEARCH-PC SP-1: no device, at any level, turns Search this PC on or changes what it may look at
       if (PC_SETTING_KEYS.some((k) => Object.hasOwn(patch, k))) {
         if (req.bunnyRemote ?? req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
@@ -1152,7 +1147,6 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       settings = { ...settings, ...patch };
       if (Object.hasOwn(patch, 'pcSearchExcluded')) pc.setPersonal(settings.pcSearchExcluded);
       await writeJson(settingsFile, settings);
-      if (Object.hasOwn(patch, 'useBunnyEngine') && engineSettings(settings).useBunnyEngine !== rulesWas) await engines.store.addRecord({ engine: 'bunny', action: engineSettings(settings).useBunnyEngine ? 'rules-on' : 'rules-off', from: null, to: null, sha12: '' }).catch(() => {}); // ENGINE-RULES (ER-1): every change is in the record, from Bunny's window
       return sendJson(res, 200, settings);
     }
 
@@ -2009,7 +2003,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         pending.resolve({ allowed: true, kind: pending.kind, saveRule: answer.saveRule === true });
         return sendJson(res, 200, { ok: true });
       }
-      pending.resolve(answer.allowed === true && answer.forSession === true && pending.forSession ? 'session' : answer.allowed === true);
+      pending.resolve(answer.allowed === true);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -2438,42 +2432,6 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       return sendJson(res, 200, { ok: true, labelled: false });
     }
 
-    // ENGINE-SWITCH (v0.1.15): move a chat to another engine, between replies. Only Bunny's own window may (the route is on the window-only list and refused to a device, CE-6). The engine's own session is dropped
-    // (the new engine gets a handover built from the chat, see engines/handover.js), the folder, the checkpoints and the task list stay the chat's. `PATCH engine` stays refused once the chat has messages.
-    const switchMatch = path.match(/^\/api\/sessions\/([a-f0-9-]{36})\/engine$/);
-    if (switchMatch && method === 'POST') {
-      if (windowOnly(req, res)) return;
-      const id = switchMatch[1];
-      const body = await readBody(req);
-      const to = body?.to;
-      if (!['bunny', 'claude-code', 'codex'].includes(to)) return sendJson(res, 400, { code: 'engine.unknown', message: 'Choose Bunny, Claude Code or Codex.' });
-      const session = await sessions.get(id);
-      if (!session) return sendJson(res, 404, { code: 'session.notFound', message: 'No such session' });
-      if (replyingChats.has(id) || engines.busy(id)) return sendJson(res, 409, { code: 'chat.busy', message: 'A reply is still running in this chat. Switch when it has finished.' });
-      if (session.incognito) return sendJson(res, 409, { code: 'engine.incognito', message: 'An incognito chat does not use engines.' });
-      const from = session.engine?.id ?? 'bunny';
-      if (to === from) return sendJson(res, 409, { code: 'engine.same', message: 'This chat already runs on that engine.' });
-      const label = (x) => (x === 'claude-code' ? 'Claude Code' : x === 'codex' ? 'Codex' : "Bunny's engine");
-      if (to !== 'bunny') {
-        if ((session.workMode ?? 'chat') !== 'code') return sendJson(res, 409, { code: 'engine.needsCode', message: `${label(to)} works in a folder: switch this chat to Code mode first.` });
-        const folder = session.folder ? await effectiveRoot(session) : null;
-        if (!folder?.ok) return sendJson(res, 409, { code: 'engine.needsFolder', message: `${label(to)} needs a working folder: choose one for this chat first.` });
-        const row = (await engines.status(settings)).engines.find((e) => e.id === to);
-        if (!row?.downloaded) return sendJson(res, 409, { code: 'engine.notDownloaded', message: `Download ${label(to)} first (Settings, Engines).`, fix: 'download' });
-        if (row.enabled === false) return sendJson(res, 409, { code: 'engine.disabled', message: `${label(to)} is switched off in Settings, Engines.`, fix: 'enable' });
-        if (to === 'claude-code' && row.auth === 'account' && row.signedIn === false) return sendJson(res, 409, { code: 'engine.notSignedIn', message: 'Sign in to Claude Code first (Settings, Engines).', fix: 'signin' });
-      }
-      const cfg = engineSettings(settings);
-      const was = session.engine?.restrictedFor ?? (session.engine?.restricted ? [session.engine.id] : []);
-      const next = to === 'bunny'
-        ? { id: 'bunny', rules: 'bunny', handoverPending: true }
-        : { id: to, auth: cfg.engines[to].auth, rules: cfg.useBunnyEngine === false ? 'engine' : 'bunny', rulesFixed: true }; // the rules are fixed again now, from the current setting
-      const at = new Date().toISOString();
-      const updated = await sessions.update(id, { engine: { ...next, from, switchedAt: at, ...(was.length ? { restrictedFor: was } : {}) } });
-      await sessions.append(id, { role: 'assistant', kind: 'engine-switch', content: `(switched from ${label(from)} to ${label(to)})`, from, to });
-      return sendJson(res, 200, { ok: true, engine: updated.engine, restrictedAgain: to !== 'bunny' && was.includes(to) });
-    }
-
     const sessionMatch = path.match(/^\/api\/sessions\/([a-f0-9-]{36})$/);
     if (sessionMatch && method === 'GET') {
       const session = await sessions.get(sessionMatch[1]);
@@ -2487,11 +2445,9 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       try {
         const rawPatch = await readBody(req);
         if (deviceRefusedBody(req, res, method, path, rawPatch)) return;
-        if (rawPatch?.engine !== undefined) { const current = await sessions.get(sessionMatch[1]); if (current?.messages?.length && current.engine) return sendJson(res, 409, { code: 'engine.fixed', message: 'This chat already runs on an engine. To use another, start a new chat.' }); } // CE-6: a device never moves a chat to another engine
+        if (rawPatch && typeof rawPatch === 'object') delete rawPatch.engine; // ENGINES-OUT: a chat's engine record is written by the server only (the move of an old engine chat to Bunny's engine)
         const patch = req.bunnyRemote ? remotePatch(rawPatch) : rawPatch; // from a device: only the chat's own title, modes, effort, model and provider
         delete patch.folderRulesRead; delete patch.folderRulesNext; delete patch.folderRulesSent; // FOLDER-RULES: what an engine was last told is written only by the server
-        // ES-2 (Security): only the server writes which engines Bunny's check failed for. A PATCH that carries `restrictedFor` or `restricted` has it ignored, and never removes what is stored.
-        if (patch.engine && typeof patch.engine === 'object') { const cur = await sessions.get(sessionMatch[1]); const { restricted: _r, restrictedFor: _rf, ...rest } = patch.engine; patch.engine = { ...rest, ...(cur?.engine?.restrictedFor ? { restrictedFor: cur.engine.restrictedFor } : cur?.engine?.restricted ? { restricted: true } : {}) }; if (cur?.engine && patch.engine.id === cur.engine.id) { for (const k of ['from', 'switchedAt', 'handoverPending']) if (cur.engine[k] !== undefined && patch.engine[k] === undefined) patch.engine[k] = cur.engine[k]; } }
         if (isWindowOnlyRoute(method, path, patch) && !(req.bunnyRemote && remoteException(method, path, patch)) && windowOnly(req, res)) return; // a chat switched to Auto
         if (patch.folder !== undefined) {
           const stored = await folderToStore(patch.folder);
@@ -2683,6 +2639,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const id = messageMatch[1];
       let session = await sessions.get(id);
       if (!session) return sendJson(res, 404, { code: 'session.notFound', message: 'No such session' });
+      // ENGINES-OUT: a chat still recorded as on Claude Code or Codex (not moved at start) moves now, BEFORE the person's message is added, so the divider line and the hand-over come first
+      session = await moveEngineChat(sessions, session).catch(() => session);
 
       const body = req.bunnyRemote ? remoteBody(path, await readBody(req, MAX_MESSAGE_BODY)) : await readBody(req, MAX_MESSAGE_BODY); // from another device: text only, Chat mode, nothing else
       const retry = body.retry === true;
@@ -3115,7 +3073,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         const noteAt = history.findIndex((m) => m.role !== 'system');
         history.splice(noteAt < 0 ? history.length : noteAt, 0, { role: 'user', content: taskNote });
       }
-      if (folderRulesSet && !(session.engine && session.engine.id !== 'bunny')) { // Bunny's engine: the files as quoted data in a user-role note, below Bunny's rules and the person's words
+      if (folderRulesSet) { // the files as the files as quoted data in a user-role note, below Bunny's rules and the person's words
         const noteAt = history.findIndex((m) => m.role !== 'system');
         history.splice(noteAt < 0 ? history.length : noteAt, 0, { role: 'user', content: bunnyNote(folderRulesSet.files) });
       }
@@ -3376,7 +3334,6 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         return { stop: () => clearTimeout(timer) };
       };
       // Ask the person, and wait for the answer (or for them to leave).
-      // `opts.forSession` offers a third answer, "Allow for this chat" (Codex's acceptForSession, only with Bunny's engine off): the answer is the text 'session', and only when this card offered it
       // `opts.choices` ([{ id, label, primary? }]) makes the card carry those buttons instead of Allow and Deny (F10, one install card): the answer is the chosen id, or false for "no", and only an id this card offered counts
       const askPermission = (summary, detail, opts = {}) => new Promise((resolveAnswer) => {
         // Nobody is there to answer once the reply has ended (a background chat): that is a no.
@@ -3386,9 +3343,9 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
         const pid = randomUUID();
         // W6-25: not denied by itself: it waits for the person, and the window is nudged after a while
         const timer = waitNudges({ kind: 'permission', title: summary });
-        pendingPermissions.set(pid, { sessionId: id, kind: opts.kind ?? null, forSession: opts.forSession === true, choices: Array.isArray(opts.choices) ? opts.choices.map((c) => c.id) : null, display: opts.display ?? null, resolve: (allowed) => { timer.stop(); pendingPermissions.delete(pid); resolveAnswer(allowed); } });
+        pendingPermissions.set(pid, { sessionId: id, kind: opts.kind ?? null, choices: Array.isArray(opts.choices) ? opts.choices.map((c) => c.id) : null, display: opts.display ?? null, resolve: (allowed) => { timer.stop(); pendingPermissions.delete(pid); resolveAnswer(allowed); } });
         res.once('close', () => pendingPermissions.get(pid)?.resolve(false));
-        send('permission', { id: pid, title: summary, detail: cardText(detail), ...(opts.forSession === true ? { forSession: true } : {}), ...(Array.isArray(opts.choices) ? { choices: opts.choices.map((c) => ({ id: c.id, label: c.label, ...(c.primary ? { primary: true } : {}) })) } : {}), ...(opts.kind ? { kind: { button: opts.kind.button, ...(opts.kindRule ? { rule: opts.kindRule } : {}), ...(opts.kind.thisReplyOnly ? { replyOnly: true } : {}) } } : {}), ...(opts.reason ? { reason: opts.reason } : {}) });
+        send('permission', { id: pid, title: summary, detail: cardText(detail), ...(Array.isArray(opts.choices) ? { choices: opts.choices.map((c) => ({ id: c.id, label: c.label, ...(c.primary ? { primary: true } : {}) })) } : {}), ...(opts.kind ? { kind: { button: opts.kind.button, ...(opts.kindRule ? { rule: opts.kindRule } : {}), ...(opts.kind.thisReplyOnly ? { replyOnly: true } : {}) } } : {}), ...(opts.reason ? { reason: opts.reason } : {}) });
       });
 
       // F13: "Confine commands to the project folder" (Windows; setting off / auto / always). null = run normally; { wrap } = start it through the low-integrity helper; { denied: true } = the person said no.
@@ -4617,11 +4574,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       let clientGone = false;
       replyAborts.set(id, controller); // W3: the stop route and chat delete reach this reply
       res.once('close', () => { if (replyAborts.get(id) === controller) replyAborts.delete(id); });
-      replyingChats.add(id);
       replying.add(id); // REWIND: the chat is busy until this reply is over
-      res.on('finish', () => replyingChats.delete(id)); // (before the person's page has even read the end: a switch right after a reply must not meet a stale "busy")
       res.on('close', () => {
-        replyingChats.delete(id);
         replying.delete(id);
         if (!res.writableEnded) clientGone = true;
         controller.abort();
@@ -4639,81 +4593,6 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       const closeThinking = () => { if (thinkingSince) { thinkingMs += Date.now() - thinkingSince; thinkingSince = 0; } };
       let maxTokens = Math.min(64_000, Math.round((Number(settings.maxTokens) || 4096) * EFFORT.tokens));
       const apiKey = await providerKey(providerId);
-
-      // CLI-ENGINES: a Code chat with a folder may run on an engine (Claude Code or Codex). The engine and its auth mode are fixed at the chat's first message.
-      // A device at the Chats level never runs one (req.bunnyRemote); schedules, Quick ask and Chat mode stay on Bunny's own engine.
-      {
-        const cfg = engineSettings(settings);
-        const wanted = session.engine?.id ?? (cfg.engine !== 'bunny' && cfg.engines[cfg.engine].enabled ? cfg.engine : null);
-        if (wanted && wanted !== 'bunny' && workMode === 'code' && workspace && !req.bunnyRemote && !scheduledTask) {
-          // the rules this chat follows are fixed at its first message: Bunny's (the default) or the engine's own (ENGINE-RULES, when the person turned Bunny's engine off)
-          const wantRules = cfg.useBunnyEngine === false ? 'engine' : 'bunny';
-          if (!session.engine) session = await sessions.update(id, { engine: { id: wanted, auth: cfg.engines[wanted].auth, rules: wantRules, rulesFixed: true } });
-          else if (!session.engine.rulesFixed) session = await sessions.update(id, { engine: { ...session.engine, rules: wantRules, rulesFixed: true } });
-          // ENGINE-SWITCH: the handover. Claude Code gets it on the first turn after a switch (its own session was dropped, so there is no --resume); Codex gets it on EVERY turn (its threads are ephemeral, so this is also its memory)
-          let handover = null; let handoverStats = null;
-          {
-            const eng = session.engine;
-            const prior = session.messages.at(-1)?.role === 'user' ? session.messages.slice(0, -1) : session.messages;
-            const talked = prior.some((m) => m && (m.role === 'user' || m.role === 'assistant') && (!m.kind || m.kind === 'text' || m.kind === 'partial' || m.kind === 'summary'));
-            // ONE-INSTRUCTIONS: the folder's one set. Claude Code reads CLAUDE.md under --setting-sources user only if the pin says it does (pins.json readsProjectDoc: then Bunny sends nothing to it); Codex's own reading is off
-            // (project_doc_max_bytes = 0), so it always gets the block. Claude Code gets it on its first turn (no --resume), after a switch, and once after Read again; Codex on every turn.
-            const pinReads = engines.pins?.[wanted]?.readsProjectDoc === true && wanted === 'claude-code';
-            const folderFiles = !pinReads && folderRulesSet ? folderRulesSet.files : [];
-            const setSha = folderRulesSet?.sha ?? null;
-            const owed = wanted === 'codex' || (wanted === 'claude-code' && (!eng.sessionId || session.folderRulesSent !== setSha)); // Claude Code resumes its own session: it is told again only when the frozen set is not the one it was last told
-            const folderBlock = folderFiles.length && owed ? engineBlock(folderFiles, { replaces: Boolean(eng.sessionId) && Boolean(session.folderRulesSent) && session.folderRulesSent !== setSha }) : '';
-            if (talked && (wanted === 'codex' || (wanted === 'claude-code' && !eng.sessionId && eng.from))) {
-              try {
-                const built = await buildHandover({ messages: prior, root: workspace.root, fromId: eng.from ?? wanted, checkpoints: await checkpoints.list(id).catch(() => []), exists: async (rel) => stat(resolve(workspace.root, rel)).then(() => true, () => false), folderBlock });
-                handover = built.text; handoverStats = built.stats;
-              } catch { /* the engine still gets the person's message */ }
-            }
-            if (!handover && folderBlock) handover = folderBlock; // no handover this turn: the folder's set goes alone in front of the person's message
-          }
-          const writeReal = async (rel, buf) => { const abs = resolve(workspace.root, ...String(rel).split('/')); if (!abs.startsWith(resolve(workspace.root) + sep)) throw new Error('That path is outside the workspace folder.'); await beforeWrite(abs); if (buf === null) await rm(abs, { force: true }); else { await mkdir(dirname(abs), { recursive: true }); await writeFile(abs, buf); } };
-          // PROJECT-CONTEXT §5: the same parts for the engines, in one block: Codex every turn (its threads are ephemeral), Claude Code in the first prompt of a session and when a part changes
-          const ctxBlock = projectEngineBlock(projectCtx);
-          const ctxHash = ctxBlock ? createHash('sha256').update(ctxBlock).digest('hex').slice(0, 32) : '';
-          const ctxChanged = (session.engine?.ctxHash ?? '') !== ctxHash;
-          const engineCtxPrefix = ctxBlock && (wanted === 'codex' || !session.engine?.sessionId || ctxChanged) ? projectEngineBlock(projectCtx, { replaces: ctxChanged && Boolean(session.engine?.ctxHash) }) : '';
-          if (ctxHash !== (session.engine?.ctxHash ?? '')) session = await sessions.update(id, { engine: { ...session.engine, ctxHash } }).catch(() => session);
-          const outcome = await engines.runTurn({
-            id, session, settings, content: (engineCtxPrefix ? engineCtxPrefix + String.fromCharCode(10, 10) + String.fromCharCode(45, 45, 45) + String.fromCharCode(10, 10) : '') + (rewindText ? `(${rewindText})
-
-${content}` : content), handover, root: workspace.root, permissionMode, send, logStep, askPermission, autoCheck: (summary, name, args, risk) => autoCheck(summary, name, args, risk), allowKinds: () => sessions.allowKindsOf(id), signal: controller.signal, provider, apiKey, model, fake: fake && !provider.custom,
-            incognito: session.incognito, beforeWrite, onCommand: markCommand, hidden: (rel) => readDenied(activeRules(), rel), writeReal,
-            onSession: async (sid, version) => { session = await sessions.update(id, { engine: { ...session.engine, sessionId: sid, version } }).catch(() => session); },
-            noteUsage: () => {}, // local mode counts tokens at the endpoint against the budget (EN-6); the engine's own counts are not priced
-            tokenBudget: replyCaps.tokens,
-            onLimit: async ({ inputTokens }) => {
-              if (scheduledTask) return false; // nobody is there to answer: no answer means stop
-              const q = cleanQuestion({ question: `This job has used about ${Math.round(inputTokens / 1_000_000 * 10) / 10}M tokens. Keep going?`, choices: [{ label: 'Keep going', recommended: true }, { label: 'Stop here', recommended: false }] });
-              const answer = await askQuestion(q);
-              const said = ((Array.isArray(answer.choices) ? answer.choices : []).join('') || String(answer.text ?? '')).trim();
-              return said === 'Keep going' && !answer.skipped;
-            },
-            logTool: req.bunnyDevice ? (name) => remote.logAction(req.bunnyDevice, { kind: 'tool', tool: name }) : null, // EN-7 (R-DF2): an Everything device's engine tools, by name only
-          });
-          await judgeSummary();
-          if (folderRulesSet && session.folderRulesSent !== folderRulesSet.sha) session = await sessions.update(id, { folderRulesSent: folderRulesSet.sha }).catch(() => session); // what the engines were last told
-          if (outcome.stoppedForCheck) {
-            const failedFor = session.engine.restrictedFor ?? (session.engine.restricted ? [session.engine.id] : []); // ES-2: only this code writes the list
-            session = await sessions.update(id, { engine: { ...session.engine, restrictedFor: [...new Set([...failedFor, wanted])] } }).catch(() => session);
-            const note = "Stopped: Bunny's check did not run. Your next message in this chat continues in restricted mode: the engine works in a copy, and Bunny checks each change before it reaches your folder. A new chat starts in full mode again.";
-            send('delta', { text: `${outcome.text ? '\n\n' : ''}${note}` });
-            outcome.text = `${outcome.text}${outcome.text ? '\n\n' : ''}${note}`;
-          }
-          if (clientGone) { if (outcome.text.trim()) await sessions.append(id, { role: 'assistant', content: outcome.text, kind: 'partial', ...undoInfo() }); }
-          else if (outcome.text.trim()) {
-            const saved = await sessions.append(id, { role: 'assistant', content: outcome.text, ...undoInfo(), ...(handoverStats ? { handover: handoverStats } : {}) });
-            session = await sessions.get(id);
-            send('done', { sessionId: id, ...(handoverStats ? { handover: handoverSaid(handoverStats) } : {}), model: cfg.engines[wanted] ? `${wanted}` : model, messageId: saved.messages.at(-1)?.id, context: sessions.context(session) });
-          }
-          res.end();
-          return;
-        }
-      }
 
       // Two things can be wrong with a first attempt, and both are worth one
       // more go: a model that is not provisioned for this account yet, and a

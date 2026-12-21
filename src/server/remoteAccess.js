@@ -37,31 +37,25 @@ export const DEFAULT_LEVEL = 'chats';
 /** What a device at Everything is told when it reaches for device access (the drawn sentence). */
 export const DEVICE_ACCESS_MESSAGE = "Only Bunny's window can change device access.";
 export const isRemoteAdminPath = (path) => /^\/api\/remote(\/|$)/.test(String(path));
-/** CLI-ENGINES (CE-6): what a device at ANY level is told when it reaches for the engines. */
-export const ENGINE_REFUSED_MESSAGE = "Only Bunny's window can change engines.";
+/** ENGINES-OUT: what a device at ANY level is told when it reaches for the delete of what Claude Code and Codex left on the PC. */
+export const ENGINE_REFUSED_MESSAGE = "Only Bunny's window can delete these. Open Bunny on the PC.";
 export const LOCAL_MODELS_REFUSED_MESSAGE = "Only Bunny's window can set up, download, start or stop local models.";
 export const FOLDER_RULES_REFUSED_MESSAGE = "Answer this in Bunny's window on the PC.";
 const UUID_ = '[a-f0-9-]{36}';
 const ENGINE_PATH = /^\/api\/engines(\/|$)/;
 /**
- * CLI-ENGINES (CE-6): is this request one a device must NEVER make, even at Everything (which otherwise counts as the window)?
- * It is true for device access itself (/api/remote*), every engines route (download, update, rollback, remove, sign-in, sign-out, status),
- * the `engine` and `engines` settings, and `session.engine`. Returns the sentence to tell the device, or null. `body` is the parsed JSON body (may be null).
+ * Is this request one a device must NEVER make, even at Everything (which otherwise counts as the window)?
+ * It is true for device access itself (/api/remote*), the engine clean-up routes (/api/engines/*). Returns the sentence to tell the device, or null. `body` is the parsed JSON body (may be null).
  * The path is the DECODED path. A device at Chats is refused by remotePolicy already; this is checked for it as well.
  */
 export function deviceRefusal(method, path, body = null) {
   const m = String(method).toUpperCase();
   const p = String(path);
   if (isRemoteAdminPath(p)) return DEVICE_ACCESS_MESSAGE;
-  if (ENGINE_PATH.test(p)) return ENGINE_REFUSED_MESSAGE;
+  if (ENGINE_PATH.test(p) && m !== 'GET') return ENGINE_REFUSED_MESSAGE; // a device may read what is left over (to say where to delete it), never delete it
   if (/^\/api\/local-models\/places(\/|$)/.test(p)) return LOCAL_MODELS_REFUSED_MESSAGE; // LF-1, LF-13: not even a read: the folders and files hold the Windows user name
   if (/^\/api\/local-models(\/|$)/.test(p) && m !== 'GET') return LOCAL_MODELS_REFUSED_MESSAGE; // LM-13: a device, at either level, never sets up, downloads, starts or stops a model; it only chats with one that already runs
   const has = (...keys) => Boolean(body) && typeof body === 'object' && keys.some((k) => Object.hasOwn(body, k));
-  if (p === '/api/settings' && m === 'PUT' && has('engine', 'engines', 'useBunnyEngine')) return ENGINE_REFUSED_MESSAGE;
-  if (p === '/api/sessions' && m === 'POST' && has('engine')) return ENGINE_REFUSED_MESSAGE;
-  if (new RegExp(`^/api/sessions/${UUID_}$`).test(p) && m === 'PATCH' && has('engine')) return ENGINE_REFUSED_MESSAGE;
-  if (new RegExp(`^/api/sessions/${UUID_}/setting/engine$`).test(p) && m === 'PATCH') return ENGINE_REFUSED_MESSAGE;
-  if (new RegExp(`^/api/sessions/${UUID_}/engine$`).test(p) && m === 'POST') return ENGINE_REFUSED_MESSAGE; // ENGINE-SWITCH: a device never moves a chat to another engine (CE-6)
   // FOLDER-RULES (FR-2, FR-3): whether a folder's instructions files are followed, and the two switches, are answered in Bunny's window only, never by a device at any level
   if (new RegExp(`^/api/sessions/${UUID_}/folder-rules/`).test(p) && m !== 'GET') return FOLDER_RULES_REFUSED_MESSAGE;
   if (p === '/api/settings' && m === 'PUT' && has('folderRulesEnabled', 'folderRulesTrusted')) return FOLDER_RULES_REFUSED_MESSAGE;

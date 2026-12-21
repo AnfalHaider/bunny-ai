@@ -11,7 +11,7 @@ import { checkPublicAddress } from '../src/server/publicFetch.js';
 import { REMOTE_TOOLS_DENIED } from '../src/server/remoteAccess.js';
 import { makeZip, makeTgz, sha256 } from './helpers-archives.js';
 import { gzipSync } from 'node:zlib';
-import { parsePax } from '../src/server/engines/unpack.js';
+import { parsePax } from '../src/server/unpack.js';
 import { startApp, post } from './helpers.js';
 
 // INSTALL-ANYWHERE (spec 9242f04c, Security IA-4, IA-5, IA-7, IA-8, IA-0/6 for the connectors a source brings): an archive or a SKILL.md at a public https address, fetched once, pinned, unpacked safely, inspected, shown on ONE card, installed exactly.

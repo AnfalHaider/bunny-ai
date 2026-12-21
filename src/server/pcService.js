@@ -10,6 +10,18 @@ import { addRefs, listForModel, MAX_FILE_CHARS, textLooksSecret, MAX_READS_PER_T
 import { powershellPath, safeEnv } from './safeExec.js';
 import { execFile } from 'node:child_process';
 
+/** A message or step that holds text from files on this PC. */
+export function holdsPcText(m) {
+  if (!m) return false;
+  if (m.pcSources || m.pcResults || m.pcTainted || m.noAutoLoad) return true;
+  if (m.kind === 'tool_call') {
+    const tool = String(m.tool ?? '');
+    if (/^(?:Searched this PC|Searching this PC)/.test(tool) || /^Read \d+ files?: /.test(tool) || /^Read 1 file: /.test(tool)) return true;
+    if (/FILE CONTENT/.test(String(m.fullResult ?? m.result ?? ''))) return true;
+  }
+  return false;
+}
+
 /** SP-4: what Open may open. Everything else gets Show in folder only. Judged on the real path (the target, never a link). */
 export const OPEN_ALLOW = Object.freeze(['.txt', '.md', '.csv', '.log', '.rtf', '.pdf', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.heic']);
 /** A message or step that holds text from files on this PC. The flag is written when the text is added (runTool below); nothing is recognised by its wording. */
