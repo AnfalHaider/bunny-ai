@@ -746,6 +746,23 @@ export function statesDoneOrBlocked(text) {
   return /\b(all (the )?(steps|tasks|work|of it) (is |are )?(done|complete|finished)|(is|are|now|all) (done|finished|complete(d)?|built|ready|fixed|working)|(checks|tests) pass|finished|nothing (more|else|left)|(i('m| am)|i have been|it is) (blocked|stuck)|cannot (continue|proceed|go on)|can'?t (continue|proceed|go on)|unable to (continue|proceed)|blocked (on|by))\b/i.test(tail);
 }
 
+/** RT3: does the reply ask the person to paste, send or upload the data themselves ("please paste the comments")? */
+export function asksForPastedData(text) {
+  const tail = String(text ?? '').trim().split(/\n{2,}/).pop().slice(-600);
+  // The thing asked for is the data itself (comments, text, numbers, an export), not an error message, a clarifying detail or "share this report".
+  const DATA = '(comments?|captions?|text|data|content|contents|numbers|figures|export|posts?|transcripts?|screenshots?|page (source|text))';
+  const ask = '\\b(please|could you|can you|would you|kindly|you (can|could|may|need to|will need to|should))\\b[^.?!]{0,60}';
+  return new RegExp(ask + '\\b(paste|copy( and paste)?)\\b', 'i').test(tail)
+    || new RegExp(ask + '\\b(send( me)?|upload|provide|share|give me|attach)\\b[^.?!]{0,40}\\b' + DATA + '\\b', 'i').test(tail)
+    || /\b(paste|upload) (them|those|the (comments?|text|data|export|numbers))\b/i.test(tail);
+}
+
+/** RT3: does the reply say it could not do the work ("I was unable to run the tests", "I couldn't open it")? */
+export function saysItCouldNot(text) {
+  const tail = String(text ?? '').trim().split(/\n{2,}/).pop().slice(-500);
+  return /\b(unable to|not able to|was(n['’]?t| not) able to|could(n['’]?t| not)|can(not|['’]?t)|failed to|did(n['’]?t| not) (work|succeed))\b/i.test(tail);
+}
+
 export function asksPermissionToContinue(text) {
   const tail = String(text ?? '').trim().split(/\n{2,}/).pop().slice(-400);
   // Handing the turn back, as a question or as a statement.
