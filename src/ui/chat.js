@@ -3851,7 +3851,7 @@ let voiceInfo = null;
 async function voiceReady() {
   try { voiceInfo = await getJSON('/api/voice'); } catch { voiceInfo = null; }
   const mic = $('voice');
-  if (mic && voiceInfo && !voiceInfo.available && voiceInfo.message) mic.title = voiceInfo.message;
+  if (mic && voiceInfo) mic.title = voiceInfo.available ? 'Hold to talk' : (voiceInfo.message ?? 'Hold to talk');
   return Boolean(voiceInfo?.available);
 }
 
@@ -3901,7 +3901,7 @@ async function finishVoiceInput(r) {
   r.chunks = [];
   if (recorder === r) recorder = null;
   if (long < MIN_TALK_MS || !clip.size) return; // a tap, not speech
-  $('status').textContent = say('chat.voiceTranscribing');
+  $('status').textContent = voiceInfo?.provider ? `${say('chat.voiceTranscribing').replace('…', '')} with ${voiceInfo.provider}…` : say('chat.voiceTranscribing');
   try {
     const out = await sendJSON('/api/voice/transcribe', 'POST', { audio: await toBase64(clip), mime: clip.type, language: document.documentElement.lang || '' });
     if (out?.text) $('input').value = `${$('input').value} ${out.text}`.trim();
@@ -4795,6 +4795,8 @@ async function boot() {
   });
   bindPushToTalk();
   voiceReady().catch(() => {}); // the mic says which provider would enable it, when none is connected
+  window.addEventListener('focus', () => { voiceReady().catch(() => {}); }); // and is refreshed when Settings or Providers were used meanwhile
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) voiceReady().catch(() => {}); });
   bindUpdates();
   $('file-input').addEventListener('change', async (e) => {
     await addFiles(e.target.files);
