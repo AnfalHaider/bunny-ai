@@ -13,6 +13,7 @@
  * `decide` is called where the judge would run (Auto, the check on): 'allow' = this exact call was allowed by the person (skip the judge); 'ask' = do not judge (the chat model is not Code-ready and no
  * checking model was chosen, so a card asks, as for a local model); null = no opinion, the usual judge. It never loosens a Deny, a rule's Ask, Plan mode or a card that the mode would show.
  */
+import { normaliseModelId } from './toolSet.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -109,7 +110,7 @@ const SMALL_NAME = /(?:nano|tiny|micro|[^a-z0-9]([1-8](?:\.\d)?)b(?![a-z0-9]))/i
 let listCache; // undefined = not read yet; null = no usable file
 const listFile = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'providers', 'codeReady.json');
 /** The id both sides are compared by: lower case, no provider prefix (up to the last "/"), no ":free" or other ":tag" suffix. */
-export const normModelId = (x) => String(x ?? '').trim().toLowerCase().replace(/:[^/:]*$/, '').split('/').pop();
+export const normModelId = normaliseModelId; // one normaliser (toolSet.js), shared with pieces A, F and H
 const ids = (items) => (Array.isArray(items) ? items : []).map((e) => normModelId(typeof e === 'string' ? e : (e?.id ?? e?.model ?? ''))).filter(Boolean);
 export function loadCodeReady(file = listFile) {
   try {

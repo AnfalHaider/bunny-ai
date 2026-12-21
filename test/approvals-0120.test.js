@@ -164,7 +164,7 @@ async function replay(t, { script }) {
   mkdirSync(join(folder, 'p'), { recursive: true });
   await fetch(`${w.base}/api/folder/check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder: join(folder, 'p') }) });
   const cards = [];
-  const out = await w.say('read my notes, then run echo hello in the project', {
+  const out = await w.say('read my notes on my PC, then run echo hello in the project', {
     session: { workMode: 'code', folder: join(folder, 'p') },
     onEvent: async (event, data, id) => { if (event === 'permission') { cards.push(data.title); await w.answer(true)(event, data, id); } },
   });
