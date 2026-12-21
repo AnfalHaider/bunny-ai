@@ -19,6 +19,7 @@ import { createQuickAsk } from './quick-ask.js';
 import { DEFAULT_SHORTCUT, applyTrayRule, validateAccelerator } from './quick-ask-logic.js';
 import { cleanTrayEvent, trayTooltip } from './tray-words.js';
 import { childWindowOptions, isOwnPage, navigationAllowed, openDecision } from './own-pages.js';
+import { installMediaPermission } from './media-permission.js';
 import { createPcOpen } from './pc-open.js';
 import { createMadeFile, findMadeFile } from './made-file.js';
 import { createStartFolders } from './start-folder.js';
@@ -398,6 +399,7 @@ app.on('web-contents-created', (_event, contents) => guard(contents));
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  installMediaPermission(session.defaultSession, { getOrigin: () => origin, windowOf }); // VOICE-INPUT: the one handler on the shared session: the microphone for Bunny's own pages in a Bunny window, nothing else
   void clearOldWorkersOnce({ session: session.defaultSession, flagFile: join(app.getPath('userData'), 'old-workers-cleared-0.1.12') }); // once, in the background (never held up the window): the 0.1.9/0.1.10 worker
   // W6-24: the browser panel's tabs are views with a session of their own (browserViews.js), so Bunny's own session no longer drops any frame header:
   // Bunny's own pages keep X-Frame-Options and CSP frame-ancestors like any other page.

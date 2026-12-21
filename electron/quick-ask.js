@@ -90,7 +90,7 @@ export function createQuickAsk({ BrowserWindow, globalShortcut, screen, desktopC
     wc.on('will-navigate', (event) => event.preventDefault());
     wc.on('will-redirect', (event) => event.preventDefault());
     wc.on('will-attach-webview', (event) => event.preventDefault());
-    wc.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    // (permissions: the one handler on the shared default session lives in main.js, media-permission.js; the bar is a file page and is refused there)
     wc.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || input.key !== 'Escape') return;
       event.preventDefault();
