@@ -7,7 +7,7 @@
  */
 
 import { ConnectError } from './connections.js';
-import { isCodeReady } from './codeReady.js';
+import { codeState } from './codeReady.js';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
@@ -44,7 +44,7 @@ export function normalizeModels(payload) {
       ownedBy: row.owned_by ?? row.owner ?? null,
       contextLength: numberOrNull(row.context_length ?? row.max_context_length ?? row.context_window),
       free: isFree(row, id),
-      ...(isCodeReady(id) ? { codeReady: true } : {}), // v0.1.20 F: on the list of models that passed the Code live tests
+      ...(codeState(id) !== 'unknown' ? { codeState: codeState(id) } : {}), // v0.1.20 F: 'ready' (passed the Code live tests) or 'notReady'; unknown models carry nothing
       // What goes in and comes out (OpenRouter publishes this); kept only when the provider says.
       ...(Array.isArray(row.architecture?.input_modalities) ? { inputModalities: row.architecture.input_modalities } : {}),
       ...(Array.isArray(row.architecture?.output_modalities) ? { outputModalities: row.architecture.output_modalities } : {}),

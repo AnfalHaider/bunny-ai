@@ -11,7 +11,7 @@ import path from 'node:path';
 
 import { streamChat } from '../src/server/chat.js';
 import { PROVIDERS } from '../src/providers/catalog.js';
-import { codeReadyIds, isCodeReady } from '../src/providers/codeReady.js';
+import { codeReadyIds, isCodeReady, codeState } from '../src/providers/codeReady.js';
 import { normalizeModels } from '../src/providers/discovery.js';
 import { codeReadyOnly } from '../src/ui/model-abilities.js';
 
@@ -69,27 +69,35 @@ test('F: providers that take tool_choice say so in the catalogue; the others do 
   for (const id of ['anthropic', 'google', 'ollama', 'bunny-local']) assert.notEqual(by[id].toolChoice, true, id);
 });
 
-test('F: the Code-ready list is read from the data file; no file or a bad file means nothing is on it', (t) => {
+test('F: three states: listed ready, listed notReady or small, unknown (never "not in models" alone)', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunny-cr-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   assert.equal(codeReadyIds(path.join(dir, 'missing.json')).size, 0);
+  assert.equal(codeState('deepseek-v4.1-flash', path.join(dir, 'missing.json')), 'unknown');
   const f = path.join(dir, 'codeReady.json');
-  fs.writeFileSync(f, JSON.stringify({ models: [{ id: 'Good-Model', result: 'docs/live-tests/results/x.md', date: '2026-12-22' }, 'plain-id'] }));
-  assert.ok(isCodeReady('good-model', f));
-  assert.ok(isCodeReady('models/plain-id', f));
-  assert.ok(!isCodeReady('nemotron-3-nano', f));
+  fs.writeFileSync(f, JSON.stringify({ models: [{ id: 'Good-Model', result: 'x.md', date: '2026-12-22' }, 'plain-id'], notReady: [{ id: 'weak-one' }] }));
+  assert.equal(codeState('good-model', f), 'ready');
+  assert.equal(codeState('models/plain-id', f), 'ready');
+  assert.equal(codeState('weak-one', f), 'notReady');
+  assert.equal(codeState('nvidia/nemotron-3-nano-omni-30b', f), 'notReady', 'small-model rule: nano');
+  assert.equal(codeState('qwen3-30b-a3b', f), 'notReady', 'small-model rule: A3B class');
+  assert.equal(codeState('gpt-5-mini', f), 'notReady');
+  assert.equal(codeState('moonshotai/kimi-k3.1-pro', f), 'unknown', 'not in models is not "not ready"');
+  assert.ok(isCodeReady('good-model', f) && !isCodeReady('kimi', f));
   fs.writeFileSync(f, '{not json');
   assert.equal(codeReadyIds(f).size, 0);
 });
 
-test('F: a model row is marked codeReady only when it is on the list (the shipped list has none yet)', () => {
-  const rows = normalizeModels({ data: [{ id: 'nemotron-3-nano' }] });
-  assert.equal(rows[0].codeReady, undefined);
+test('F: a model row carries a codeState only when it is ready or not ready', () => {
+  const rows = normalizeModels({ data: [{ id: 'nemotron-3-nano' }, { id: 'kimi-k3' }] });
+  assert.equal(rows.find((r) => r.id === 'nemotron-3-nano').codeState, 'notReady');
+  assert.equal(rows.find((r) => r.id === 'kimi-k3').codeState, undefined);
 });
 
-test('F: Auto in a Code job keeps only Code-ready models, and with none it keeps the lot and says so', () => {
-  const a = { id: 'a', codeReady: true }; const b = { id: 'b' }; const c = { id: 'c', codeReady: true };
-  assert.deepEqual(codeReadyOnly([b, a, c]), { models: [a, c], none: false });
-  assert.deepEqual(codeReadyOnly([b]), { models: [b], none: true });
-  assert.deepEqual(codeReadyOnly([]), { models: [], none: false });
+test('F: Auto in a Code job leaves out notReady models, keeps unknown ones, puts ready first, and with only weak ones keeps the lot and says so', () => {
+  const a = { id: 'a', codeState: 'ready' }; const b = { id: 'b', codeState: 'notReady' }; const c = { id: 'c' };
+  assert.deepEqual(codeReadyOnly([b, c, a]), { models: [a, c], none: false, dropped: true });
+  assert.deepEqual(codeReadyOnly([c]), { models: [c], none: false, dropped: false });
+  assert.deepEqual(codeReadyOnly([b]), { models: [b], none: true, dropped: false });
+  assert.deepEqual(codeReadyOnly([]), { models: [], none: false, dropped: false });
 });

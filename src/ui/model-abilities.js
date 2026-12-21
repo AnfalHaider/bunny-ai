@@ -148,10 +148,12 @@ export function whyPicked(m, job) {
 }
 
 /**
- * v0.1.20 F: Auto in a Code job takes only models on the Code-ready list (a model row carries `codeReady` when it is on it).
- * With none of them among the candidates it keeps the whole list and says so (`none: true`), so Auto is never left without a model.
+ * v0.1.20 F: Auto in a Code job keeps off models marked 'notReady' (a row's codeState); 'ready' and unknown models stay, ready ones first.
+ * If every candidate is not ready it keeps the lot and says so (`none: true`), so Auto is never left without a model; `dropped` says some were left out.
  */
 export function codeReadyOnly(ranked) {
-  const ready = ranked.filter((m) => m.codeReady === true);
-  return ready.length ? { models: ready, none: false } : { models: ranked, none: ranked.length > 0 };
+  const ok = ranked.filter((m) => m.codeState !== 'notReady');
+  if (!ok.length) return { models: ranked, none: ranked.length > 0, dropped: false };
+  const ready = ok.filter((m) => m.codeState === 'ready');
+  return { models: [...ready, ...ok.filter((m) => m.codeState !== 'ready')], none: false, dropped: ok.length < ranked.length };
 }

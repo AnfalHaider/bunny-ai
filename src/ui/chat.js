@@ -2771,9 +2771,10 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
   if (state.modelAuto && codeJob && !offlineLocal) { // v0.1.20 F: Auto in a Code job keeps to models that passed the Code live tests
     const only = codeReadyOnly(autoRanked);
     autoRanked = only.models;
-    if (only.none) noteOnce('code-auto', "No model is on Bunny's tested list for Code jobs yet, so Auto uses the best it has; it may miss steps. Pick one yourself if you prefer.");
-  } else if (!state.modelAuto && codeJob && !offlineLocal && fixed[0] && state.models.find((m) => m.id === fixed[0].id && m.providerId === fixed[0].providerId)?.codeReady !== true) {
-    noteOnce('code-picked', `${fixed[0].displayName} isn't on Bunny's tested list for Code jobs, so it may miss steps on this one.`);
+    if (only.none) noteOnce('code-auto', "Every model Auto can use is marked as weak at Code jobs, so it uses the best it has; it may miss steps. Pick one yourself if you prefer.");
+    else if (only.dropped) noteOnce('code-auto', 'Auto left out models that are not trusted with Code jobs yet.');
+  } else if (!state.modelAuto && codeJob && !offlineLocal && fixed[0] && state.models.find((m) => m.id === fixed[0].id && m.providerId === fixed[0].providerId)?.codeState === 'notReady') {
+    noteOnce('code-picked', `${fixed[0].displayName} is marked as weak at Code jobs, so it may miss steps on this one.`);
   }
   const candidates = offlineLocal ? [offlineLocal] : (state.modelAuto ? autoRanked.slice(0, 4) : fixed);
   if (!candidates.length) candidates.push(...fixed);
