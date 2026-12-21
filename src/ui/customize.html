@@ -102,6 +102,8 @@
   import { connectorStatus, createSignInFlows } from './connectorStatus.js';
   import { tightRow } from './tight-rows.js';
   import { keyBox } from './connector-key.js';
+  import { askConfirm, askPath } from './confirm.js';
+  import { ux } from './ux-words.js';
   applyEmbed();
 
   const $ = (id) => document.getElementById(id);
@@ -205,7 +207,7 @@
     };
     const pick = async () => {
       const desk = desktopBridge(); // the Settings pages run in an iframe: the bridge is the parent's
-      const chosen = desk?.pickFolder ? await desk.pickFolder() : window.prompt('The full path of a folder');
+      const chosen = desk?.pickFolder ? await desk.pickFolder() : await askPath({ title: ux('confirm.folder.title'), hint: ux('confirm.folder.hint'), placeholder: 'C:\\Users\\you\\notes', action: ux('confirm.folder.go') });
       if (!chosen) return;
       // in the browser a typed path is a chosen path; in the app the picker already did this. POLISH N4: a folder that fails the check is said so and is not added
       try { await sendJSON('/api/folder/check', 'POST', { folder: chosen }); } catch (err) { notice = err.message; await load(); return; }
@@ -429,8 +431,9 @@
     if (action === 'remove') {
       const removable = kind === 'plugins' ? ids : ids.filter((id) => !pluginOf(kind, id));
       if (!removable.length) return;
-      const what = kind === 'plugins' ? 'Uninstall' : 'Remove';
-      if (!window.confirm(`${what} ${removable.length} ${kind === 'plugins' ? 'plugin' : kind.slice(0, -1)}${removable.length === 1 ? '' : 's'}?`)) return;
+      const group = kind === 'plugins' ? 'uninstall' : kind === 'skills' ? 'removeSkill' : 'removeConnector';
+      const asked = await askConfirm({ title: ux(`confirm.${group}.${removable.length === 1 ? 'one' : 'many'}`, { n: removable.length }), lines: kind === 'plugins' ? [ux('confirm.uninstall.body')] : [], action: ux(kind === 'plugins' ? 'confirm.uninstall.go' : 'confirm.remove.go') });
+      if (!asked.ok) return;
     }
     const buttons = $('cz-bulk').querySelectorAll('button');
     buttons.forEach((b) => { b.disabled = true; });

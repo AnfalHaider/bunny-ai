@@ -7,6 +7,8 @@
  * In panel mode the page drops its own title and back links, and when a
  * section is named, every other <section data-section> is hidden.
  */
+import { installFocusTrap } from './focus-trap.js';
+
 export function applyEmbed() {
   const params = new URLSearchParams(location.search);
   if (params.get('embed') !== '1') return false;
@@ -17,6 +19,16 @@ export function applyEmbed() {
       if (node.dataset.section !== section) node.hidden = true;
     }
   }
+  // Esc closes Settings even when focus is inside this page: the key never reaches the chat page from inside a frame, so it is forwarded
+  // (unless something here already used it: a menu, a dialog, a field cancelling its own edit).
+  // A dialog open in this page takes the Esc: it closes the dialog, not Settings. Whether one is open is read BEFORE the dialog's own handler runs (capture phase),
+  // because that handler may close it at once and the key would then look free. The focus trap closes a dialog that has no Esc handler of its own.
+  installFocusTrap(document);
+  let dialogOpenAtEsc = false;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') dialogOpenAtEsc = Boolean([...document.querySelectorAll('.modal-backdrop')].some((b) => !b.hidden && b.getClientRects().length)); }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && !dialogOpenAtEsc) window.parent.postMessage({ type: 'bunny:escape' }, location.origin);
+  });
   // Links that would navigate away open in the parent window instead.
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[href]');

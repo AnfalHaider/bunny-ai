@@ -220,6 +220,15 @@ Long code arrives folded with **Show all**, **Copy** and **Save as artifact**. T
 
 <p align="center"><img src="docs/images/folded-code.png" alt="A 253-line script folded to a few lines with a Show all button" width="820" /></p>
 
+### Keys that do things
+**Ctrl+/** (**⌘+/** on a Mac) shows every keyboard shortcut; so does **Keyboard shortcuts** in the command palette (**Ctrl+K**) and in Settings → About. Open dialogs keep the keyboard inside them, **Esc** closes them, and focus goes back to the button that opened them. While editing a message, **Esc** cancels and **Ctrl+Enter** saves and resends.
+
+### A first run that explains itself
+A brand-new install shows a short card in the empty chat: what Bunny is, then three steps: pick a model (one on this PC, or your own key), choose a folder if you want, try a first message. The message box stays off until a model is connected, **Add a provider** opens Settings over the chat (your draft stays), and the card goes at your first message or on **Hide this**.
+
+### Questions in Bunny's own words
+Every "are you sure?" is one dialog in Bunny's own look, with the action named on its button (**Delete chat**, **Remove provider**, **Add connector**). **Cancel** is on the left, has the focus, and always means stop. Deleting a chat that has its own copy of the project is one question with a tick box for the branch, off by default.
+
 ### I work with GitHub
 Search repositories, read files, issues and pull requests (with their checks), open issues and pull requests, comment and clone private repositories. Anything that writes to GitHub, I ask first.
 

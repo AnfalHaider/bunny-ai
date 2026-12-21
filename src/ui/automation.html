@@ -36,8 +36,8 @@
   </section>
 
   <section class="auto-section" id="servers">
-    <h2>MCP servers</h2>
-    <p class="sub">Tools that live outside this app, offered to the model while switched on.</p>
+    <h2 data-i18n="automation.toolsTitle">Connected tools</h2>
+    <p class="sub" data-i18n="automation.toolsSub">Programs and services outside this app that the AI can use (these are MCP servers). Each is offered to the model only while it is switched on.</p>
     <div class="group auto-card">
       <div id="mcp-list"></div>
       <form class="add-row cols-server" id="mcp-form">
@@ -114,6 +114,9 @@
   import { connectorStatus, createSignInFlows } from './connectorStatus.js';
   import { tightRow } from './tight-rows.js';
   import { applyLanguage } from './i18n.js';
+  import { askConfirm } from './confirm.js';
+  import { ux } from './ux-words.js';
+  import { shownCommand } from './mask-secrets.js';
   getJSON('/api/settings').then((s) => { applyAppearance(s); applyLanguage(s.language ?? 'en'); }).catch(() => {});
   applyEmbed();
 
@@ -122,6 +125,22 @@
 
   // TIGHT-ROWS (Design's drawing 5e0f5a4): one tight row per item (tight-rows.js): logo, name over one dim line, the switch at the right, and everything else (Check tools, Sign out, Delete)
   // in the "..." menu. A chip shows only when something needs the person.
+  // An empty list says what it is for in one sentence and offers the one action that fills it (it takes the person to the add form just below).
+  function emptyState(text, actionLabel, fieldId) {
+    const box = document.createElement('div');
+    box.className = 'row empty-list';
+    const desc = document.createElement('div');
+    desc.className = 'desc';
+    desc.textContent = text;
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'primary';
+    go.textContent = actionLabel;
+    go.addEventListener('click', () => { const field = document.getElementById(fieldId); field?.scrollIntoView({ block: 'center' }); field?.focus(); });
+    box.append(desc, go);
+    return box;
+  }
+
   function row(name, detail, isOn, onToggle, onDelete, toggleLabel = 'On', { chips = [], dim = null, extra = null, primary = null, items = [] } = {}) {
     const toggle = document.createElement('label');
     toggle.className = 'switch';
@@ -194,13 +213,7 @@
     const rows = await getJSON('/api/memory');
     host.replaceChildren();
     if (!rows.length) {
-      const empty = document.createElement('div');
-      empty.className = 'row';
-      const desc = document.createElement('div');
-      desc.className = 'desc';
-      desc.textContent = 'Nothing is remembered yet.';
-      empty.append(desc);
-      host.append(empty);
+      host.append(emptyState(ux('automation.empty.memory'), ux('automation.empty.addMemory'), 'memory-text'));
       return;
     }
     for (const m of rows) {
@@ -231,13 +244,7 @@
     await Promise.all(rows.map(async (s) => { s.oauth = s.type === 'local' ? null : await getJSON(`/api/connectors/${s.id}/oauth`).catch(() => null); }));
     host.replaceChildren(); // after every await, so two paints in a row cannot double the list
     if (!rows.length) {
-      const empty = document.createElement('div');
-      empty.className = 'row';
-      const desc = document.createElement('div');
-      desc.className = 'desc';
-      desc.textContent = 'No MCP servers yet.';
-      empty.append(desc);
-      host.append(empty);
+      host.append(emptyState(ux('automation.empty.tools'), ux('automation.empty.addTool'), 'mcp-name'));
       return;
     }
     // W3-6b: the status words and the sign-in are the same as on Customize (connectorStatus.js); here a chip shows only when something needs the person
@@ -305,8 +312,11 @@
       if (at > 0) env[line.slice(0, at).trim()] = line.slice(at + 1).trim();
     }
     // It runs a program: say exactly which, and only go on with a yes.
-    const shown = [command, ...args].join(' ');
-    if (!confirm(`This connector runs a program on your computer:\n\n${shown}\n\nOnly add it if you trust where it comes from. Add it?`)) return;
+    // exactly what will run: the settings it is given (one per line, as typed) and the command, with an argument that has a space in it in quotes
+    // a value that looks secret (a setting named KEY, TOKEN, SECRET, PASSWORD or AUTH, or the value of --api-key / --token / --password, or KEY=value inside the arguments)
+    // is not put on the screen: dots and the last 4 characters; the rest, and the command, stay exact
+    const shown = shownCommand(command, args, env);
+    if (!(await askConfirm({ title: ux('confirm.connector.title'), lines: [ux('confirm.connector.body')], code: shown, dim: ux('confirm.connector.dim'), action: ux('confirm.connector.go'), danger: false })).ok) return;
     try {
       await sendJSON('/api/mcp', 'POST', { name: $('mcp-local-name').value, command, args, env, confirmLocal: true });
       $('mcp-local-name').value = '';
@@ -322,13 +332,7 @@
     const rows = await getJSON('/api/schedules');
     host.replaceChildren();
     if (!rows.length) {
-      const empty = document.createElement('div');
-      empty.className = 'row';
-      const desc = document.createElement('div');
-      desc.className = 'desc';
-      desc.textContent = 'No schedules yet.';
-      empty.append(desc);
-      host.append(empty);
+      host.append(emptyState(ux('automation.empty.schedules'), ux('automation.empty.addSchedule'), 'schedule-name'));
       return;
     }
     for (const s of rows) {

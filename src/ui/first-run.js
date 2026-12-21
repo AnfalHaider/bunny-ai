@@ -1,0 +1,45 @@
+// UX-AUDIT 9: the first-run card in the empty chat (drawing: docs/design/review-audit-0119/index.html, "9").
+// It says in two sentences what Bunny is, then three steps: pick a model, choose a folder (optional), try a first message.
+// It shows only for a person who had no provider connected when Bunny opened; it goes away at the first send or on "Hide this" and does not come back.
+
+/** The example prompts: ONE list, so they can change without a redraw. They are invented placeholders; the owner may choose others. */
+export const EXAMPLE_PROMPTS = ['firstRun.prompt1', 'firstRun.prompt2', 'firstRun.prompt3']; // keys: the words are in i18n-agent.js, in every language
+
+const make = (doc, tag, props = {}, ...kids) => {
+  const el = doc.createElement(tag);
+  for (const [k, v] of Object.entries(props)) { if (v === undefined || v === null) continue; if (k === 'class') el.className = v; else if (k === 'text') el.textContent = v; else el.setAttribute(k, v); }
+  el.append(...kids.filter(Boolean));
+  return el;
+};
+
+/**
+ * @param {Document} doc
+ * @param {{ say: (key: string, vars?: object) => string, connected: boolean, connectedName?: string, onLocal: () => void, onProvider: () => void, onChange: () => void, onFolder: () => void, onPrompt: (text: string) => void, onHide: () => void }} o
+ */
+export function buildFirstRun(doc, o) {
+  const say = o.say;
+  const btn = (text, onClick, primary = false) => { const b = make(doc, 'button', { type: 'button', class: `btn ${primary ? 'btn-primary' : 'btn-ghost fr-alt'}`, text }); b.addEventListener('click', onClick); return b; };
+  const step = (n, title, body, opts, { done = false, later = false } = {}) => make(doc, 'li', { class: `fr-step${done ? ' is-done' : ''}${later ? ' is-later' : ''}` },
+    make(doc, 'span', { class: 'fr-n', 'aria-hidden': 'true', text: done ? '✓' : String(n) }),
+    make(doc, 'div', { class: 'fr-text' }, make(doc, 'h3', { class: 'fr-title' }, title), body ? make(doc, 'p', { class: 'fr-body', text: body }) : null, opts ? make(doc, 'div', { class: 'fr-opts' }, ...opts) : null));
+
+  const one = o.connected
+    ? step(1, `${say('firstRun.connected')}${o.connectedName ? `: ${o.connectedName}` : ''}`, null, null, { done: true })
+    : step(1, say('firstRun.step1.title'), say('firstRun.step1.body'), [btn(say('firstRun.local'), o.onLocal, true), btn(say('firstRun.provider'), o.onProvider)]);
+  if (o.connected) { // "Auto picks a model for each message. Change"
+    const p = one.querySelector('.fr-text');
+    const change = make(doc, 'button', { type: 'button', class: 'fr-link', text: say('firstRun.change') });
+    change.addEventListener('click', o.onChange);
+    p.append(make(doc, 'p', { class: 'fr-body' }, `${say('firstRun.autoPicks')} `, change));
+  }
+  const folder = step(2, say('firstRun.step2.title'), say('firstRun.step2.body'), [btn(say('firstRun.step2.button'), o.onFolder)], { later: !o.connected });
+  const chips = EXAMPLE_PROMPTS.map((key) => { const text = say(key); const b = make(doc, 'button', { type: 'button', class: 'fr-chip', text }); b.addEventListener('click', () => o.onPrompt(text)); b.disabled = !o.connected; return b; });
+  const first = step(3, say('firstRun.step3.title'), say('firstRun.step3.body'), chips, { later: !o.connected });
+  const hide = make(doc, 'button', { type: 'button', class: 'fr-link', text: say('firstRun.hide') });
+  hide.addEventListener('click', o.onHide);
+
+  return make(doc, 'section', { class: 'first-run', id: 'first-run', 'aria-label': say('firstRun.label') },
+    make(doc, 'p', { class: 'fr-lead' }, make(doc, 'b', { text: say('firstRun.lead1') }), ` ${say('firstRun.lead2')}`),
+    make(doc, 'ol', { class: 'fr-steps' }, one, folder, first),
+    make(doc, 'div', { class: 'fr-skip' }, hide));
+}

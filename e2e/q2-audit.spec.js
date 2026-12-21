@@ -181,6 +181,7 @@ test('Code mode, Manual: a write waits for Allow, Deny stops it, Allow does it, 
   await expect(page.locator('#stop')).toBeHidden({ timeout: 15_000 });
   expect(readFileSync(join(dir, 'note.txt'), 'utf8')).toBe('carrots\n');
   await page.locator('.undo-bar button', { hasText: 'Undo' }).last().click();
+  await page.locator('.confirm-modal .confirm-go').click(); // the app's own confirm dialog (UX-AUDIT 1)
   await expect.poll(() => existsSync(join(dir, 'note.txt'))).toBe(false);
 });
 

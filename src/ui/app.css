@@ -53,6 +53,8 @@
   --bad:           #cf3f55;  /* down, removed lines, errors, destructive */
   --ok-text:       #146c49;  /* the same colours as small text on the light canvas (4.5:1 or better) */
   --warn-text:     #825408;
+  --bad-text:      #b02a40;  /* errors and destructive links as small text (4.5:1 or better) */
+  --on-bad:        #ffffff;  /* text on a solid --bad-text button (Delete chat) */
   --run:           #2f7fd6;  /* running */
   --ok-soft:       rgba(31, 157, 106, .12);
   --warn-soft:     rgba(192, 122, 18, .10);
@@ -95,6 +97,8 @@
   --bad:           #f07a8c;
   --ok-text:       #53cf9b;
   --warn-text:     #e9ad52;
+  --bad-text:      #f07a8c;
+  --on-bad:        #15121f;
   --run:           #6cb0ff;
   --ok-soft:       rgba(83, 207, 155, .12);
   --warn-soft:     rgba(233, 173, 82, .12);
@@ -113,7 +117,7 @@
     --text-faint: #6e717a; --accent: #b3a1ff; --accent-hover: #c4b5ff;
     --accent-soft: rgba(179,161,255,.10); --accent-ring: rgba(179,161,255,.40);
     --on-accent: #15121f; --ink: #ececee; --on-ink: #141518;
-    --ok: #53cf9b; --warn: #e9ad52; --bad: #f07a8c; --run: #6cb0ff; --ok-text: #53cf9b; --warn-text: #e9ad52;
+    --ok: #53cf9b; --warn: #e9ad52; --bad: #f07a8c; --run: #6cb0ff; --ok-text: #53cf9b; --warn-text: #e9ad52; --bad-text: #f07a8c; --on-bad: #15121f;
     --ok-soft: rgba(83,207,155,.12); --warn-soft: rgba(233,173,82,.12); --bad-soft: rgba(240,122,140,.12);
     --shadow-sm: 0 1px 2px rgba(0,0,0,.3); --shadow-pop: 0 8px 28px rgba(0,0,0,.45);
     --shadow-modal: 0 24px 64px rgba(0,0,0,.6); --scrim: rgba(0,0,0,.55);
@@ -1773,8 +1777,6 @@ pre.code:not(.is-folded) .code-foot { border-top: 1px solid var(--line); }
 .terminal-stop { margin-left: auto; }
 
 /* the model's checklist */
-.task-item.is-doing .text { font-weight: 600; }
-.task-item.is-doing .checkbox { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); }
 .task-item.is-done .text { color: var(--text-dim); text-decoration: line-through; }
 .live-tasks .task-list { margin-left: var(--sp-8); }
 .tasks-progress { padding: var(--sp-4) var(--sp-6) 0; }
@@ -1805,7 +1807,7 @@ details.thinking[open] summary::before { transform: rotate(90deg); }
 /* the chosen project's edit button, and its Delete */
 #edit-project { width: 26px; height: 26px; padding: 0; justify-content: center; color: var(--text-faint); }
 #edit-project svg { width: 14px; height: 14px; }
-.project-form .danger-text { color: var(--danger, #c0392b); margin-left: auto; }
+.project-form .danger-text { color: var(--bad-text); margin-left: auto; }
 
 /* a project's heading in the sidebar: one small arrow, the name, the count, and + for a new chat in it */
 .project-head-row { display: flex; align-items: center; gap: var(--sp-1); padding-right: var(--sp-2); }
@@ -1914,9 +1916,9 @@ details.thinking[open] summary::before { transform: rotate(90deg); }
 /* Sidebar status labels (Settings → Code → Label chats by status). */
 .status-tag { font-size: var(--fs-2xs); padding: 0 6px; border-radius: var(--r-pill); }
 .status-tag.is-working { color: var(--accent); background: var(--accent-soft); }
-.status-tag.is-needs-you { color: #9a6b00; background: color-mix(in srgb, #f5b800 20%, transparent); }
-.status-tag.is-ready { color: #1f8a5b; background: color-mix(in srgb, #30a46c 16%, transparent); }
-.status-tag.is-failed { color: var(--bad); background: var(--bad-soft); }
+.status-tag.is-needs-you { color: var(--warn-text); background: color-mix(in srgb, var(--warn) 20%, transparent); }
+.status-tag.is-ready { color: var(--ok-text); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.status-tag.is-failed { color: var(--bad-text); background: var(--bad-soft); }
 
 /* Prompt suggestions above the message box. */
 .prompt-suggestions { display: flex; flex-wrap: wrap; gap: var(--sp-3); max-width: var(--thread-max); margin: 0 auto var(--sp-3); }
@@ -2284,14 +2286,14 @@ button.pc-chip:hover { background: var(--hover); }
   .composer-under { flex-wrap: wrap; row-gap: var(--sp-2); }
   .composer-under .picker-btn, .composer-under .ctx-chip, .composer-under #effort-level, .composer-under .job-wrap, .composer-under .window-only-note { flex: 0 0 auto; max-width: 100%; min-width: 0; }
 }
-/* F8: on a touch screen every control of the composer and the lists is at least 32 px high */
+/* F8 + UX-AUDIT 10: on a touch screen every control of the composer and the lists is at least 44 px high (the comfortable size to tap) */
 @media (pointer: coarse) {
-  .composer-under .picker-btn, .composer-under .ctx-chip, .composer-under .select { min-height: 32px; height: 32px; }
-  .mode-tab { min-height: 32px; }
-  .side-projects #new-project, #new-project { min-height: 32px; }
-  .toggle { min-height: 32px; }
-  /* the Settings switches are a checkbox inside a label: the label (what a tap lands on) is 32 px high and the box a little larger, the look is the same */
-  label.switch, label.account-check, .row .right > label { display: inline-flex; align-items: center; gap: var(--sp-3); min-height: 32px; min-width: 32px; }
+  .composer-under .picker-btn, .composer-under .ctx-chip, .composer-under .select { min-height: 44px; height: 44px; }
+  .mode-tab { min-height: 44px; }
+  .side-projects #new-project, #new-project { min-height: 44px; }
+  .toggle { min-height: 44px; }
+  /* the Settings switches are a checkbox inside a label: the label (what a tap lands on) is 44 px high and the box a little larger, the look is the same */
+  label.switch, label.account-check, .row .right > label { display: inline-flex; align-items: center; gap: var(--sp-3); min-height: 44px; min-width: 44px; }
   label.account-check input[type="checkbox"] { width: 20px; height: 20px; }
 }
 /* F6 + F7: a short screen (a phone on its side, or the keyboard open): the chat gets the room */
@@ -2458,6 +2460,8 @@ dialog.cz-pin-card pre.code { white-space: pre-wrap; overflow-wrap: anywhere; ma
 .grp-head { margin: 18px 0 6px; font-size: var(--fs-sm); letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); font-weight: 600; }
 .sv { font-size: 12px; color: var(--ok, #2f8f5b); white-space: nowrap; }
 .sv:not(:empty)::before { content: "\2713  "; }
+.sv.sv-bad { color: var(--bad-text, var(--bad, #b3261e)); white-space: normal; }
+.sv.sv-bad:not(:empty)::before { content: "\26A0  "; }
 .field-err { display: block; margin-top: 4px; font-size: 12px; color: var(--bad); }
 .field-err:empty { display: none; }
 textarea.bad, input.bad { border-color: var(--bad); }
@@ -2640,3 +2644,50 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .left-card .left-del-anyway { border-color: var(--bad); color: var(--bad); background: transparent; }
 @media (max-width: 620px) { .left-card .left-acts .btn { width: 100%; white-space: normal; } }
 .engine-switch-card .es-note { color: var(--text-dim); font-size: var(--fs-sm); }
+
+/* UX-AUDIT 4: editing a message */
+.edit-error { color: var(--bad-text); font-size: var(--fs-sm); margin-top: var(--sp-3); }
+.edit-error:empty { display: none; }
+.edit-hint { color: var(--text-dim); font-size: var(--fs-xs); margin-top: var(--sp-3); }
+/* UX-AUDIT 8: an empty list says what it is for and offers the one action */
+.empty-list { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-5); flex-wrap: wrap; }
+.empty-list .desc { flex: 1 1 18em; }
+/* UX-AUDIT 11: the keyboard shortcuts list */
+.shortcuts-modal { max-width: 460px; width: calc(100% - 32px); }
+.shortcuts .shortcuts-group { margin: var(--sp-5) 0 var(--sp-3); font-size: var(--fs-sm); color: var(--text-dim); font-weight: 600; }
+.shortcuts-list { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-3) var(--sp-6); margin: 0; align-items: baseline; }
+.shortcuts-list dt { margin: 0; }
+.shortcuts-list dd { margin: 0; color: var(--text); font-size: var(--fs-sm); }
+.shortcuts-list kbd { font: inherit; font-size: var(--fs-xs); padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: var(--r-sm, 4px); background: var(--bg-sidebar); white-space: nowrap; }
+
+/* UX-AUDIT 1: the one confirm dialog (askConfirm): Cancel on the left, the action named on its button; red when it destroys, the dark primary when it adds or undoes */
+.confirm-modal { width: min(440px, 100%); }
+.confirm-modal .confirm-body { display: flex; flex-direction: column; gap: var(--sp-5); font-size: var(--fs-base); }
+.confirm-modal .confirm-body p { margin: 0; }
+.confirm-modal .confirm-dim { display: block; color: var(--text-dim); font-size: var(--fs-sm); }
+.confirm-code { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-sidebar); font: 12.5px/1.5 var(--font-mono, ui-monospace, Consolas, monospace); white-space: pre-wrap; word-break: break-all; max-height: 30vh; overflow: auto; }
+.confirm-tick-row { display: flex; gap: var(--sp-5); align-items: flex-start; cursor: pointer; }
+.confirm-tick-row input { margin-top: 3px; flex: none; }
+.confirm-input { width: 100%; font-family: var(--font-mono, ui-monospace, Consolas, monospace); }
+.confirm-modal .confirm-danger { background: var(--bad-text); color: var(--on-bad); border-color: var(--bad-text); }
+.confirm-modal .confirm-danger:hover { background: var(--bad-text); opacity: .88; }
+@media (max-width: 600px) { .confirm-backdrop { padding: 16px; } .confirm-modal .modal-foot { flex-wrap: nowrap; } }
+
+/* UX-AUDIT 9: the first-run card in the empty chat */
+.first-run { width: 100%; max-width: 600px; margin: var(--sp-6) auto 0; border: 1px solid var(--line); border-radius: var(--r-lg, 14px); background: var(--surface); padding: 14px 16px; box-shadow: var(--shadow-sm); text-align: left; }
+.fr-lead { margin: 0 0 10px; font-size: var(--fs-base); color: var(--text); }
+.fr-steps { list-style: none; margin: 0; padding: 0; }
+.fr-step { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.fr-n { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; font-size: 12.5px; color: var(--text-dim); flex: none; }
+.fr-step.is-done .fr-n { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.fr-title { margin: 0; font-size: var(--fs-base); font-weight: 600; }
+.fr-body { margin: 2px 0 8px; color: var(--text-dim); font-size: var(--fs-sm); }
+.fr-opts { display: flex; gap: 8px; flex-wrap: wrap; }
+.fr-step.is-later .fr-title, .fr-step.is-later .fr-body { color: var(--text-faint); }
+.fr-chip { border: 1px solid var(--line); border-radius: 999px; padding: 0 12px; line-height: 28px; background: var(--surface); color: var(--text-dim); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.fr-chip:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.fr-chip:disabled { cursor: default; opacity: .7; }
+.fr-link { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
+.fr-skip { font-size: var(--fs-xs); text-align: right; padding-top: 8px; border-top: 1px solid var(--line); }
+.fr-skip .fr-link { color: var(--text-dim); }
+@media (pointer: coarse) { .fr-chip, .fr-opts .btn { min-height: 44px; } }
