@@ -7,12 +7,19 @@ import { resetProfile } from './helpers.js';
 test.describe.configure({ mode: 'serial' });
 
 const frame = (d) => `data: ${JSON.stringify({ choices: [{ delta: d }] })}\n\n`;
-let server; let port;
+let server; let port; let shortMode = false;
 test.beforeAll(async () => {
   server = createServer((req, res) => {
     let raw = ''; req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"scripted"}]}'); return; }
+      if (shortMode) { // a low credit: the full request is refused (402), a smaller one is answered and stops at its limit
+        const body = JSON.parse(raw || '{}');
+        if (body.max_tokens > 2000) { res.writeHead(402, { 'content-type': 'application/json' }); res.end(`{"error":{"message":"This request's maximum cost exceeds your available credits. Add credits, or lower max_tokens or prompt size"}}`); return; }
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(`${frame({ content: 'Half an answer' })}data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] })}\n\ndata: [DONE]\n\n`);
+        return;
+      }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(`${frame({ content: 'Hello.' })}data: [DONE]\n\n`);
     });
@@ -22,6 +29,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await new Promise((r) => { server.closeAllConnections?.(); server.close(r); }); });
 test.beforeEach(async ({ request }) => {
+  shortMode = false;
   await resetProfile(request);
   for (const p of (await (await request.get('/api/providers')).json()).filter((x) => x.custom)) await request.delete(`/api/providers/${p.id}`);
   await request.put('/api/settings', { data: { modelFilter: 'all' } });
@@ -83,4 +91,47 @@ test('S4: a program that does not stop says so, and its Stop button stays', asyn
   await stop.click();
   await expect(page.locator('#status')).toContainText('The program did not stop: Access is denied. It is still running.');
   await expect(page.getByRole('button', { name: 'Stop npm run dev' })).toBeVisible(); // it is still running, so the button is still there
+});
+
+test('Short answer: the Continue line is on the latest short answer only, and Continue sends "continue" without touching what is typed in the box', async ({ page }) => {
+  shortMode = true;
+  await page.goto('/');
+  await page.evaluate(() => { localStorage.setItem('bunny.modelAuto', '0'); localStorage.setItem('bunny.workMode', 'chat'); });
+  await page.goto('/');
+  await page.locator('#picker-button').click();
+  await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click();
+  const say = async (text) => { await page.locator('#input').fill(text); await page.locator('#send').click(); await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 }); };
+  await say('hello');
+  const lines = page.locator('.short-answer');
+  await expect(lines).toHaveCount(1);
+  await expect(lines.first()).toContainText('Short answer: your Scripted credit is low, so Bunny had less room. Continue or switch model.');
+  await say('and again');
+  await expect(lines).toHaveCount(1); // the first one lost its line: only the latest short answer has it
+  const latest = page.locator('.msg.assistant').last();
+  await expect(latest.locator('.short-answer')).toHaveCount(1);
+  // a draft in the box is not touched by Continue, and "continue" itself is what is sent
+  await page.locator('#input').fill('my unsent draft');
+  await lines.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.locator('.msg.user').last()).toContainText('continue', { timeout: 20_000 });
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('#input')).toHaveValue('my unsent draft');
+  await expect(lines).toHaveCount(1);
+  await expect(page.locator('.msg.assistant').last().locator('.short-answer')).toHaveCount(1);
+});
+
+test('N4: a folder that fails the check is said so and is not added to a skill', async ({ page, request }) => {
+  for (const sk of await (await request.get('/api/skills')).json()) await request.delete(`/api/skills/${sk.id}`);
+  await request.post('/api/skills', { data: { name: 'Code reviewer', description: 'Reviews a change', instructions: 'x', enabled: true } });
+  await page.route('**/api/folder/check', (r) => fail(r, 'That folder is not there'));
+  let patched = false;
+  await page.route(/\/api\/skills\/[^/]+$/, (r) => { if (r.request().method() === 'PATCH') patched = true; return r.continue(); });
+  await page.addInitScript(() => { window.prompt = () => 'C:\\invented\\gone'; });
+  await page.goto('/src/ui/customize.html');
+  await page.getByRole('tab', { name: 'Skills' }).click();
+  const row = page.locator('.cz-row', { hasText: 'Code reviewer' });
+  await row.getByRole('button', { name: /^More for/ }).click();
+  await row.getByRole('menuitem', { name: 'Only in a folder…' }).click();
+  await expect(page.locator('#cz-note')).toContainText('That folder is not there');
+  expect(patched).toBe(false);
+  await expect(row).not.toContainText('Only in:');
 });

@@ -545,14 +545,14 @@ function openPicker(host, trigger) {
     let rows = [];
     try { rows = await getJSON('/api/models/problems'); } catch { /* no word is better than a wrong one */ }
     problems.replaceChildren(...rows.map((r) => {
-      const again = button('retry', { className: 'ghost sm' });
+      const again = button('Retry', { className: 'ghost sm' });
       again.addEventListener('click', async () => {
         again.disabled = true;
         try { state.models = visibleModels(await getJSON('/api/models?refresh=1')); } catch { /* the problem line says what is still true */ }
         await paintProblems();
         paint(search.value);
       });
-      return element('div', { className: 'hint picker-problem', role: 'status', title: r.message ?? '' }, `${r.providerName}: Couldn't load models: `, again);
+      return element('div', { className: 'hint picker-problem', role: 'status', title: r.message ?? '' }, `${r.providerName} couldn't load its models. `, again);
     }));
   };
   panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, problems, list);
@@ -1695,10 +1695,10 @@ ${m.result ?? ''}`.trim())) ? 'Copied' : 'Copy failed'); });
 
   // The files this reply changed can be put back.
   if (m.role === 'assistant' && m.checkpoint?.files) wrap.append(undoBar(m));
-  if (m.role === 'assistant' && m.shortAnswer) { // POLISH: the credit is low, so the reply was asked for less room and stopped at it: said plainly, with a way to go on
+  if (m.role === 'assistant' && m.shortAnswer && m.id === [...state.messages].reverse().find((x) => x.shortAnswer)?.id) { // only the latest short answer carries the line;  POLISH: the credit is low, so the reply was asked for less room and stopped at it: said plainly, with a way to go on
     wrap.append(element('div', { className: 'msg-meta short-answer', role: 'status' },
       element('span', { textContent: `Short answer: your ${m.shortAnswer} credit is low, so Bunny had less room. Continue or switch model. ` }),
-      button('Continue', { className: 'ghost sm', onclick: () => { $('input').value = 'continue'; send(); } })));
+      button('Continue', { className: 'ghost sm', onclick: () => send('continue') }))); // sends "continue" itself: what the person has typed in the box stays
   }
 
   // Task list under latest message
@@ -3241,13 +3241,14 @@ function askAboutPcFile(row) {
   send();
 }
 
-async function send() {
+async function send(forcedText = null) { // forcedText (a string): send exactly that, leaving the message box and its draft and files alone (the Continue button of a short answer)
   document.querySelectorAll('.local-error-card').forEach((n) => n.remove()); // a local model's error card goes when the next message is sent
+  const forced = typeof forcedText === 'string';
   const input = $('input');
-  const text = input.value.trim();
+  const text = forced ? forcedText.trim() : input.value.trim();
   $('error').textContent = '';
   // W4-12: while the reply waits on a question card, what is typed in the message box is the answer
-  if (state.openQuestion && text && !text.startsWith('/')) { input.value = ''; state.openQuestion.answer(text); return; }
+  if (!forced && state.openQuestion && text && !text.startsWith('/')) { input.value = ''; state.openQuestion.answer(text); return; }
   if (!text && !state.pendingFiles.length) return;
   // Typing something new while a message waits for the network: the waiting one is cancelled, not sent later.
   if (state.queued) cancelQueued(); // the waiting message is cancelled, not sent later (and the person is told)
@@ -3259,13 +3260,12 @@ async function send() {
 
   if (!state.selected && !(state.modelAuto && state.autoPick)) { $('error').textContent = 'Choose a model first.'; return; }
 
-  input.value = '';
+  if (!forced) input.value = '';
   state.noAutoLoad = false;
   state.lastSent = text;
   if ($('prompt-suggestions')) $('prompt-suggestions').hidden = true;
-  const files = state.pendingFiles;
-  state.pendingFiles = [];
-  renderPendingFiles();
+  const files = forced ? [] : state.pendingFiles;
+  if (!forced) { state.pendingFiles = []; renderPendingFiles(); }
 
   // Offline (both signals agree): no model is tried. A model on this computer still answers; otherwise the message waits.
   let offlineLocal = null;
