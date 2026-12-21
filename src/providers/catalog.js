@@ -25,7 +25,8 @@ export const KINDS = /** @type {const} */ (['apiKey', 'oauth', 'local', 'managed
  *   defaultBaseUrl?: string,
  *   keyHint?: string,
  *   docsUrl?: string,
- *   abilities?: Ability[]
+ *   abilities?: Ability[],
+ *   toolChoice?: boolean
  * }>} */
 export const PROVIDERS = Object.freeze([
   {
@@ -33,6 +34,7 @@ export const PROVIDERS = Object.freeze([
     name: 'Nvidia',
     tagline: 'NVIDIA NIM models served from build.nvidia.com',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
     keyHint: 'nvapi-...',
     docsUrl: 'https://build.nvidia.com',
@@ -96,6 +98,7 @@ export const PROVIDERS = Object.freeze([
     name: 'OpenAI',
     tagline: 'GPT models for fast, capable general AI tasks',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://api.openai.com/v1',
     keyHint: 'sk-...',
     docsUrl: 'https://platform.openai.com/api-keys',
@@ -118,6 +121,7 @@ export const PROVIDERS = Object.freeze([
     name: 'OpenRouter',
     tagline: 'Access all supported models from one provider',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     keyHint: 'sk-or-...',
     docsUrl: 'https://openrouter.ai/keys',
@@ -168,6 +172,7 @@ export const PROVIDERS = Object.freeze([
     name: 'DeepSeek',
     tagline: 'DeepSeek chat and reasoning models, direct',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://api.deepseek.com/v1',
     keyHint: 'sk-...',
     docsUrl: 'https://platform.deepseek.com/api_keys',
@@ -178,6 +183,7 @@ export const PROVIDERS = Object.freeze([
     name: 'Moonshot (Kimi)',
     tagline: 'Kimi models; use api.moonshot.cn inside China',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://api.moonshot.ai/v1',
     keyHint: 'sk-...',
     docsUrl: 'https://platform.moonshot.ai/console/api-keys',
@@ -207,6 +213,7 @@ export const PROVIDERS = Object.freeze([
     name: 'Groq',
     tagline: 'Very fast open models',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://api.groq.com/openai/v1',
     keyHint: 'gsk_...',
     docsUrl: 'https://console.groq.com/keys',
@@ -217,6 +224,7 @@ export const PROVIDERS = Object.freeze([
     name: 'Together AI',
     tagline: 'Hundreds of open models',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://api.together.xyz/v1',
     docsUrl: 'https://api.together.ai/settings/api-keys',
     abilities: ['coding', 'reasoning', 'vision', 'tool-use'],
@@ -226,6 +234,7 @@ export const PROVIDERS = Object.freeze([
     name: 'Mistral',
     tagline: 'Mistral and Codestral models, direct',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://api.mistral.ai/v1',
     docsUrl: 'https://console.mistral.ai/api-keys',
     abilities: ['coding', 'reasoning', 'vision', 'tool-use'],
@@ -235,6 +244,7 @@ export const PROVIDERS = Object.freeze([
     name: 'xAI (Grok)',
     tagline: 'Grok models, direct',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://api.x.ai/v1',
     keyHint: 'xai-...',
     docsUrl: 'https://console.x.ai',
@@ -245,6 +255,7 @@ export const PROVIDERS = Object.freeze([
     name: 'Fireworks AI',
     tagline: 'Fast hosted open models',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://api.fireworks.ai/inference/v1',
     keyHint: 'fw_...',
     docsUrl: 'https://fireworks.ai/account/api-keys',
@@ -255,6 +266,7 @@ export const PROVIDERS = Object.freeze([
     name: 'Cerebras',
     tagline: 'Open models at very high speed',
     kind: 'apiKey',
+    toolChoice: true, // v0.1.20: the provider accepts tool_choice (piece B forces the first plan with it)
     defaultBaseUrl: 'https://api.cerebras.ai/v1',
     keyHint: 'csk-...',
     docsUrl: 'https://cloud.cerebras.ai',

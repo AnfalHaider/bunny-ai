@@ -40,7 +40,7 @@ import { installFocusTrap } from './focus-trap.js';
 import { openShortcuts } from './shortcuts.js';
 import { askConfirm } from './confirm.js';
 import { buildFirstRun } from './first-run.js';
-import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered } from './model-abilities.js';
+import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered, codeReadyOnly } from './model-abilities.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1668,6 +1668,11 @@ ${m.result ?? ''}`.trim())) ? 'Copied' : 'Copy failed'); });
       textContent: m.auto
         ? `Auto · ${job} → ${shownModel}${m.fellBackFrom ? ` (${shownFrom} ${reasonPhrase(m.fellBackReason)}${alsoFailed(m.fellBackTries)})` : ''}`
         : `${say('model.answeredInstead', { model: shownModel, from: shownFrom, reason: reasonPhrase(m.fellBackReason) })}${alsoFailed(m.fellBackTries)}` }));
+  } else if (m.role === 'assistant' && m.model && m.local !== true) {
+    // v0.1.20 F: a model you picked is named on its reply too, so there is never a doubt which one answered
+    const row = state.models?.find((x) => x.id === m.model && x.providerId === m.providerId) ?? state.models?.find((x) => x.id === m.model);
+    const label = `${row?.displayName ?? m.model} (${row?.providerName ?? m.providerId ?? 'unknown provider'}${row?.freeKind ? ', free' : ''})`;
+    wrap.append(element('div', { className: 'msg-meta model-meta', textContent: label }));
   }
   if (m.role === 'assistant' && m.thinking && !skipThinking) wrap.append(thinkingBlock(m.thinking, { ms: m.thinkingMs }));
   const body = element('div', { className: 'body' });
@@ -2747,12 +2752,30 @@ function retryPick() {
  * A failure of the model itself (busy, no credits, refused, empty, cut off mid-work, unreachable) goes to the next one; what was already done is saved, and the server hands the steps (and the last pictures)
  * to the next model. LT-2: the same loop serves a first send and "Try again", so neither ends on the first model's failure.
  */
+/** A line said once per chat (the model notices of v0.1.20 F). */
+function noteOnce(kind, text) {
+  state.notedOnce ??= new Set();
+  const key = `${state.sessionId ?? 'new'}:${kind}`;
+  if (state.notedOnce.has(key)) return;
+  state.notedOnce.add(key);
+  flashStatus(text, 9000);
+}
+
 async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = null, offlineLocal = null, firstIsRetry = false, firstMood = 'waiting' }) {
   // W6-19: a picture job on a model chosen by hand that cannot see is said out loud, once, before it starts
   const eyes = noEyesWarning({ job, modelAuto: Boolean(state.modelAuto), modelName: state.selected?.model, canSee: state.selected ? canSee(state.selected.providerId, state.selected.model) : true });
   if (eyes) state.tryingNote = eyes; // the status line while the reply starts (cleared when it ends)
   const fixed = state.selected ? [{ providerId: state.selected.providerId, providerName: state.selected.providerName, id: state.selected.model, displayName: state.selected.model }] : [];
-  const candidates = offlineLocal ? [offlineLocal] : (state.modelAuto ? preferLastAnswered(rankModels(state.models, job), lastAnswered()).slice(0, 4) : fixed);
+  const codeJob = job === 'code' || state.workMode === 'code';
+  let autoRanked = state.modelAuto ? preferLastAnswered(rankModels(state.models, job), lastAnswered()) : [];
+  if (state.modelAuto && codeJob && !offlineLocal) { // v0.1.20 F: Auto in a Code job keeps to models that passed the Code live tests
+    const only = codeReadyOnly(autoRanked);
+    autoRanked = only.models;
+    if (only.none) noteOnce('code-auto', "No model is on Bunny's tested list for Code jobs yet, so Auto uses the best it has; it may miss steps. Pick one yourself if you prefer.");
+  } else if (!state.modelAuto && codeJob && !offlineLocal && fixed[0] && state.models.find((m) => m.id === fixed[0].id && m.providerId === fixed[0].providerId)?.codeReady !== true) {
+    noteOnce('code-picked', `${fixed[0].displayName} isn't on Bunny's tested list for Code jobs, so it may miss steps on this one.`);
+  }
+  const candidates = offlineLocal ? [offlineLocal] : (state.modelAuto ? autoRanked.slice(0, 4) : fixed);
   if (!candidates.length) candidates.push(...fixed);
   // A model you picked yourself is used first. Only when it is busy (rate limit, overloaded,
   // not answering) does the reply go to the best other model for the job, and you are told.
@@ -2997,6 +3020,8 @@ async function openSession(id) {
       providerName: state.providers.find((p) => p.id === session.providerId)?.name ?? session.providerId,
       model: session.model,
     };
+    const lastAnswer = [...(session.messages ?? [])].reverse().find((x) => x.role === 'assistant' && x.model);
+    if (lastAnswer) state.modelAuto = lastAnswer.auto === true; // v0.1.20 F: a pick stays the pick when the chat is opened again
     renderPicker();
   } else renderPicker(); // a chat with no model of its own yet (a new or failed one) repaints too
   if (session.workMode) applyWorkMode(session.workMode);

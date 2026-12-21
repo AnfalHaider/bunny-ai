@@ -134,7 +134,7 @@ export async function* streamChat({
     try {
       first = yield* streamRound({
         baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools,
-      }, round > 0 ? { onRetry, retryWaits, sleep } : null);
+      }, round > 0 || typeof onRetry === 'function' ? { onRetry, retryWaits, sleep } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
     } catch (err) {
       // Two kinds of refusal can come back on the first request, each answered once: PV-1 (the tools) and W4-13b (the thinking field). Either, or both in turn.
       let refused = err;
