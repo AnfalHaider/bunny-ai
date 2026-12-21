@@ -88,3 +88,26 @@ Invented profile, `BUNNY_FAKE_UPSTREAM=1`, one browser and one server, 4 combina
 8. **Phone/device mode:** the chat top bar menu, devices chip, Settings list, device-access refusals.
 9. **States:** loading, empty, error and offline for each of the above; contrast measured on the state colours (finding 7).
 Findings from the walk join this list with a number, a picture and the same four fields.
+
+---
+
+## Pass 2 (pictures, 2026-12-21)
+
+Source: QA's 177 pictures of the build at `2a1aee88` (3 widths, light and dark; `C:/bunny-pictures/out/qa21/o8/pages`), plus the three redrawn help pictures at `2501f53c`. Looked at, not clicked through: no real window, no states that need a model or a folder.
+
+Checked and good: first-run card in both themes and three widths (matches the drawing: numbered steps, step 1 dark primary, steps 2 and 3 dimmed, "Hide this", message box disabled with "Connect a model to start…"); sign-in and offline pages; Settings pages' dark theme; the three redrawn pictures (file names back in mono, tasks now every 480/120/1440 min).
+
+| # | Severity | Where | What | Fix |
+|---|---|---|---|---|
+| 12 | should | Customize, all three tabs (`w375-*-customize-skills`, `w1280-dark-customize-connectors`) | The connector safety paragraph (about 8 lines at 1280, 14 at 375) sits above the tabs on Connectors, Skills and Plugins. On the phone the Skills list starts about 380 px down; the tabs touch the paragraph with no gap. | Show it only on Connectors, shorter, with the rest behind a "How connectors are checked" link; add spacing above the tabs. |
+| 13 | should | Schedules list, `automation.html:340` and the add form ("Every 60 min") | Raw minutes: "every 1440 min". Claude's tasks say "Daily" or "Every hour". | `every 60 min` → "every hour", 1440 → "every day", multiples of 60 → "every N hours", otherwise "every N min". Same text in the picture alt. |
+| 14 | should | First-run card on the phone (`w375-*-chat`) | The message box covers step 3 and "Hide this"; nothing shows the card scrolls. | Bottom padding on the empty chat equal to the message box height. |
+| 15 | should | First-run card in Code mode (`w1280-light-code-mode`) | Step 2 says "(optional)" while the message box shows "No folder" and asks to change code in the folder. | In Code mode, drop "(optional)" and make step 2 the primary button once step 1 is done. |
+| 16 | should | Settings → Permissions (dark and light) | Five paragraphs of explanation between the heading and the rules. | Keep the first paragraph; move the rest behind "How rules work". |
+| 17 | nice | Settings → Capabilities | The Brave key box is about 160 px wide, its placeholder is cut ("Paste your Brave Search k"); the paragraph above it is 6 lines. | Full-width box; shorten. |
+| 18 | nice | Settings → Models | "Try another model when yours is busy" is a 4-line paragraph with host names; "Now: 30 seconds, or 60 for reasoning…" is right-aligned under the select. | Two lines; move the host list behind "What does Bunny check?". |
+| 19 | nice | Automation page | "Add a memory" and "Remember" (also "Add a schedule" and "Add schedule") do the same thing, one above the other. | Keep one: the button opens or focuses the form. |
+| 20 | nice | Archived (`w1280-light-archived`) | An archived chat shows in Today with no mark. | A small "Archived" tag. |
+| 21 | nice | help picture `automation-status` | "Weekly report" runs every 1440 min (daily). | Name it "Daily report" or give it 10080 min. |
+
+Not covered by QA's pictures (to be checked): the 375 sidebar pictures (`w375-*-sidebar`) are the closed state, identical to the chat page, so the drawer was never shown; engine-removal screens and the leftovers group (no leftovers in that profile); dialogs from finding 1; Settings → Providers over the chat (drawing 2).
