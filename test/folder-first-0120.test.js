@@ -115,7 +115,7 @@ test('11: parseWriteRule: broad, named files, lifted, not a rule', () => {
 
 test('11: writeRefusal: only the named outputs; the message quotes the rule; .bunny is Bunny\'s own', () => {
   const rule = parseWriteRule(['Do not change any source code. Save your report in out/qa-report.md.']);
-  assert.match(writeRefusal(rule, 'app/src/price.js'), /you said "Do not change any source code".*Files may only be written in: out\/qa-report\.md/s);
+  assert.match(writeRefusal(rule, 'app/src/price.js'), /the person said "Do not change any source code".*Files may only be written in: out\/qa-report\.md/s);
   assert.equal(writeRefusal(rule, 'out/qa-report.md'), null);
   assert.equal(writeRefusal(rule, '.bunny/plan.md'), null);
   const folder = parseWriteRule(['Do not edit any files outside out. Save everything in the folder out']);
@@ -123,11 +123,11 @@ test('11: writeRefusal: only the named outputs; the message quotes the rule; .bu
   assert.ok(writeRefusal(folder, 'src/a.js'));
   const named = parseWriteRule(['do not touch package.json']);
   assert.ok(writeRefusal(named, 'package.json')); assert.equal(writeRefusal(named, 'src/a.js'), null);
-  assert.match(ruleChip(rule), /Rule from your message/);
+  assert.match(ruleChip(rule), /Limit from your message/);
   assert.equal(writeRefusal(null, 'x'), null);
 });
 
-test.skip('11: (piece C: off in P0, Security FAIL at cde7a4af) in a chat, "Do not change any source code" refuses an edit of the source and allows the report; the person sees the rule once', async (t) => {
+test('11: in a chat, "Do not change any source code" refuses an edit of the source and allows the report; the person sees the rule once', async (t) => {
   const c = await chat(t, { files: { 'app/src/price.js': 'export const price = () => 1;\n' }, folders: ['out'], scripts: [
     { name: 'read_file', args: { path: 'app/src/price.js' } },
     { name: 'edit_file', args: { path: 'app/src/price.js', old_text: '1', new_text: '2' } },
@@ -136,8 +136,8 @@ test.skip('11: (piece C: off in P0, Security FAIL at cde7a4af) in a chat, "Do no
   await c.send('You are the QA. Run its tests. Do not change any source code. Save your report in out/qa-report.md.');
   assert.equal(readFileSync(join(c.dir, 'app/src/price.js'), 'utf8'), 'export const price = () => 1;\n', 'the source is untouched');
   assert.equal(await readFile(join(c.dir, 'out/qa-report.md'), 'utf8'), '# QA');
-  assert.match(JSON.stringify(c.seen.at(-1).messages), /you said \\"Do not change any source code\\"/, 'the model was told the rule');
-  const chips = c.events.filter((e) => e.name === 'notice' && /Rule from your message/.test(e.data?.text ?? ''));
+  assert.match(JSON.stringify(c.seen.at(-1).messages), /the person said \\"Do not change any source code\\"/, 'the model was told the rule');
+  const chips = c.events.filter((e) => e.name === 'notice' && /Limit from your message/.test(e.data?.text ?? ''));
   assert.equal(chips.length, 1);
 });
 

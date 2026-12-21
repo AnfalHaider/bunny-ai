@@ -2923,7 +2923,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         await checkpoint.capture(abs);
       };
       let writeRule = null; // v0.1.20: a "do not change ..." in the person's own typed words, for this chat (writeLimit.js)
-      const writeLimit = (rel) => writeRefusal(writeRule, rel);
+      const writeLimit = (real, spelled) => writeRefusal(harnessCtx.state.limits, real, spelled); // the second net, in insideEdit; the real-path check is limitGate's
       const undoInfo = () => (checkpoint?.count() ? { checkpoint: { id: checkpoint.id, files: checkpoint.count() } } : {});
       let workspace = workMode !== 'chat' && folder?.ok ? createWorkspace(folder.folder, { protect: [dataDir, ...(localModels.protectedPaths?.() ?? [])], allow: folder.copy ? [folder.folder] : [], beforeWrite, writeLimit, readLog: readLogFor(id), onCommand: markCommand, signal: () => controller?.signal, hidden: (rel) => readDenied(activeRules(), rel) }) : null;
 
@@ -2938,11 +2938,17 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const namedOut = namedOutputs([...(((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text').map((m) => m.content)), content].join('\n'));
       let outputsNudged = false;
       // v0.1.20 P0: the context every harness hook gets, built once per reply (fields that change during the reply are getters)
-      const typedNow = [...(((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text').map((m) => m.content))];
-      if (typedNow.at(-1) !== content) typedNow.push(content);
+      // v0.1.20 piece C (Security F2): only what the person typed in the window counts: not a schedule, a paired device, a file or a tool result
+      const typedMsgs = ((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text' && (m.origin === 'person' || m.origin === undefined));
+      const typedNow = typedMsgs.map((m) => m.content);
+      const typedIds = typedMsgs.map((m, i) => String(m.id ?? `#${i}`));
+      const fromWindow = !(body.scheduledTask || req.bunnyRemote || req.bunnyDevice);
+      if (fromWindow && typedNow.at(-1) !== content) { typedNow.push(content); typedIds.push('current'); }
       const harnessCtx = {
-        chatId: id, workMode, get permissionMode() { return permissionMode; }, get root() { return workspace?.root ?? null; }, project, typed: typedNow, model, providerId,
+        chatId: id, workMode, get permissionMode() { return permissionMode; }, get root() { return workspace?.root ?? null; }, project, typed: typedNow, typedIds, model, providerId,
         vision: body.vision !== false, settings, readLog: readLogFor(id), offered: [], state: emptyState(),
+        saved: session.typedLimits ?? null, save: (rule, seen) => { sessions.update(id, { typedLimits: { rule, seen } }).catch(() => {}); }, // the limit is kept on the session record (survives compaction)
+        canon: async (p) => (workspace ? workspace.canon(p).catch(() => false) : false),
         incognito: Boolean(session.incognito), remote: Boolean(req.bunnyRemote), device: Boolean(req.bunnyDevice), scheduled: Boolean(typeof body.scheduledTask === 'string' && body.scheduledTask.slice(0, 80)), // who is asking: set before any Allow is recorded, so a phone's Allow is never a window click
       };
       {
@@ -4346,7 +4352,9 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         harnessCtx.state.approvals.current = { name, args: parsed };
         {
           const checked = harness.checkArgs(name, parsed, toolDefinitions.find((d) => d.function?.name === name));
-          const refused = checked?.error ? checked.error : (harness.limitGate(harnessCtx, name, checked?.args ?? parsed)?.error ?? harness.researchGate(harnessCtx, name, checked?.args ?? parsed)?.error);
+          const gate = checked?.error ? null : await harness.limitGate(harnessCtx, name, checked?.args ?? parsed);
+          if (gate?.done) { await logStep({ role: 'assistant', kind: 'tool_call', tool: name, status: 'done', content: '', result: gate.done }); send('tool', { tool: name, status: 'done', result: gate.done }); return gate.done; }
+          const refused = checked?.error ? checked.error : (gate?.error ?? harness.researchGate(harnessCtx, name, checked?.args ?? parsed)?.error);
           if (refused) { await logStep({ role: 'assistant', kind: 'tool_call', tool: name, status: 'denied', content: '', result: refused }); send('tool', { tool: name, status: 'denied', result: refused }); return refused; }
           if (checked?.args) parsed = checked.args;
         }

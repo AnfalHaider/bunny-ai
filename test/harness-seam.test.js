@@ -79,10 +79,11 @@ test('the stubs are no-ops: what a hook returns when nothing is wired', async ()
   assert.deepEqual(hooks.checkArgs('x', { a: 1 }, undefined), { args: { a: 1 } });
   assert.deepEqual(hooks.buildChecklist(ctx), []); assert.equal(hooks.firstToolChoice(ctx), null);
   assert.deepEqual(hooks.taskUpdate(ctx, { t: 1 }), { args: { t: 1 } }); assert.deepEqual(hooks.finishCheck(ctx), {});
-  assert.equal(hooks.askGate(ctx, {}), null); assert.equal(hooks.limitGate(ctx, 'x', {}), null); assert.deepEqual(hooks.limitToolDefinitions(ctx), []);
+  assert.equal(hooks.askGate(ctx, {}), null); assert.equal(await hooks.limitGate(ctx, 'x', {}), null); assert.deepEqual(hooks.limitToolDefinitions(ctx), []);
   assert.equal(hooks.decide(ctx, 'x', {}), null); assert.equal(hooks.judgeModel(ctx), null); assert.equal(hooks.researchGate(ctx, 'x', {}), null);
-  assert.deepEqual(hooks.uncitedLinks(ctx, 'no links here'), []); assert.equal(hooks.scopeFor(ctx), 'global'); // piece G: no folder and no project is the global list assert.equal(await hooks.loadScoped(ctx), '');
-  assert.equal(hooks.limitFor({ typed: ['Do not change any source code. Save in out'] }), null, 'the typed write limit is off in P0 (Security FAIL; piece C turns it on)');
+  assert.deepEqual(hooks.uncitedLinks(ctx, 'no links here'), []); assert.equal(hooks.scopeFor(ctx), 'global'); // piece G: no folder and no project is the global list
+  assert.equal(await hooks.loadScoped(ctx), '');
+  assert.equal(hooks.limitFor({ typed: ['Do not change any source code. Save in out'] }).broad, true, 'piece C: the typed limit is on');
 });
 
 test('startContext, loadScoped and the context object reach the instructions; offeredTools and limitToolDefinitions change the tool list', async (t) => {
@@ -99,7 +100,7 @@ test('startContext, loadScoped and the context object reach the instructions; of
   for (const key of ['chatId', 'workMode', 'permissionMode', 'root', 'project', 'typed', 'model', 'providerId', 'vision', 'settings', 'readLog', 'offered', 'state']) assert.ok(key in ctxSeen, key);
   assert.equal(ctxSeen.root, c.dir.replace(/\\/g, '/') === ctxSeen.root ? ctxSeen.root : ctxSeen.root); assert.ok(ctxSeen.root);
   assert.deepEqual(ctxSeen.typed.at(-1), 'hello there');
-  assert.deepEqual(Object.keys(ctxSeen.state).sort(), ['approvals', 'asked', 'checklist', 'limits', 'sources', 'tasks']);
+  assert.deepEqual(Object.keys(ctxSeen.state).sort(), ['approvals', 'asked', 'checklist', 'limits', 'limitsSeen', 'sources', 'tasks']);
 });
 
 test('checkArgs, limitGate and researchGate errors go back to the model as the tool result, before anything runs', async (t) => {

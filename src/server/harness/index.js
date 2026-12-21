@@ -27,4 +27,4 @@ export const hooks = {
   scopeFor, loadScoped,
   afterTool,
 };
-export const emptyState = () => ({ checklist: [], tasks: [], asked: [], sources: [], limits: null, approvals: {} });
+export const emptyState = () => ({ checklist: [], tasks: [], asked: [], sources: [], limits: null, limitsSeen: [], approvals: {} });
