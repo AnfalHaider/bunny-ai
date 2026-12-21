@@ -7,8 +7,9 @@ export const looksSecret = (name) => /(key|token|secret|password)$/i.test(String
 const secretFlag = (arg) => /^--?(?!no-)[\w-]*(key|token|secret|password)$/i.test(arg);
 const SOURCE = /^(?:github|gitlab|bitbucket|npm|git|git\+https|git\+ssh|git\+http|https?|file):/i;
 const plainValue = (arg) => !/^[-@]/.test(arg) && !SOURCE.test(arg) && !/^(?:[A-Za-z]:[\\/]|[./\\])/.test(arg);
-// a source URL with a login in it (https://user:pass@host/x) is shown with the password hidden: https://user:••••@host/x
-const hidePassword = (v) => String(v).replace(/^([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\/:@\s]*:)[^@\/\s]*(@)/, '$1••••$2');
+// a source URL with a login in it is shown with the secret part hidden. Under a secret-named flag or KEY the whole login goes (a token used as the user name: https://••••@host/x);
+// anywhere else only a password does (https://user:••••@host/x).
+const hideLogin = (v, whole) => String(v).replace(/^([A-Za-z][A-Za-z0-9+.-]*:\/\/)([^\/@\s]*)@/, (m, scheme, login) => (whole ? `${scheme}••••@` : login.includes(':') ? `${scheme}${login.slice(0, login.indexOf(':') + 1)}••••@` : m));
 export const maskValue = (v) => `••••${String(v).length > 4 ? String(v).slice(-4) : ''}`;
 const quoted = (part) => (/\s/.test(part) ? `"${part.replace(/"/g, '\\"')}"` : part);
 
@@ -17,11 +18,11 @@ export function maskedArgs(args) {
   const out = [];
   let maskNext = false;
   for (const arg of args.map(String)) {
-    if (maskNext) { maskNext = false; if (plainValue(arg)) { out.push(maskValue(arg)); continue; } if (SOURCE.test(arg)) { out.push(quoted(hidePassword(arg))); continue; } }
+    if (maskNext) { maskNext = false; if (plainValue(arg)) { out.push(maskValue(arg)); continue; } if (SOURCE.test(arg)) { out.push(quoted(hideLogin(arg, true))); continue; } }
     const eq = /^(-{0,2}[\w.-]+)=([\s\S]*)$/.exec(arg);
-    if (eq) { out.push(looksSecret(eq[1]) ? (plainValue(eq[2]) ? `${eq[1]}=${maskValue(eq[2])}` : quoted(`${eq[1]}=${SOURCE.test(eq[2]) ? hidePassword(eq[2]) : eq[2]}`)) : quoted(arg)); continue; }
+    if (eq) { out.push(looksSecret(eq[1]) ? (plainValue(eq[2]) ? `${eq[1]}=${maskValue(eq[2])}` : quoted(`${eq[1]}=${SOURCE.test(eq[2]) ? hideLogin(eq[2], true) : eq[2]}`)) : quoted(SOURCE.test(eq[2]) ? `${eq[1]}=${hideLogin(eq[2], false)}` : arg)); continue; }
     if (secretFlag(arg)) { out.push(arg); maskNext = true; continue; } // --api-key VALUE: the next argument is the value (if it is a plain one)
-    out.push(quoted(arg));
+    out.push(quoted(SOURCE.test(arg) ? hideLogin(arg, false) : arg));
   }
   return out;
 }
