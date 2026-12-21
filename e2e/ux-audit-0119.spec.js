@@ -93,7 +93,9 @@ test('8: the empty lists on the Automation page say what they are for and offer 
   await page.goto('/src/ui/automation.html');
   await expect(page.locator('h2', { hasText: 'Connected tools' })).toBeVisible();
   await expect(page.locator('h2', { hasText: 'MCP servers' })).toHaveCount(0);
-  for (const name of ['Add a memory', 'Add a connected tool', 'Add a schedule']) await expect(page.locator('.empty-list button', { hasText: name })).toBeVisible();
+  // design-pass2 (19): the empty lists of Memory and Schedules add no button of their own; the form's button is the only "Add a memory" / "Add a schedule"
+  await expect(page.locator('.empty-list button', { hasText: 'Add a connected tool' })).toBeVisible();
+  for (const name of ['Add a memory', 'Add a schedule']) { await expect(page.locator('.empty-list button', { hasText: name })).toHaveCount(0); await expect(page.getByRole('button', { name })).toHaveCount(1); }
   await page.locator('.empty-list button', { hasText: 'Add a connected tool' }).click();
   await expect(page.locator('#mcp-name')).toBeFocused();
 });

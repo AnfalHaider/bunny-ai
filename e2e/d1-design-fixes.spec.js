@@ -20,11 +20,14 @@ test('with no model, the empty chat offers one "Add a provider" button', async (
   await expect(page.locator('#empty-text')).not.toContainText('No models yet');
 });
 
-test('the custom provider form comes before Popular providers', async ({ page }) => {
+test('the Providers page order is Connected, Bunny local, Popular providers, and the custom provider form last (design-pass2, 24)', async ({ page }) => {
   await page.goto('/src/ui/providers.html');
   const order = await page.evaluate(() => [...document.querySelectorAll('main h2')].map((h) => h.textContent.trim()));
-  expect(order.findIndex((t) => /custom provider/i.test(t))).toBeGreaterThan(order.findIndex((t) => /Connected/.test(t)));
-  expect(order.findIndex((t) => /custom provider/i.test(t))).toBeLessThan(order.findIndex((t) => /Popular/.test(t)));
+  const at = (re) => order.findIndex((t) => re.test(t));
+  expect(at(/Connected/)).toBeGreaterThanOrEqual(0);
+  expect(at(/on this PC/)).toBeGreaterThan(at(/Connected/));
+  expect(at(/Popular/)).toBeGreaterThan(at(/on this PC/));
+  expect(at(/custom provider/i)).toBeGreaterThan(at(/Popular/));
 });
 
 test.describe('on a phone', () => {

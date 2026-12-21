@@ -24,8 +24,14 @@
 <main class="page cz-page">
   <h1>Customize</h1>
   <p class="sub">Connectors, skills and plugins the model can use in your chats</p>
-  <p class="sub" id="cz-address-help">A connector the AI finds is added only at a public https address, and is checked again at every call. A connector you add yourself here may use a private address or http, and says so. One saved before Bunny checked addresses is kept as it was and marked for review. "Add from address…" takes a git host, an archive (.zip, .tar.gz), a skill file, a remote connector, npm:name or pypi:name, shows what it understood, then shows one card with the exact source and its fingerprint (a commit, a sha256, or a version with its integrity). Nothing runs while it is installed, and what is installed is exactly what the card showed. "Not pinned" connectors (npx or uvx) can be pinned to one exact version from their menu.</p>
-  <p class="sub" id="cz-trust-help">A connector's tools that call themselves read-only run without asking only after you choose "Trust read-only labels" for it. Until then, Plan mode offers none of that connector's tools, even the ones it labels read-only.</p>
+  <!-- 0.1.19 (design-pass2, finding 12): the safety words show on the Connectors tab only, one line and the rest behind a link -->
+  <div class="cz-safety" id="cz-safety">
+    <p class="sub" id="cz-address-help">Connectors are checked before they run, and every call is checked again. <a href="#cz-how" id="cz-how-link">How connectors are checked</a></p>
+    <div id="cz-how" class="cz-how" hidden>
+      <p class="sub">A connector the AI finds is added only at a public https address, and is checked again at every call. A connector you add yourself here may use a private address or http, and says so. One saved before Bunny checked addresses is kept as it was and marked for review. "Add from address…" takes a git host, an archive (.zip, .tar.gz), a skill file, a remote connector, npm:name or pypi:name, shows what it understood, then shows one card with the exact source and its fingerprint (a commit, a sha256, or a version with its integrity). Nothing runs while it is installed, and what is installed is exactly what the card showed. "Not pinned" connectors (npx or uvx) can be pinned to one exact version from their menu.</p>
+      <p class="sub" id="cz-trust-help">A connector's tools that call themselves read-only run without asking only after you choose "Trust read-only labels" for it. Until then, Plan mode offers none of that connector's tools, even the ones it labels read-only.</p>
+    </div>
+  </div>
 
   <div class="cz-bar">
     <div class="cz-tabs" role="tablist" aria-label="What to show">
@@ -410,8 +416,10 @@
     view.kind = b.dataset.kind;
     picked.clear();
     document.querySelectorAll('.cz-tab').forEach((t) => { t.classList.toggle('is-active', t === b); t.setAttribute('aria-selected', String(t === b)); });
+    document.getElementById('cz-safety').hidden = view.kind !== 'connectors'; // the safety words belong to Connectors only
     paint();
   }));
+  document.getElementById('cz-how-link').addEventListener('click', (e) => { e.preventDefault(); const h = document.getElementById('cz-how'); h.hidden = !h.hidden; });
   document.querySelectorAll('.cz-scope button').forEach((b) => b.addEventListener('click', () => {
     view.scope = b.dataset.scope;
     document.querySelectorAll('.cz-scope button').forEach((t) => { t.classList.toggle('is-active', t === b); t.setAttribute('aria-pressed', String(t === b)); });

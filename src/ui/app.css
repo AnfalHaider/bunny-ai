@@ -1328,6 +1328,7 @@ main.page h2 + .group, main.page p.sub + .group { margin-top: var(--sp-6); }
 .right { display: flex; align-items: center; gap: var(--sp-5); flex: none; margin-left: auto; }
 .right .tag { font-family: var(--font-mono); font-size: var(--fs-2xs); }
 /* W4-9: the wait-for-a-first-reply row stacks its select, the Custom box and the "Now:" line */
+.right.wait-right .wait-now { text-align: left; align-self: stretch; }
 .right.wait-right { flex-direction: column; align-items: flex-end; gap: var(--sp-3); max-width: 320px; }
 .wait-custom { display: flex; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); color: var(--text-dim); }
 .wait-custom[hidden], #wait-off-note[hidden] { display: none; }
@@ -1448,6 +1449,22 @@ html.embedded .group { border-radius: var(--r-lg); }
 
 /* ===================================================================   CUSTOMIZE (connectors, skills, plugins)
    ========================================================================== */
+.brave-field input { width: 100%; max-width: 420px; box-sizing: border-box; }
+/* design-pass2 (C): the phone drawer dims the page behind it (a tap on the dim area closes it, see chat.js) and has a close mark */
+.sidebar-close { display: none; }
+@media (max-width: 760px) {
+  .app.sidebar-open::after { content: ''; position: fixed; inset: 0; z-index: calc(var(--z-modal) - 1); background: rgba(0, 0, 0, .45); }
+  .app.sidebar-open .sidebar-close { display: inline-grid; place-items: center; position: fixed; top: var(--sp-4); left: calc(min(var(--sidebar-w), 86vw) + var(--sp-2)); z-index: var(--z-modal); width: 44px; height: 44px; border: 0; border-radius: var(--r-md, 8px); background: transparent; color: #fff; cursor: pointer; }
+  .app.sidebar-open .sidebar-close:hover { background: rgba(255, 255, 255, .16); }
+  .app.sidebar-open .sidebar-close svg { width: 20px; height: 20px; }
+}
+/* design-pass2: a disabled button in a Settings row (the greyed Install on Desktop app, at 375 too) keeps its words at 3:1 or better: no half-see-through text, a dim token colour instead */
+.row button:disabled, .row .btn:disabled, .row .right button:disabled { opacity: 1; color: var(--text-dim); background: transparent; border-color: var(--line); cursor: not-allowed; }
+.how-rules { margin: 0 0 var(--sp-6); }
+.how-rules > summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-sm); padding: var(--sp-2) 0; }
+.how-rules > summary:hover { color: var(--text); }
+.cz-safety { margin: var(--sp-4) 0 var(--sp-10); }
+.cz-safety .sub { margin: 0 0 var(--sp-3); }
 .cz-bar { display: flex; align-items: center; gap: var(--sp-6); flex-wrap: wrap; margin: var(--sp-10) 0 var(--sp-6); }
 html.embedded .cz-bar { margin-top: 0; }
 .cz-tabs { display: flex; gap: var(--sp-1); }
@@ -2645,7 +2662,7 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .left-card .desc { color: var(--text-dim); }
 .left-card .left-acts { display: flex; gap: var(--sp-3); flex-wrap: wrap; align-items: center; }
 .left-card .left-del-anyway { border-color: var(--bad); color: var(--bad); background: transparent; }
-@media (max-width: 620px) { .left-card .left-acts .btn { width: 100%; white-space: normal; } }
+@media (max-width: 620px) { .left-card .left-acts .btn { width: 100%; white-space: normal; min-height: 44px; padding-top: var(--sp-3); padding-bottom: var(--sp-3); line-height: 1.35; } .left-card .row:last-child { padding-bottom: var(--sp-5); } }
 .engine-switch-card .es-note { color: var(--text-dim); font-size: var(--fs-sm); }
 
 /* UX-AUDIT 4: editing a message */
@@ -2674,9 +2691,10 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .confirm-input { width: 100%; font-family: var(--font-mono, ui-monospace, Consolas, monospace); }
 .confirm-modal .confirm-danger { background: var(--bad-text); color: var(--on-bad); border-color: var(--bad-text); }
 .confirm-modal .confirm-danger:hover { background: var(--bad-text); opacity: .88; }
-@media (max-width: 600px) { .confirm-backdrop { padding: 16px; } .confirm-modal .modal-foot { flex-wrap: nowrap; } }
+@media (max-width: 600px) { .confirm-backdrop { padding: 16px; align-items: center; } .confirm-modal .modal-foot { flex-wrap: nowrap; } .confirm-modal .modal-foot .btn { min-height: 44px; } }
 
 /* UX-AUDIT 9: the first-run card in the empty chat */
+@media (max-width: 700px) { #empty:has(.first-run) { padding-bottom: calc(var(--composer-h, 0px) + var(--sp-6)); } }
 .first-run { width: 100%; max-width: 600px; margin: var(--sp-6) auto 0; border: 1px solid var(--line); border-radius: var(--r-lg, 14px); background: var(--surface); padding: 14px 16px; box-shadow: var(--shadow-sm); text-align: left; }
 .fr-lead { margin: 0 0 10px; font-size: var(--fs-base); color: var(--text); }
 .fr-steps { list-style: none; margin: 0; padding: 0; }

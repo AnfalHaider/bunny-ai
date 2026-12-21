@@ -30,7 +30,7 @@
       <div id="memory-list"></div>
       <form class="add-row cols-memory" id="memory-form">
         <input id="memory-text" placeholder="Remember that I prefer…" aria-label="New memory" />
-        <button type="submit" class="primary">Remember</button>
+        <button type="submit" class="primary">Add a memory</button>
       </form>
     </div>
   </section>
@@ -65,8 +65,8 @@
       <form class="add-row cols-schedule" id="schedule-form">
         <input id="schedule-name" placeholder="Name" aria-label="Schedule name" />
         <input id="schedule-prompt" placeholder="What should it do?" aria-label="Schedule prompt" />
-        <label class="every"><span>Every</span><input id="schedule-every" type="number" min="1" value="60" aria-label="Every how many minutes" /><span>min</span></label>
-        <button type="submit" class="primary">Add schedule</button>
+        <label class="every"><span>Every</span><input id="schedule-every" type="number" min="1" value="60" aria-label="Every how many minutes" /><span>min</span><small class="every-said" id="schedule-every-said" aria-live="polite"></small></label>
+        <button type="submit" class="primary">Add a schedule</button>
       </form>
     </div>
   </section>
@@ -114,6 +114,7 @@
   import { connectorStatus, createSignInFlows } from './connectorStatus.js';
   import { tightRow } from './tight-rows.js';
   import { applyLanguage } from './i18n.js';
+  import { everyText } from './schedule-text.js';
   import { askConfirm } from './confirm.js';
   import { ux } from './ux-words.js';
   import { shownCommand } from './mask-secrets.js';
@@ -126,18 +127,21 @@
   // TIGHT-ROWS (Design's drawing 5e0f5a4): one tight row per item (tight-rows.js): logo, name over one dim line, the switch at the right, and everything else (Check tools, Sign out, Delete)
   // in the "..." menu. A chip shows only when something needs the person.
   // An empty list says what it is for in one sentence and offers the one action that fills it (it takes the person to the add form just below).
+  // Memory and Schedules: the add form sits right under the sentence and has the one button ("Add a memory", "Add a schedule"), so the empty state adds none (design-pass2, finding 19)
   function emptyState(text, actionLabel, fieldId) {
     const box = document.createElement('div');
     box.className = 'row empty-list';
     const desc = document.createElement('div');
     desc.className = 'desc';
     desc.textContent = text;
+    box.append(desc);
+    if (!actionLabel) return box;
     const go = document.createElement('button');
     go.type = 'button';
     go.className = 'primary';
     go.textContent = actionLabel;
     go.addEventListener('click', () => { const field = document.getElementById(fieldId); field?.scrollIntoView({ block: 'center' }); field?.focus(); });
-    box.append(desc, go);
+    box.append(go);
     return box;
   }
 
@@ -213,7 +217,7 @@
     const rows = await getJSON('/api/memory');
     host.replaceChildren();
     if (!rows.length) {
-      host.append(emptyState(ux('automation.empty.memory'), ux('automation.empty.addMemory'), 'memory-text'));
+      host.append(emptyState(ux('automation.empty.memory')));
       return;
     }
     for (const m of rows) {
@@ -332,12 +336,12 @@
     const rows = await getJSON('/api/schedules');
     host.replaceChildren();
     if (!rows.length) {
-      host.append(emptyState(ux('automation.empty.schedules'), ux('automation.empty.addSchedule'), 'schedule-name'));
+      host.append(emptyState(ux('automation.empty.schedules')));
       return;
     }
     for (const s of rows) {
       const status = s.pausedReason ? `Paused after ${s.failures ?? 3} failed runs: ${String(s.pausedReason).replace(/^\d+ runs in a row failed\. The last: /, '').replace(/\.$/, '')}. Turn it on to try again.` : s.lastFailed ? `The last run failed: ${String(s.lastResult ?? '').replace(/^(failed|stopped): /, '').split('\n')[0].slice(0, 160)}` : /^Ran on /.test(String(s.lastResult ?? '')) ? String(s.lastResult).split('\n')[0].slice(0, 220) : ''; // LT-2: a task whose own model did not answer says which model ran it
-      host.append(row(s.name, `every ${s.everyMinutes} min · ${s.prompt}`, s.enabled, async (on) => {
+      host.append(row(s.name, `${everyText(s.everyMinutes)} · ${s.prompt}`, s.enabled, async (on) => {
         await sendJSON(`/api/schedules/${s.id}`, 'PATCH', { enabled: on });
         await renderSchedules();
       }, async () => {
@@ -426,6 +430,9 @@
       }, 'On'));
     }
   }
+
+  const sayEvery = () => { $('schedule-every-said').textContent = `= ${everyText(Number($('schedule-every').value) || 60)}`; };
+  $('schedule-every').addEventListener('input', sayEvery); sayEvery();
 
   $('skill-form').addEventListener('submit', async (e) => {
     e.preventDefault();
