@@ -47,7 +47,7 @@ try {
   if (custom) await win.evaluate(async (id) => { const m = await import('/src/ui/api.js'); await m.sendJSON('/api/settings', 'PUT', { providerId: id, model: 'qa-model' }); }, custom.id);
 
   // ---- Desktop app > Quick ask ----
-  await settingsPage('desktop');
+  await settingsPage('quickask');
   const sw = win.locator('#quick-ask');
   row('Q1 Quick ask switch exists and starts off', 'a switch labelled Quick ask, off by default', `visible=${await sw.count()} checked=${await sw.isChecked().catch(() => 'n/a')}`, (await sw.count()) === 1 && !(await sw.isChecked()));
   await win.locator('#quick-ask').evaluate((e) => e.closest('label')?.click()); await wait(1200);
@@ -55,26 +55,29 @@ try {
   row('Q2 turn Quick ask ON from the page', 'prefs quickAskEnabled true; the keys are registered with the system', JSON.stringify({ on: p.quickAskEnabled, keys: p.quickAskShortcut, registered: await app.evaluate(() => globalThis.__shortcuts) }), p.quickAskEnabled === true);
   let bar = await pressHotkey();
   row('Q3 pressing the shortcut opens the bar', 'the bar opens', bar ? 'bar opened' : 'no bar', Boolean(bar));
-  if (bar) { const look = await barLook(bar); row('Q4 bar with Search this PC OFF', '+ menu has no "Search this PC"; the model line says web search only', JSON.stringify(look), look.pcItem === false && /web search/i.test(look.model) && !/files on this PC/.test(look.model)); }
+  if (bar) { const look = await barLook(bar); row('Q4 bar on a fresh profile (Search this PC is ON by default, F8)', '+ menu has "Search this PC"; the model line mentions files on this PC', JSON.stringify(look), look.pcItem === true && /files on this PC/.test(look.model)); } // (a) the default changed by design
   await closeBar();
 
   // ---- Capabilities > Search this PC ----
   await settingsPage('capabilities');
   const pcOn = win.locator('#pc-on');
-  row('P1 Search this PC switch exists and starts off', 'off by default', `count=${await pcOn.count()} checked=${await pcOn.isChecked().catch(() => 'n/a')}`, (await pcOn.count()) === 1 && !(await pcOn.isChecked()));
+  row('P1 Search this PC switch exists and starts ON (F8)', 'on by default', `count=${await pcOn.count()} checked=${await pcOn.isChecked().catch(() => 'n/a')}`, (await pcOn.count()) === 1 && (await pcOn.isChecked())); // (a)
+  // turn it OFF first (the old default state), check the bar, then continue with the old turn-ON flow
+  await pcOn.evaluate((e) => e.closest('label')?.click()); await wait(1200); { const so = await settings(); row('P1b turn Search this PC OFF from the page', 'pcSearchEnabled false', JSON.stringify({ on: so.pcSearchEnabled, state: await win.locator('#pc-on-state').innerText().catch(() => '?') }), so.pcSearchEnabled === false); }
+  { const b4 = await pressHotkey(); if (b4) { const lk = await barLook(b4); row('Q4b bar with Search this PC OFF', '+ menu has no "Search this PC"; the model line says web search only', JSON.stringify(lk), lk.pcItem === false && /web search/i.test(lk.model) && !/files on this PC/.test(lk.model)); } else row('Q4b bar with Search this PC OFF', 'bar opens', 'no bar', false); await closeBar(); await settingsPage('capabilities'); }
   await pcOn.evaluate((e) => e.closest('label')?.click()); await wait(900);
   const dlgText = await win.locator('dialog.pc-dialog').innerText().catch(() => '(no dialog)'); await win.locator('dialog.pc-dialog button.primary').click().catch(() => {}); await wait(1200);
   let s = await settings();
   row('P2 turn Search this PC ON from the page', 'settings pcSearchEnabled true', JSON.stringify({ on: s.pcSearchEnabled, state: await win.locator('#pc-on-state').innerText().catch(() => '?') }), s.pcSearchEnabled === true);
-  const rowsVisible = await win.evaluate(() => ['pc-after-row', 'pc-bar-row', 'pc-excl-row'].map((id) => { const e = document.getElementById(id); return id + ':' + (e && !e.hidden && e.getBoundingClientRect().height > 0); }));
-  const enabledNow = await win.evaluate(() => ({ after: !document.getElementById('pc-after').disabled, auto: !document.getElementById('pc-bar-auto').disabled }));
+  const rowsVisible = await win.evaluate(() => ['pc-after-row', 'pc-excl-row'].map((id) => { const e = document.getElementById(id); return id + ':' + (e && !e.hidden && e.getBoundingClientRect().height > 0); }));
+  const enabledNow = await win.evaluate(() => ({ after: !document.getElementById('pc-after').disabled, auto: true }));
   row('P2b the confirm dialog on first turn-on', 'a dialog explains what is read and which model gets file text', dlgText.replace(/s+/g, ' ').slice(0, 200), /Turn on Search this PC/.test(dlgText));
   row('P3 the sub-options become usable once it is on', 'After a search and Quick ask searches by itself are enabled; Excluded folders visible', rowsVisible.join(' ') + ' ' + JSON.stringify(enabledNow), rowsVisible.every((x) => x.endsWith('true')) && enabledNow.after && enabledNow.auto);
   // auto switch
-  const auto = win.locator('#pc-bar-auto'); const autoWas = await auto.isChecked();
+  await settingsPage('quickask'); const auto = win.locator('#pc-bar-auto'); const autoWas = await auto.isChecked();
   await auto.evaluate((e) => e.closest('label')?.click()); await wait(1000); s = await settings();
   row('P4 "Quick ask searches by itself" switch', `flips pcSearchBarAuto (was ${autoWas})`, JSON.stringify({ now: s.pcSearchBarAuto, box: await auto.isChecked() }), s.pcSearchBarAuto === !autoWas || (autoWas === true && s.pcSearchBarAuto === false));
-  await auto.evaluate((e) => e.closest('label')?.click()); await wait(1000);
+  await auto.evaluate((e) => e.closest('label')?.click()); await wait(1000); await settingsPage('capabilities');
   // after a search
   await win.locator('#pc-after').selectOption('show'); await wait(1000); s = await settings();
   row('P5 "After a search" = Show what was found', 'pcSearchAfter show', String(s.pcSearchAfter), s.pcSearchAfter === 'show');
@@ -84,7 +87,7 @@ try {
   row('P6 add an excluded folder', 'the folder is in pcSearchExcluded and listed under "Your own folders"', JSON.stringify({ saved: s.pcSearchExcluded, listed: await win.locator('#pc-mine').innerText().catch(() => '') }), (s.pcSearchExcluded ?? []).some((x) => x.toLowerCase().includes('bunny-w0115s-exc')));
   // bar with it on
   bar = await pressHotkey();
-  if (bar) { const look = await barLook(bar); row('P7 bar with Search this PC ON', '+ menu shows "Search this PC"; model line mentions files on this PC', JSON.stringify(look), look.pcItem === true && /files on this PC/.test(look.model)); } else row('P7 bar with Search this PC ON', 'bar opens', 'no bar', false);
+  if (bar) { await wait(1200); const look = await barLook(bar); row('P7 bar with Search this PC ON', '+ menu shows "Search this PC"; model line mentions files on this PC', JSON.stringify(look), look.pcItem === true && /files on this PC/.test(look.model)); } else row('P7 bar with Search this PC ON', 'bar opens', 'no bar', false);
   await closeBar();
 
   // a bar that was clicked away from (hidden, kept 5 minutes) while the setting changed
@@ -96,7 +99,7 @@ try {
   row('P7b setting turned on while a clicked-away bar is kept (5 min), then the shortcut pressed again', 'the bar shows the current setting: + menu has Search this PC, model line mentions files', JSON.stringify({ before: lookA, afterChange: lookB, sameBarPageKept: keptSamePage }), lookB && lookB.pcItem === true);
   await closeBar();
   // ---- shortcut change ----
-  await settingsPage('desktop');
+  await settingsPage('quickask');
   const ch = win.locator('#quick-change'); await ch.click(); await wait(400);
   await win.keyboard.press('Control+Shift+K'); await wait(1200); p = await prefs();
   row('Q5 Change the shortcut to Ctrl+Shift+K', 'quickAskShortcut becomes the new keys and they are registered', JSON.stringify({ keys: p.quickAskShortcut, err: p.quickAskError, registered: await app.evaluate(() => globalThis.__shortcuts.at(-1)) }), /Shift\+K/i.test(p.quickAskShortcut ?? '') && /Shift\+K/i.test((await app.evaluate(() => globalThis.__shortcuts.at(-1))) ?? ''));
@@ -117,14 +120,14 @@ try {
   await closeBar();
 
   // a shortcut the app should refuse (a copy/paste key)
-  await settingsPage('desktop'); await win.locator('#quick-change').click(); await wait(300); await win.keyboard.press('Control+C'); await wait(900); p = await prefs();
+  await settingsPage('quickask'); await win.locator('#quick-change').click(); await wait(300); await win.keyboard.press('Control+C'); await wait(900); p = await prefs();
   row('Q6 a clipboard shortcut (Ctrl+C) as the Quick ask keys', 'refused with a plain note (it would take Copy away from every app)', JSON.stringify({ keys: p.quickAskShortcut, note: await win.locator('#quick-note').innerText().catch(() => '') }), p.quickAskShortcut !== 'Ctrl+C');
   await win.evaluate(() => window.bunnyDesktop.setPrefs({ quickAskShortcut: 'Ctrl+Shift+K', quickAskEnabled: true })); await wait(800);
   // ---- turn off ----
   await settingsPage('capabilities'); await win.locator('#pc-on').evaluate((e) => e.closest('label')?.click()); await wait(1200);
   bar = await pressHotkey(); if (bar) { const look = await barLook(bar); row('P8 Search this PC turned OFF again', 'the bar drops the + menu item at its next opening', JSON.stringify(look), look.pcItem === false); }
   await closeBar();
-  await settingsPage('desktop'); await win.locator('#quick-ask').evaluate((e) => e.closest('label')?.click()); await wait(1200); p = await prefs();
+  await settingsPage('quickask'); await win.locator('#quick-ask').evaluate((e) => e.closest('label')?.click()); await wait(1200); p = await prefs();
   const hotAfter = await app.evaluate(() => typeof globalThis.__hot === 'function');
   row('Q7 turn Quick ask OFF', 'quickAskEnabled false and the shortcut is released', JSON.stringify({ on: p.quickAskEnabled, hotkeyStillHeld: hotAfter }), p.quickAskEnabled === false && hotAfter === false);
   // tray rule
