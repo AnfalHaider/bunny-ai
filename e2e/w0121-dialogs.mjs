@@ -17,15 +17,16 @@ click = win.locator("#attach").click(); out.attachCancel = await dlg('Add files 
 out.attachCancel.after = await win.evaluate(() => ({ error: document.getElementById('error')?.textContent, chips: document.querySelectorAll('[class*=attach], [class*=chip]').length, text: document.getElementById('composer')?.innerText?.slice(0, 120) }));
 // ATTACH: pick
 click = win.locator('#attach').click(); out.attachPick = await dlg('Add files or images', 'pick', join(FILES, 'invented-note.txt'), join(OUT, 'attach-dialog-pick.png')); await click; await wait(1500);
-out.attachPick.after = await win.evaluate(() => ({ error: document.getElementById('error')?.textContent, composerText: document.getElementById('composer')?.innerText?.replace(/\s+/g, ' ').slice(0, 200), hasName: document.body.innerText.includes('invented-note') }));
+out.attachPick.after = await win.evaluate(() => ({ error: document.getElementById('error')?.textContent, composerText: document.getElementById('composer')?.innerText?.replace(/\s+/g, ' ').slice(0, 200), hasName: (document.getElementById('pending-files')?.innerText ?? '').includes('invented-note'), chips: document.getElementById('pending-files')?.innerText }));
 await win.screenshot({ path: join(OUT, 'attach-after-pick.png') });
 }
 // CHOOSE FOLDER (Code mode)
 if (process.env.ONLY !== 'attach') {
-await win.locator('#mode-code').click(); await wait(800);
-click = win.locator("#folder-chip").click(); out.folderCancel = await dlg('Choose a folder to work in', 'cancel', '', join(OUT, 'folder-dialog-cancel.png')); await click; await wait(800);
+const folderBtn = async () => { const w = win.getByRole('button', { name: 'Choose a folder', exact: true }); return (await w.count()) && (await w.first().isVisible()) ? w.first() : win.locator('#folder-chip'); };
+await win.locator('#mode-code').click(); await wait(900); await win.screenshot({ path: join(OUT, 'code-mode-before-folder.png') }); out.folderBtn = await win.evaluate(() => ({ chip: !!document.getElementById('folder-chip'), vis: document.getElementById('folder-chip')?.offsetParent !== null, dis: document.getElementById('folder-chip')?.disabled }));
+click = (await folderBtn()).click(); out.folderCancel = await dlg('Choose a folder to work in', 'cancel', '', join(OUT, 'folder-dialog-cancel.png')); await click; await wait(800);
 out.folderCancel.after = await win.evaluate(() => ({ folderText: document.getElementById('folder-text')?.textContent, error: document.getElementById('error')?.textContent }));
-click = win.locator('#folder-chip').click(); out.folderPick = await dlg('Choose a folder to work in', 'pick', join(FILES, 'invented-project'), join(OUT, 'folder-dialog-pick.png')); await click; await wait(4000);
+click = (await folderBtn()).click(); out.folderPick = await dlg('Choose a folder to work in', 'pick', join(FILES, 'invented-project'), join(OUT, 'folder-dialog-pick.png')); await click; await wait(4000);
 out.folderPick.after = await win.evaluate(() => ({ folderText: document.getElementById('folder-text')?.textContent, error: document.getElementById('error')?.textContent }));
 await win.screenshot({ path: join(OUT, 'folder-after-pick.png') });
 }

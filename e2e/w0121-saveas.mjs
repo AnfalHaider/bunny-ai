@@ -6,7 +6,7 @@ const root = resolve('.'); const exe = join(root, 'node_modules/electron/dist/el
 const DATA = mkdtempSync(join(T, 'qa21-sa-d-')); const USER = mkdtempSync(join(T, 'qa21-sa-u-')); const DEST = mkdtempSync(join(T, 'qa21-sa-f-'));
 const env = { ...process.env, BUNNY_DATA_DIR: DATA, BUNNY_FAKE_UPSTREAM: '1' }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const dlg = async (title, action, path, shot) => { try { return JSON.parse((await execFileP('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'e2e/w0121-dialog.ps1', '-Title', title, '-Action', action, '-Path', path ?? '', '-Shot', shot], { encoding: 'utf8', timeout: 90000 })).stdout.trim().split('\n').pop()); } catch (e) { return { error: String(e).slice(0, 200) }; } };
+const dlg = async (title, action, path, shot) => { try { return JSON.parse((await execFileP('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'e2e/w0121-dialog.ps1', '-Title', title, '-Action', action, '-Path', path ?? '', '-Shot', shot], { encoding: 'utf8', timeout: 90000 })).stdout.trim().split('\n').pop()); } catch (e) { return { error: String(e.stderr ?? e.stdout ?? e).slice(0, 700) }; } };
 const app = await _electron.launch({ executablePath: exe, args: [root, '--user-data-dir=' + USER], env, timeout: 90000 });
 let win = await app.firstWindow(); await wait(3000); win = app.windows().find((w) => /^http/.test(w.url())) ?? win; await win.waitForLoadState('domcontentloaded'); await wait(2000);
 const out = {};
