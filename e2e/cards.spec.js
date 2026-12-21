@@ -160,8 +160,12 @@ test('when the picked model is busy, another answers and the reply says so', asy
   const meta = await page.locator('.msg.assistant .auto-meta').last().textContent();
   const busy = meta.match(/because (.+?) was busy/)?.[1]; // the model's display name (0.1.19: the note no longer shows ids)
   expect(busy, meta).toBeTruthy();
-  expect(busy).not.toBe(answeredBy);
-  expect(meta).toMatch(/Answered by .+ because /); // by display name now, not by id
+  // the reply carries the answerer's id; the note names models by display name (as the Models page does), so look the answerer's display name up
+  const models = await (await page.request.get('/api/models')).json();
+  const answererName = models.find((m) => m.id === answeredBy)?.displayName;
+  expect(answererName, `no display name for ${answeredBy}`).toBeTruthy();
+  expect(meta).toContain(`Answered by ${answererName} because`);
+  expect(busy).not.toBe(answererName);
 });
 
 test('when the picked model fails for another reason, the next model still answers', async ({ page }) => {

@@ -14,6 +14,7 @@ test('with no model, the empty chat offers one "Add a provider" button', async (
   await expect(cta).toHaveText('Add a provider');
   await cta.click();
   await expect(page.locator('#settings-backdrop')).toBeVisible();
+  await expect.poll(() => page.locator('#settings-frame').getAttribute('src')).toContain('providers.html'); // on Providers
   await page.keyboard.press('Escape');
   await expect(page.locator('#settings-backdrop')).toBeHidden();
   await expect(page.locator('#empty-text')).not.toContainText('No models yet');
