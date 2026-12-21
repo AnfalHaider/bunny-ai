@@ -230,3 +230,28 @@ test('a tool the harness leaves out stays reachable through find_tools (not the 
   assert.match(sys(c.seen[0]), /More tools: [^;]*list_files/);
   assert.doesNotMatch(sys(c.seen[0]), /More tools: [^\n]*(search_pc|read_pc_file)/);
 });
+
+test('the Allow is recorded with the scope of the button clicked: a plain Allow is once, "for this chat" is chat', async (t) => {
+  for (const [answer, scope] of [[{ allowed: true }, 'once'], [{ kind: true }, 'chat']]) {
+    const seen = []; hooks.recordAllow = (ctx, name, args, s) => { seen.push({ name, s }); };
+    const c = await chat(t, { mode: 'ask', scripts: [{ name: 'run_command', args: { command: 'echo hi' } }, 'Done.'] });
+    const res = await fetch(`${c.base}/api/sessions/${c.session.id}/messages`, { method: 'POST', headers: j, body: JSON.stringify({ content: 'run it', providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) });
+    let buf = ''; const dec = new TextDecoder();
+    for await (const chunk of res.body) {
+      buf += dec.decode(chunk, { stream: true });
+      let cut;
+      while ((cut = buf.indexOf('\n\n')) !== -1) {
+        const frame = buf.slice(0, cut); buf = buf.slice(cut + 2);
+        if (/^event: permission$/m.test(frame)) { const card = JSON.parse(/^data: (.*)$/m.exec(frame)[1]); await fetch(`${c.base}/api/sessions/${c.session.id}/permission/${card.id}`, { method: 'POST', headers: j, body: JSON.stringify(answer) }); }
+      }
+    }
+    assert.deepEqual(seen.map((x) => x.s), [scope], JSON.stringify(seen));
+  }
+});
+
+test('the taint card never takes an earlier Allow (an Allow given before the PC read does not skip it, as in 0.1.19)', async () => {
+  const src = await readFile(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  const line = src.split('\n').find((l) => l.includes('const okTainted = '));
+  assert.ok(line, 'the taint card is there');
+  assert.doesNotMatch(line, /priorAllow|decide\(/);
+});

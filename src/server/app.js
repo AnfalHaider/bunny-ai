@@ -3436,7 +3436,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // Ask the person, and wait for the answer (or for them to leave).
       // `opts.choices` ([{ id, label, primary? }]) makes the card carry those buttons instead of Allow and Deny (F10, one install card): the answer is the chosen id, or false for "no", and only an id this card offered counts
       // v0.1.20: opts.approves = { name, args } is passed only by a card that approves the tool call itself. The click's origin and scope are the server's own record of the card (never the request body).
-      const askPermission = (summary, detail, opts = {}) => { const meta = {}; return askPermissionRaw(summary, detail, { ...opts, meta }).then((ok) => { if (ok && opts.approves && !meta.device) { const scope = opts.kind?.thisReplyOnly ? 'reply' : (ok && typeof ok === 'object' && ok.kind ? 'chat' : 'once'); harness.recordAllow({ ...harnessCtx, remote: false, device: false }, opts.approves.name, opts.approves.args, scope); } return ok; }); };
+      const askPermission = (summary, detail, opts = {}) => { const meta = {}; return askPermissionRaw(summary, detail, { ...opts, meta }).then((ok) => { if (ok && opts.approves && !meta.device) { const scope = ok && typeof ok === 'object' && ok.kind ? (ok.kind.thisReplyOnly ? 'reply' : 'chat') : 'once'; harness.recordAllow({ ...harnessCtx, remote: false, device: false }, opts.approves.name, opts.approves.args, scope); } return ok; }); };
       const priorAllow = (name, parsed) => harness.decide(harnessCtx, name, parsed) === 'allow';
       const askPermissionRaw = (summary, detail, opts = {}) => new Promise((resolveAnswer) => {
         // Nobody is there to answer once the reply has ended (a background chat): that is a no.
@@ -4398,7 +4398,7 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         if (PC_TOOLS.includes(name)) return pc.runTool({ name, parsed, turn: pcTurn, who: pcWho, incognito: Boolean(session.incognito), gate: id, chat: id, send, logStep });
         if (pcTurn.tainted && !textOnly && !PC_TAINT_FREE.includes(name) && !(workspace?.has(name) && TOOL_RISK[name] === 'read') && !planRefuses(riskOf(name), name)) {
           const said = JSON.stringify(parsed ?? {}).slice(0, 300);
-          const okTainted = priorAllow(name, parsed) ? true : await askPermission(name, `This chat just read a file from this PC. Bunny asks before doing anything else.\n\n${said}`, { approves: { name, args: parsed }, ...(name === 'run_command' || name === 'start_process' ? { kind: { type: 'taint', button: 'Allow for the rest of this reply', thisReplyOnly: true } } : {}) });
+          const okTainted = await askPermission(name, `This chat just read a file from this PC. Bunny asks before doing anything else.\n\n${said}`, { approves: { name, args: parsed }, ...(name === 'run_command' || name === 'start_process' ? { kind: { type: 'taint', button: 'Allow for the rest of this reply', thisReplyOnly: true } } : {}) });
           if (!okTainted) { send('tool', { tool: name, status: 'denied' }); return declinedText(name); }
         }
         if (!planRefuses(riskOf(name), name)) { const stopped = await pgGate(name, parsed); if (stopped) return stopped; }
