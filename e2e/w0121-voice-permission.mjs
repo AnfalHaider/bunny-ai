@@ -29,6 +29,10 @@ const bar = app.windows().find((w) => /bar\.html/.test(w.url()));
 if (bar) check('the bar page, audio refused', await media(bar, { audio: true }), 'NotAllowedError'); else check('the bar page opened', 'not found', 'found');
 
 check('main window, audio, AFTER Quick ask opened', await media(win, { audio: true }), /^granted/);
+check('Notification.permission after the bar opened', await win.evaluate(() => Notification.permission), 'granted');
+check('Copy works in the main window after the bar opened', await win.evaluate(async () => { try { await navigator.clipboard.writeText('invented text'); return 'copied'; } catch (e) { return e.name; } }), 'copied');
+check('the mic still records after the bar opened', await win.evaluate(async () => { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); const r = new MediaRecorder(s); const got = await new Promise((res) => { const parts = []; r.ondataavailable = (e) => parts.push(e.data); r.onstop = () => res(parts.reduce((n, b) => n + b.size, 0)); r.start(); setTimeout(() => r.stop(), 700); }); s.getTracks().forEach((t) => t.stop()); return got > 0 ? 'recorded' : 'empty'; } catch (e) { return e.name; } }), 'recorded');
+if (bar) check('the bar page, notifications refused', await bar.evaluate(async () => { try { return await Notification.requestPermission(); } catch (e) { return e.name; } }), /denied|default/);
 await win.screenshot({ path: join(OUT, 'main-after-bar.png') });
 await app.close().catch(() => {});
 const failed = results.filter((r) => !r.ok);
