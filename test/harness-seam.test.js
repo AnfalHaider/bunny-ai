@@ -79,10 +79,10 @@ test('the stubs are no-ops: what a hook returns when nothing is wired', async ()
   assert.deepEqual(hooks.checkArgs('x', { a: 1 }, undefined), { args: { a: 1 } });
   assert.deepEqual(hooks.buildChecklist(ctx), []); assert.equal(hooks.firstToolChoice(ctx), null);
   assert.deepEqual(hooks.taskUpdate(ctx, { t: 1 }), { args: { t: 1 } }); assert.deepEqual(hooks.finishCheck(ctx), {});
-  assert.equal(hooks.askGate(ctx, {}), null); assert.equal(hooks.limitGate(ctx, 'x', {}), null); assert.deepEqual(hooks.limitToolDefinitions(ctx), []);
+  assert.equal(hooks.askGate(ctx, {}), null); assert.equal(await hooks.limitGate(ctx, 'x', {}), null); assert.deepEqual(hooks.limitToolDefinitions(ctx), []);
   assert.equal(hooks.decide(ctx, 'x', {}), null); assert.equal(hooks.judgeModel(ctx), null); assert.equal(hooks.researchGate(ctx, 'x', {}), null);
   assert.deepEqual(hooks.uncitedLinks(ctx, 'see https://a.example'), []); assert.equal(hooks.scopeFor(ctx), null); assert.equal(await hooks.loadScoped(ctx), '');
-  assert.equal(hooks.limitFor({ typed: ['Do not change any source code. Save in out'] }), null, 'the typed write limit is off in P0 (Security FAIL; piece C turns it on)');
+  assert.equal(hooks.limitFor({ typed: ['Do not change any source code. Save in out'] }).broad, true, 'piece C: the typed limit is on');
 });
 
 test('startContext, loadScoped and the context object reach the instructions; offeredTools and limitToolDefinitions change the tool list', async (t) => {
