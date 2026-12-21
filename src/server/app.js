@@ -4638,6 +4638,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       let thinkingMs = 0;
       let thinkingSince = 0;
       const closeThinking = () => { if (thinkingSince) { thinkingMs += Date.now() - thinkingSince; thinkingSince = 0; } };
+      let lowRoom = false; // POLISH: the credit left only covers a smaller reply, so this one was asked for less room
+      let ranShort = false; // ...and it stopped at that limit
       let maxTokens = Math.min(64_000, Math.round((Number(settings.maxTokens) || 4096) * EFFORT.tokens));
       const apiKey = await providerKey(providerId);
 
@@ -4776,6 +4778,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
             noToolsNote: NO_TOOLS_NOTE,
             runTool,
             maxTokens,
+            onFinish: ({ finish }) => { if (finish === 'length') ranShort = true; },
             maxToolRounds: () => maxToolRounds,
             // W6-2: out of steps in Code mode is not the end: keep going, up to the cap set in Settings, and say so.
             extendRounds: (round) => {
@@ -4893,7 +4896,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
             // A fallback model has answered: the failed attempts' "could not finish" notes are not left behind.
             if (body.retry === true) await sessions.dropTrailingErrors(id).catch(() => {});
             closeThinking();
-            const savedSession = await sessions.append(id, { role: 'assistant', content: assembled, ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) });
+            const savedSession = await sessions.append(id, { role: 'assistant', content: assembled, ...(lowRoom && ranShort ? { shortAnswer: String(provider?.name ?? providerId).slice(0, 60) } : {}), ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) });
             session = await sessions.get(id);
             await judgeSummary();
             send('done', { sessionId: id, lookups: textOnly ? quickLookups : undefined, noAutoLoad: pcTurn.tainted || undefined, pcSources: pcTurn.files.length ? pc.sourcesOf(pcTurn) : undefined, model, messageId: savedSession.messages.at(-1)?.id, context: sessions.context(session) });
@@ -4920,12 +4923,14 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
           const affordable = affordableTokens(err.message);
           if (attempt === 1 && !stepsTaken.length && !assembled.trim() && affordable && affordable < maxTokens) {
             maxTokens = affordable;
+            lowRoom = true;
             continue;
           }
           // RT3: "lower max_tokens" with no number: one retry on the same model with less room before it is given up on
           const smaller = smallerTokens(err.message, maxTokens);
           if (attempt === 1 && !stepsTaken.length && !assembled.trim() && smaller) {
             maxTokens = smaller;
+            lowRoom = true;
             continue;
           }
 

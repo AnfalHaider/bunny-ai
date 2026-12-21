@@ -1695,6 +1695,11 @@ ${m.result ?? ''}`.trim())) ? 'Copied' : 'Copy failed'); });
 
   // The files this reply changed can be put back.
   if (m.role === 'assistant' && m.checkpoint?.files) wrap.append(undoBar(m));
+  if (m.role === 'assistant' && m.shortAnswer) { // POLISH: the credit is low, so the reply was asked for less room and stopped at it: said plainly, with a way to go on
+    wrap.append(element('div', { className: 'msg-meta short-answer', role: 'status' },
+      element('span', { textContent: `Short answer: your ${m.shortAnswer} credit is low, so Bunny had less room. Continue or switch model. ` }),
+      button('Continue', { className: 'ghost sm', onclick: () => { $('input').value = 'continue'; send(); } })));
+  }
 
   // Task list under latest message
   if (m.tasks?.length) wrap.append(taskList(m.tasks));
