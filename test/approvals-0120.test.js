@@ -337,7 +337,7 @@ test('Code-ready is three states: in models = ready, in notReady or a small name
   const file = join(dir, 'codeReady.json');
   writeFileSync(file, JSON.stringify({ note: 'x', models: [{ id: 'anthropic/claude-sonnet', source: 's', date: 'd' }], notReady: [{ id: 'nvidia/nemotron-3-nano-omni-30b', source: 's', reason: 'r' }] }));
   const list = (await import('../src/server/harness/approvals.js')).loadCodeReady(file);
-  assert.deepEqual(list, { models: ['anthropic/claude-sonnet'], notReady: ['nvidia/nemotron-3-nano-omni-30b'] });
+  assert.deepEqual(list, { models: ['claude-sonnet'], notReady: ['nemotron-3-nano-omni-30b'] });
   setCodeReadyForTests(list);
   const { codeReadyState } = await import('../src/server/harness/approvals.js');
   assert.equal(codeReadyState('claude-sonnet', 'anthropic'), 'ready');
@@ -353,4 +353,21 @@ test('Code-ready is three states: in models = ready, in notReady or a small name
   assert.equal(decide(ctxFor({ model: 'gpt-4o', providerId: 'openai' }), 'run_command', { command: 'x' }), null);
   setCodeReadyForTests({ models: ['gpt-4o'], notReady: ['gpt-4o'] });
   assert.equal(codeReadyState('gpt-4o', 'openai'), 'notReady', 'a failed record wins over a pass');
+});
+
+test('ids match on a normalised form: lower case, no provider prefix, no :free tag; checked against piece H\'s real file (4f346b82)', async () => {
+  const m = await import('../src/server/harness/approvals.js');
+  assert.equal(m.normModelId('NVIDIA/Nemotron-3-Nano-Omni-30B:free'), 'nemotron-3-nano-omni-30b');
+  assert.equal(m.normModelId('moonshotai/kimi-k3.1-pro'), 'kimi-k3.1-pro');
+  assert.equal(m.normModelId('openrouter/a/b-c:beta'), 'b-c');
+  const list = m.loadCodeReady(new URL('./fixtures/codeReady-piece-h.json', import.meta.url));
+  assert.ok(list.models.includes('claude-sonnet-5-6') && list.notReady.includes('deepseek-v4-pro'));
+  assert.equal(m.codeReadyState('claude-sonnet-5-6', 'anthropic', list), 'ready');
+  assert.equal(m.codeReadyState('anthropic/claude-sonnet-5-6', 'openrouter', list), 'ready', 'a prefixed id from a catalog');
+  assert.equal(m.codeReadyState('deepseek/deepseek-v4-pro:free', 'openrouter', list), 'notReady');
+  assert.equal(m.codeReadyState('nvidia/nemotron-3-nano-omni-30b:free', 'openrouter', list), 'notReady');
+  assert.equal(m.codeReadyState('moonshotai/kimi-k3.1-pro', 'openrouter', list), 'unknown');
+  setCodeReadyForTests(list);
+  assert.equal(decide(ctxFor({ model: 'deepseek/deepseek-v4-pro:free', providerId: 'openrouter' }), 'run_command', { command: 'x' }), 'ask');
+  assert.equal(decide(ctxFor({ model: 'moonshotai/kimi-k3.1-pro', providerId: 'openrouter' }), 'run_command', { command: 'x' }), null);
 });
