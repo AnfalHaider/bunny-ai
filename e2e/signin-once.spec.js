@@ -35,3 +35,9 @@ test('Clear browsing data that fails says so and says the person is still signed
   await page.locator('#browsing-data-yes').click();
   await expect(page.locator('#browsing-data-note')).toContainText("Couldn't clear browsing data: The cookie store is locked. You are still signed in to those sites.");
 });
+
+test('In a plain browser tab (no desktop app) the Browser panel heading and its group are not shown', async ({ page }) => {
+  await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+  await expect(page.locator('#browser-panel-section')).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Browser panel' })).toHaveCount(0);
+});

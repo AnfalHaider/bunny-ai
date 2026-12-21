@@ -732,6 +732,7 @@
         </div>
       </div>
     </div>
+    <div id="browser-panel-section" hidden>
     <h3 style="margin:22px 0 8px">Browser panel</h3>
     <div class="group">
       <div class="row" id="browsing-data-row">
@@ -749,6 +750,7 @@
         </div>
         <div class="right"><button type="button" id="browsing-data-yes" class="btn bad">Clear browsing data</button> <button type="button" id="browsing-data-no" class="btn">Cancel</button></div>
       </div>
+    </div>
     </div>
     <div id="browser-section" hidden>
     <h3 style="margin:22px 0 8px">Use Bunny in a browser</h3>
@@ -1914,6 +1916,7 @@
     $('address-note').textContent = prefs.addressNote || '';
     $('address-note').hidden = !prefs.addressNote;
     // SIGN-IN-ONCE: the panel keeps its sign-ins; this ends them, after a plain confirm that names what happens
+    $('browser-panel-section').hidden = typeof desk?.browserView?.send !== 'function'; // the heading and its group are only for the app, where the panel exists
     const clearBtn = $('clear-browsing-data'); const confirmRow = $('browsing-data-confirm'); const clearNote = $('browsing-data-note');
     const saySettled = (text) => { clearNote.textContent = text; clearNote.hidden = !text; };
     clearBtn.addEventListener('click', () => { saySettled(''); confirmRow.hidden = false; clearBtn.setAttribute('aria-expanded', 'true'); $('browsing-data-no').focus(); });
