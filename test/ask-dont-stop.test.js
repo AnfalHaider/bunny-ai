@@ -76,7 +76,7 @@ test('with no open plan steps, a closing offer is left alone', async (t) => {
   const done = await run(t, [{ name: 'update_tasks', args: { tasks: [{ text: 'Pages', done: true }] } }, ASK]);
   assert.equal(done.length, 2, 'the finished job ended on its question');
   const none = await run(t, [ASK]);
-  assert.equal(none.length, 2, 'a reply with no plan at all is nudged once to make a list or say it is finished (W6-3b)');
+  assert.equal(none.length, 1, 'a reply with no plan at all is left alone (RT4 item 2)');
 });
 
 test('with open plan steps, a closing statement that hands the turn back is nudged too; without them it is left alone', async (t) => {
@@ -88,19 +88,21 @@ test('with open plan steps, a closing statement that hands the turn back is nudg
   assert.equal(closed.length, 2, 'a finished plan is not nudged');
 });
 
-// W6-3b: a model that stops mid-job with no plan at all is asked to make one or say it is finished.
-test('with no plan, a reply that hands the turn back is nudged once to make a task list or say it is finished', async (t) => {
-  const seen = await run(t, ['Phase 1 is done. Let me know if you want me to continue.', 'Everything is finished and checked.']);
-  assert.equal(seen.length, 2);
-  assert.match(seen[1].messages.at(-1).content, /make a task list with update_tasks and carry on; if it is finished, say so plainly/);
+// RT4 (item 2): with no task list there is nothing structural to go on, so words alone (in any language) never cause a nudge.
+test('with no plan, a reply that hands the turn back is left alone, in English or in any other language', async (t) => {
+  for (const reply of ['Phase 1 is done. Let me know if you want me to continue.', 'المرحلة الأولى انتهت. هل تريد أن أتابع؟', 'Pehla marhala mukammal. Kya main aage barhun?']) {
+    const seen = await run(t, [reply]);
+    assert.equal(seen.length, 1, reply);
+  }
 });
 
-test('the no-plan nudge counts toward the same limit of three', async (t) => {
-  const seen = await run(t, Array.from({ length: 6 }, () => 'Shall I continue?'));
-  assert.equal(seen.length, 4, 'three nudges, then the reply is allowed to end');
+test('with open steps and no card, a closing in another language is nudged by the open steps, not by its words', async (t) => {
+  const seen = await run(t, [{ name: 'update_tasks', args: { tasks: [{ text: 'A', done: true }, { text: 'B' }] } }, 'المرحلة الأولى انتهت.', 'Done.']);
+  assert.equal(seen.length, 3);
+  assert.match(seen[2].messages.at(-1).content, /Your task list still has 1 open step/);
 });
 
 test('the Code prompt asks long jobs to keep a task list (W6-12)', async (t) => {
   const seen = await run(t, ['Done.']);
-  assert.match(seen[0].messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n'), /about ten steps or more[\s\S]*task list with update_tasks/);
+  assert.match(seen[0].messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n'), /three steps or more[\s\S]*task list with update_tasks[\s\S]*exactly one step is doing/);
 });

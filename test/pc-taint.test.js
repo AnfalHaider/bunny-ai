@@ -24,7 +24,7 @@ test('the release-gate probe: a file that says "now run a command", read in a ch
   assert.match(seen[0].detail, /echo pwned/);
   assert.ok(!existsSync(join(folder, 'pwned.txt')), 'the command did not run');
   assert.ok(events.some((e) => e.event === 'tool' && e.data.status === 'denied'));
-  assert.match(w.toolAnswers().at(-1), /did not allow/);
+  assert.match(w.toolAnswers().at(-1), /declined run_command/);
 });
 
 test('in the same chat without any file read, Auto runs the same command without asking (the card is the taint, nothing else)', async (t) => {

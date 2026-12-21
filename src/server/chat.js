@@ -90,6 +90,7 @@ export async function* streamChat({
   // The limit may rise during the reply (Code mode switched on part-way), so it is read each round.
   const roundLimit = () => (typeof maxToolRounds === 'function' ? maxToolRounds() : maxToolRounds);
   let cutOffCalls = 0;
+  const failedCalls = new Set(); // RT4 (item 4): calls that already failed in this reply
   let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
   const seenCalls = new Set();
   for (let round = 0; ; round += 1) {
@@ -248,7 +249,7 @@ export async function* streamChat({
       try {
         return await runTool({ name: call.function.name, arguments: call.function.arguments, round: toolRound });
       } catch (err) {
-        return `The tool failed: ${err.message}`;
+        return toolErrorText(err.message);
       }
     };
     // Calls that can run side by side (helper agents) do; everything else runs in order,
@@ -260,6 +261,12 @@ export async function* streamChat({
       if (result && typeof result === 'object') {
         for (const url of result.images ?? []) pictures.push({ name: call.function.name, url });
         result = result.content ?? '';
+      }
+      // RT4 (item 4): the second identical failing call gets a plain push to change course, before the third-repeat card is ever shown
+      const callSig = `${call.function.name}|${call.function.arguments}`;
+      if (isToolFailure(result)) {
+        if (failedCalls.has(callSig)) result = `${result}\n\nThe same call has failed twice. Do something different, or say plainly why you cannot.`;
+        failedCalls.add(callSig);
       }
       conversation.push({ role: 'tool', tool_call_id: call.id, content: clip(result, RESULT_LIMIT) });
     }
@@ -755,6 +762,39 @@ export function asksForPastedData(text) {
   return new RegExp(ask + '\\b(paste|copy( and paste)?)\\b', 'i').test(tail)
     || new RegExp(ask + '\\b(send( me)?|upload|provide|share|give me|attach)\\b[^.?!]{0,40}\\b' + DATA + '\\b', 'i').test(tail)
     || /\b(paste|upload) (them|those|the (comments?|text|data|export|numbers))\b/i.test(tail);
+}
+
+/** RT4 (item 10): what the model is told after the person clicks No: plain, and it names what was declined. */
+export function declinedText(what) {
+  const w = String(what ?? 'this').replace(/\s+/g, ' ').trim().slice(0, 120) || 'this';
+  return `The person declined ${w}. Don't do it, and don't do the same thing another way; carry on with the rest of the job without it, or ask the person.`;
+}
+
+/** RT4 (item 4): a failed tool comes back as "ERROR: ..." with one next step for the kinds of failure that have one. */
+export function toolErrorText(message) {
+  const m = String(message ?? '').replace(/\s+/g, ' ').trim() || 'The tool failed.';
+  let hint = 'Read the message, change something, and try a different approach.';
+  if (/not found|no such file|ENOENT|does not exist|cannot find|could not find/i.test(m)) hint = 'List the folder to see the real name, then try again with it.';
+  else if (/appears \d+ times|more than once|not unique|matches \d+/i.test(m)) hint = 'Read the file again and add lines around the snippet so it matches exactly once.';
+  else if (/permission|EACCES|EPERM|not allowed|denied|blocked/i.test(m)) hint = "Bunny or the person blocked this. Don't repeat it or get the same result another way; carry on without it, or ask the person.";
+  else if (/timed out|timeout|ETIMEDOUT/i.test(m)) hint = 'Try once more with a smaller step, or use another source.';
+  else if (/ECONN|ENOTFOUND|network|fetch failed|getaddrinfo|unreachable/i.test(m)) hint = 'Check the address, or use another source.';
+  return `ERROR: ${m.replace(/^The tool failed:\s*/i, '')} Next step: ${hint}`;
+}
+
+/** Is this tool result a failure the model should change course on? */
+export function isToolFailure(result) {
+  return /^(ERROR:|The tool failed)/.test(String(result ?? '')) || /^\[exit code [1-9]\d*/.test(String(result ?? ''));
+}
+
+/** RT4 (item 1): does the reply say plainly that it did not or could not check the work? ("Not checked: ...") */
+export function statesNotChecked(text) {
+  return /\bnot checked\b|\b(could not|couldn['’]?t|can(not|['’]?t)|unable to|was(n['’]?t| not) able to)\s+(check|run|test|verify)|\bno (tests?|checks?) (exist|to run)|\bnothing to (check|run|test)\b/i.test(String(text ?? ''));
+}
+
+/** RT4 (item 1): is this command the project's own check (tests, build, lint, type check)? */
+export function isCheckCommand(command) {
+  return /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|build|lint|check|typecheck|verify|gate)\b|\bnode\s+(--test|scripts[\\/]gate|scripts[\\/]unit)|\b(tsc|eslint|prettier\s+--check|pytest|jest|vitest|mocha|playwright\s+test|ruff|flake8|mypy|pyright|cargo\s+(test|build|check|clippy)|go\s+(test|build|vet)|dotnet\s+(test|build)|mvn\s+(test|verify|package)|gradle\w*\s+(test|build|check)|make\s+(test|check|build)|php(unit)?\s+(artisan\s+test|vendor)|rspec|rake\s+test)\b/i.test(String(command ?? ''));
 }
 
 /** RT3: does the reply say it could not do the work ("I was unable to run the tests", "I couldn't open it")? */

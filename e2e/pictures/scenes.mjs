@@ -226,6 +226,19 @@ export const scenes = {
     await page.waitForSelector('.undo-bar');
   },
 
+  'task-doing': async (page, api) => {
+    await chat(page, api, { title: 'Fix the failing sync test', workMode: 'chat', messages: [
+      user('The sync test fails. Fix it, check it, and tell me what is left.', 5),
+      step('Read src/sync.js', 6),
+      step('Edit src/sync.js', 7),
+      step('Run npm test', 8, { result: '12 passed' }),
+      assistant('Changed: src/sync.js (awaited the save call).\n\nChecked: npm test -> 12 passed.\n\nLeft: the same missing await in src/queue.js.', 9, {
+        tasks: [{ text: 'Read the failing test', done: true, state: 'done' }, { text: 'Fix src/sync.js', done: true, state: 'done' }, { text: 'Run the tests', done: true, state: 'done' }, { text: 'Fix src/queue.js', done: false, state: 'doing' }, { text: 'Run the tests again', done: false, state: 'todo' }],
+      }),
+    ] });
+    await page.waitForSelector('.task-item.is-doing');
+  },
+
   artifact: async (page, api) => {
     const made = await (await api.request.post('/api/artifacts', { data: { title: 'Carrot Tasks', kind: 'html', content: '<!doctype html><html><body style="margin:0;font-family:sans-serif;background:#fff3e6;text-align:center;padding:48px"><h1 style="color:#e8590c">Carrot Tasks</h1><p>Stay rooted, get things done!</p><div style="display:flex;gap:12px;justify-content:center"><b>0 total</b><b>0 active</b><b>0 done</b></div></body></html>' } })).json();
     await chat(page, api, { title: 'Make me a cheerful carrot to-do app', workMode: 'chat', messages: [

@@ -23,7 +23,7 @@ async function scripted(t, steps) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta = step
         ? { tool_calls: [{ index: 0, id: `c${seen.length}`, function: { name: step.name, arguments: JSON.stringify(step.args) } }] }
-        : { content: 'done' };
+        : { content: 'done. Not checked: nothing to run in this fixture.' };
       res.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
     });
   });
@@ -41,7 +41,7 @@ async function threeReplies(t) {
   t.after(() => rm(folder, { recursive: true, force: true }));
   await writeFile(join(folder, 'a.txt'), 'one');
   const { base, dataDir } = await startApp(t, { fake: false });
-  const provider = await scripted(t, [w('a.txt', 'two'), null, w('b.txt', 'made'), null, w('a.txt', 'three'), w('b.txt', 'made again'), null]);
+  const provider = await scripted(t, [{ name: 'read_file', args: { path: 'a.txt' } }, w('a.txt', 'two'), null, w('b.txt', 'made'), null, w('a.txt', 'three'), w('b.txt', 'made again'), null]);
   await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: provider.url });
   const { body: session } = await post(base, '/api/sessions', { title: 'Rewind' });
   const set = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }) });
