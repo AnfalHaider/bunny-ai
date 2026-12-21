@@ -81,7 +81,7 @@ test('the stubs are no-ops: what a hook returns when nothing is wired', async ()
   assert.deepEqual(hooks.taskUpdate(ctx, { t: 1 }), { args: { t: 1 } }); assert.deepEqual(hooks.finishCheck(ctx), {});
   assert.equal(hooks.askGate(ctx, {}), null); assert.equal(hooks.limitGate(ctx, 'x', {}), null); assert.deepEqual(hooks.limitToolDefinitions(ctx), []);
   assert.equal(hooks.decide(ctx, 'x', {}), null); assert.equal(hooks.judgeModel(ctx), null); assert.equal(hooks.researchGate(ctx, 'x', {}), null);
-  assert.deepEqual(hooks.uncitedLinks(ctx, 'see https://a.example'), []); assert.equal(hooks.scopeFor(ctx), null); assert.equal(await hooks.loadScoped(ctx), '');
+  assert.deepEqual(hooks.uncitedLinks(ctx, 'no links here'), []); assert.equal(hooks.scopeFor(ctx), 'global'); // piece G: no folder and no project is the global list assert.equal(await hooks.loadScoped(ctx), '');
   assert.equal(hooks.limitFor({ typed: ['Do not change any source code. Save in out'] }), null, 'the typed write limit is off in P0 (Security FAIL; piece C turns it on)');
 });
 
