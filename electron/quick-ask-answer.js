@@ -43,7 +43,24 @@ export const askedToSearch = (text) => ASKED_TO_SEARCH.test(String(text ?? ''));
 export const isRefusal = (text) => REFUSAL.test(String(text ?? ''));
 /** The words to search for: the question without the "search the internet" asking. */
 export const searchQueryOf = (text) => String(text ?? '').replace(/\b(please|pls)\b/gi, ' ').replace(/[,.]?\s*\b(search|google|look\s?up|browse|check)\s+(for\s+it\s+)?(on\s+)?(the\s+)?(internet|web|net|online)\b[.!?]*/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+// A follow-up with no topic of its own ("and tomorrow?") searches the earlier question's topic with the new words; one with its own topic ("what about Lahore?") searches its own words.
+const FOLLOW_FILLER = new Set(['and', 'or', 'but', 'so', 'then', 'what', 'whats', 'about', 'how', 'hows', 'is', 'it', 'its', 'that', 'this', 'there', 'here', 'the', 'a', 'an', 'in', 'on', 'for', 'of', 'to', 'ok', 'okay', 'also', 'too', 'again', 'more', 'same', 'instead', 'please', 'pls', 'thanks', 'thank', 'you', 'why', 'who', 'when', 'where', 'which', 'do', 'does', 'did', 'are', 'was', 'were', 'will', 'be', 'me', 'tell', 'show', 'give', 'now']);
+const FOLLOW_TIME = new Set(['today', 'tomorrow', 'tonight', 'yesterday', 'week', 'weekend', 'morning', 'evening', 'afternoon', 'later', 'next', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']);
+const wordsOf = (t) => String(t ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** True when the question names something of its own (a word that is neither filler nor a time word). */
+export const hasOwnTopic = (text) => wordsOf(text).some((w) => !FOLLOW_FILLER.has(w) && !FOLLOW_TIME.has(w));
+/** The words to search for. `previous` is the earlier question of this bar that had a topic ('' for the first). */
+export function followUpQuery(text, previous = '') {
+  const own = searchQueryOf(text) || String(text ?? '').trim().slice(0, 200);
+  if (!previous || hasOwnTopic(text)) return own;
+  const time = wordsOf(text).filter((w) => FOLLOW_TIME.has(w));
+  const base = wordsOf(searchQueryOf(previous)).filter((w) => !FOLLOW_FILLER.has(w) && !(time.length && FOLLOW_TIME.has(w)));
+  const query = [...new Set([...base, ...time])].join(' ').slice(0, 200);
+  return query || own;
+}
 // Bunny's own words, used whatever the model said
+export const LOOKUP_FAILED_TEXT = "The web search didn't work.";
+export const LOOKUP_NONE_TEXT = 'The web search found nothing on that.';
 export const PC_CHAT_TEXT = "Quick ask does not look at your files. Ask it in a Bunny chat, where Search this PC can look for them. Nothing was searched.";
 
 /** What kind of failure is this, for the card: the network is down, no model is set up, or something else (with its own plain reason). */
@@ -63,6 +80,7 @@ export function createAnswerer({ adminFetch, emit, onFinishedDetached = () => {}
   let sessionId = null;
   let controller = null;
   let detached = false;
+  let lastTopic = ''; // the latest question of this bar that had a topic of its own: a bare follow-up searches its words
   const out = (event) => { if (!detached) emit(event); };
   const num = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : 0);
   const txt = (v, n) => String(v ?? '').replace(/[\r\n]+/g, ' ').slice(0, n);
@@ -98,16 +116,19 @@ export function createAnswerer({ adminFetch, emit, onFinishedDetached = () => {}
     let finished = false;
     let lookups = 0;
     let lookupText = ''; // what Bunny's own web look-up found, from the server's `done`
+    let lookupStatus = ''; // 'failed' or 'none' when that look-up did not give results
+    const previousTopic = lastTopic;
+    if (hasOwnTopic(text)) lastTopic = text;
     let fullText = ''; // everything the model said this round (shown or held), to tell a refusal from an answer
     try {
       const id = await ensureSession(text);
       out({ type: 'start', sessionId: id });
       for (let round = 0; round < 2; round += 1) {
-      held = ''; shown = false; needs = false; needsText = ''; finished = false; lookups = 0; fullText = ''; lookupText = '';
+      held = ''; shown = false; needs = false; needsText = ''; finished = false; lookups = 0; fullText = ''; lookupText = ''; lookupStatus = '';
       const res = await adminFetch(`/api/sessions/${id}/messages`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, signal,
         // text only: the server offers the model no tools; a screenshot or file goes as an ordinary attachment
-        body: JSON.stringify({ content: text, workMode: 'chat', textOnly: true, ...(round === 1 ? { lookupFirst: true, lookupQuery: searchQueryOf(text) || text } : {}), attachments: files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })) }),
+        body: JSON.stringify({ content: text, workMode: 'chat', textOnly: true, ...(round === 1 ? { lookupFirst: true, lookupQuery: followUpQuery(text, previousTopic) } : {}), attachments: files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })) }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -135,7 +156,7 @@ export function createAnswerer({ adminFetch, emit, onFinishedDetached = () => {}
         for (const ev of parsed.events) {
           if (ev.name === 'delta' && typeof ev.data?.text === 'string') push(ev.data.text);
           else if (ev.name === 'notice' && ev.data?.localStarting === true) out({ type: 'pc-notice', text: 'Starting your local model…' }); // the one fixed words of LM-9: the bar's own line, never text taken from the answer
-          else if (ev.name === 'done') { model = typeof ev.data?.model === 'string' ? ev.data.model : model; finished = true; lookups = num(ev.data?.lookups); lookupText = txt(ev.data?.lookupText, 4000); }
+          else if (ev.name === 'done') { model = typeof ev.data?.model === 'string' ? ev.data.model : model; finished = true; lookups = num(ev.data?.lookups); lookupText = txt(ev.data?.lookupText, 4000); lookupStatus = ev.data?.lookupStatus === 'failed' || ev.data?.lookupStatus === 'none' ? ev.data.lookupStatus : ''; }
           else if (ev.name === 'error') {
             out({ type: 'error', kind: classifyFailure({ code: ev.data?.code, reason: ev.data?.reason, message: ev.data?.message }), message: String(ev.data?.message ?? 'Bunny could not answer.').slice(0, 400) });
             return { ok: true };
@@ -151,6 +172,11 @@ export function createAnswerer({ adminFetch, emit, onFinishedDetached = () => {}
       const refused = finished && lookups === 0 ? (needs || isRefusal(fullText) || askedToSearch(text)) : needs;
       const own = (kind, say) => { if (shown) out({ type: 'restart' }); out({ type: 'delta', text: say }); out({ type: 'done', model, finished: true, lookups: 0, sources: [], own: kind }); keepAsReply(id, say); };
       // the retry's answer is still a refusal: the model did not use what Bunny found, so Bunny shows it itself, sourced, instead of "open the full app"
+      // Bunny's own look-up failed or found nothing, and the model still refuses: say so plainly with Try again, never "I cannot browse… open the full app"
+      if (round === 1 && finished && (needs || isRefusal(fullText)) && lookupStatus) {
+        const say = lookupStatus === 'failed' ? LOOKUP_FAILED_TEXT : LOOKUP_NONE_TEXT;
+        out({ type: 'restart' }); out({ type: 'error', kind: lookupStatus === 'failed' ? 'lookup-failed' : 'lookup-none', message: say }); keepAsReply(id, say); return { ok: true };
+      }
       if (round === 1 && finished && (needs || isRefusal(fullText)) && lookupText) {
         const said = `Here is what the web search found (the model did not use it):\n\n${lookupText}`;
         out({ type: 'restart' }); out({ type: 'delta', text: said }); out({ type: 'done', model, finished: true, lookups, sources: [] }); keepAsReply(id, webReplyToKeep(lookupText)); return { ok: true };

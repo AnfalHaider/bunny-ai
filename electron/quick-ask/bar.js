@@ -359,6 +359,7 @@ function onAnswer(event) {
     const why = typeof event.message === 'string' ? event.message : '';
     if (event.kind === 'offline') card('warn', 'You are offline', 'Bunny could not reach a model. Your question is kept. Try again when the network is back, or open Bunny and it will send the question when it is.', [again, openBunny]);
     // no provider yet: Try again cannot work until one exists, so the card leads with the way to set one up
+    else if (event.kind === 'lookup-failed' || event.kind === 'lookup-none') card('warn', event.kind === 'lookup-failed' ? "The web search didn't work" : 'Nothing found on the web', event.kind === 'lookup-failed' ? "Bunny tried to look that up and the search did not work. Nothing was made up. Try again in a moment." : 'Bunny searched the web and found nothing on that. Try other words, or try again.', [again, openBunny]);
     else if (event.kind === 'none') { cardKind = 'settings'; chatReady = false; card('bad', 'Bunny could not answer', "No model is connected yet. Connect a provider in Bunny's settings, then ask again.", [['Open Bunny settings', () => openInBunny('settings'), 'fill']]); }
     else card('bad', 'Bunny could not answer', why || 'Something went wrong. Try again.', [again, openBunny]);
   }

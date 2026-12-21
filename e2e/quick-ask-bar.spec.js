@@ -82,6 +82,29 @@ test('QA-ANSWERS: a real problem is a card in the warning colour with Try again 
   const titleColour = await page.evaluate(() => getComputedStyle(document.querySelector('#card .cardx .t')).color);
   expect(titleColour).toBe('rgb(207, 63, 85)');
 });
+for (const [kind, title, body] of [['lookup-failed', "The web search didn't work", 'the search did not work'], ['lookup-none', 'Nothing found on the web', 'found nothing on that']]) {
+  test(`0.1.19: when Bunny's own web look-up gives nothing (${kind}) the bar says so plainly, with Try again, never "I cannot browse… open the full app"`, async ({ page }) => {
+    await page.setViewportSize({ width: 700, height: 300 });
+    await page.addInitScript((k) => {
+      let handler = () => {};
+      window.quickAsk = {
+        captureScreenshot: async () => ({ ok: false }), pickFile: async () => ({ ok: false, cancelled: true }), dropFile: async () => ({ ok: true }), submit: async () => ({ ok: false }),
+        // the answer side: after Ask, the stand-in plays what the answerer sends when the look-up failed (restart, then the error)
+        ask: async () => { setTimeout(() => { handler({ type: 'restart' }); handler({ type: 'error', kind: k, message: 'x' }); }, 30); return { ok: true }; },
+        stop: async () => ({ ok: true }), openInBunny: async () => ({ ok: true }), resize: async () => ({ ok: true }), onAnswer: (fn) => { handler = fn; return () => {}; }, onEscape: () => () => {}, close: async () => ({ ok: true }), escHandled: async () => ({ ok: true }),
+      };
+    }, kind);
+    await page.goto(barUrl());
+    await page.locator('#text').fill('weather in Islamabad today');
+    await page.locator('#go').click();
+    const card = page.locator('#card .cardx');
+    await expect(card).toContainText(title);
+    await expect(card).toContainText(body);
+    await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.locator('#ans')).not.toContainText(/cannot browse|full app/i);
+    await expect(page.locator('#busy')).toHaveCount(0);
+  });
+}
 test('W4-8b: the + menu offers a screenshot and a file; a chosen file shows as a chip with its name that can be removed', async ({ page }) => {
   await openBar(page, { submit: 'wait' });
   await page.locator('#text').fill('x');

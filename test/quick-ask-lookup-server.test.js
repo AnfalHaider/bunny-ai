@@ -33,6 +33,9 @@ test('lookupFirst from the main process runs one web_search before the model is 
   // a unit test never reaches the network, so the search fails here: the model is told so and must not make an answer up
   assert.match(text, /Bunny tried to search the web for this question and the search did not work/);
   assert.match(text, /do not make up an answer/);
+  // 0.1.19: and the bar is told, so it can say so in its own words if the model still refuses
+  const sent = await barAsk(w, 'weather in islamabad today', { lookupFirst: true, lookupQuery: 'weather islamabad' });
+  assert.match(sent, /"lookupStatus":"failed"/);
   const page = await pcWorld(t, { files: {}, settings: {}, calls: [] });
   await barAsk(page, 'weather in islamabad? search the internet', { lookupFirst: true }, { admin: false });
   assert.doesNotMatch(systemOf(page.requests[0]), /Bunny searched the web|Bunny tried to search the web/);
