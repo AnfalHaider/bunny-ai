@@ -749,8 +749,12 @@ export function statesDoneOrBlocked(text) {
 /** RT3: does the reply ask the person to paste, send or upload the data themselves ("please paste the comments")? */
 export function asksForPastedData(text) {
   const tail = String(text ?? '').trim().split(/\n{2,}/).pop().slice(-600);
-  return /\b(please|could you|can you|would you|kindly|you (can|could|may|need to|will need to|should))\b[^.?!]{0,60}\b(paste|copy( and paste)?|send( me)?|upload|provide|share|give me|attach)\b/i.test(tail)
-    || /\b(paste|upload) (them|it|the|those|that)\b/i.test(tail);
+  // The thing asked for is the data itself (comments, text, numbers, an export), not an error message, a clarifying detail or "share this report".
+  const DATA = '(comments?|captions?|text|data|content|contents|numbers|figures|export|posts?|transcripts?|screenshots?|page (source|text))';
+  const ask = '\\b(please|could you|can you|would you|kindly|you (can|could|may|need to|will need to|should))\\b[^.?!]{0,60}';
+  return new RegExp(ask + '\\b(paste|copy( and paste)?)\\b', 'i').test(tail)
+    || new RegExp(ask + '\\b(send( me)?|upload|provide|share|give me|attach)\\b[^.?!]{0,40}\\b' + DATA + '\\b', 'i').test(tail)
+    || /\b(paste|upload) (them|those|the (comments?|text|data|export|numbers))\b/i.test(tail);
 }
 
 /** RT3: does the reply say it could not do the work ("I was unable to run the tests", "I couldn't open it")? */

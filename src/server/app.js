@@ -111,7 +111,7 @@ import { replyCaps as capsFor } from './caps.js';
 import { buildHistory, CONTINUE_NOTE } from './history.js';
 import { readScreenLines } from './ocr.js';
 import { screenIdsOf, removeScreens, pruneScreens } from './screensCleanup.js'; // LT-3: the pictures of the screen go with the chat, and after 30 days
-import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
+import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, WALL_ROUTE_RULE, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
 import { createRequestGuard, makeToken } from './requestGuard.js';
 import { DEVICE_ACCESS_MESSAGE, NOT_OPENED_NO_PASSCODE, NOT_OPENED_UNKNOWN_NETWORK, canReopen, checkPasscodeChoice, createRemoteAccess, deviceRefusal, ENGINE_REFUSED_MESSAGE, chooseLan, defaultRouteAlias, networkProfileOf, generatePasscode, readCookie, remoteBody, remoteException, remotePatch, remotePolicy, remoteSettings, remoteToolBlocked, REMOTE_CAPABILITIES, LEVELS, COOKIE as REMOTE_COOKIE } from './remoteAccess.js';
@@ -2820,6 +2820,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           const note = stripToolMarkup(sinceStep);
           sinceStep = '';
           if (note) entry = { ...entry, note: note.slice(0, 2000) };
+          if (entry.status === 'failed') failedSteps += 1; // RT3: every failed step of this reply counts: commands, pages, the browser panel, helpers
           stepsTaken.push(`${entry.tool}${entry.status && entry.status !== 'done' ? ` (${entry.status})` : ''}`);
         }
         if (entry.kind === 'tool_call' && kindNotes.has(entry.tool)) entry = { ...entry, allowedKind: kindNotes.get(entry.tool) }; // F9: the small mark that says why nothing asked
@@ -4329,6 +4330,7 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
             status = 'failed';
             result = `The browser action failed: ${err.message}`;
           }
+          if (status === 'failed' && failedSteps + 1 >= MAX_FAILED_STEPS) result += ` [Bunny: ${failedSteps + 1} steps have failed in this reply. Stop trying new things: save what the person asked for, partial if need be, with a "What is missing and why" section listing what you tried, and tell them.]`;
           result = String(result).slice(0, name === 'browser_inspect' ? 200_000 : 9000); // an inspected page may be long: the step keeps the rest for the model like any long result
           await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status, content: '', result: clip(result, 1200), fullResult: result, attachments });
           send('tool', { tool: summary, status, result: clip(result, 600), attachments });
@@ -4557,7 +4559,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         // A command that exits non-zero, cannot start or runs out of time is a failed step, not a "done" one (Q2-29).
         if (isWorkspace && name === 'run_command' && status === 'done' && /^\[(exit code [1-9]\d*|could not start|stopped after)/.test(result)) status = 'failed';
         if (status === 'done' && isWorkspace && !agentScope.getStore() && ['write_file', 'edit_file', 'multi_edit'].includes(name)) savedAFile = true; // RT3
-        if (status === 'failed' && !agentScope.getStore()) { failedSteps += 1; if (failedSteps >= MAX_FAILED_STEPS) result += `\n\n[Bunny: ${failedSteps} steps have failed in this reply. Stop trying new things: save what the person asked for, partial if need be, with a "What is missing and why" section listing what you tried, and tell them.]`; }
+        if (status === 'failed' && !agentScope.getStore() && failedSteps + 1 >= MAX_FAILED_STEPS) { result += `\n\n[Bunny: ${failedSteps + 1} steps have failed in this reply. Stop trying new things: save what the person asked for, partial if need be, with a "What is missing and why" section listing what you tried, and tell them.]`; }
         const command = name === 'run_command' ? clip(String(parsed.command ?? ''), 1200) : '';
         // Brave's terms: no storing of its results. The chat keeps one line (who answered and how many), not the text; the person and the model see the results during this reply only.
         // search_plugins keeps its catalogue part and, when Brave answered the open-web part, only one line for that part (never Brave's titles or links)
@@ -4851,7 +4853,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
               if (workspace && !reportNudged && permissionNudges < 3 && !askedThisReply && (asksForPastedData(text) || (failedSteps > 0 && saysItCouldNot(text))) && !savedAFile) {
                 permissionNudges += 1;
                 reportNudged = true;
-                return 'Do not stop or ask yet. Try a different approach to what failed (another tool, another source, another method; open each page you found that you have not opened, and a page needs a sign-in only if it showed one). '
+                return 'Do not stop or ask yet. Try a different approach to what failed (another tool, another source, another method; open each page you found that you have not opened, and a page needs a sign-in only if it showed one). ' + WALL_ROUTE_RULE + ' '
                   + 'If you have already tried several different ways, save what the person asked for, partial if need be, with the raw data you got, in the folder you were asked to use, with a section "What is missing and why" listing what you tried, and only then ask for the rest.';
               }
               if (!workspace || !asksPermissionToContinue(text)) return null; // the permission-question branch stays for folders

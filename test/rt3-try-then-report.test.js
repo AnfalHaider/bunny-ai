@@ -186,3 +186,27 @@ test('RT3 cap: after 12 failed steps in one reply the result tells Bunny to stop
   assert.ok(results.some((r) => /12 steps have failed in this reply/.test(r)), 'the stop note appears');
   assert.ok(!results.slice(0, 11).some((r) => /steps have failed in this reply/.test(r)), 'and not before the twelfth');
 });
+
+test('RT3: a clarifying question or a closing line is not a request for pasted data', () => {
+  for (const t of ['Could you share the error message?', 'You can share this report with your team.', 'Can you send me the deadline?', 'You can upload this report to Drive.', 'Please provide the name of the brand.']) assert.equal(asksForPastedData(t), false, t);
+  for (const t of ['Please paste the comments here.', 'Could you send me the comment text?', 'Please upload the export.', 'Can you share the numbers from the page?']) assert.equal(asksForPastedData(t), true, t);
+});
+
+test('RT3 wall: the rule and the nudge both say a wall page is not retried at another address or tool; other sources are fine', async (t) => {
+  assert.match(TRY_FIRST_RULES, /If a page showed a CAPTCHA or a sign-in, do not try another address or tool for that same page; other sources \(search results, news, other sites\) are fine\./);
+  const page = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html><title>Instagram</title><body>Log in to continue. Sign in to see photos and videos.</body></html>'); });
+  await new Promise((r) => page.listen(0, '127.0.0.1', r));
+  t.after(() => { page.closeAllConnections?.(); page.close(); });
+  const c = await chat(t, { scripts: [[
+    { name: 'read_url', args: { url: `http://127.0.0.1:${page.address().port}/brand` } },
+    'The page wants a sign-in. Please paste the comments here.',
+    { name: 'write_file', args: { path: 'report.md', content: '# Report\n\n## What is missing and why\nThe page showed a sign-in; tried it once and stopped there.\n' } },
+    'Saved report.md. All the steps are done.',
+  ]] });
+  const requests = await c.send('read the brand page and save a report');
+  const nudges = nudgesIn(requests);
+  assert.equal(nudges.length, 1);
+  assert.match(String(nudges[0].messages.at(-1).content), /do not try another address or tool for that same page; other sources \(search results, news, other sites\) are fine/);
+  const reads = requests.flatMap((b) => b.messages.filter((m) => m.role === 'assistant').flatMap((m) => m.tool_calls ?? [])).filter((x) => x.function?.name === 'read_url');
+  assert.equal(new Set(reads.map((x) => x.id)).size, 1, 'the wall page was read once and not tried again at another address');
+});

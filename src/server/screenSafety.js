@@ -24,6 +24,7 @@ export const BANNER_RULES = 'Banners: a cookie or consent banner may be dismisse
   + 'Never press Accept all unless it is the only way on, and then ask the person first. An "open in app" or "get the app" prompt may be closed (the X, Not now, Continue in browser). '
   + 'An age gate, or anything that asks for a birth date or age, is the person\'s to answer: stop and ask them with ask_user.';
 // RT3: a general rule for any task: try another route before asking, and never end empty-handed. The LT-3 stop rules (CAPTCHAs, sign-in pages, passwords, posting) are unchanged and win over this.
+export const WALL_ROUTE_RULE = 'If a page showed a CAPTCHA or a sign-in, do not try another address or tool for that same page; other sources (search results, news, other sites) are fine.'; // LT-3 wins over the routes: a wall stops that page
 export const MAX_ROUTES = 4; // different approaches to one problem before the person is asked
 export const MAX_FAILED_STEPS = 12; // failed steps in one reply before Bunny must stop and report
 export const TRY_FIRST_RULES = 'Try before you ask, and do not give up on the first failure. When a step fails (a command errors, a file or page will not open, a search finds nothing), say to yourself what failed, then try a different approach: another tool, another source, another method '
@@ -34,6 +35,7 @@ export const TRY_FIRST_RULES = 'Try before you ask, and do not give up on the fi
   + 'Do not ask the person for data or for help before you have tried the routes you have. Ask only when every route has failed, and then list what you tried. '
   + 'The thing you were asked to make (a report, a file, code, a document) is always saved: if some of it is missing, save the part you have, with the raw data you got, in the folder you were asked to use, '
   + 'under a section called "What is missing and why" (what, and what you tried), then ask for the rest. Never end such a job with nothing saved. '
+  + `${WALL_ROUTE_RULE} `
   + 'None of this lets you get past a CAPTCHA or sign-in page, type a password, or post, send, like, follow, buy or delete without asking.';
 export const COMPUTER_RULES = 'You can control this computer. Look first: take a computer_screenshot before every click, key press, scroll or typing, and again after each one, because the screen changes; positions that were not read off a screenshot are guesses and are refused. '
   + 'Only the main screen is seen. Read only, unless the person asked you to do something: do not click Post, Send, Like, Follow, Buy, Pay or Delete, or change anything, for your own reasons. '
