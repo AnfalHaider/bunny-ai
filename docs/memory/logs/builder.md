@@ -2,6 +2,21 @@
 
 Newest entry on top. Only this session writes this file.
 
+## 2026-12-21 - Live-test fixes: LT-1, E13, LT-2 (Auto fallback), follow-ups, chips, help pictures
+
+**Task from the Chief of Staff:** v0.1.17 integration and its gate flakes, then the live-test items: LT-1 (RemoteTrigger) and E13, LT-2 (credits, Try again, automations, context/404/5xx, the chat's model, engine refusal words) and Security's follow-ups, the model chip for engine chats, and the O7 pictures and README text.
+
+**What I did** (own `claude/*` branches only; nothing pushed to main)
+- **v0.1.17:** final line `1b17b60c` passed the gate 13/13 (deps pins, LA-3 timing, cards reload race, model-chip startup race).
+- **LT-1 / E13:** `claude/lt1-remotetrigger`: RemoteTrigger turned off; when Claude Code's init lists unexpected tools the process is ended, nothing of it is used, and one fresh start runs with those names on --disallowedTools (Security's five conditions, each tested); a Stop during the restart wins; the chat's own conversation is resumed; the notice is an event, not reply text.
+- **LT-2:** `claude/lt2-on-e4` (on Builder C's E4): credits as a reason with rests, one shared fallback loop for send and Try again, automations asking the next model (result says "Ran on X; Y failed"), context/404/5xx marks, the failed model no longer written as the chat's model, "Claude Code (account)" in the chip, each step records its model. Follow-ups: key save clears a key rest, 5xx read from the status field, secrets hidden in provider and engine error text.
+- **Chip:** `claude/lt-chip-engine`: openSession always repaints the picker (both directions).
+- **O7:** `claude/lt-docs-pictures`: five new pictures, README text, pictures-check and the pictures project green.
+
+**Not done / limits:** the real Claude Code could not be run here, so the restart's prompt-duplication risk in a resumed chat is unproven (the engine prints init only after reading the prompt); the owner's six-step run could not be explained (steps carried no model field, which they now do); N3 (key-rest set not emptied on expiry) is v0.1.18.
+
+**Lesson:** a screen change is not finished until its help text and picture ship with it (O7); I shipped four screens and the Librarian found it at the release.
+
 ## 2026-11-17 - Release 0.1.5 work: S-1, D1, guard staging, T-3, D-2, QA defects
 
 **Task from the Chief of Staff:** S-1 (lock the local API), D1 (design fixes), the guard gaps (staged in
