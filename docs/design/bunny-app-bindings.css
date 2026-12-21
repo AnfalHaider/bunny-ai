@@ -501,6 +501,8 @@ html.embedded .group { border-radius: var(--r-lg); }
   .app.sidebar-open .sidebar-close:hover { background: rgba(255, 255, 255, .16); }
   .app.sidebar-open .sidebar-close svg { width: 20px; height: 20px; }
 }
+/* design-pass2: a disabled button in a Settings row (the greyed Install on Desktop app, at 375 too) keeps its words at 3:1 or better: no half-see-through text, a dim token colour instead */
+.row button:disabled, .row .btn:disabled, .row .right button:disabled { opacity: 1; color: var(--text-dim); background: transparent; border-color: var(--line); cursor: not-allowed; }
 .how-rules { margin: 0 0 var(--sp-6); }
 .how-rules > summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-sm); padding: var(--sp-2) 0; }
 .how-rules > summary:hover { color: var(--text); }

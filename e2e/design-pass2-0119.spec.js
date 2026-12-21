@@ -177,3 +177,39 @@ test('26 + 28 + 22: on a phone the delete dialog is centred and its buttons are 
   expect(Math.abs(m.top - m.bottom)).toBeLessThan(24);
   expect(Math.min(...m.hs)).toBeGreaterThanOrEqual(44);
 });
+
+test('15: the first-run card "Choose a folder" opens the same native folder dialog as the chip, and on a pick the chip shows the folder (also in Code mode)', async ({ page, request }) => {
+  await request.put('/api/settings', { data: { firstRunDone: false } });
+  const dir = process.env.TEMP || '/tmp';
+  await page.addInitScript((d) => { window.__picks = 0; window.bunnyDesktop = { ...(window.bunnyDesktop ?? {}), pickFolder: async () => { window.__picks += 1; return d; } }; }, dir);
+  for (const code of [false, true]) {
+    await page.goto('/');
+    if (code) await page.locator('#mode-code').click();
+    const before = await page.evaluate(() => window.__picks);
+    await page.locator('#first-run').getByRole('button', { name: 'Choose a folder' }).click();
+    await expect.poll(() => page.evaluate(() => window.__picks)).toBe(before + 1);
+    await expect(page.locator('#folder-text')).not.toHaveText(/No folder/i);
+    await page.locator('#folder-chip').click(); // the chip reaches the same dialog (or the folder card once one is set): never an error
+    await expect(page.locator('#error')).toHaveText('');
+    await request.put('/api/settings', { data: { firstRunDone: false } });
+  }
+});
+
+test('disabled buttons in a Settings row keep 3:1 contrast (the greyed Install on Desktop app)', async ({ page }) => {
+  for (const width of [375, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+    const ratio = await page.evaluate(() => {
+      const row = document.getElementById('install-row'); row.hidden = false;
+      const b = document.getElementById('install-app'); b.textContent = 'Install'; b.disabled = true;
+      const rgb = (c) => c.match(/[\d.]+/g).map(Number);
+      const lum = ([r, g, bl]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(bl); };
+      const bg = (el) => { for (let e = el; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.length < 4 || c[3] > 0.99) return c.slice(0, 3); if (c[3] > 0) return c.slice(0, 3); } return [255, 255, 255]; };
+      const cs = getComputedStyle(b); const fg = rgb(cs.color); const a = Number(cs.opacity);
+      const back = bg(b.parentElement); const mix = fg.slice(0, 3).map((v, i) => v * a * (fg[3] ?? 1) + back[i] * (1 - a * (fg[3] ?? 1)));
+      const [l1, l2] = [lum(mix), lum(back)].sort((x, y) => y - x);
+      return (l1 + 0.05) / (l2 + 0.05);
+    });
+    expect(ratio, `width ${width}`).toBeGreaterThanOrEqual(3);
+  }
+});
