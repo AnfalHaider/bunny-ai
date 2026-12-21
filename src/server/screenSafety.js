@@ -23,6 +23,12 @@ const AGE_TEXT = /date of birth|birth ?date|enter your (age|birth\w*)|your birth
 export const BANNER_RULES = 'Banners: a cookie or consent banner may be dismissed with the choice that shares least (Reject all, Only necessary, Decline); say in your step which one you chose. '
   + 'Never press Accept all unless it is the only way on, and then ask the person first. An "open in app" or "get the app" prompt may be closed (the X, Not now, Continue in browser). '
   + 'An age gate, or anything that asks for a birth date or age, is the person\'s to answer: stop and ask them with ask_user.';
+// RT3: try the public pages before saying a site is closed, and never end a report job with nothing saved. The LT-3 stop rules above are unchanged.
+export const TRY_FIRST_RULES = 'Try before you ask. When a job needs pages you found, open each one (browser_open then browser_read, or read_url) before you say a site needs a sign-in: '
+  + 'say it only for a page that actually showed a sign-in or bot-check page, and name that page. A public page often shows its titles and numbers (views, likes, dates) without a sign-in: use what you can see. '
+  + 'Do not ask the person to paste or send data before you have tried the public pages. '
+  + 'If you were asked for a report or for saved files and some data is missing, still save the report and the raw data you did get in the folder you were asked to use, '
+  + 'with a section called "What is missing and why" (which page, and what it showed), then ask for the rest. Never end such a job with nothing saved.';
 export const COMPUTER_RULES = 'You can control this computer. Look first: take a computer_screenshot before every click, key press, scroll or typing, and again after each one, because the screen changes; positions that were not read off a screenshot are guesses and are refused. '
   + 'Only the main screen is seen. Read only, unless the person asked you to do something: do not click Post, Send, Like, Follow, Buy, Pay or Delete, or change anything, for your own reasons. '
   + 'Never solve or touch a CAPTCHA or bot check, and never type a sign-in, password, card number or code. If you meet a CAPTCHA, a sign-in page, or any wall, stop that path and tell the person in plain words what the site wants ("Instagram wants a sign-in: please sign in in your own browser, then tell me"). '
