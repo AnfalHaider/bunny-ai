@@ -6,7 +6,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 
-const NOT_A_FOLDER = new Set(['this', 'that', 'the', 'a', 'an', 'it', 'there', 'here', 'my', 'your', 'our', 'memory', 'chat', 'chats', 'notes', 'file', 'files', 'folder', 'folders', 'directory', 'document', 'documents', 'artifact', 'artifacts', 'one', 'place', 'new', 'same', 'order', 'full', 'short', 'plain', 'detail', 'bulk', 'total', 'english', 'urdu', 'case', 'time', 'parallel', 'turn', 'brief', 'summary']);
+const NOT_A_FOLDER = new Set(['this', 'that', 'the', 'a', 'an', 'it', 'there', 'here', 'my', 'your', 'our', 'memory', 'chat', 'chats', 'notes', 'table', 'list', 'report', 'summary', 'file', 'files', 'folder', 'folders', 'directory', 'document', 'documents', 'artifact', 'artifacts', 'one', 'place', 'new', 'same', 'order', 'full', 'short', 'plain', 'detail', 'bulk', 'total', 'english', 'urdu', 'case', 'time', 'parallel', 'turn', 'brief', 'summary']);
 const FILE_EXT = 'md|txt|csv|json|docx|pdf|xlsx|html|pptx|xml|yaml|yml';
 const clean = (name) => String(name ?? '').trim().replace(/^[`"'(\[]+|[`"')\].,;:!?]+$/g, '').replace(/^\.[\\/]/, '').replace(/[\\/]+$/, '').replace(/\\/g, '/');
 /** A name that stays inside the work folder: relative, no .., no drive letter. */
@@ -35,7 +35,10 @@ export function namedOutputs(text) {
   // "save it as report.md", "create findings.csv"
   const named = new RegExp(`\\b(?:save|write|create|export|name(?:d)?|call(?:ed)?|as)\\b[^.\\n]{0,60}?([\`"']?[\\w][\\w./\\\\-]*\\.(?:${FILE_EXT}))\\b`, 'gi');
   for (let m = named.exec(said); m; m = named.exec(said)) { const f = safeRelative(m[1]); if (f) files.add(f); }
-  return { folders: [...folders].slice(0, 6), files: [...files].slice(0, 6), sure: [...sure] }; // `sure`: folders the person called a folder
+  // a path written out in the request ("in out/comparison.md", "build site/index.html"): the literal path is the demand, wherever the sentence puts it
+  const bare = new RegExp(`(?:^|[\\s\`"'(])((?:[\\w.-]+/)+[\\w.-]+\\.(?:${FILE_EXT}))(?![\\w/])`, 'gi');
+  for (let m = bare.exec(said); m; m = bare.exec(said)) { if (/^(?:https?:|www\.)/i.test(m[1]) || said.slice(Math.max(0, m.index - 8), m.index + 1).includes('//')) continue; const f = safeRelative(m[1]); if (f) files.add(f); }
+  return { folders: [...folders].filter((f) => !NOT_A_FOLDER.has(f.toLowerCase())).slice(0, 6), files: [...files].slice(0, 8), sure: [...sure] }; // `sure`: folders the person called a folder
 }
 
 const filesUnder = (dir, depth = 0) => {
@@ -67,4 +70,24 @@ export function missingOutputs(root, named) {
     if (!existsSync(full) || !statSync(full).isFile()) missing.push(f);
   }
   return missing;
+}
+
+/** A file with the same name as the one asked for, somewhere else under the work folder (a wrong path): its path relative to the folder, or null. */
+export function findElsewhere(root, rel) {
+  if (!root) return null;
+  const base = String(rel ?? '').split('/').pop().toLowerCase();
+  if (!base) return null;
+  const walk = (dir, depth) => {
+    let entries = [];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+    for (const e of entries) {
+      if (e.isFile() && e.name.toLowerCase() === base) { const found = join(dir, e.name); try { if (statSync(found).size > 0) return found; } catch { /* gone */ } }
+    }
+    for (const e of entries) {
+      if (e.isDirectory() && depth < 3 && !/^(?:node_modules|\.git)$/.test(e.name)) { const hit = walk(join(dir, e.name), depth + 1); if (hit) return hit; }
+    }
+    return null;
+  };
+  const hit = walk(root, 0);
+  return hit ? hit.slice(root.length).replace(/^[\\/]+/, '').replace(/\\/g, '/') : null;
 }
