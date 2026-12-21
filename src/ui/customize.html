@@ -103,6 +103,7 @@
   import { tightRow } from './tight-rows.js';
   import { keyBox } from './connector-key.js';
   import { askConfirm, askPath } from './confirm.js';
+  import { ux } from './ux-words.js';
   applyEmbed();
 
   const $ = (id) => document.getElementById(id);
@@ -206,7 +207,7 @@
     };
     const pick = async () => {
       const desk = desktopBridge(); // the Settings pages run in an iframe: the bridge is the parent's
-      const chosen = desk?.pickFolder ? await desk.pickFolder() : await askPath({ title: 'Choose a folder', hint: 'Type the full path of a folder on this PC.', placeholder: 'C:\\Users\\you\\notes', action: 'Use folder' });
+      const chosen = desk?.pickFolder ? await desk.pickFolder() : await askPath({ title: ux('confirm.folder.title'), hint: ux('confirm.folder.hint'), placeholder: 'C:\\Users\\you\\notes', action: ux('confirm.folder.go') });
       if (!chosen) return;
       await sendJSON('/api/folder/check', 'POST', { folder: chosen }).catch(() => {}); // in the browser a typed path is a chosen path; in the app the picker already did this
       await change([...folders, chosen]);
@@ -429,9 +430,8 @@
     if (action === 'remove') {
       const removable = kind === 'plugins' ? ids : ids.filter((id) => !pluginOf(kind, id));
       if (!removable.length) return;
-      const what = kind === 'plugins' ? 'Uninstall' : 'Remove';
-      const noun = `${kind === 'plugins' ? 'plugin' : kind.slice(0, -1)}${removable.length === 1 ? '' : 's'}`;
-      const asked = await askConfirm({ title: `${what} ${removable.length} ${noun}?`, lines: kind === 'plugins' ? ['Their skills and connectors go with them.'] : [], action: what });
+      const group = kind === 'plugins' ? 'uninstall' : kind === 'skills' ? 'removeSkill' : 'removeConnector';
+      const asked = await askConfirm({ title: ux(`confirm.${group}.${removable.length === 1 ? 'one' : 'many'}`, { n: removable.length }), lines: kind === 'plugins' ? [ux('confirm.uninstall.body')] : [], action: ux(kind === 'plugins' ? 'confirm.uninstall.go' : 'confirm.remove.go') });
       if (!asked.ok) return;
     }
     const buttons = $('cz-bulk').querySelectorAll('button');

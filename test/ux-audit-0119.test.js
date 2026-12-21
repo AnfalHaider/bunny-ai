@@ -42,3 +42,21 @@ test('9: the first-run example prompts are one list, and the first-run setting i
   const { ORDINARY_SETTING_KEYS } = await import('../src/server/settingKeys.js');
   assert.ok(ORDINARY_SETTING_KEYS.includes('firstRunDone'));
 });
+
+test('i18n: every key of the new confirm, undo, first-run and empty-state words exists in all four languages, and the old undo.confirm is gone', async () => {
+  const { AGENT_STRINGS } = await import('../src/ui/i18n-agent.js');
+  const mine = (k) => /^(confirm\.|undo\.confirm|undo\.file|firstRun\.|automation\.(toolsTitle|toolsSub|empty\.))/.test(k);
+  const en = Object.keys(AGENT_STRINGS.en).filter(mine);
+  assert.ok(en.length > 60, 'the English keys are there');
+  for (const code of ['es', 'fr', 'ar']) {
+    const have = new Set(Object.keys(AGENT_STRINGS[code]));
+    assert.deepEqual(en.filter((k) => !have.has(k)), [], `${code} has every key`);
+    for (const k of en) assert.notEqual(AGENT_STRINGS[code][k], AGENT_STRINGS.en[k], `${code} ${k} is translated, not copied`);
+    assert.equal(have.has('undo.confirm'), false);
+  }
+  assert.equal('undo.confirm' in AGENT_STRINGS.en, false);
+  const src = readFileSync(new URL('../src/ui/i18n-agent.js', import.meta.url), 'utf8');
+  assert.equal((src.match(/MACHINE-WRITTEN/g) ?? []).length, 3, 'the Spanish, French and Arabic blocks say they were machine-written');
+  // placeholders are kept in every language
+  for (const k of en) for (const m of AGENT_STRINGS.en[k].match(/\{\w+\}/g) ?? []) for (const code of ['es', 'fr', 'ar']) assert.ok(AGENT_STRINGS[code][k].includes(m), `${code} ${k} keeps ${m}`);
+});

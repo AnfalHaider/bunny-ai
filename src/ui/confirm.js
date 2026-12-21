@@ -8,6 +8,7 @@
 // and installs the focus trap for the document it is shown in.
 
 import { installFocusTrap } from './focus-trap.js';
+import { ux } from './ux-words.js';
 
 const h = (doc, tag, props = {}, ...kids) => {
   const el = doc.createElement(tag);
@@ -54,7 +55,7 @@ export function askConfirm({ title, lines = [], dim = '', code = '', tick = null
       tick ? h(doc, 'label', { class: 'confirm-tick-row' }, box, h(doc, 'span', {}, tick.label, tick.dim ? h(doc, 'span', { class: 'confirm-dim', text: tick.dim }) : null)) : null,
       dim ? h(doc, 'p', { class: 'confirm-dim', text: dim }) : null,
     ];
-    const cancel = h(doc, 'button', { type: 'button', class: 'btn btn-ghost confirm-cancel', text: 'Cancel' });
+    const cancel = h(doc, 'button', { type: 'button', class: 'btn btn-ghost confirm-cancel', text: ux('confirm.cancel') });
     const go = h(doc, 'button', { type: 'button', class: `btn ${danger ? 'btn-danger confirm-danger' : 'btn-primary'} confirm-go`, text: action });
     const done = (ok) => { const ticked = Boolean(box?.checked); backdrop.remove(); resolve({ ok, ticked: ok && ticked }); };
     cancel.addEventListener('click', () => done(false));
@@ -68,7 +69,7 @@ export function askConfirm({ title, lines = [], dim = '', code = '', tick = null
 export function askPath({ title, hint = '', placeholder = '', action = 'Use', label = title, doc = document }) {
   return new Promise((resolve) => {
     const input = h(doc, 'input', { type: 'text', class: 'input confirm-input', 'aria-label': label, placeholder, spellcheck: 'false', autocomplete: 'off' });
-    const cancel = h(doc, 'button', { type: 'button', class: 'btn btn-ghost confirm-cancel', text: 'Cancel' });
+    const cancel = h(doc, 'button', { type: 'button', class: 'btn btn-ghost confirm-cancel', text: ux('confirm.cancel') });
     const go = h(doc, 'button', { type: 'button', class: 'btn btn-primary confirm-go', text: action });
     const done = (value) => { backdrop.remove(); resolve(value); };
     cancel.addEventListener('click', () => done(null));

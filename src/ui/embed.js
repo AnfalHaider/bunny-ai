@@ -17,6 +17,11 @@ export function applyEmbed() {
       if (node.dataset.section !== section) node.hidden = true;
     }
   }
+  // Esc closes Settings even when focus is inside this page: the key never reaches the chat page from inside a frame, so it is forwarded
+  // (unless something here already used it: a menu, a dialog, a field cancelling its own edit).
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) window.parent.postMessage({ type: 'bunny:escape' }, location.origin);
+  });
   // Links that would navigate away open in the parent window instead.
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[href]');

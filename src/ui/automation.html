@@ -36,8 +36,8 @@
   </section>
 
   <section class="auto-section" id="servers">
-    <h2>Connected tools</h2>
-    <p class="sub">Programs and services outside this app that the AI can use (these are MCP servers). Each is offered to the model only while it is switched on.</p>
+    <h2 data-i18n="automation.toolsTitle">Connected tools</h2>
+    <p class="sub" data-i18n="automation.toolsSub">Programs and services outside this app that the AI can use (these are MCP servers). Each is offered to the model only while it is switched on.</p>
     <div class="group auto-card">
       <div id="mcp-list"></div>
       <form class="add-row cols-server" id="mcp-form">
@@ -115,6 +115,7 @@
   import { tightRow } from './tight-rows.js';
   import { applyLanguage } from './i18n.js';
   import { askConfirm } from './confirm.js';
+  import { ux } from './ux-words.js';
   getJSON('/api/settings').then((s) => { applyAppearance(s); applyLanguage(s.language ?? 'en'); }).catch(() => {});
   applyEmbed();
 
@@ -211,7 +212,7 @@
     const rows = await getJSON('/api/memory');
     host.replaceChildren();
     if (!rows.length) {
-      host.append(emptyState('Nothing is remembered yet. Anything you add here, Bunny keeps in mind in every chat, until you switch it off.', 'Add a memory', 'memory-text'));
+      host.append(emptyState(ux('automation.empty.memory'), ux('automation.empty.addMemory'), 'memory-text'));
       return;
     }
     for (const m of rows) {
@@ -242,7 +243,7 @@
     await Promise.all(rows.map(async (s) => { s.oauth = s.type === 'local' ? null : await getJSON(`/api/connectors/${s.id}/oauth`).catch(() => null); }));
     host.replaceChildren(); // after every await, so two paints in a row cannot double the list
     if (!rows.length) {
-      host.append(emptyState('No tools are connected yet. A connected tool lets the AI do things outside this app, like read a folder or use a service.', 'Add a connected tool', 'mcp-name'));
+      host.append(emptyState(ux('automation.empty.tools'), ux('automation.empty.addTool'), 'mcp-name'));
       return;
     }
     // W3-6b: the status words and the sign-in are the same as on Customize (connectorStatus.js); here a chip shows only when something needs the person
@@ -311,7 +312,7 @@
     }
     // It runs a program: say exactly which, and only go on with a yes.
     const shown = [command, ...args].join(' ');
-    if (!(await askConfirm({ title: 'Add this connector?', lines: ['This connector runs a program on your computer:'], code: shown, dim: 'Only add it if you trust where it comes from.', action: 'Add connector', danger: false })).ok) return;
+    if (!(await askConfirm({ title: ux('confirm.connector.title'), lines: [ux('confirm.connector.body')], code: shown, dim: ux('confirm.connector.dim'), action: ux('confirm.connector.go'), danger: false })).ok) return;
     try {
       await sendJSON('/api/mcp', 'POST', { name: $('mcp-local-name').value, command, args, env, confirmLocal: true });
       $('mcp-local-name').value = '';
@@ -327,7 +328,7 @@
     const rows = await getJSON('/api/schedules');
     host.replaceChildren();
     if (!rows.length) {
-      host.append(emptyState('No schedules yet. A schedule asks Bunny something on its own, every so often, and keeps each answer as a chat.', 'Add a schedule', 'schedule-name'));
+      host.append(emptyState(ux('automation.empty.schedules'), ux('automation.empty.addSchedule'), 'schedule-name'));
       return;
     }
     for (const s of rows) {

@@ -107,3 +107,39 @@ test('9: after a model is connected in Settings the card moves to its next step,
   await expect(page.locator('#first-run')).toHaveCount(0);
   await expect(page.locator('.msg.user .body').last()).toHaveText('Explain what this folder is for');
 });
+
+test('5: Esc pressed while focus is inside the Settings frame closes Settings (the key is forwarded from the frame); a dialog inside the frame takes the Esc first', async ({ page }) => {
+  await page.request.put('/api/settings', { data: { firstRunDone: true } });
+  await page.goto('/src/ui/index.html');
+  await page.keyboard.press('Control+,');
+  await expect(page.locator('#settings-backdrop')).toBeVisible();
+  const frame = page.frameLocator('#settings-frame');
+  await frame.locator('body').click();
+  await frame.locator('input, select, button, textarea').first().focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#settings-backdrop')).toBeHidden();
+  // a confirm inside the frame: Esc cancels the confirm, and Settings stays
+  await page.keyboard.press('Control+,');
+  await expect(page.locator('#settings-backdrop')).toBeVisible();
+  await page.locator('#settings-nav-list [data-section="automation"]').click();
+  const auto = page.frameLocator('#settings-frame');
+  await auto.locator('#mcp-local-name').fill('Notes');
+  await auto.locator('#mcp-local-command').fill('npx -y @example/notes-server');
+  await auto.locator('#mcp-local-form button[type="submit"]').click();
+  await expect(auto.locator('.confirm-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(auto.locator('.confirm-modal')).toHaveCount(0);
+  await expect(page.locator('#settings-backdrop')).toBeVisible();
+  await page.keyboard.press('Escape'); // now nothing is open inside the frame: Esc closes Settings
+  await expect(page.locator('#settings-backdrop')).toBeHidden();
+});
+
+test('i18n: the confirm dialog speaks the page language (Spanish)', async ({ page }) => {
+  await page.goto('/src/ui/index.html');
+  const words = await page.evaluate(async () => {
+    const m = await import('/src/ui/ux-words.js');
+    document.documentElement.lang = 'es';
+    return [m.ux('confirm.cancel'), m.ux('confirm.deleteChat.go'), m.ux('confirm.deleteProject.many', { n: 3 })];
+  });
+  expect(words).toEqual(['Cancelar', 'Eliminar chat', 'Sus 3 chats se conservan, en Todos los chats.']);
+});

@@ -1143,8 +1143,8 @@ function renderSessionMenu(s) {
   menu.append(item('Delete', async () => {
     // W2-9: a chat with its own copy: the copy goes, the branch stays with the work, unless the person ticks the box to discard it too (one decision, off by default)
     const asked = await askConfirm({
-      title: `Delete “${s.title}”?`, lines: ['This chat and its messages will be deleted. This can’t be undone.'], action: 'Delete chat',
-      tick: s.worktree?.branch ? { label: `Also delete the branch ${s.worktree.branch} and everything on it`, dim: 'Leave this off to keep the branch, with the work.' } : null,
+      title: say('confirm.deleteChat.title', { title: s.title }), lines: [say('confirm.deleteChat.body')], action: say('confirm.deleteChat.go'),
+      tick: s.worktree?.branch ? { label: say('confirm.deleteChat.tick', { branch: s.worktree.branch }), dim: say('confirm.deleteChat.tickDim') } : null,
     });
     if (!asked.ok) return;
     const discard = asked.ticked;
@@ -1231,7 +1231,7 @@ function renderProjects() {
         className: 'ghost danger-text',
         onclick: async () => {
           const count = state.sessions.filter((s) => s.projectId === current.id).length;
-          if (!(await askConfirm({ title: `Delete the project “${current.name}”?`, lines: [`Its ${count} chat${count === 1 ? '' : 's'} stay${count === 1 ? 's' : ''}, under All chats.`], action: 'Delete project' })).ok) return;
+          if (!(await askConfirm({ title: say('confirm.deleteProject.title', { name: current.name }), lines: [say(count === 1 ? 'confirm.deleteProject.one' : 'confirm.deleteProject.many', { n: count })], action: say('confirm.deleteProject.go') })).ok) return;
           try {
             await sendJSON(`/api/projects/${current.id}`, 'DELETE');
             state.projectEdit = null;
@@ -1471,8 +1471,8 @@ function paintGreeting() {
     const tag = document.querySelector('.empty-title');
     if (tag) tag.textContent = state.greeting.tagline;
     if (state.firstRun) { // UX-AUDIT 9: the first run says welcome, in plain words
-      el.textContent = name ? `Welcome to Bunny, ${name}.` : 'Welcome to Bunny.';
-      more.textContent = 'Three quick steps and you are chatting.'; more.hidden = false;
+      el.textContent = name ? say('firstRun.welcome', { name }) : say('firstRun.welcomeNoName');
+      more.textContent = say('firstRun.sub'); more.hidden = false;
     }
     return;
   }
@@ -2459,7 +2459,7 @@ function undoBar(m) {
       className: 'ghost sm',
       onclick: async (e) => {
         const b = e.currentTarget;
-        if (!(await askConfirm({ title: say('undo.confirmTitle'), lines: [say('undo.confirmBody', { n, files: n === 1 ? 'file' : 'files' })], dim: say('undo.confirmNote'), action: say('undo.confirmGo'), danger: false })).ok) return;
+        if (!(await askConfirm({ title: say('undo.confirmTitle'), lines: [say('undo.confirmBody', { n, files: say(n === 1 ? 'undo.fileOne' : 'undo.fileMany') })], dim: say('undo.confirmNote'), action: say('undo.confirmGo'), danger: false })).ok) return;
         b.disabled = true;
         try {
           const r = await sendJSON(`/api/sessions/${state.sessionId}/checkpoints/${m.checkpoint.id}/restore`, 'POST');
@@ -3772,7 +3772,7 @@ function renderArtifactView(artifact, { mode } = {}) {
     }, { className: `icon-btn${artifact.starred ? ' is-starred' : ''}` }),
     iconButton('edit', 'Edit', () => renderArtifactView(artifact, { mode: 'edit' })),
     iconButton('trash', 'Delete', async () => {
-      if (!(await askConfirm({ title: `Delete “${summary?.name ?? artifact.title}”?`, lines: ['This artifact will be deleted. This can’t be undone.'], action: 'Delete artifact' })).ok) return;
+      if (!(await askConfirm({ title: say('confirm.deleteArtifact.title', { name: summary?.name ?? artifact.title }), lines: [say('confirm.deleteArtifact.body')], action: say('confirm.deleteArtifact.go') })).ok) return;
       await sendJSON(`/api/artifacts/${artifact.id}`, 'DELETE');
       state.artifact = null;
       host.replaceChildren();
@@ -4269,7 +4269,7 @@ async function openWorkingFolder() {
     });
     const status = element('div', { className: 'modal-sub', role: 'status' });
     const go = button('Finish', { className: 'btn btn-primary', onclick: async () => {
-      if (choice.value === 'discard' && !(await askConfirm({ title: `Delete the branch ${info.branch}?`, lines: ['The branch and everything on it will be deleted. This can’t be undone.'], action: 'Delete branch' })).ok) return;
+      if (choice.value === 'discard' && !(await askConfirm({ title: say('confirm.deleteBranch.title', { branch: info.branch }), lines: [say('confirm.deleteBranch.body')], action: say('confirm.deleteBranch.go') })).ok) return;
       try {
         await sendJSON(`/api/sessions/${sid}/worktree/finish`, 'POST', { action: choice.value });
         state.session = await getJSON(`/api/sessions/${sid}`);
@@ -4358,7 +4358,7 @@ function paintFirstRun() {
   const connected = state.models.length > 0;
   const named = connected ? (state.selected?.providerName ?? state.models[0]?.providerName ?? '') : '';
   const card = buildFirstRun(document, {
-    connected, connectedName: named,
+    say, connected, connectedName: named,
     onLocal: () => openSettings('providers'), onProvider: () => openSettings('providers'), onChange: () => openSettings('providers'),
     onFolder: async () => { await chooseFolder(); applyWorkMode('code', { save: true }); },
     onPrompt: (text) => { input.value = text; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); },
@@ -4367,7 +4367,7 @@ function paintFirstRun() {
   empty.append(card);
   for (const sel of ['.empty-title', '#empty-text']) { const el = empty.querySelector(sel); if (el) el.hidden = true; }
   input.disabled = !connected;
-  input.placeholder = connected ? say('chat.placeholder') : 'Connect a model to start…';
+  input.placeholder = connected ? say('chat.placeholder') : say('firstRun.placeholder');
   input.dataset.firstRunOff = '1';
   paintGreeting();
 }
@@ -4426,6 +4426,7 @@ window.addEventListener('message', async (e) => {
   if (e.origin !== location.origin) return;
   if (e.data?.type === 'bunny:open-section' && typeof e.data.section === 'string') { showSettingsSection(e.data.section); return; }
   if (e.data?.type === 'bunny:shortcuts') { openShortcuts(document); return; }
+  if (e.data?.type === 'bunny:escape') { if (e.source === $('settings-frame')?.contentWindow) closeSettings(); return; } // Esc pressed inside the Settings frame
   // SEARCH-PC: Settings asks which model is in use, to name it in the one-time dialog (the model that will get file text)
   if (e.data?.type === 'bunny:ask-model') {
     const pick = state.selected ?? (state.modelAuto ? state.autoPick : null);

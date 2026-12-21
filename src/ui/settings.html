@@ -873,6 +873,7 @@
   const tt = (key, vars) => fill(t(key, document.documentElement.lang || 'en'), vars);
   import { applyEmbed } from './embed.js';
   import { askConfirm } from './confirm.js';
+  import { ux } from './ux-words.js';
 
   applyEmbed();
 
@@ -1230,7 +1231,7 @@
       });
       const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost small', textContent: 'Remove' });
       remove.addEventListener('click', async () => {
-        if (!(await askConfirm({ title: `Remove the tool my_${tool.name}?`, lines: ['Bunny will no longer be able to use it.'], action: 'Remove tool' })).ok) return;
+        if (!(await askConfirm({ title: ux('confirm.removeTool.title', { name: tool.name }), lines: [ux('confirm.removeTool.body')], action: ux('confirm.removeTool.go') })).ok) return;
         await sendJSON(`/api/tools/${tool.name}`, 'DELETE');
         renderCustomTools();
       });
