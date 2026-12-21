@@ -69,3 +69,11 @@ test('N1: the connector confirm masks secret-looking values in the settings AND 
   assert.equal(shownCommand('npx', ['-y', 'srv', '--secret', 'hunter2hunter2'], { API_KEY: 'sk-abc123', REGION: 'eu' }), 'API_KEY=••••c123\nREGION=eu\nnpx -y srv --secret ••••ter2');
   assert.doesNotMatch(shownCommand('npx', ['--api-key=sk-verysecret'], {}), /verysecret/);
 });
+
+test('merge guard: the doing step is bold and its box tinted in the built app.css (agent-like-claude), and README has no unpaired V0115 markers', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/ui/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.task-item\.is-doing \.text \{ font-weight: 600; \}/);
+  assert.match(css, /\.task-item\.is-doing \.checkbox \{ border-color: var\(--accent\); background: color-mix\(in srgb, var\(--accent\) 25%, transparent\); \}/);
+  assert.doesNotMatch(readFileSync(new URL('../README.md', import.meta.url), 'utf8'), /<!-- V0115:/);
+});

@@ -165,7 +165,6 @@ Claude Code and Codex CLI are no longer part of Bunny. Code chats run on my own 
 **You see:** the same chat on my engine. If you downloaded either program, **Settings → Usage and data** has a group, **Left over from Claude Code and Codex**, that says what is still on your PC and has one button, which signs out of Claude Code first and then deletes the downloaded programs. Nothing is deleted until you press it and confirm.
 
 > - **Make Office files.** Ask for a Word, Excel or PowerPoint file and I create it.
-<!-- V0115:end examples-note -->
 
 ---
 
@@ -339,11 +338,7 @@ flowchart TD
 > These came in v0.1.15.
 
 - **Office files.** Ask me for a Word, Excel or PowerPoint file and I make it.
-<!-- V0115:end office-files -->
-<!-- V0115:begin quick-ask-dependable -->
 - **Quick ask that just works.** When a model ignores its tools I run one web search myself; the bar names the tools it really has. (Searching files is done in a Bunny chat; the Quick ask bar offers an **Ask in Bunny** button for it.)
-<!-- V0115:end quick-ask-dependable -->
-<!-- V0115:begin project-instructions -->
 ### Your project's instruction files
 A folder can carry `AGENTS.md` or `CLAUDE.md` (and Cursor's `.cursorrules`, read as it is, and `.cursor/rules` files marked `alwaysApply`, which I add after the main file). The first time you open such a folder in a chat, I show them in a card instead of quietly obeying them: **Read** shows the text, **Follow them** uses it, and **Not now** asks again later.
 
@@ -355,8 +350,6 @@ The same card asks a second question, **Run in Auto here?**: **Trust this folder
 
 <p align="center"><img src="docs/images/project-instructions-changed.png" alt="The Working folder card's Project instructions block, with AGENTS.md marked &quot;changed since it was read&quot;" width="700" /></p>
 - **Rewind.** A list of a chat's checkpoints, one per reply that changed files, so you can go back further than one reply and see what each step restores before you confirm.
-<!-- V0115:end rewind -->
-<!-- V0115:begin settings-overhaul -->
 - **A clearer Settings,** after every setting has been checked to work, stick and read clearly.
 
 ---
