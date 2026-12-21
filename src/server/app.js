@@ -116,8 +116,8 @@ import { declinedText, toolErrorText } from './chat.js'; // RT4 (items 4, 10)
 import { workRecord } from './workRecord.js'; // RT4 (item 5)
 import { namedOutputs, missingOutputs } from './namedOutputs.js';
 import { dropRepeatedParagraphs } from './repeatedText.js';
-import { parseWriteRule, writeRefusal, ruleChip } from './writeLimit.js';
-import { folderListing, folderNotes, FOLDER_FIRST_RULE, QUESTIONS_RULE } from './folderLook.js';
+import { writeRefusal, ruleChip } from './writeLimit.js';
+import { hooks as harness, emptyState } from './harness/index.js'; // v0.1.20 P0: the harness seam (one hook per file, owned by one piece)
 import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, INVENTORY_RULES, STAY_ON_TASK_RULES, SAVE_WHERE_ASKED_RULE, WALL_ROUTE_RULE, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
 import { createRequestGuard, makeToken } from './requestGuard.js';
@@ -2933,11 +2933,20 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // v0.1.20: the folders and files the person's own words said to save in (checked against the disk when the reply ends)
       const namedOut = namedOutputs([...(((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text').map((m) => m.content)), content].join('\n'));
       let outputsNudged = false;
+      // v0.1.20 P0: the context every harness hook gets, built once per reply (fields that change during the reply are getters)
+      const typedNow = [...(((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text').map((m) => m.content))];
+      if (typedNow.at(-1) !== content) typedNow.push(content);
+      const harnessCtx = {
+        chatId: id, workMode, get permissionMode() { return permissionMode; }, get root() { return workspace?.root ?? null; }, project, typed: typedNow, model, providerId,
+        vision: body.vision !== false, settings, readLog: readLogFor(id), offered: [], state: emptyState(),
+      };
       {
-        const typed = [...(((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text').map((m) => m.content))];
-        if (typed.at(-1) !== content) typed.push(content);
-        writeRule = parseWriteRule(typed);
+        writeRule = harness.limitFor(harnessCtx);
+        harnessCtx.state.limits = writeRule;
         if (writeRule && session.writeRuleShown !== writeRule.quote) { sessions.update(id, { writeRuleShown: writeRule.quote }).catch(() => {}); send('notice', { text: ruleChip(writeRule) }); }
+        harnessCtx.state.checklist = harness.buildChecklist(harnessCtx);
+        const scoped = await harness.loadScoped(harnessCtx);
+        if (scoped) history.unshift({ role: 'system', content: scoped });
       }
       let autoGo = 0; // RT4 (item 6): times a limit card was waived because task steps were open (capped at 3 per reply)
       let failedSteps = 0; // RT3: failed tool steps in this reply
@@ -3004,7 +3013,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       };
       const askJudgeModel = async (messages, signal) => {
         // the chat's own provider by default (F11-4); another one only if the person chose it in Settings, and never one with no key or a model off the allowlist
-        let p = provider; let key = apiKey; let judgeModel = model;
+        let p = provider; let key = apiKey; let judgeModel = harness.judgeModel(harnessCtx) ?? model;
         const chosen = String(settings.autoJudgeModel ?? '');
         if (chosen) {
           const [pid, ...rest] = chosen.split('/');
@@ -3030,6 +3039,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       /** @returns {Promise<{ proceed: true } | { stop: string } | { card: string }>} */
       const autoCheck = async (summary, name, parsed, risk) => {
         if (!judgeOn() || !goesToJudge(name, risk)) return { proceed: true };
+        { const said = harness.decide(harnessCtx, name, parsed); if (said === 'allow') return { proceed: true }; if (said === 'ask') return { card: 'Asked because of your settings.' }; }
         // LM-8: a small local model is a weak judge. With a local chat model and no checking model chosen, Smart asks instead of letting it decide.
         if (providerId === 'bunny-local' && !String(settings.autoJudgeModel ?? '')) {
           if (!judgeNoticeShown) { judgeNoticeShown = true; }
@@ -3089,12 +3099,10 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         + 'Call request_capability with code_mode so the person can choose a folder. Never ask the person to run a command in a terminal.';
       const codeTextFor = (canRun) => modeTexts.code.replace('%RUN%', canRun ? RUN_TEXT : PLAN_TEXT);
       const modeText = workMode === 'code' ? (workspace ? codeTextFor(permissionMode !== 'plan') : NO_FOLDER_TEXT) : modeTexts[workMode];
-      const listing = workspace ? await folderListing(workspace.root) : '';
-      const folderNote = workspace ? await folderNotes(workspace.root) : '';
       const folderText = workspace
         ? `Workspace folder: ${workspace.root}. All file paths are relative to it. Permission mode: ${permissionMode}`
           + (permissionMode === 'plan' ? ' (read-only: propose a plan, do not change anything).' : '.')
-          + (listing ? ` What is in the folder (top level): ${listing}. ` : ' ') + FOLDER_FIRST_RULE + ' ' + QUESTIONS_RULE + (folderNote ? `\n${folderNote}` : '')
+          + await harness.startContext(harnessCtx)
         : workMode === 'code'
           ? 'No workspace folder is chosen yet. Call request_capability with code_mode so the person can pick one.'
           : '';
@@ -3198,7 +3206,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         ...(permissionMode === 'plan' ? [] : memoryToolDefinitions({ memory: settings.memoryEnabled !== false })),
         ...(googleOn ? googleToolDefinitions(permissionMode === 'plan' ? ['read'] : ['read', 'edit', 'send']) : []),
         ...(githubToken ? githubToolDefinitions(permissionMode === 'plan' ? ['read'] : ['read', 'edit', 'run'], { canClone: Boolean(workspace) }) : []),
+        ...harness.limitToolDefinitions(harnessCtx),
       ];
+      { const offeredNow = harness.offeredTools(toolDefinitions, harnessCtx); if (offeredNow !== toolDefinitions) toolDefinitions.splice(0, toolDefinitions.length, ...offeredNow); harnessCtx.offered = toolDefinitions; }
       if (googleOn) {
         history.unshift({ role: 'system', content: `The person is signed in to Google as ${googleAccount.email ?? googleAccount.name}. Use the gmail_, calendar_ and drive_ tools for their email, calendar and files. Draft emails rather than sending unless they ask you to send.` });
       }
@@ -3405,7 +3415,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       };
       // Ask the person, and wait for the answer (or for them to leave).
       // `opts.choices` ([{ id, label, primary? }]) makes the card carry those buttons instead of Allow and Deny (F10, one install card): the answer is the chosen id, or false for "no", and only an id this card offered counts
-      const askPermission = (summary, detail, opts = {}) => new Promise((resolveAnswer) => {
+      const askPermission = (summary, detail, opts = {}) => askPermissionRaw(summary, detail, opts).then((ok) => { if (ok) { const cur = harnessCtx.state.approvals.current; harness.recordAllow(harnessCtx, cur?.name ?? '', cur?.args ?? {}, 'once'); } return ok; });
+      const askPermissionRaw = (summary, detail, opts = {}) => new Promise((resolveAnswer) => {
         // Nobody is there to answer once the reply has ended (a background chat): that is a no.
         if (res.writableEnded || res.destroyed) { resolveAnswer(false); return; }
         // S-H1: nobody is there in a scheduled run: no at once, and the run's result says what it skipped
@@ -4007,6 +4018,7 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
               askedThisReply = true;
               const q = cleanQuestion(parsed);
               if (!q.question) throw new Error('Say what to ask.');
+              { const gate = harness.askGate(harnessCtx, parsed); if (gate?.error) { result = gate.error; shown = 'Not asked'; break; } }
               // W4-14c: a question that only asks the person to run commands for Bunny is not shown; the model is told what to do instead.
               // After three of them in one reply the card is shown (a real choice may look like this).
               if (asksToRunCommands(q) && runAskRefusals < 3) {
@@ -4020,6 +4032,7 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
                 break;
               }
               const answer = await askQuestion(q);
+              harness.answered(harnessCtx, q, answer);
               const labels = q.choices.map((c) => c.label);
               const picked = (Array.isArray(answer.choices) ? answer.choices : []).map(String).filter((c) => labels.includes(c));
               const typed = String(answer.text ?? '').trim().slice(0, 4000);
@@ -4052,11 +4065,12 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
             }
             case 'remember': {
               // v0.1.20 (live test 03): a note saved while working in a folder or project went into the global memory and applied to every chat. There the person is asked where it belongs, and the answer says where it went.
-              if (workspace || project) {
+              const forcedScope = harness.scopeFor(harnessCtx); // v0.1.20 P0: piece G decides the scope without a card; null = ask as in fixes-0120
+              if ((workspace || project) && forcedScope !== 'global') {
                 const note = String(parsed.text ?? '').trim().slice(0, 400);
                 if (!note) { result = 'Nothing to save: the note was empty.'; break; }
                 const here = project ? 'Only this project' : 'Only this folder';
-                const answer = await askQuestion(cleanQuestion({ question: `Where should Bunny keep this note? "${note.slice(0, 160)}"`, choices: [{ label: here, recommended: true }, { label: 'Every chat' }, { label: "Don't save" }] }));
+                const answer = forcedScope ? { choices: [here] } : await askQuestion(cleanQuestion({ question: `Where should Bunny keep this note? "${note.slice(0, 160)}"`, choices: [{ label: here, recommended: true }, { label: 'Every chat' }, { label: "Don't save" }] }));
                 const pick = ((Array.isArray(answer.choices) ? answer.choices : [])[0] ?? '').toString();
                 if (pick === here) {
                   if (project) { const m = await projects.memoryAdd(project.id, { kind: 'fact', text: note, source: 'assistant', chatId: id }); result = `Saved to this project's memory: "${m.text}". It applies to chats in this project only, not to every chat.`; break; }
@@ -4300,6 +4314,14 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
           return `Your call to ${name} could not be read: its arguments were not complete JSON, probably cut off because they were too long. `
             + 'Try again with shorter content (for an artifact, make it smaller, or create it and then add to it with update_artifact).';
         }
+        // v0.1.20 P0: the harness's own checks, before any card, log line, judge or gate: the arguments, the typed limits, the research rules
+        harnessCtx.state.approvals.current = { name, args: parsed };
+        {
+          const checked = harness.checkArgs(name, parsed, toolDefinitions.find((d) => d.function?.name === name));
+          const refused = checked?.error ? checked.error : (harness.limitGate(harnessCtx, name, checked?.args ?? parsed)?.error ?? harness.researchGate(harnessCtx, name, checked?.args ?? parsed)?.error);
+          if (refused) { await logStep({ role: 'assistant', kind: 'tool_call', tool: name, status: 'denied', content: '', result: refused }); send('tool', { tool: name, status: 'denied', result: refused }); return refused; }
+          if (checked?.args) parsed = checked.args;
+        }
         if (textOnly && name === 'read_url' && !quickAllowed.has(quickKey(parsed.url))) {
           send('tool', { tool: 'read_url', status: 'failed', result: 'A quick answer opens only addresses you typed or that its own search found.' });
           return 'read_url refused: a quick answer opens only an address exactly as the person typed it or as web_search listed it, nothing else. Use web_search, or tell the person to open this in Bunny' + String.fromCharCode(39) + 's window.';
@@ -4328,7 +4350,11 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         // The checklist changes quietly: no step line for each update.
         if (name === 'update_tasks') {
           if (agentScope.getStore()) return 'Noted.'; // a helper keeps its plan to itself
+          const upd = harness.taskUpdate(harnessCtx, parsed);
+          if (upd?.error) return upd.error;
+          if (upd?.args) parsed = upd.args;
           currentTasks = cleanTasks(parsed.tasks);
+          harnessCtx.state.tasks = currentTasks;
           send('tasks', { tasks: currentTasks });
           return `The person now sees your plan: ${currentTasks.filter((t) => t.done).length} of ${currentTasks.length} done.`;
         }
@@ -4635,7 +4661,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         if (signIn) return `${result} Do not call this connector again until the person signs in; carry on without it, or tell them to sign in to it.`;
         return connectorPictures.length ? { content: result, images: connectorPictures } : result;
       };
-      const runTool = (call) => hopJudge.run(makeHop(), () => runToolBody(call)); // PG-1: the website rules at every hop of every fetch this call makes
+      const runTool = (call) => hopJudge.run(makeHop(), async () => {
+        const out = await runToolBody(call);
+        let args = {}; try { args = JSON.parse(call.arguments || '{}'); } catch { /* cut off: nothing to record */ }
+        try { harness.afterTool(harnessCtx, call.name, args, out); } catch { /* a hook never stops the reply */ }
+        return out;
+      }); // PG-1: the website rules at every hop of every fetch this call makes
       // Effort: how long a reply may be, how many tool steps it may take, and (where the
       // provider understands it) how hard the model reasons.
       const effort = ['low', 'medium', 'high', 'max'].includes(session.effort) ? session.effort
@@ -4760,6 +4791,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             baseUrl: provider.baseUrl,
             apiKey: apiKey ?? undefined,
             model,
+            firstToolChoice: provider?.toolChoice === true ? harness.firstToolChoice(harnessCtx) : null, // v0.1.20 P0: round 0 only; chat.js sends it only where the provider supports tool_choice
             messages: history,
             // The stand-in upstream (tests) answers for built-in providers; a custom one is reached for real.
             fake: fake && !provider.custom,
@@ -4863,6 +4895,14 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                   return `You were asked to save files in the work folder, and these are not there: ${missing.join(', ')}. Write the real files there now with write_file (a document or artifact in the chat can be an extra, never instead of the files), then check the folder and finish. `
                     + 'If you truly cannot, say so plainly in your summary under "Left:" with what is missing; do not write "Nothing".';
                 }
+              }
+              // v0.1.20 P0: the harness's end-of-reply checks (the checklist, links nobody read): a nudge goes back to the model once, a note is added to the visible reply
+              {
+                const fin = harness.finishCheck(harnessCtx) ?? {};
+                const unread = harness.uncitedLinks(harnessCtx, text) ?? [];
+                const nudge = fin.nudge ?? (unread.length ? `These links in your reply were never opened in this chat: ${unread.slice(0, 5).join(', ')}. Open them or take them out.` : null);
+                if (nudge && permissionNudges < 3) { permissionNudges += 1; return { nudge, ...(fin.note ? { note: fin.note } : {}) }; }
+                if (fin.note) return { note: fin.note };
               }
               return null; // RT4 (item 2): a reply with no open steps is not pushed on because of how it is worded
             },

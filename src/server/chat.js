@@ -61,7 +61,7 @@ export async function* streamChat({
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
   onReplyEnd = null, onFinish = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
-  onRetry = null, retryWaits = RETRY_WAITS, sleep = abortableSleep,
+  onRetry = null, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
 }) {
   if (fake) {
     // PV-3: with tools offered and a [[call tool {json}]] line in the person's message, the stand-in calls those tools through the real loop
@@ -127,6 +127,7 @@ export async function* streamChat({
     // supports and refuse the request when the balance cannot cover it.
     if (maxTokens) body.max_tokens = maxTokens;
     if (offerTools) body.tools = activeTools;
+    if (offerTools && firstToolChoice && round === 0 && (activeTools ?? []).some((d) => d.function?.name === firstToolChoice)) body.tool_choice = { type: 'function', function: { name: firstToolChoice } };
     if (extraBody) Object.assign(body, extraBody);
 
     let first;
@@ -219,7 +220,10 @@ export async function* streamChat({
       }
       // W6-3: a reply that stops to ask permission for work already asked for is turned into "carry on".
       if (offerTools && String(text ?? '').trim() && !signal?.aborted && typeof onReplyEnd === 'function') {
-        const nudge = onReplyEnd({ text, round });
+        const ended = onReplyEnd({ text, round }); // v0.1.20 P0: a string (a nudge) as before, or { nudge, note }: the nudge goes back to the model, the note is added to the visible reply
+        const nudge = typeof ended === 'string' ? ended : ended?.nudge ?? null;
+        const note = typeof ended === 'object' && ended ? String(ended.note ?? '').trim() : '';
+        if (note) yield `\n\n${note}`;
         if (nudge) {
           conversation.push({ role: 'assistant', content: text }, { role: 'user', content: `${nudge} (Your earlier words are already on the person's screen: do not write them or your summary again. Write only what is new, and put the one closing summary last.)` });
           continue;
