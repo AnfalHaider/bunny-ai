@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSessionStore } from '../src/server/sessions.js';
-import { buildHandover, PC_LEFT_OUT } from '../src/server/engines/handover.js';
+import { buildHandover, PC_LEFT_OUT } from '../src/server/handover.js';
 import { LEFT_OUT_PC, recentWorkPart } from '../src/server/projectContext.js';
 import { holdsPcText } from '../src/server/pcService.js';
 import { pcWorld } from './support/pc-world.mjs';
