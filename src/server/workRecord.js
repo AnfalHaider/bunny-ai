@@ -23,23 +23,23 @@ export function statedRules(messages) {
 }
 
 /** The record: the last steps, the files changed, the last failing command, the open task steps and the person's rules. '' when there is nothing. */
-export function workRecord(messages) {
+export function workRecord(messages) { // everything here but the person's own rules comes from the step log: it is quoted, never obeyed
   const list = Array.isArray(messages) ? messages : [];
   const steps = list.filter((m) => m.kind === 'tool_call' && m.tool);
   const lines = [];
   if (steps.length) {
     lines.push('Last steps taken (newest last):');
-    for (const s of steps.slice(-STEP_LIMIT)) lines.push(`- ${clip(s.tool, 140)}${s.status && s.status !== 'done' ? ` (${s.status})` : ''}`);
+    for (const s of steps.slice(-STEP_LIMIT)) lines.push(`- ${JSON.stringify(clip(s.tool, 140))}${s.status && s.status !== 'done' ? ` (${s.status})` : ''}`);
   }
   const files = [...new Set(steps.filter((s) => s.status === 'done' && /^(Write|Edit) /.test(String(s.tool))).map((s) => clip(s.tool, 140).replace(/^(Write|Edit) /, '').replace(/ \(.*\)$/, '')))];
-  if (files.length) lines.push(`Files changed: ${files.slice(-30).join(', ')}`);
+  if (files.length) lines.push(`Files changed: ${files.slice(-30).map((f) => JSON.stringify(f)).join(', ')}`);
   const failed = [...steps].reverse().find((s) => s.status === 'failed' && /^Run /.test(String(s.tool)));
-  if (failed) lines.push(`Last failing command: ${clip(failed.content || failed.tool, 200)} -> ${clip(failed.result, 200)}`);
+  if (failed) { const code = /exit code (\d+)/.exec(String(failed.result ?? ''))?.[1]; lines.push(`Last failing command: ${JSON.stringify(clip(failed.content || failed.tool, 200))} (${code ? `exit code ${code}` : 'failed'})`); } // the output text is left out: it can hold anything a file or page said
   const lastCheck = [...steps].reverse().find((s) => /^Run /.test(String(s.tool)) && /\b(test|build|lint|check|gate|tsc|pytest|cargo|vitest|jest)\b/i.test(String(s.tool)));
-  if (lastCheck) lines.push(`Last check: ${clip(lastCheck.content || lastCheck.tool, 160)} -> ${lastCheck.status === 'done' ? 'passed' : lastCheck.status}`);
+  if (lastCheck) lines.push(`Last check: ${JSON.stringify(clip(lastCheck.content || lastCheck.tool, 160))} -> ${lastCheck.status === 'done' ? 'passed' : lastCheck.status}`);
   const tasks = [...list].reverse().find((m) => Array.isArray(m.tasks) && m.tasks.length)?.tasks ?? [];
   const open = tasks.filter((t) => !t.done);
-  if (open.length) lines.push(`Open task steps: ${open.map((t) => clip(t.text, 100)).join('; ')}`);
+  if (open.length) lines.push(`Open task steps: ${open.map((t) => JSON.stringify(clip(t.text, 100))).join('; ')}`);
   const rules = statedRules(list);
   if (rules.length) lines.push(`The person's own rules (keep them): ${rules.join(' | ')}`);
   return lines.join('\n');
