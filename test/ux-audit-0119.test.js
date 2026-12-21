@@ -74,6 +74,31 @@ test('N1: the connector confirm masks secret-looking values in the settings AND 
   assert.doesNotMatch(shownCommand('npx', ['--api-key=sk-verysecret'], {}), /verysecret/);
 });
 
+test('mask-paths-0119: a value is shown only when it starts like a path (C:\\ C:/ . / \\) or with - or @; a base64 token with a / inside is masked', async () => {
+  const { maskedArgs } = await import('../src/ui/mask-secrets.js');
+  assert.deepEqual(maskedArgs(['--token', 'abc/def+ghi==']), ['--token', '••••hi==']);
+  assert.deepEqual(maskedArgs(['--api-key', './key.txt', '--token', 'C:\\keys\\k', '--secret', 'C:/keys/k', '--password', '/etc/pw', '--key', '\\\\host\\k']), ['--api-key', './key.txt', '--token', 'C:\\keys\\k', '--secret', 'C:/keys/k', '--password', '/etc/pw', '--key', '\\\\host\\k']);
+  assert.deepEqual(maskedArgs(['--no-auth', '@someone/server-x', '--token', '@scope/pkg', '--key', '-v']), ['--no-auth', '@someone/server-x', '--token', '@scope/pkg', '--key', '-v']);
+  assert.deepEqual(maskedArgs(['API_KEY=ab/cd+ef==', 'TOKEN=./t.txt']), ['API_KEY=••••ef==', 'TOKEN=./t.txt']);
+});
+
+test('mask-paths-0119: a value that names where a package comes from (a NAMED scheme) stays visible, its URL password hidden; any other word:value is masked; a drive path is shown; a base64 token is masked', async () => {
+  const { maskedArgs } = await import('../src/ui/mask-secrets.js');
+  const same = ['--api-key', 'github:user/repo', '--token', 'https://x/y', '--secret', 'npm:pkg', '--key', 'git+https://h/r.git', '--password', 'file:../p', '--token', 'C:\\keys\\k', '--from', 'git+ssh://git@h/r.git', '--key', 'gitlab:a/b', '--key', 'bitbucket:a/b', '--key', 'git:x', '--key', 'http://h/p'];
+  assert.deepEqual(maskedArgs(same), same);
+  assert.deepEqual(maskedArgs(['--token', 'admin:hunter2', 'API_KEY=user:p4ss', 'TOKEN=AKIAEXAMPLE:abc123']), ['--token', '••••ter2', 'API_KEY=••••p4ss', 'TOKEN=••••c123'], 'only the named schemes are sources');
+  assert.deepEqual(maskedArgs(['--token', 'https://u:secret@x/y', 'API_KEY=git+https://me:pw123@h/r.git', '--key', 'https://noPassword@h/r']), ['--token', 'https://••••@x/y', 'API_KEY=git+https://••••@h/r.git', '--key', 'https://••••@h/r'], 'the URL shows, the login in it does not (a secret name)');
+  assert.deepEqual(maskedArgs(['--token', 'abc/def+ghi==', '--api-key', 'a:b']), ['--token', '••••hi==', '--api-key', '••••'], 'a one-letter "scheme" is not a scheme');
+  assert.deepEqual(maskedArgs(['API_KEY=github:user/repo', 'TOKEN=abc/def+ghi==']), ['API_KEY=github:user/repo', 'TOKEN=••••hi==']);
+});
+
+test('mask-paths-0119: a token used as the user name of a source URL is masked under a secret name; elsewhere only a password is', async () => {
+  const { maskedArgs } = await import('../src/ui/mask-secrets.js');
+  assert.deepEqual(maskedArgs(['--token', 'https://ghp_abcdef123456@github.com/r', 'API_KEY=git+https://ghp_zzz@h/r.git']), ['--token', 'https://••••@github.com/r', 'API_KEY=git+https://••••@h/r.git']);
+  assert.deepEqual(maskedArgs(['--api-key', 'https://u:pw@h/r']), ['--api-key', 'https://••••@h/r'], 'a secret name masks the whole login, password included');
+  assert.deepEqual(maskedArgs(['--repo', 'https://u:pw@h/r', 'URL=https://u:pw@h/r', '--from', 'https://me@h/r']), ['--repo', 'https://u:••••@h/r', 'URL=https://u:••••@h/r', '--from', 'https://me@h/r'], 'not a secret name: only a password is hidden');
+});
+
 test('merge guard: the doing step is bold and its box tinted in the built app.css (agent-like-claude), and README has no unpaired V0115 markers', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../src/ui/app.css', import.meta.url), 'utf8');
