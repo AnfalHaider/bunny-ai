@@ -42,15 +42,17 @@ for (const size of ['desktop', 'phone']) for (const theme of ['light', 'dark']) 
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(over <= 1, 'horizontal overflow ' + over);
     return JSON.stringify(y);
   });
-  await row(`S-${tag}`, `Settings window: ${size === 'phone' ? 'sections are a one-row pill strip' : 'sections are a left list'} (${tag})`, async () => {
+  await row(`S-${tag}`, `Settings window: ${size === 'phone' ? 'sections are a drill-down list: tap a row, see the section, Back returns to the list' : 'sections are a left list'} (${tag})`, async () => {
     await page.goto('/'); await page.waitForSelector('#greeting'); if (size === 'phone') { await page.locator('#sidebar-toggle').click(); await page.waitForTimeout(400); } await page.locator('#settings-open').click(); await page.waitForTimeout(700); await shot('settings');
     const lay = await page.evaluate(() => { const list = document.querySelector('#settings-nav-list'); const rows = [...list.querySelectorAll('button.nav-row')].filter((b) => b.offsetParent); const tops = new Set(rows.map((b) => Math.round(b.getBoundingClientRect().top))); const cs = getComputedStyle(list); return { rows: rows.length, distinctTops: tops.size, flexDir: cs.flexDirection, overflowX: cs.overflowX, display: cs.display, pillRadius: getComputedStyle(rows[0]).borderRadius }; });
     const inView = await page.evaluate(() => [...document.querySelectorAll('#settings-nav-list button.nav-row')].filter((b) => b.offsetParent).filter((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; }).length);
-    if (size === 'phone') { ok(inView >= 3, `only ${inView} section pill(s) can be seen at once on a phone (each pill is as wide as the strip: .nav-row width 100% at src/ui/app.css:259 is not overridden by the phone rule)`); ok(lay.distinctTops === 1, 'pills wrap or stack: ' + JSON.stringify(lay)); ok(/auto|scroll/.test(lay.overflowX), 'the strip does not scroll sideways: ' + JSON.stringify(lay)); }
-    else ok(lay.distinctTops > 5, 'the list is not vertical: ' + JSON.stringify(lay));
+    // phone (today): the gear opens a vertical list page, one row per section with a chevron; desktop: the same list at the left. Both are vertical.
+    ok(lay.distinctTops > 5, 'the list is not vertical: ' + JSON.stringify(lay));
+    if (size === 'phone') ok(await page.locator('.settings-window').getAttribute('data-page') === 'list', 'the phone does not open on the list page');
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(over <= 1, 'horizontal overflow ' + over);
     await page.locator('#settings-nav-list button[data-section="about"]').scrollIntoViewIfNeeded().catch(() => {}); await page.locator('#settings-nav-list button[data-section="about"]').click(); await page.waitForTimeout(500);
-    ok(/section=about/.test(await page.locator('#settings-frame').getAttribute('src')), 'the last pill did not open its section');
+    ok(/section=about/.test(await page.locator('#settings-frame').getAttribute('src')), 'the last row did not open its section');
+    if (size === 'phone') { ok(await page.locator('.settings-window').getAttribute('data-page') === 'section', 'tapping a row does not show its section'); await page.locator('#settings-back').click(); await page.waitForTimeout(300); ok(await page.locator('.settings-window').getAttribute('data-page') === 'list', 'Back does not return to the list'); }
     return JSON.stringify(lay);
   });
   await row(`A-${tag}`, `Automation: ${size === 'phone' ? 'the Add buttons are full width' : 'buttons keep their size'} (${tag})`, async () => {

@@ -227,3 +227,16 @@ test('the chat shows "Starting your local model…" while a slow start is held o
 });
 
 test.afterAll(async ({ request }) => { await request.post('/api/local-models/fake', { data: { raise: 'none' } }); await request.delete('/api/local-models'); }); // leave no local models behind for the other specs
+
+test('in a plain browser (fake upstream) the Models page asks for the places without a 404 or a console error, and shows its one plain row', async ({ page, request }) => {
+  await request.post('/api/local-models/setup');
+  await expect.poll(async () => (await (await request.get('/api/local-models')).json()).installed).toBe(true);
+  const errors = []; const bad = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('response', (r) => { if (/local-models\/places/.test(r.url()) && r.status() >= 400) bad.push(`${r.status()} ${r.url()}`); });
+  await page.goto('/src/ui/providers.html?embed=1');
+  await card(page).getByRole('button', { name: 'Manage' }).click();
+  await expect(card(page)).toContainText('Where models are kept');
+  expect(bad).toEqual([]);
+  expect(errors.filter((e) => /404|places/.test(e))).toEqual([]);
+});

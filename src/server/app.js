@@ -895,7 +895,11 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     // A path is never taken from a request: the folders and files come from the system dialogs in the main process (chooseDownloadFolder, addModelFolder, inspectFile with dialogPath), and a listed file by its id.
     if (path.startsWith('/api/local-models/places')) {
       if (windowOnly(req, res)) return;
-      if (typeof localModels.placesView !== 'function') return sendJson(res, 404, { code: 'local.notAvailable', message: 'Only with the real Bunny local.' });
+      // the stand-in local models (a test or a preview with a fake upstream) have no places: reading them answers 200 "not available" (not a 404, which a browser logs as a console error on every look); the page then shows its one plain row. Changing them is still refused
+      if (typeof localModels.placesView !== 'function') {
+        if (method === 'GET' && path === '/api/local-models/places') return sendJson(res, 200, { available: false });
+        return sendJson(res, 404, { code: 'local.notAvailable', message: 'Only with the real Bunny local.' });
+      }
       try {
         const part = path.slice('/api/local-models/places'.length).replace(/^\//, '');
         const body = method === 'POST' || method === 'PUT' ? await readBody(req) : {};

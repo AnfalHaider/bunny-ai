@@ -114,6 +114,8 @@ if (!quick) {
 }
 // W4 (guards step 2, E2): every page in the REAL Electron window with the request guard on, in an invented profile: any 403 or request.windowOnly answer fails the gate (a list that drifted between the page and the server was SC-f)
 if (!quick) step('window-only walk in the real window', process.execPath, ['e2e/w4-window-walk.mjs'], { tail: 12 });
+// 0.1.19 (real-window-fixes): Attach and Save as in the REAL window, with the native dialogs stubbed in the main process and checked to be given a real BrowserWindow (0.1.18 shipped windowOf(event) and both failed). Invented profile.
+if (!quick) step('file dialogs in the real window (Attach, Save as)', process.execPath, ['e2e/real-window-dialogs.mjs'], { tail: 12 });
 step('memory check', process.execPath, ['.bootstrap/bin/mem.mjs', 'check'], { tail: 4 });
 // Everything npm installs is audited at high; a high finding passes only if the COMMITTED docs/security/audit-exceptions.json lists it, with the owner's words, signed and not expired (an uncommitted edit fails the step).
 let auditJudged = { ok: false, lines: [] };

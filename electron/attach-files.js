@@ -11,13 +11,13 @@ const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', '.epub': 'application/epub+zip', '.rtf': 'application/rtf' };
 const UUID = /^[a-f0-9-]{36}$/;
 
-/** @param {{ dialog: any, startFolders: any, chatFolder: (sessionId: string) => Promise<string|null>, windowOf: (event: any) => any, allowedSender: (event: any) => boolean, lstat?: any, readFile?: any }} deps */
+/** @param {{ dialog: any, startFolders: any, chatFolder: (sessionId: string) => Promise<string|null>, windowOf: (sender: object) => any, allowedSender: (event: any) => boolean, lstat?: any, readFile?: any }} deps */
 export function createAttachPicker({ dialog, startFolders, chatFolder, windowOf, allowedSender, lstat = fsLstat, open = fsOpen }) {
   return async function pick(event, sessionId) {
     if (!allowedSender(event)) return { ok: false, message: 'Not allowed' };
     let folder = null;
     if (typeof sessionId === 'string' && UUID.test(sessionId)) folder = await chatFolder(sessionId).catch(() => null);
-    const chosen = await dialog.showOpenDialog(windowOf(event) ?? undefined, { title: 'Add files or images', defaultPath: startFolders.startIn('attach', folder ?? undefined), properties: ['openFile', 'multiSelections'] });
+    const chosen = await dialog.showOpenDialog(windowOf(event.sender) ?? undefined, { title: 'Add files or images', defaultPath: startFolders.startIn('attach', folder ?? undefined), properties: ['openFile', 'multiSelections'] });
     if (chosen.canceled || !chosen.filePaths?.length) return { ok: true, files: [] };
     startFolders.remember('attach', chosen.filePaths[0]);
     const files = []; const skipped = [];

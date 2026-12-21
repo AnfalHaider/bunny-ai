@@ -197,7 +197,11 @@ await row('B8', 'terminal pane works through the guard', async () => {
 await row('B9', 'connectors: add a remote server (bad address refused in words), schedules, skills, memory work from the page', async () => {
   clean(); await page.goto('/src/ui/automation.html'); await page.locator('#mcp-name').fill('Bad'); await page.locator('#mcp-url').fill('nope'); await page.getByRole('button', { name: 'Add server' }).click(); await page.waitForTimeout(700); const err = (await page.locator('.err:visible,[role=alert]:visible').allInnerTexts()).join('|');
   await page.locator('#skill-name').fill('Guard skill'); await page.locator('#skill-description').fill('d'); await page.locator('#skill-instructions').fill('x'); await page.getByRole('button', { name: 'Add skill' }).click(); await page.waitForTimeout(600); ok(/Guard skill/.test(await page.locator('#skill-list').innerText()), 'skill not added');
-  await page.locator('#skill-list button', { hasText: 'Delete' }).first().click(); await page.waitForTimeout(400); ok(!bad.some((b) => b.startsWith('403')), bad.join(' ; ')); return `bad address message: "${err}"`;
+  // the redesigned row keeps Delete in its "···" menu; a confirm may follow (a native dialog, or an in-page one once ux-audit lands): handle both
+  page.once('dialog', (d) => d.accept());
+  await page.locator('#skill-list .tr-mn').first().click(); await page.locator('#skill-list [role="menuitem"]', { hasText: 'Delete' }).first().click();
+  const sure = page.locator('[role="dialog"], [role="alertdialog"], .modal').getByRole('button', { name: /^(delete|remove|yes|confirm)/i }); if (await sure.first().isVisible({ timeout: 800 }).catch(() => false)) await sure.first().click();
+  await page.waitForTimeout(400); ok(!bad.some((b) => b.startsWith('403')), bad.join(' ; ')); return `bad address message: "${err}"`;
 });
 writeFileSync(`${OUT}/s1-walk.json`, JSON.stringify(rows, null, 1));
 const n = (v) => rows.filter((r) => r.verdict === v).length;

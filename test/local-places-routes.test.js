@@ -108,3 +108,11 @@ test('QA: in the real window (the window-only lock on) a plain read of the place
   const ui = await readFile(new URL('../src/ui/local-models.js', import.meta.url), 'utf8');
   assert.match(ui, /getPlaces: \(\) => sendJSON\('\/api\/local-models\/places', 'GET'\)/, 'the places are read the way every window-only call is, through the bridge');
 });
+
+test('the stand-in local models (fake upstream, a plain browser) answer 200 "not available" to a read of the places, so the page logs no 404; changing places is still refused', async (t) => {
+  const { base } = await startApp(t, {});
+  const res = await get(base, '/api/local-models/places');
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { available: false });
+  assert.equal((await post(base, '/api/local-models/places/add-file', { token: 'x' })).status, 404, 'there is nothing to change');
+});
