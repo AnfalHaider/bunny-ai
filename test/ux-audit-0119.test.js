@@ -82,10 +82,12 @@ test('mask-paths-0119: a value is shown only when it starts like a path (C:\\ C:
   assert.deepEqual(maskedArgs(['API_KEY=ab/cd+ef==', 'TOKEN=./t.txt']), ['API_KEY=••••ef==', 'TOKEN=./t.txt']);
 });
 
-test('mask-paths-0119: a value that names where a package comes from (a scheme of two or more letters and a colon) stays visible; a drive path too; a base64 token is still masked', async () => {
+test('mask-paths-0119: a value that names where a package comes from (a NAMED scheme) stays visible, its URL password hidden; any other word:value is masked; a drive path is shown; a base64 token is masked', async () => {
   const { maskedArgs } = await import('../src/ui/mask-secrets.js');
-  const same = ['--api-key', 'github:user/repo', '--token', 'https://x/y', '--secret', 'npm:pkg', '--key', 'git+https://h/r.git', '--password', 'file:../p', '--token', 'C:\\keys\\k'];
+  const same = ['--api-key', 'github:user/repo', '--token', 'https://x/y', '--secret', 'npm:pkg', '--key', 'git+https://h/r.git', '--password', 'file:../p', '--token', 'C:\\keys\\k', '--key', 'git+ssh://git@h/r.git', '--key', 'gitlab:a/b', '--key', 'bitbucket:a/b', '--key', 'git:x', '--key', 'http://h/p'];
   assert.deepEqual(maskedArgs(same), same);
+  assert.deepEqual(maskedArgs(['--token', 'admin:hunter2', 'API_KEY=user:p4ss', 'TOKEN=AKIAEXAMPLE:abc123']), ['--token', '••••ter2', 'API_KEY=••••p4ss', 'TOKEN=••••c123'], 'only the named schemes are sources');
+  assert.deepEqual(maskedArgs(['--token', 'https://u:secret@x/y', 'API_KEY=git+https://me:pw123@h/r.git', '--key', 'https://noPassword@h/r']), ['--token', 'https://u:••••@x/y', 'API_KEY=git+https://me:••••@h/r.git', '--key', 'https://noPassword@h/r'], 'the URL shows, the password in it does not');
   assert.deepEqual(maskedArgs(['--token', 'abc/def+ghi==', '--api-key', 'a:b']), ['--token', '••••hi==', '--api-key', '••••'], 'a one-letter "scheme" is not a scheme');
   assert.deepEqual(maskedArgs(['API_KEY=github:user/repo', 'TOKEN=abc/def+ghi==']), ['API_KEY=github:user/repo', 'TOKEN=••••hi==']);
 });
