@@ -31,7 +31,7 @@ const USE_THIS = {
 
 const OUTSIDE_WORDS = /\b(on|in|from) (my|this|the) (pc|computer|laptop|machine|hard (disk|drive))\b|\bmy (downloads|documents|desktop|pictures|onedrive)\b|\b(in|from|on) (the |my )?(downloads|documents|desktop|pictures|onedrive)( folder)?\b|\b(across|all over|anywhere on) (my|this|the) (pc|computer|drive)\b/i;
 const WORDS_FOR_ARTIFACT = /\b(artifacts?|preview|show me|mock-?up|prototype|live page|render it)\b/i;
-const ABSOLUTE_PATH = /(?:[A-Za-z]:[\\/][^\s"'<>|?*]*|\\\\[^\s"'<>|]+|(?:^|\s)~[\\/][^\s"'<>|]*)/g;
+const ABSOLUTE_PATH = /(?:(?<![A-Za-z])[A-Za-z]:[\\/][^\s"'<>|?*]*|\\\\[^\s"'<>|]+|(?:^|\s)~[\\/][^\s"'<>|]*)/g;
 
 const norm = (p) => resolve(String(p).replace(/^~/, '')).replace(/[\\/]+$/, '').toLowerCase();
 
@@ -89,7 +89,13 @@ export function offeredTools(defs, ctx) {
   if (smallProfile(ctx) && list.length > SMALL_PROFILE_MAX) {
     const byName = new Map(list.map((d) => [d?.function?.name, d]));
     const kept = SMALL_PROFILE_ORDER.filter((n) => byName.has(n)).slice(0, SMALL_PROFILE_MAX).map((n) => byName.get(n));
-    if (kept.length) { list = kept; changed = true; }
+    if (kept.length) {
+      // the rest are not gone: their names (and definitions) go to the reply's state so the loader that defers tools (find_tools) can offer them on request
+      const keptSet = new Set(kept);
+      const rest = list.filter((d) => !keptSet.has(d));
+      if (ctx.state) { ctx.state.deferMore = rest.map((d) => d?.function?.name).filter(Boolean); ctx.state.deferredDefs = rest.map((d) => registerCtx({ ...d }, ctx)); }
+      list = kept; changed = true;
+    }
   }
   void changed;
   return list.map((def) => registerCtx({ ...def }, ctx));
