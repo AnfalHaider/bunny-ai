@@ -220,7 +220,7 @@
     "capture": {
       "locator": "#remote-adapter-row"
     },
-    "alt": "Settings, Phone access: the row naming the network adapter Bunny opens on, with a list to choose another",
+    "alt": "Settings, Use Bunny in a browser: the row naming the network adapter Bunny opens on, with a list to choose another",
     "usedBy": ["README.md"]
   },
   "phone-adapter-390.png": {
