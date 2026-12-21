@@ -131,7 +131,8 @@ export function isCodeReady(model, providerId, list = (listCache === undefined ?
  */
 export function decide(ctx, name, args) {
   if (!ctx || !name) return null;
-  if (ctx.permissionMode !== 'plan' && match(ctx, name, args)) return 'allow'; // Plan mode: no Allow lets anything run
+  // Plan mode: no Allow lets anything run, and turning it on clears the chat's Allows for good (as 0.1.19's "Allow for this chat" does): they do not come back after it
+  if (ctx.permissionMode === 'plan') { forgetChat(ctx.chatId); if (ctx.state?.approvals) { ctx.state.approvals.reply = undefined; ctx.state.approvals.once = undefined; } } else if (match(ctx, name, args)) return 'allow';
   // The judge never runs on a model that is not Code-ready, unless the person chose a checking model of their own: the chat asks instead, as it does for a local model.
   const chosen = String(ctx.settings?.autoJudgeModel ?? '');
   // (a local model already has its own card and words in the permission path, so it is left to that)
