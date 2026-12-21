@@ -717,13 +717,6 @@
         </div>
         <div class="right"><button type="button" id="clear-browsing-data" class="btn">Clear browsing data…</button></div>
       </div>
-      <div class="row" id="browsing-data-confirm" role="alertdialog" aria-labelledby="browsing-data-confirm-title" aria-describedby="browsing-data-confirm-text" hidden>
-        <div class="meta-col">
-          <div class="name" id="browsing-data-confirm-title">Sign out of every website in the browser panel?</div>
-          <div class="desc" id="browsing-data-confirm-text">This cannot be undone: you will sign in again to each site you use there.</div>
-        </div>
-        <div class="right"><button type="button" id="browsing-data-yes" class="btn bad">Clear browsing data</button> <button type="button" id="browsing-data-no" class="btn">Cancel</button></div>
-      </div>
     </div>
     </div>
     <div id="browser-section" hidden>
@@ -1919,19 +1912,18 @@
     $('address-note').hidden = !prefs.addressNote;
     // SIGN-IN-ONCE: the panel keeps its sign-ins; this ends them, after a plain confirm that names what happens
     $('browser-panel-section').hidden = typeof desk?.browserView?.send !== 'function'; // the heading and its group are only for the app, where the panel exists
-    const clearBtn = $('clear-browsing-data'); const confirmRow = $('browsing-data-confirm'); const clearNote = $('browsing-data-note');
+    const clearBtn = $('clear-browsing-data'); const clearNote = $('browsing-data-note');
     const saySettled = (text) => { clearNote.textContent = text; clearNote.hidden = !text; };
-    clearBtn.addEventListener('click', () => { saySettled(''); confirmRow.hidden = false; clearBtn.setAttribute('aria-expanded', 'true'); $('browsing-data-no').focus(); });
-    $('browsing-data-no').addEventListener('click', () => { confirmRow.hidden = true; clearBtn.setAttribute('aria-expanded', 'false'); clearBtn.focus(); });
-    confirmRow.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); $('browsing-data-no').click(); } });
-    $('browsing-data-yes').addEventListener('click', async () => {
-      $('browsing-data-yes').disabled = true;
+    clearBtn.addEventListener('click', async () => {
+      saySettled('');
+      if (!(await askConfirm({ title: ux('confirm.browsing.title'), lines: [ux('confirm.browsing.body')], action: ux('confirm.browsing.go') })).ok) return; // the safe answer has the focus; Esc and a click outside are Cancel
+      clearBtn.disabled = true;
       try {
         const answer = await desk.browserView?.send?.({ op: 'clearData' });
         if (!answer?.ok) throw new Error(answer?.error || 'The browser panel did not answer.');
         saySettled('Cleared. Every site in the browser panel is signed out; reload an open tab to see it.');
       } catch (err) { saySettled(`Couldn't clear browsing data: ${err?.message ?? 'the request failed'}. You are still signed in to those sites.`); }
-      $('browsing-data-yes').disabled = false; confirmRow.hidden = true; clearBtn.setAttribute('aria-expanded', 'false'); clearBtn.focus();
+      clearBtn.disabled = false; clearBtn.focus();
     });
     $('open-browser').addEventListener('click', async () => { try { await desk.openInBrowser(); } catch (err) { const p = $('open-browser-pointer'); p.hidden = false; p.textContent = `Couldn't open your browser: ${err?.message ?? 'the request failed'}.`; /* POLISH N3 */ } });
     bootRemote();
