@@ -37,6 +37,7 @@ import { closePanel, openPanel } from './remote-panel.js';
 import { showUpdateBar, watchInstall, watchUpdates } from './install-app.js';
 import { fitViewport } from './viewport-fit.js';
 import { bindPhoneBar } from './phone-bar.js';
+import { afterCreditsFailure, attemptsAfterCredits } from './credit-fallback.js';
 import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered } from './model-abilities.js';
 
 const $ = (id) => document.getElementById(id);
@@ -2731,7 +2732,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
   let result = { meter: null, aborted: false };
   // T-3: models are tried one at a time, at most MAX_ATTEMPTS, and a provider that just failed as a whole
   // (unreachable, bad key) is skipped for the rest of this send. Only the last failure is shown, once.
-  const MAX_ATTEMPTS = Math.min(6, state.modelAuto ? Math.max(3, candidates.length) : 3 + sameModel.length); // Auto may use every candidate (up to 4): a run that needs several models in a row (LT-2)
+  let MAX_ATTEMPTS = Math.min(6, state.modelAuto ? Math.max(3, candidates.length) : 3 + sameModel.length); // Auto may use every candidate (up to 4): a run that needs several models in a row (LT-2)
   const queue = [...candidates];
   const failures = []; // { name, providerId, reason }
   const badProviders = new Set();
@@ -2792,6 +2793,12 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
       const stated = Number(/context length (?:is|of)\s+([\d,]+)/i.exec(result.errorInfo?.message ?? '')?.[1]?.replace(/,/g, ''));
       const window = stated || (pick.contextLength ?? state.models.find((m) => m.providerId === pick.providerId && m.id === pick.id)?.contextLength);
       if (window) for (let k = queue.length - 1; k >= 0; k -= 1) if (queue[k].contextLength != null && queue[k].contextLength <= window) queue.splice(k, 1);
+    }
+    // RT3: out of credits on this model: the same account will refuse its other pricey models too, so the next ones come from OTHER providers first (a free one that works), a cheaper model of this provider only after them
+    if (reason === 'credits' && (fallbackOn || state.modelAuto)) {
+      const tried = failures.map((f) => ({ providerId: f.providerId, id: f.modelId }));
+      queue.splice(0, queue.length, ...afterCreditsFailure({ queue, pool: rankModels(state.models, job), tried, failed: pick }));
+      MAX_ATTEMPTS = attemptsAfterCredits(MAX_ATTEMPTS, attempt);
     }
     const next = queue.find((q) => !badProviders.has(q.providerId));
     if (!next || attempt >= MAX_ATTEMPTS) break;

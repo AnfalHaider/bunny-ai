@@ -38,7 +38,7 @@ import { createArtifactStore } from './artifacts.js';
 import { normaliseAttachments, prepareAttachments, safeName, toModelMessage } from './attachments.js';
 import { parseImport } from './import.js';
 import { createUsageStore } from './usage.js';
-import { createUnavailableStore, modelSpecificFailure, affordableTokens, notProvisioned, failureKind, cooldownFor } from './unavailable.js';
+import { createUnavailableStore, modelSpecificFailure, affordableTokens, smallerTokens, notProvisioned, failureKind, cooldownFor } from './unavailable.js';
 const CHECK_KEY = '. Open Settings, Providers, and paste a new key or sign in again; or choose another model.';
 const ADD_CREDITS = ' Add credits at that provider, or choose another model.'; // LT-2: what to do next when the answer was about credits
 import { appVersion, checkForUpdate, RELEASES_FEED } from './updates.js';
@@ -4930,6 +4930,12 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
           const affordable = affordableTokens(err.message);
           if (attempt === 1 && !stepsTaken.length && !assembled.trim() && affordable && affordable < maxTokens) {
             maxTokens = affordable;
+            continue;
+          }
+          // RT3: "lower max_tokens" with no number: one retry on the same model with less room before it is given up on
+          const smaller = smallerTokens(err.message, maxTokens);
+          if (attempt === 1 && !stepsTaken.length && !assembled.trim() && smaller) {
+            maxTokens = smaller;
             continue;
           }
 
