@@ -44,7 +44,7 @@
 
 | Piece | sha | QA | Design | Tech Lead | Security | Librarian | Chief of Staff | Date |
 |---|---|---|---|---|---|---|---|---|
-| release-lt-fixes (v0.1.18; owner typed "release 0.1.18", docs/releases/2026-12-21-v0-1-18.md) | aea9f5eb | PASS 9091650a | PASS 156f2177 | PASS 7e6a2137 | PASS dfbe2ae5 | PASS 6ec677f7 | PASS | 2026-12-21 |
+| release-lt-fixes (v0.1.18; owner typed "release 0.1.18", docs/releases/2026-12-21-v0-1-18.md; re-signing at c3a859ba = aea9f5eb + main docs) | aea9f5eb | PASS 9091650a | PASS 156f2177 | PASS 7e6a2137 | PASS dfbe2ae5 | PASS 6ec677f7 | PASS | 2026-12-21 |
 
 ## RELAYS
 
