@@ -10,9 +10,12 @@ test.beforeEach(async ({ request }) => {
 
 test('with no model, the empty chat offers one "Add a provider" button', async ({ page }) => {
   await page.goto('/');
-  const cta = page.locator('#empty-text a.empty-cta');
+  const cta = page.locator('#empty-text button.empty-cta'); // a button since UX-AUDIT 2: it opens Settings over the chat, not another page
   await expect(cta).toHaveText('Add a provider');
-  await expect(cta).toHaveAttribute('href', './providers.html');
+  await cta.click();
+  await expect(page.locator('#settings-backdrop')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#settings-backdrop')).toBeHidden();
   await expect(page.locator('#empty-text')).not.toContainText('No models yet');
 });
 

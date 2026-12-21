@@ -32,6 +32,6 @@ test('default filter: connected Anthropic models are hidden but never "No models
 
 test('default filter: with no provider connected the empty state still says "Add a provider"', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Add a provider' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a provider' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Show all models' })).toHaveCount(0);
 });

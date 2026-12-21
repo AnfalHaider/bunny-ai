@@ -65,7 +65,7 @@ test('Auto: a 402 (not enough credits) moves the run to the next model, which an
   await send(page, 'hello there');
   await expect(page.locator('.msg.assistant .body').last()).toContainText('answer from offline/bunny-');
   await expect(page.locator('.msg.assistant .body').last()).not.toContainText('answer from offline/bunny-code');
-  await expect(page.locator('.auto-meta').last()).toContainText('offline/bunny-');
+  await expect(page.locator('.auto-meta').last()).toContainText(/Bunny (Large|Small) \(offline\)/); // the note names models by display name
   await expect(page.locator('.auto-meta').last()).toContainText('has no credits left for this request'); // why rich-model was left
   await expect(page.locator('.msg.assistant.error, .msg-error')).toHaveCount(0);
   await expect(page.locator('#picker-button')).not.toContainText('Bunny Code'); // the chip shows the model that really answered, not the one that could not pay

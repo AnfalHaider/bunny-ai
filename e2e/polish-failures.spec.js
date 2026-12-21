@@ -125,12 +125,13 @@ test('N4: a folder that fails the check is said so and is not added to a skill',
   await page.route('**/api/folder/check', (r) => fail(r, 'That folder is not there'));
   let patched = false;
   await page.route(/\/api\/skills\/[^/]+$/, (r) => { if (r.request().method() === 'PATCH') patched = true; return r.continue(); });
-  await page.addInitScript(() => { window.prompt = () => 'C:\\invented\\gone'; });
   await page.goto('/src/ui/customize.html');
   await page.getByRole('tab', { name: 'Skills' }).click();
   const row = page.locator('.cz-row', { hasText: 'Code reviewer' });
   await row.getByRole('button', { name: /^More for/ }).click();
   await row.getByRole('menuitem', { name: 'Only in a folder…' }).click();
+  await page.locator('.confirm-modal input').fill('C:\\invented\\gone'); // Bunny's own question (UX-AUDIT), not the system prompt
+  await page.locator('.confirm-go').click();
   await expect(page.locator('#cz-note')).toContainText('That folder is not there');
   expect(patched).toBe(false);
   await expect(row).not.toContainText('Only in:');
