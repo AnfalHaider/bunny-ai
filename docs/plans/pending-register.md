@@ -11,7 +11,6 @@
 ## Waiting on a session
 
 - **0.1.19 pieces (plan `docs/plans/2026-12-21-v0.1.19-plan.md`).** None of these is on main yet, and none has a release record. Branch tips are as read on 2026-12-21; reviewer verdicts are from the plan's table at `9f54b630`.
-  - **engines-out-1** (HIGH: hide Claude Code and Codex, move engine chats to Bunny's engine, delete-on-click; code deleted next release) — `claude/engines-out-1` @ `48379b3f`, "7 of n". Design drawing approved (`claude/design-engines-out`). Security and Tech Lead reviews are on the branch names `claude/security-signoff-engines-out-*` and `claude/tech-lead-signoff-engines-out*`; no verdict is recorded in the repo yet.
   - **quickask-no-pcsearch** (Search this PC stays in chats, leaves the Quick ask bar) — `claude/quickask-no-pcsearch` @ `725aedeb`. Security reviewed (`claude/security-signoff-quickask-*`); Tech Lead signed on branch (`claude/tech-lead-signoff-quickask-no-pcsearch2`).
   - **rt3-credit-fallback** (after a 402, other providers first) — `claude/rt3-credit-fallback` @ `f86849bb`. Plan: Tech Lead PASS `b8209a9c`, Security PASS `00e25405` at `db285c96`; both are earlier than the tip, so the tip needs its own review.
   - **rt3-try-then-report** (try another route before asking; always save the deliverable) — `claude/rt3-try-then-report` @ `bf05be47`. Security F1 (no other address after a CAPTCHA or sign-in wall) was fixed there; the plan lists Tech Lead CHANGES at `78dd73e5`. No re-review recorded.
@@ -26,6 +25,7 @@
 
 ## Recorded decisions and deliveries
 
+- **Engines removed (HIGH, 0.1.19)** — the owner's words: "0.1.19 should be the complete update, dont leave anything out." The engine code is deleted in 0.1.19, not the next release. Built at `48379b3f` (`claude/engines-out-1`, branch "7 of n" at the time of the first note). Security PASS `a91121a1` ("engines-out-1 PASS at 48379b3f, final; N1, N2 done"). Tech Lead PASS `6ed222f9` ("PASS at 48379b3f, supersedes 753121c5"). Design drawing approved (`claude/design-engines-out`). The decision is recorded on main at `66d6b26d` (Chief of Staff). `48379b3f` is not yet an ancestor of main when this register was written.
 - **Guard gaps (HIGH, 2026-11-16)** — the owner's go is `5cc3801a`. Tech Lead's spec is `713f953f`. The fix is on main as `560e636` (G-1: attached `-c` form, push of every branch refused for non-live roles, `require` for chief-of-staff and security only, `.gitattributes` keeps hooks LF). Tech Lead PASS at `560e636` (`docs/signoffs/g-1/tech-lead.md`). Shell-write and cross-drive checks are in `scripts/guard-next/` (`policy.mjs` `toRepoPath`, `shellwrites.mjs`).
 - **Tonight's delegation and standing order** — AGENTS.md at `190ab86` ("Delegation row: push to main only"). The owner's exact words are not held by the Librarian; the Chief of Staff supplies them.
 - **Researcher tool inventory** — `37749ef` (R-2: Claude Code and Cursor vs Bunny AI, with gaps and priorities).
@@ -34,4 +34,4 @@
 
 ## Promised and not delivered
 
-- **Engines removed in 0.1.19** — the owner asked for the complete removal in 0.1.19 (no second release). `engines-out-1` is not finished; the code deletion is planned for the next release per the plan's table ("code deleted next release"). Confirm which is meant before 0.1.19 ships.
+- None open. The engines conflict is settled: the plan's "code deleted next release" row was stale; the owner's words govern (see Recorded).
