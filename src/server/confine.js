@@ -156,10 +156,13 @@ export function createConfiner({ dataDir, windows = process.platform === 'win32'
     const rep = await exec(powershellPath() ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', OWNER_SCRIPT], { timeout: 15_000, env: { ...process.env, BUNNY_CONFINE_FOLDER: real } });
     const who = parseOwnerReport(rep.stdout);
     let answer = { available: true };
-    if (who.ownersid && who.usersid && who.ownersid !== who.usersid) answer = { available: false, owner: who.owner || who.ownersid, line: notAvailableLine(who.owner || who.ownersid) };
-    else if (who.ownersid && who.usersid) {
+    // Windows needs WRITE_OWNER (Full control or Write owner) to set a label, not ownership: the decision is on the rights only; a different owner only changes the words
+    if (who.usersid) {
       const acl = await exec(exeFile('icacls.exe'), [real]);
-      if (hasWriteOwner(acl.stdout, { user: who.user, userSid: who.usersid }) === false) answer = { available: false, owner: who.owner, line: `Confining commands is not available for this folder (your account cannot change its security label).` };
+      if (hasWriteOwner(acl.stdout, { user: who.user, userSid: who.usersid }) === false) {
+        const other = who.ownersid && who.ownersid !== who.usersid;
+        answer = { available: false, owner: who.owner, line: other ? notAvailableLine(who.owner || who.ownersid) : 'Confining commands is not available for this folder (your account cannot change its security label).' };
+      }
     }
     if (!answer.available) cannot.set(k, answer);
     return answer;

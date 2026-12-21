@@ -208,7 +208,7 @@ function folder(t) {
 
 test('confine preflight: a folder owned by BUILTIN\\Administrators is not offered, nothing is changed, and it is remembered per folder', async (t) => {
   const { data, proj } = folder(t);
-  const s = stub('BUILTIN\\Administrators');
+  const s = stub('BUILTIN\\Administrators', { acl: 'x NT AUTHORITY\\Authenticated Users:(OI)(CI)(M)\n  BUILTIN\\Administrators:(OI)(CI)(F)\n' });
   const c = createConfiner({ dataDir: data, windows: true, exec: s.exec });
   const first = await c.preflight(proj);
   assert.equal(first.available, false);
@@ -222,6 +222,23 @@ test('confine preflight: a folder owned by BUILTIN\\Administrators is not offere
   assert.equal(labelled.ok, false); assert.equal(labelled.unavailable, true); assert.match(labelled.why, /not available for this folder/);
   assert.ok(!s.calls.some((x) => x.args.includes('/setintegritylevel')), 'the label was never attempted');
   assert.ok(s.calls.every((x) => !x.args.includes('/setintegritylevel') && !x.args.includes('/grant')), 'only read-only commands ran');
+});
+
+test('confine preflight: owned by Administrators but the person has Full control (or Write owner): still offered (rights decide, not ownership)', async (t) => {
+  for (const right of ['(OI)(CI)(F)', '(OI)(CI)(WO)']) {
+    const { data, proj } = folder(t);
+    const s = stub('BUILTIN\\Administrators', { acl: `${proj} ME\\me:${right}\n  BUILTIN\\Administrators:(OI)(CI)(F)\n` });
+    const c = createConfiner({ dataDir: data, windows: true, exec: s.exec });
+    assert.deepEqual(await c.preflight(proj), { available: true }, right);
+  }
+});
+
+test('confine preflight: the live case, a folder in C:\\Work owned by Administrators where the person has only Modify: not offered, and the line names the owner', async (t) => {
+  const { data, proj } = folder(t);
+  const s = stub('BUILTIN\\Administrators', { acl: `${proj} NT AUTHORITY\\Authenticated Users:(OI)(CI)(M)\n  BUILTIN\\Administrators:(OI)(CI)(F)\n` });
+  const c = createConfiner({ dataDir: data, windows: true, exec: s.exec });
+  const r = await c.preflight(proj);
+  assert.equal(r.available, false); assert.match(r.line, /owned by BUILTIN\\Administrators/);
 });
 
 test('confine preflight: a folder the person owns, with Full control, is offered as before', async (t) => {
