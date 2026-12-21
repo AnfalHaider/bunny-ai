@@ -211,6 +211,9 @@ export function renderReport({ model, providerId, results, verdict: v, date = st
     '| Kind | Score | Evidence | Steps | Tool errors | Questions/cards | Minutes |', '|---|---|---|---|---|---|---|', ...rows, ''].join('\n');
 }
 
+/** A model id as the Code-ready lists compare it: lower case, no provider prefix (up to the last "/"), no ":free" style suffix. Same rule as normaliseModelId in src/server/harness/toolSet.js. */
+export const normaliseModelId = (id) => String(id ?? '').toLowerCase().split('/').pop().replace(/:.*$/, '').trim();
+
 /**
  * The Code-ready data file: { models: [ready...], notReady: [...] }. A model is added to `models` only with a passing record (its result file and date); a failing record goes to `notReady`
  * with the reason. A newer record for the same id replaces the older one. Pure: returns the new object.
