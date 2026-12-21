@@ -31,6 +31,7 @@ export async function moveEngineChat(sessions, session) {
 export async function moveEngineChats({ sessions }) {
   let moved = 0;
   for (const row of await sessions.list({ includeArchived: true })) {
+    if (!ENGINE_NAMES[row.engineId]) continue;
     let session;
     try { session = await sessions.get(row.id); } catch { continue; }
     if (!ENGINE_NAMES[session?.engine?.id]) continue;
@@ -66,7 +67,8 @@ export async function leftovers({ dataDir }) {
   const signIn = await isThere(join(root, 'claude-code', 'account'));
   const bytes = await sizeOf(root);
   const programBytes = programs.reduce((n, p) => n + p.bytes, 0);
-  return { programs, signIn, programBytes, bytes, any: programs.length > 0 || signIn || bytes > 0 };
+  // `small` is true when only small files are left (a record, no program and no sign-in): the screen must not claim a sign-in then
+  return { programs, signIn, programBytes, bytes, small: programs.length === 0 && !signIn && bytes > 0, any: programs.length > 0 || signIn || bytes > 0 };
 }
 
 const CLAUDE_EXE = 'claude.exe';

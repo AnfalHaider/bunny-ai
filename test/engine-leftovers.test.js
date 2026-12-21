@@ -99,3 +99,47 @@ test('start-up: saved settings lose the engine keys, and a saved chat on an engi
   assert.equal(s.engines, undefined);
   assert.equal(s.useBunnyEngine, undefined);
 });
+
+test('M1: only small files left (no program, no sign-in) are named as small files, with no sign-out', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-small-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'engines'), { recursive: true });
+  await writeFile(join(dir, 'engines', 'record.json'), '{"a":1}');
+  const l = await leftovers({ dataDir: dir });
+  assert.equal(l.programs.length, 0);
+  assert.equal(l.signIn, false);
+  assert.equal(l.small, true);
+  assert.equal(l.any, true);
+  let called = false;
+  const r = await cleanUp({ dataDir: dir, signOut: async () => { called = true; return 'failed'; } });
+  assert.equal(r.ok, true);
+  assert.equal(called, false);
+  assert.equal(existsSync(join(dir, 'engines')), false);
+  assert.equal((await leftovers({ dataDir: await profile(t) })).small, false);
+});
+
+test('L1: a chat still on an engine moves BEFORE the new message is added: line first, then the message', async (t) => {
+  const w = await startApp(t);
+  await post(w.base, '/api/providers/nvidia/connect', { apiKey: 'nvapi-1234567890' });
+  const made = (await post(w.base, '/api/sessions', {})).body;
+  const file = join(w.dataDir ?? w.dir, 'sessions', `${made.id}.json`);
+  const raw = JSON.parse(await readFile(file, 'utf8'));
+  raw.engine = { id: 'claude-code' };
+  await writeFile(file, JSON.stringify(raw));
+  const res = await fetch(`${w.base}/api/sessions/${made.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'carry on', providerId: 'nvidia', model: 'test-model-1' }) });
+  await res.text();
+  const got = (await json(w.base, `/api/sessions/${made.id}`)).body;
+  const kinds = got.messages.map((m) => (m.kind === 'engine-switch' ? m.kind : m.role));
+  assert.equal(kinds[0], 'engine-switch');
+  assert.equal(kinds[1], 'user');
+  assert.equal(got.engine.id, 'bunny');
+});
+
+test('settings PUT drops the engine keys instead of saving them', async (t) => {
+  const w = await startApp(t);
+  const r = await json(w.base, '/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ engine: 'codex', useBunnyEngine: false, theme: 'dark' }) });
+  assert.equal(r.status, 200);
+  const s = (await json(w.base, '/api/settings')).body;
+  assert.equal(s.engine, undefined);
+  assert.equal(s.useBunnyEngine, undefined);
+});

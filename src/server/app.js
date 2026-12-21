@@ -1108,7 +1108,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
 
     if (path === '/api/settings' && method === 'PUT') {
       const body = await readBody(req);
-      const { systemUserName: _computed, ...patch } = body; // worked out each time, never saved
+      const { systemUserName: _computed, engine: _e, engines: _es, useBunnyEngine: _u, ...patch } = body; // worked out each time, never saved; the engine keys are gone (ENGINES-OUT): dropped, not saved
       if (Object.hasOwn(patch, 'language')) patch.language = 'en'; // English only for now: the translation tables stay in the repo, unused
       const unknown = Object.keys(patch).filter((k) => !WINDOW_ONLY_SETTING_KEYS.includes(k) && !ORDINARY_SETTING_KEYS.includes(k));
       if (unknown.length) return sendJson(res, 400, { code: 'settings.unknownKey', message: `Bunny AI has no setting called ${unknown.slice(0, 3).map((k) => JSON.stringify(k.slice(0, 40))).join(', ')}.` });
@@ -2640,6 +2640,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const id = messageMatch[1];
       let session = await sessions.get(id);
       if (!session) return sendJson(res, 404, { code: 'session.notFound', message: 'No such session' });
+      // ENGINES-OUT: a chat still recorded as on Claude Code or Codex (not moved at start) moves now, BEFORE the person's message is added, so the divider line and the hand-over come first
+      session = await moveEngineChat(sessions, session).catch(() => session);
 
       const body = req.bunnyRemote ? remoteBody(path, await readBody(req, MAX_MESSAGE_BODY)) : await readBody(req, MAX_MESSAGE_BODY); // from another device: text only, Chat mode, nothing else
       const retry = body.retry === true;
@@ -4585,9 +4587,6 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       const closeThinking = () => { if (thinkingSince) { thinkingMs += Date.now() - thinkingSince; thinkingSince = 0; } };
       let maxTokens = Math.min(64_000, Math.round((Number(settings.maxTokens) || 4096) * EFFORT.tokens));
       const apiKey = await providerKey(providerId);
-
-      // ENGINES-OUT: no engine turn exists any more. A chat that is still recorded as on Claude Code or Codex (it was not moved at start) moves to Bunny's engine now, with the hand-over owed.
-      session = await moveEngineChat(sessions, session).catch(() => session);
 
       // Two things can be wrong with a first attempt, and both are worth one
       // more go: a model that is not provisioned for this account yet, and a

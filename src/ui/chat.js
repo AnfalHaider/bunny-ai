@@ -2927,7 +2927,7 @@ async function openSession(id) {
       model: session.model,
     };
     renderPicker();
-  } else renderPicker(); // a chat with no model of its own yet (a new or failed one) repaints too: an engine chat reads its engine, a Bunny chat no longer keeps the engine's label
+  } else renderPicker(); // a chat with no model of its own yet (a new or failed one) repaints too
   if (session.workMode) applyWorkMode(session.workMode);
   paintMessages();
   renderContext(session.context);

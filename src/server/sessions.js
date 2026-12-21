@@ -137,6 +137,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
       branch: session.branch ?? null,
       worktree: session.worktree ? { branch: session.worktree.branch } : null, // W2-9: the branch only, never the path
       permissionMode: session.permissionMode ?? 'ask',
+      engineId: session.engine?.id ?? null, // ENGINES-OUT: so the start-up move can skip every chat that is not on an engine without reading it
       effort: session.effort ?? null,
       pinned: Boolean(session.pinned),
       archived: Boolean(session.archived),

@@ -61,3 +61,15 @@ test('the nav row has no Engines entry, and the dot follows the leftovers', asyn
   await expect(page.locator('#settings-nav-list [data-section="engines"]')).toHaveCount(0);
   await expect(page.locator('#engine-chip')).toHaveCount(0);
 });
+
+test('only small files left: says so, no sign-in claimed, "Delete these files", no sign-out line', async ({ page }) => {
+  let asked = null;
+  await open(page, { leftovers: { programs: [], signIn: false, programBytes: 0, bytes: 4000, small: true, any: true } }, (r) => { asked = r.request().postDataJSON(); return r.fulfill({ json: { ok: true } }); });
+  await expect(page.locator('#left-card')).toContainText('Small files left by Claude Code and Codex (4 KB) are still on this PC');
+  await expect(page.locator('#left-card')).not.toContainText('sign-in');
+  await page.getByRole('button', { name: 'Delete these files' }).click();
+  await expect(page.locator('.engine-switch-card')).not.toContainText('signs you out');
+  await page.locator('.engine-switch-card').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.locator('#left-card')).toContainText('This section will not show again.');
+  expect(asked).toEqual({ confirm: true });
+});

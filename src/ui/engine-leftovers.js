@@ -13,10 +13,22 @@ const el = (tag, props = {}, ...kids) => {
   for (const k of kids) if (k !== null && k !== undefined) node.append(k);
   return node;
 };
+const kb = (n) => `${Math.max(1, Math.round(n / 1000))} KB`;
 const mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
 
 /** The words, from what is on this PC: both programs, one of them, or only the sign-in (Design's table of words; the sizes are the real ones). */
 export function wording(found) {
+  if (found.small) { // only small files are left (no program, no sign-in): say that, offer no sign-out
+    const size = kb(found.bytes);
+    return {
+      what: 'Claude Code and Codex', small: true,
+      title: 'Claude Code and Codex were removed from Bunny',
+      text: `Small files left by Claude Code and Codex (${size}) are still on this PC, in Bunny's data folder. Your chats, folders and Anthropic account are not touched.`,
+      button: 'Delete these files',
+      confirmTitle: 'Delete these files from this PC?',
+      confirmText: [`This deletes the small files Claude Code and Codex left in Bunny's data folder (${size}).`, 'Your chats, your folders and your Anthropic account are not touched.'],
+    };
+  }
   const names = (found.programs ?? []).map((p) => p.name);
   const both = names.length === 2;
   const hasPrograms = names.length > 0;
@@ -40,6 +52,8 @@ export function wording(found) {
 
 function row(...kids) { return el('div', { className: 'row' }, ...kids); }
 function words(title, text) { return el('div', { className: 'meta-col' }, el('div', { className: 'name', textContent: title }), el('div', { className: 'desc', textContent: text })); }
+
+function hideDot() { try { const dot = window.parent?.document?.getElementById('usage-dot'); if (dot) dot.hidden = true; } catch { /* not inside the app's frame */ } }
 
 function hideEverything() {
   head.hidden = true; card.hidden = true; card.replaceChildren();
@@ -82,11 +96,12 @@ async function run(found, anyway) {
   card.replaceChildren(row(words(w.title, found.signIn ? 'Signing out of Claude Code first, then deleting the files…' : 'Deleting the files…')), row(el('div', { className: 'left-acts' }, busy)));
   try {
     await sendJSON('/api/engines/cleanup', 'POST', { confirm: true, ...(anyway ? { anyway: true } : {}) });
+    if (found.small) { card.replaceChildren(row(words('Deleted', `Deleted. The small files (${kb(found.bytes)}) were removed from this PC. This section will not show again.`))); hideDot(); return; }
     const parts = [];
     if (found.programs?.length) parts.push(`The ${found.programs.length === 2 ? 'Claude Code and Codex programs' : `${found.programs[0].name} program`}${found.programBytes ? ` (${mb(found.programBytes)})` : ''}`);
     if (found.signIn) parts.push(parts.length ? 'the Claude sign-in' : 'The Claude sign-in');
     card.replaceChildren(row(words('Deleted', `Deleted. ${parts.join(' and ')} ${parts.length > 1 || found.programs?.length === 2 ? 'were' : 'was'} removed from this PC. This section will not show again.`)));
-    try { const dot = window.parent?.document?.getElementById('usage-dot'); if (dot) dot.hidden = true; } catch { /* not inside the app's frame */ }
+    hideDot();
   } catch (err) {
     if (err?.code === 'engine.signoutFailed' || /sign out of Claude Code/.test(String(err?.message))) { paintFailed(found); return; }
     card.replaceChildren(row(words("Couldn't delete the files", err?.message ?? 'Something went wrong.')), row(el('div', { className: 'left-acts' }, again(found))));
