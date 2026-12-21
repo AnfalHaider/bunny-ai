@@ -17,7 +17,7 @@ import { inScope, cleanFolders } from './scope.js';
 import { capabilityMap } from './capabilityMap.js';
 import { createReplyJudge, goesToJudge, rulesWithoutBroadAllow } from './autoJudge.js';
 import { createFolderTrust, isGitWorkTree, smartMode } from './folderTrust.js';
-import { splitDeferred, namesLine, findTools, clean as cleanOutside } from './deferTools.js';
+import { splitDeferred, namesLine, findTools, findToolsDefinition, clean as cleanOutside } from './deferTools.js';
 import { BRAVE_SECRET } from './webSearch.js';
 import { WINDOW_ONLY_SESSION_SETTINGS, WINDOW_ONLY_SETTING_KEYS, isWindowOnlyRoute } from './windowOnly.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -3213,6 +3213,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         ...(githubToken ? githubToolDefinitions(permissionMode === 'plan' ? ['read'] : ['read', 'edit', 'run'], { canClone: Boolean(workspace) }) : []),
         ...harness.limitToolDefinitions(harnessCtx),
       ];
+      const beforeOffered = [...toolDefinitions];
       { const offeredNow = harness.offeredTools(toolDefinitions, harnessCtx); if (offeredNow !== toolDefinitions) toolDefinitions.splice(0, toolDefinitions.length, ...offeredNow); harnessCtx.offered = toolDefinitions; }
       if (googleOn) {
         history.unshift({ role: 'system', content: `The person is signed in to Google as ${googleAccount.email ?? googleAccount.name}. Use the gmail_, calendar_ and drive_ tools for their email, calendar and files. Draft emails rather than sending unless they ask you to send.` });
@@ -3394,6 +3395,20 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           deferredTools = split.deferred;
           toolDefinitions.splice(0, toolDefinitions.length, ...split.core);
           history.unshift({ role: 'system', content: namesLine(deferredTools) });
+        }
+        // v0.1.20 piece A (small-model profile): a tool the harness left out of this reply's list stays reachable on request through find_tools. The PC and artifact tools are left out on purpose and stay out.
+        const stillOut = new Set(toolDefinitions.map((d) => d.function?.name));
+        const held = new Map();
+        for (const d of beforeOffered) {
+          const n = d.function?.name;
+          if (!n || stillOut.has(n) || deferredTools.has(n) || n === 'find_tools' || ['search_pc', 'read_pc_file', 'create_artifact', 'update_artifact'].includes(n) || notForScheduled(n)) continue;
+          if (checkToolName(activeRules().filter((r) => r.kind === 'tool'), toolKey(n, toolIndex.get(n)))?.effect === 'deny' || (req.bunnyRemote && remoteToolBlocked(n))) continue;
+          held.set(n, { def: d, source: 'More tools' });
+        }
+        if (held.size) {
+          for (const [n, v] of held) deferredTools.set(n, v);
+          if (!toolDefinitions.some((d) => d.function?.name === 'find_tools')) toolDefinitions.push(findToolsDefinition());
+          history.unshift({ role: 'system', content: namesLine(held) });
         }
       }
       // W614-1: a confirm card shows at most CARD_LIMIT characters. A program or command whose text is longer is refused,
@@ -3578,7 +3593,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           // AGENT-FLOW F8 (Security F8-1..F8-3): a card in Bunny's window only; no card on a device, in a scheduled run or in the quick bar
           if (req.bunnyRemote || req.bunnyDevice) return 'Search this PC can be turned on only on the PC.';
           if (textOnly || scheduledTask) return 'Search this PC can be turned on only from a chat in Bunny\'s window.';
-          if (pc.enabled()) return 'Search this PC is already on: use search_pc.';
+          if (pc.enabled()) return toolDefinitions.some((d) => d.function?.name === 'search_pc') ? 'Search this PC is already on: use search_pc.' : 'Search-this-PC is off while a folder is open; ask in your own words for a place outside the folder.';
           const cloud = (() => { try { return !/^(localhost|127\.|\[?::1)/.test(new URL(provider.baseUrl).hostname); } catch { return true; } })();
           const where = cloud ? ` (to ${String(provider?.name ?? providerId ?? 'the provider').replace(/[^\w .-]/g, ' ').slice(0, 40)} for a cloud model)` : '';
           const asked = await askCapability('pc_search', `File names and paths it finds, and the text of files it reads, go to the model${where}. It finds file names and the text of documents; it never reads Bunny's data folder, key folders or the folders you excluded. It stays on until you turn it off in Settings › Capabilities.${reason ? ` Why it asks: "${String(reason).replace(/[\u0000-\u001f\u007f"]+/g, ' ').slice(0, 200)}"` : ''}`, 'Search this PC');
@@ -4636,7 +4651,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               return `${said}\nThe person did not switch it on. It stays off; do not ask again, carry on without it.`;
             })()
             : isWorkspace
-            ? await workspace.run(name, parsed, { onProgress: (text) => send('tool', { tool: summary, status: 'running', result: text }), ...(confined?.wrap ? { confine: confined.wrap } : {}) })
+            ? await (async () => { const out = await workspace.run(name, parsed, { vision, onProgress: (text) => send('tool', { tool: summary, status: 'running', result: text }), ...(confined?.wrap ? { confine: confined.wrap } : {}) }); if (out && typeof out === 'object' && typeof out.content === 'string') { connectorPictures = Array.isArray(out.images) ? out.images : []; return out.content; } return out; })() // v0.1.20 piece A: read_file on a picture returns { content, images }, carried like a connector's pictures
             : await (async () => { // D-1: the text the connector sent, not its raw JSON; an answer that says isError is a failed step
               const shaped = mcpResultText(await mcpCallTool(entry.server, { name: entry.tool.name, arguments: parsed, signal: controller.signal, onProgress: (text) => send('tool', { tool: summary, status: 'running', result: text }) }), { vision });
               if (shaped.isError) status = 'failed';

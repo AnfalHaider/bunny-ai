@@ -219,3 +219,14 @@ test('scoped memory is not loaded in a private chat or when memory is off', asyn
   await d.send('hello');
   assert.equal(loaded, 1, 'an incognito chat loads no scoped notes');
 });
+
+test('a tool the harness leaves out stays reachable through find_tools (not the PC or artifact tools)', async (t) => {
+  hooks.offeredTools = (defs) => defs.filter((d) => !['list_files', 'search_pc', 'read_pc_file'].includes(d.function?.name));
+  const c = await chat(t, { scripts: ['ok'] });
+  await c.send('hello');
+  const names = toolNames(c.seen[0]);
+  assert.equal(names.includes('list_files'), false);
+  assert.equal(names.includes('find_tools'), true);
+  assert.match(sys(c.seen[0]), /More tools: [^;]*list_files/);
+  assert.doesNotMatch(sys(c.seen[0]), /More tools: [^\n]*(search_pc|read_pc_file)/);
+});
