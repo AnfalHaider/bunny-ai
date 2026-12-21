@@ -10,7 +10,9 @@ import { addRefs, listForModel, MAX_FILE_CHARS, textLooksSecret, MAX_READS_PER_T
 import { powershellPath, safeEnv } from './safeExec.js';
 import { execFile } from 'node:child_process';
 
-/** A message or step that holds text from files on this PC. */
+/** SP-4: what Open may open. Everything else gets Show in folder only. Judged on the real path (the target, never a link). */
+export const OPEN_ALLOW = Object.freeze(['.txt', '.md', '.csv', '.log', '.rtf', '.pdf', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.heic']);
+/** A message or step that holds text from files on this PC. The flag is written when the text is added (runTool below); older chats, saved before the flags existed, are also recognised by their steps (the wording and the file-text marker), so a hand-over never carries them. */
 export function holdsPcText(m) {
   if (!m) return false;
   if (m.pcSources || m.pcResults || m.pcTainted || m.noAutoLoad) return true;
@@ -21,11 +23,6 @@ export function holdsPcText(m) {
   }
   return false;
 }
-
-/** SP-4: what Open may open. Everything else gets Show in folder only. Judged on the real path (the target, never a link). */
-export const OPEN_ALLOW = Object.freeze(['.txt', '.md', '.csv', '.log', '.rtf', '.pdf', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.heic']);
-/** A message or step that holds text from files on this PC. The flag is written when the text is added (runTool below); nothing is recognised by its wording. */
-export const holdsPcText = (m) => Boolean(m && (m.pcSources || m.pcResults || m.pcTainted || m.noAutoLoad));
 export const canOpen = (path) => OPEN_ALLOW.includes(extname(String(path)).toLowerCase());
 
 /** Drive letters and whether each is a network drive (A2): read from Windows once a minute; a failure leaves every drive but the system drive refused. */
