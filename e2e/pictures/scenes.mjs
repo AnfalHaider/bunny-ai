@@ -107,8 +107,54 @@ async function withEngines(api) {
   api.cleanup(async () => { await api.request.delete('/api/engines/codex').catch(() => {}); await api.request.put('/api/settings', { data: { engine: 'bunny', useBunnyEngine: true, folderRulesTrusted: [] } }).catch(() => {}); });
 }
 
+/** Three invented tasks for the Automation page: one failed, one paused, one that ran on another model (the server's own list rows, made up). */
+const TASKS = (() => {
+  const base = { prompt: 'Summarise the news about rabbits and send me the three most important items', everyMinutes: 60, providerId: 'openai', model: 'gpt-4o', permissionMode: 'plan', folder: null, lastRun: '2026-01-15T13:40:00.000Z', noticeSeen: true, createdAt: '2026-01-10T09:00:00.000Z' };
+  return [
+    { ...base, id: '11111111-1111-4111-8111-111111111111', name: 'Morning news', enabled: false, failures: 3, lastFailed: true, pausedAt: '2026-01-15T13:40:00.000Z', pausedReason: '3 runs in a row failed. The last: The provider answered 402: Insufficient credits to run this model.', lastResult: 'failed: The provider answered 402: Insufficient credits to run this model.' },
+    { ...base, id: '22222222-2222-4222-8222-222222222222', name: 'Evening check', enabled: true, failures: 1, lastFailed: true, lastResult: 'stopped: terminated' },
+    { ...base, id: '33333333-3333-4333-8333-333333333333', name: 'Weekly report', enabled: true, failures: 0, lastFailed: false, lastResult: "Ran on openai/gpt-4o-mini; openai/gpt-4o failed: credits. This task's own model did not answer: choose another model for it if that stays so.\nThe report is ready." },
+  ];
+})();
+
+/** The Automation page with those three tasks (the server's list is answered with them; nothing is saved). */
+async function taskRows(page, api) {
+  await page.route('**/api/schedules', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: TASKS }) : route.continue()));
+  await api.open('/src/ui/automation.html');
+  await page.waitForSelector('#schedule-list .tr-status');
+}
+
+/** Settings, "Phone access", with two network adapters (made-up list), so the adapter row shows. */
+async function adapterRow(page, api) {
+  const adapters = [
+    { adapter: 'Wi-Fi', address: '192.168.1.20', virtual: false, defaultRoute: true },
+    { adapter: 'vEthernet (WSL)', address: '172.22.48.1', virtual: true, defaultRoute: false },
+  ];
+  const remote = { enabled: true, url: 'http://192.168.1.20:52814/', signedIn: 0, autoChats: [], devices: [], hasPasscode: true, notOpened: '', networkAddress: '192.168.1.20', networkAdapter: 'Wi-Fi', adapterChosen: false, adapterMissing: false, adapters };
+  await page.addInitScript(() => { window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => ({}) }; });
+  await page.route('**/api/remote', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: remote }) : route.continue()));
+  await api.open('/src/ui/settings.html?embed=1&section=desktop');
+  await page.locator('#remote-adapter-row').waitFor({ state: 'visible' });
+}
+
 /** The scenes by name. */
 export const scenes = {
+  // automation-status.png / automation-status-390.png: the Automation page, one row each for a paused task, a failed run and a run that a different model carried out. Locator: #schedule-list.
+  'automation-status': async (page, api) => { await taskRows(page, api); },
+
+  // engine-chip-account.png: the message box of a chat that runs on Claude Code with the person's account: the model chip reads "Claude Code (account)". Locator: #composer.
+  'engine-chip-account': async (page, api) => {
+    await api.request.post('/api/providers/anthropic/connect', { data: { apiKey: 'sk-test-000000000000' } });
+    const made = await api.seed({ title: 'On Claude Code' });
+    const set = await api.request.patch(`/api/sessions/${made.id}`, { data: { engine: { id: 'claude-code', auth: 'account' } } });
+    if (!set.ok()) throw new Error(`the engine was not accepted: ${await set.text()}`);
+    await api.open(`/?s=${made.id}`);
+    await page.locator('#picker-button', { hasText: 'Claude Code (account)' }).waitFor();
+  },
+
+  // phone-adapter.png / phone-adapter-390.png: Settings, "Phone access": the row that says which network adapter Bunny opens on, with the list to choose another. Locator: #remote-adapter-row.
+  'phone-adapter': async (page, api) => { await adapterRow(page, api); },
+
   'settings-wait': async (page, api) => {
     await api.open('/src/ui/settings.html');
     await page.waitForSelector('#wait-select');

@@ -127,6 +127,14 @@ These are things you can type today. What I do is described from how I really be
 **I do:** Set up a **scheduled task**. Setting up a schedule that changes things asks you first, and Gmail, Calendar and Drive only work if you allowed them at Google sign-in. I search and read mail, write drafts (sending always asks), and see and add calendar events.
 **You see:** the schedule in my task list, and the results when it runs.
 
+**How a task is doing** shows on its own line under it, on the Automation page:
+
+- **The last run failed: …** means that run ended in an error, whatever text came before it (a provider with no credits, a model that was removed, a connection that stopped). Look at the reason, fix what it names (add credits, pick another model for the task, reconnect the provider) and the next run starts as usual.
+- **Paused after 3 failed runs: …** means three runs in a row failed, so I stopped trying and told you once. Fix the reason, then turn the task back on with its switch.
+- **Ran on X; Y failed: …** (in amber, not red) means the task worked, but its own model didn't answer, so another model did the job and the line says which. If that keeps happening, choose another model for the task.
+
+<p align="center"><img src="docs/images/automation-status.png" alt="The Automation page: a paused task with the reason, a failed run, and a run that another model carried out, each on its own line under the task" width="560" /> <img src="docs/images/automation-status-390.png" alt="The same Automation rows at phone width" width="240" /></p>
+
 ### 9. "Use two helpers to review this code"
 **You say:** *Have two helpers review this code, one for bugs and one for readability, and combine their reports.*
 **I do:** Call helper agents that work side by side, each on a model that suits its part, then put their reports together. Every helper's work is kept as a chat under yours.
@@ -145,6 +153,10 @@ These are things you can type today. What I do is described from how I really be
 **You do:** Turn on **Allow other devices to open Bunny**, open the address on your phone and sign in. In my window, give that device a level: **Chats** (the default) or **Everything**.
 **I do:** Serve the chat to the phone over your network only. A chip in my top bar shows signed-in devices; tap it for each device's level, last-seen time and **Activity**, which lists tool names and setting changes (never the details) for the last 500 entries or 30 days.
 **You see:** me on your phone, with the same chats.
+
+If your PC has more than one network connection (Wi-Fi, Ethernet, a VPN, the virtual adapters that Docker or WSL add), **Settings → Phone access** names the one I open on and why. Open the **Network adapter** list to pick another: I mark the virtual ones, which a phone usually can't reach, and the ones that are a VPN (everyone on that VPN could reach me, though they still need your passcode). Changing it while access is on opens me at the new address and signs the devices out, and they sign in again. Leave it on **Let Bunny pick** unless the address I show doesn't work from your phone.
+
+<p align="center"><img src="docs/images/phone-adapter.png" alt="Settings, Phone access: the row naming the network adapter Bunny opens on, with a list to choose another" width="560" /> <img src="docs/images/phone-adapter-390.png" alt="The adapter row at phone width" width="240" /></p>
 
 ### 12. "Do this one in Claude Code"
 **You do:** In **Settings → Engines**, download **Claude Code** (or **Codex CLI**) on your click, then pick it in the chip next to the chat box before your first message.
@@ -222,6 +234,8 @@ ModelScope, SiliconFlow, Gitee AI, DeepSeek, Moonshot (Kimi), Zhipu (GLM), Aliba
   <img src="docs/images/custom-provider.png" alt="The form to add a custom OpenAI-compatible provider" width="440" />
 </p>
 
+**When a model fails, Auto moves on.** With Auto on, if the model I picked has no credits, is busy, was removed or doesn't answer, I try the next best model for the job in the same message and carry on from what's already done, steps and screenshots included. The model chip shows the model being asked now, and the reply says which model answered and why the earlier one didn't (for example "no credits"). A model that has just refused rests for a while so I don't ask it first again; **Settings** has a switch for moving on when a model is busy. If every model fails, the chat says why and what to do next (add credits at that provider, check a key, or choose another model). A chat only takes a model as its own once that model has answered.
+
 ### Models that run on this PC
 **Bunny local** runs models on your own PC, with no other app and no key. On the Providers page, under **Available: on this PC**, choose **Set up Bunny local**. I download my runner program (llama.cpp, from GitHub) and check it against a fixed fingerprint. Then I offer two models to start with, Qwen3 4B and Granite 4.1 3B, from Hugging Face. Each one says whether it fits your PC's memory before you download it. Downloads are checked by fingerprint too, and they can pause and pick up where they stopped.
 
@@ -246,6 +260,9 @@ A Code chat runs on my own engine (the default) or on **Claude Code** or **Codex
 - **Settings → Engines** has a **Local | Account** switch per engine, with the recommended one marked. Claude Code: Account is recommended; you sign in with your own Anthropic account and I never see or store that sign-in. Local runs it on my endpoint and your models, which Anthropic doesn't support, so it may stop working after an update. Codex CLI: Local is recommended; Account is greyed out while signing in to Codex is still being tested.
 - **Update** appears when a tested newer version is ready; **···** → **Roll back** returns to the earlier one I keep.
 - **Engine for new chats** sets the default; in a chat the engine chip lists the downloaded engines until your first message, then it's fixed for that chat.
+- **A chat on Claude Code with your account shows "Claude Code (account)"** where the model chip is, because the engine answers with its own model, not one from my list. If Claude Code offers a tool I don't expect, I stop the run and say what to do next: switch that chat's engine to Bunny, or tell whoever looks after Bunny which tool it was.
+
+<p align="center"><img src="docs/images/engine-chip-account.png" alt="The message box of a chat on Claude Code, with the model chip reading Claude Code (account)" width="520" /></p>
 - **Use Bunny's engine** is on by default (my rules decide each step). Turn it off and new chats follow the engine's own rules, which you set in Settings → Engines. I ask first, and this is the warning:
 
 > Bunny's engine is off. Chats run on Claude Code and follow Claude Code's rules, which you set here. Bunny no longer checks each step against your Bunny rules, including your Deny rules: Claude Code asks you itself, and Bunny shows its questions. Bunny still blocks its own data, its keys and the engines' sign-ins. A command you allow can read any file on this PC that you can.
@@ -268,6 +285,8 @@ Plugins, skills and downloads from other apps are shown in my words: a `SKILL.md
 - **Gmail, Calendar and Drive** when you allow them at Google sign-in: I search and read mail, write drafts (sending always asks), see and add events, and read Docs and Sheets.
 - **Your phone or another computer:** with **Allow other devices to open Bunny** on, a signed-in device reaches me on your network. You give each device a level from my window only: **Chats** (the default) or **Everything**. A device at Everything is signed out after 30 minutes idle (Chats: 2 hours). A chip in my top bar shows the devices signed in; there's no banner. The setting stays on after a restart, and on a different network, such as a café's Wi-Fi, I don't open myself again on my own.
 - **Phones fit:** on a phone the chat top bar becomes a menu, the title, the devices chip and a more button; Settings is a list that opens each section.
+- **Attach (the + button)** opens the file chooser in my window. If it says **A file chooser is already open.** finish or close that one first; if it says **The file chooser didn't open; try again.** press + again. A file over 30 MB, or one that isn't a plain file, is skipped, and the message names it.
+- **My browser, and your accounts:** before I click or type on a page I look at it first, and I look again after each step because the page changes. I stop at a CAPTCHA or a sign-in page and tell you, and I never solve a bot check or type a password. Actions that change an account (signing in, posting, buying, deleting) are yours to allow: I ask first, or my check blocks them.
 - **Tighter rows:** connectors, skills, plugins and the other lists take one row per item, with the switch on the same line.
 - **Quick ask:** a light floating bar for a quick question, with the answer opening below it. It can search the web and read pages, cites its sources, and in the bar I can only search and read; I can't change files or run anything. **Ctrl+Enter** opens the chat in me, and with no model connected it offers **Open Bunny settings**.
 - **13 fonts and instant themes:** Inter, Source Sans 3, IBM Plex Sans, Atkinson Hyperlegible, Lexend, Nunito, Quicksand, Lora, Literata, Source Serif 4, Noto Serif, JetBrains Mono and IBM Plex Mono are built in. Changing the theme applies at once everywhere. Licences are under **Settings → About**.
