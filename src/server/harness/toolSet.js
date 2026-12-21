@@ -49,26 +49,35 @@ export function pointsOutside(typed, root) {
   return false;
 }
 
-let readyCache;
-/** The models known to cope with Code mode, from src/providers/codeReady.json (written by scripts/model-eval, each with its result file); [] when there is no list yet. */
-export function codeReadyModels() {
-  if (readyCache) return readyCache;
+let listCache;
+/** The Code-ready data file (src/providers/codeReady.json, written by scripts/model-eval): { models: ready, notReady: tested and failed }. Either list is [] when there is no file. */
+export function codeReadyLists() {
+  if (listCache) return listCache;
+  const ids = (list) => (Array.isArray(list) ? list : []).map((e) => modelKey(typeof e === 'string' ? e : e?.id)).filter(Boolean);
   try {
     const raw = JSON.parse(readFileSync(new URL('../../providers/codeReady.json', import.meta.url), 'utf8'));
-    const list = Array.isArray(raw) ? raw : Array.isArray(raw?.models) ? raw.models : [];
-    readyCache = list.map((e) => String(typeof e === 'string' ? e : e?.id ?? '').toLowerCase()).filter(Boolean);
-  } catch { readyCache = []; }
-  return readyCache;
+    listCache = { ready: ids(Array.isArray(raw) ? raw : raw?.models), notReady: ids(raw?.notReady) };
+  } catch { listCache = { ready: [], notReady: [] }; }
+  return listCache;
 }
-/** Test hook: forget the cached list. */
-export const resetCodeReadyCache = () => { readyCache = undefined; };
+/** A model id as the lists compare it: lower case, no provider prefix, no ":free" style suffix. */
+export const modelKey = (id) => String(id ?? '').toLowerCase().split('/').pop().replace(/:.*$/, '').trim();
+/** Test hooks: forget the cached lists, or set them. */
+export const resetCodeReadyCache = () => { listCache = undefined; };
+export const setCodeReadyLists = (lists) => { listCache = lists; };
 
 const SMALL_NAME = /(?:^|[-_/:. ])(nano|mini|tiny|lite|small|micro|e[24]b)(?:$|[-_/:. ])|(?:^|[^0-9.])(?:[1-9]|1[0-4]|2[0-9]|3[0-9])b(?:$|[^a-z0-9])/i;
-/** A model that is not known to cope with a big tool list: its name says it is small and it is not on the Code-ready list. */
+/**
+ * Three states: on the Code-ready list = false (the full tool set); on the not-ready list, or a name that says it is small (nano, mini, A3B-class) = true (the small profile);
+ * a model nobody has tested and whose name says nothing = false (today's tool set).
+ */
 export function looksSmall(model) {
-  const id = String(model ?? '').toLowerCase();
-  if (!id || codeReadyModels().includes(id)) return false;
-  return SMALL_NAME.test(id);
+  const key = modelKey(model);
+  if (!key) return false;
+  const { ready, notReady } = codeReadyLists();
+  if (ready.includes(key)) return false;
+  if (notReady.includes(key)) return true;
+  return SMALL_NAME.test(String(model).toLowerCase());
 }
 
 /** Should this reply get the small-model profile? (the model looks small, or it has failed 3 argument checks in this chat) */

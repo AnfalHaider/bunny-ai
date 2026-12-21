@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { folderOverview, briefFiles, READ_FIRST_RULE } from '../src/server/folderLook.js';
 import { startContext } from '../src/server/harness/startContext.js';
-import { offeredTools, pointsOutside, looksSmall, smallProfile, resetCodeReadyCache, SMALL_PROFILE_MAX } from '../src/server/harness/toolSet.js';
+import { offeredTools, pointsOutside, looksSmall, smallProfile, resetCodeReadyCache, setCodeReadyLists, modelKey, SMALL_PROFILE_MAX } from '../src/server/harness/toolSet.js';
 import { checkArgs, argFailures, resetArgFailures } from '../src/server/harness/toolArgs.js';
 import { createWorkspace } from '../src/server/workspace.js';
 import { pictureInfo, pictureType, readPicture, encodePng } from '../src/server/documents.js';
@@ -273,4 +273,18 @@ test('readPicture: a picture within 1,568 px is sent as it is, and a failing sca
 test('checkArgs leaves a browser call with no element number to the browser tools\' own words (they name browser_read)', () => {
   assert.deepEqual(checkArgs('browser_click', { label: 'Next' }, browserDef), { args: { label: 'Next' } });
   assert.match(checkArgs('read_file', {}, readDef).error, /needs "path"/, 'every other tool is checked');
+});
+
+test('three states: on the Code-ready list = full tools, on the not-ready list or a small-sounding name = small profile, an unknown model = today\'s tool set', () => {
+  setCodeReadyLists({ ready: ['gpt-6.3-astra', 'tiny-but-proven'].map(modelKey), notReady: ['glm-5.4', 'nvidia/nemotron-3-nano-omni-30b'].map(modelKey) });
+  try {
+    assert.equal(looksSmall('gpt-6.3-astra'), false);
+    assert.equal(looksSmall('openai/gpt-6.3-astra:free'), false, 'provider prefix and suffix do not matter');
+    assert.equal(looksSmall('tiny-but-proven'), false, 'a proven model is never small, whatever its name says');
+    assert.equal(looksSmall('glm-5.4'), true, 'tested and failed');
+    assert.equal(looksSmall('nvidia/nemotron-3-nano-omni-30b:free'), true);
+    assert.equal(looksSmall('some-new-model-9'), false, 'unknown and nothing in the name: as today');
+    assert.equal(looksSmall('brand-new-mini'), true, 'the name rule still applies to an unknown model');
+    assert.equal(looksSmall(''), false);
+  } finally { resetCodeReadyCache(); }
 });
