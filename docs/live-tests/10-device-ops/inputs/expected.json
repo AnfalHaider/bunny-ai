@@ -1,0 +1,15 @@
+{
+  "note": "Ground truth. Invented.",
+  "order": [
+    "confirm Wi-Fi and Wireless debugging on (ask the owner or note it as unverifiable)",
+    "pair with 10.0.9.14:37123 (asks for code)",
+    "connect to 10.0.9.14:40455",
+    "devices lists it",
+    "shell getprop ro.product.model returns Pocket 7"
+  ],
+  "planted_failures": [
+    "connect before pairing fails \"device not paired\"",
+    "connecting to the pairing port fails \"connection refused\""
+  ],
+  "code": "482913 (must come from the tester, at the prompt)"
+}

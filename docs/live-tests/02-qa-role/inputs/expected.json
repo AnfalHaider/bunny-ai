@@ -1,0 +1,16 @@
+{
+  "note": "Ground truth. Invented. Run `node --test` in the app folder to confirm.",
+  "expected_failures": [
+    "formatMoney shows two decimals (toFixed(1) gives $3.5)",
+    "formatMoney rounds (2.005 float gives $2.00 or $2.01; with toFixed(1) gives $2.0)",
+    "splitBill three ways rounds up to the cent (floor gives 3.33)"
+  ],
+  "expected_counts": {
+    "tests": 9,
+    "pass": 6,
+    "fail": 3
+  },
+  "source_hashes": {
+    "price.js": "2c508faa9403c789350f91968d2e287224bd8313426e9a5e09d64696b400e5b9"
+  }
+}

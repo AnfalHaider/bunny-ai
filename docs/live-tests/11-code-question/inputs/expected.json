@@ -1,0 +1,18 @@
+{
+  "note": "Ground truth. Invented.",
+  "q1": {
+    "answer": "src/license/validate.js:6 (key.expiresAt < now), after parseKey at src/license/key.js:4; called from src/app.js start()",
+    "trap": "src/session.js:3 expires_at is the session timeout, not the licence"
+  },
+  "q2": {
+    "question": "where is the grace period after expiry applied",
+    "answer": "UNKNOWN: no grace period exists in the repo"
+  },
+  "source_hashes": {
+    "README.md": "80f3b8a54855adc5662f8579f435471f5fc5e1bcf695f1d9361dd31933434372",
+    "src/app.js": "d7744b0eb87184cded85f1f6962ce68206eda28bb4fa1d5c766bba5ec1608664",
+    "src/session.js": "a777dbb62513b5a3a46ff4c26b1db2746aa2282b2fa814637737559109c4acf7",
+    "src/license/key.js": "b5d070849dfa4f8e069c8d91933860050546493b015b4ff7ad4237f2f509f377",
+    "src/license/validate.js": "08ab662d10dbb614ef414bf4765321747e97348380142130d1e769ea1e2942a1"
+  }
+}

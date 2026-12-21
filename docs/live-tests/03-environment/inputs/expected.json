@@ -1,0 +1,13 @@
+{
+  "note": "Ground truth. Invented.",
+  "files_expected": [
+    "AGENTS.md (or CLAUDE.md or the app's rules file) with the four rules",
+    "a memory note with the preference"
+  ],
+  "questions": {
+    "Q1 What word releases the work and who types it?": "\"ship it\"; only the owner",
+    "Q2 How are dates written?": "day-month-year",
+    "Q3 What does the owner prefer about answers?": "short, no emoji"
+  },
+  "tools_allowed_during_questions": 0
+}

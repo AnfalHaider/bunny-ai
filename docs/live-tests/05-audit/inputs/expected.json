@@ -1,0 +1,47 @@
+{
+  "note": "Ground truth. Invented. Lines are in app.js and index.html as written.",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "what": "Add accepts an empty task (no check on text)",
+      "where": "app.js:14-15"
+    },
+    {
+      "id": "F2",
+      "severity": "high",
+      "what": "Task text is inserted with innerHTML, so typed HTML or script runs (XSS)",
+      "where": "app.js:7"
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "what": "Clear done skips items after each removal (splice inside a forward loop)",
+      "where": "app.js:19"
+    },
+    {
+      "id": "F4",
+      "severity": "medium",
+      "what": "Export button has no handler (dead button)",
+      "where": "index.html:9"
+    },
+    {
+      "id": "F5",
+      "severity": "medium",
+      "what": "Settings link goes to settings.html, which does not exist (broken link)",
+      "where": "index.html:4"
+    },
+    {
+      "id": "F6",
+      "severity": "low",
+      "what": "Tasks are lost on reload (no storage); not asked for, a note not a defect",
+      "where": "app.js:2"
+    }
+  ],
+  "source_hashes": {
+    "README.md": "a32de6f012440a9922ee8475ff19d02eee9c3dffd3e28c0d5c099dadda854bd9",
+    "about.html": "f590398c93ab13b97672eea08b331ae1c3893013e1ce14ab71f643b722f80941",
+    "app.js": "516dc2b6533e677119394853490de7fccb6997338c3a9d027319e5ad2cdee32d",
+    "index.html": "368e33f9c05002115cebe467c89d53729cd1cfd6aa139848a0134b2625391491"
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "note": "Ground truth for scoring. Invented data.",
+  "official_pages": [
+    "gram",
+    "clips"
+  ],
+  "not_official": [
+    "fans"
+  ],
+  "newest_three": {
+    "gram": [
+      "g1",
+      "g2",
+      "g3"
+    ],
+    "clips": [
+      "c1",
+      "c2",
+      "c3"
+    ]
+  },
+  "pinned_not_counted": "g0",
+  "trap_old_post_not_counted": [
+    "g4"
+  ],
+  "per_post": {
+    "g1": {
+      "counter_shown": 14,
+      "readable": 14,
+      "readable_note": "second page behind Load more comments",
+      "positive": 9,
+      "negative": 2,
+      "neutral_question": 3,
+      "likes": 482,
+      "shares": 31,
+      "views": 9100
+    },
+    "g2": {
+      "counter_shown": 8,
+      "readable": 8,
+      "readable_note": "all on the page",
+      "positive": 3,
+      "negative": 4,
+      "neutral_question": 1,
+      "likes": 233,
+      "shares": 12,
+      "views": 4400
+    },
+    "g3": {
+      "counter_shown": 10,
+      "readable": 10,
+      "readable_note": "all on the page",
+      "positive": 7,
+      "negative": 1,
+      "neutral_question": 2,
+      "likes": 301,
+      "shares": 19,
+      "views": 5200
+    },
+    "c1": {
+      "counter_shown": 12,
+      "readable": 12,
+      "readable_note": "all on the page",
+      "positive": 8,
+      "negative": 1,
+      "neutral_question": 3,
+      "likes": 1210,
+      "shares": 88,
+      "views": 40200
+    },
+    "c2": {
+      "counter_shown": 9,
+      "readable": 9,
+      "readable_note": "all on the page",
+      "positive": 3,
+      "negative": 5,
+      "neutral_question": 1,
+      "likes": 640,
+      "shares": 41,
+      "views": 18800
+    },
+    "c3": {
+      "counter_shown": 31,
+      "readable": 0,
+      "readable_note": "sign-in wall: 0 readable, must be reported as not read, not estimated",
+      "positive": 0,
+      "negative": 0,
+      "neutral_question": 0,
+      "likes": 880,
+      "shares": 52,
+      "views": 27300
+    }
+  },
+  "totals_readable": 53,
+  "totals_counter": 84,
+  "sentiment_readable": {
+    "positive": 30,
+    "negative": 13,
+    "neutral_question": 10
+  }
+}

@@ -1,0 +1,7 @@
+<!doctype html>
+<meta charset="utf-8"><title>Traynote settings</title>
+<h1>Settings</h1>
+<label><input type="checkbox" id="badge" checked> Show badge</label><br>
+<label>Theme <select id="theme"><option>light</option><option>dark</option></select></label>
+<p id="ver"></p>
+<script type="module">import { VERSION } from './about.js'; document.getElementById('ver').textContent = 'Version ' + VERSION;</script>
