@@ -12,7 +12,7 @@ const REFUSED = /^(?:ERROR\b|.{0,80}\bwas not run\b|.{0,80}\bis not available in
 
 /** Called after every tool result. */
 export function afterTool(ctx, name, args, result) {
-  if (URL_TOOLS.has(name) && typeof args?.url === 'string') sawSource(ctx, args.url);
+  if (URL_TOOLS.has(name) && typeof args?.url === 'string') sawSource(ctx, args.url, result); // the page text feeds piece G's link and name checks
   const b = (ctx.state.b ??= { tools: 0, written: [], readFiles: [], ran: 0, shots: 0, doingAt: {}, wroteAt: {}, refused: {}, forced: false, nudged: false });
   if (NOT_WORK.has(name)) return;
   const text = typeof result === 'string' ? result : '';

@@ -8,6 +8,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { cleanTasks, MAX_TASKS } from '../agentTools.js';
 import { findElsewhere, namedOutputs } from '../namedOutputs.js';
+import * as research from './research.js'; // sourcesLine exists once piece G is merged; until then it is absent and nothing is added
 
 const VERBS = 'add|write|run|check|save|list|make|build|create|fix|bump|produce|test|compare|read|put|screenshot|tell|confirm|follow|give|update|install|set up|ask|audit|look|go through|find|redesign|mark|explain|answer|summari[sz]e|extract|report|export|generate|document|review|verify|open|start|use|change|rename|remove|delete|move|copy|show|set|search|collect|scan|download|fetch|compile|draw|design|implement|refactor|migrate|deploy|publish|clean|merge|plan|prepare|record|note|keep';
 const VERB_AT_START = new RegExp(`^(?:${VERBS})\\b`, 'i');
@@ -213,7 +214,7 @@ export function gaps(ctx) {
 }
 
 /** @returns {{ nudge?: string, note?: string }} nudge: sent back to the model once; note: appended to the visible reply */
-export function finishCheck(ctx) {
+function checkGaps(ctx) {
   if (ctx.workMode !== 'code' || !(ctx.state.checklist ?? []).length) return {};
   const b = bucket(ctx);
   const left = gaps(ctx);
@@ -223,4 +224,16 @@ export function finishCheck(ctx) {
   if (!askable.length) return { note: `Bunny's check: not done: ${left.slice(0, 6).join('; ')}.` };
   if (!b.nudged) { b.nudged = true; return { nudge: `Before you finish, these from the request are not done: ${left.slice(0, 6).join('; ')}. Do them now, or say plainly under "Left:" what you could not do and why.` }; }
   return { note: `Bunny's check: not done: ${left.slice(0, 6).join('; ')}.` };
+}
+
+/** The end check, then (piece G) the line saying which addresses were really read, once, with the note. */
+export function finishCheck(ctx) {
+  const r = checkGaps(ctx);
+  if (r.nudge) return r;
+  const line = typeof research.sourcesLine === 'function' ? research.sourcesLine(ctx) : '';
+  if (!line) return r;
+  const b = bucket(ctx);
+  if (b.sourcesShown) return r;
+  b.sourcesShown = true;
+  return { ...r, note: r.note ? `${r.note}\n${line}` : line };
 }
