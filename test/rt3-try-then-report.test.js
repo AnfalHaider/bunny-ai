@@ -89,7 +89,8 @@ test('RT3: the rule text is in the Code-mode system text and says to open each p
   assert.ok(text.includes(TRY_FIRST_RULES), 'the shared rule text is in the system role');
   assert.match(text, /do not give up on the first failure/i);
   assert.match(text, /another tool, another source, another method/);
-  assert.match(text, /mobile or basic address, an embed or oEmbed address/);
+  assert.match(text, /a link the page itself shows/);
+  assert.doesNotMatch(text, /mobile or basic address, an embed or oEmbed address/, 'no advice that invites made-up addresses (v0.1.20 G)');
   assert.match(text, /at most 4 different attempts/);
   assert.match(text, /What is missing and why/);
   assert.match(text, /Ask only when every route has failed, and then list what you tried/);

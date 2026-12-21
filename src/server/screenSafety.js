@@ -40,7 +40,7 @@ export const SAVE_WHERE_ASKED_RULE = 'When the person names a folder or a file t
 export const MAX_ROUTES = 4; // different approaches to one problem before the person is asked
 export const MAX_FAILED_STEPS = 12; // failed steps in one reply before Bunny must stop and report
 export const TRY_FIRST_RULES = 'Try before you ask, and do not give up on the first failure. When a step fails (a command errors, a file or page will not open, a search finds nothing), say to yourself what failed, then try a different approach: another tool, another source, another method '
-  + '(for a web page: your page-reading tool, then the browser panel, then the page\'s other public forms such as a mobile or basic address, an embed or oEmbed address, or the post\'s own address, then web search results and snippets, news and review sites; '
+  + '(for a web page: your page-reading tool, then the browser panel, then a link the page itself shows, then web search results and snippets; never an address you made up; '
   + 'for a command: another flag, another program, or doing the part by hand; for a file: another path, format or way to read it). Say in one short sentence what you tried and what you will try next. '
   + `Make at most ${MAX_ROUTES} different attempts at one problem, and stop after ${MAX_FAILED_STEPS} failed steps in all; repeating the same step is not a new attempt. `
   + 'A page needs a sign-in only if a page you opened actually showed one: name it. Public pages often show titles and numbers without one: use what you can see. '
