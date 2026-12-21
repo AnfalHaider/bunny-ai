@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, rm, readFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { asksForPastedData } from '../src/server/chat.js';
+import { asksForPastedData, saysItCouldNot } from '../src/server/chat.js';
 import { detectWall, TRY_FIRST_RULES } from '../src/server/screenSafety.js';
 import { startApp, post } from './helpers.js';
 
@@ -68,7 +68,7 @@ async function chat(t, { mode = 'auto', workMode = 'code', folder = true, script
   return { send, saved, seen, patch, app, dir };
 }
 const systemText = (body) => body.messages.filter((m) => m.role === 'system').map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
-const NUDGE = /Do not ask for the data yet/;
+const NUDGE = /Do not stop or ask yet/;
 
 test('RT3: asking the person to paste or send data is recognised; an ordinary closing is not', () => {
   for (const t of ['I could not see the comments. Please paste them here.', 'Could you send me the comment text?', 'You can upload the export and I will go on.', 'Paste them and I will analyse them.']) assert.equal(asksForPastedData(t), true, t);
@@ -87,9 +87,13 @@ test('RT3: the rule text is in the Code-mode system text and says to open each p
   const [first] = await c.send('analyse the last 3 posts and save a report in out');
   const text = systemText(first);
   assert.ok(text.includes(TRY_FIRST_RULES), 'the shared rule text is in the system role');
-  assert.match(text, /open each one/);
+  assert.match(text, /do not give up on the first failure/i);
+  assert.match(text, /another tool, another source, another method/);
+  assert.match(text, /mobile or basic address, an embed or oEmbed address/);
+  assert.match(text, /at most 4 different attempts/);
   assert.match(text, /What is missing and why/);
-  assert.match(text, /Do not ask the person to paste or send data before you have tried the public pages/);
+  assert.match(text, /Ask only when every route has failed, and then list what you tried/);
+  assert.match(text, /None of this lets you get past a CAPTCHA or sign-in page/);
 });
 
 test('RT3: a reply that asks for pasted data with nothing saved is sent back once, and the report is then saved with the gaps named', async (t) => {
@@ -122,4 +126,63 @@ test('RT3: Chat mode with no folder is not nudged', async (t) => {
   const c = await chat(t, { workMode: 'chat', folder: false, scripts: [['Please paste the comments here.']] });
   const requests = await c.send('look at these posts');
   assert.equal(requests.filter((b) => NUDGE.test(String(b.messages.at(-1)?.content ?? ''))).length, 0);
+});
+
+const toolResults = (requests) => requests.flatMap((b) => b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content)));
+const nudgesIn = (requests) => requests.filter((b) => NUDGE.test(String(b.messages.at(-1)?.content ?? '')));
+
+test('RT3: a reply that says it could not do the work is recognised', () => {
+  for (const t of ['I was unable to run the tests.', "I couldn't open the file.", 'The build failed to start.']) assert.equal(saysItCouldNot(t), true, t);
+  for (const t of ['The tests pass.', 'Saved out/report.md.', '']) assert.equal(saysItCouldNot(t), false, t);
+});
+
+test('RT3 coding: a command fails, the reply gives up, is sent back once, tries another way and saves the result', async (t) => {
+  const c = await chat(t, { scripts: [[
+    { name: 'run_command', args: { command: 'node -e "process.exit(3)"' } },
+    'I was unable to run the check.',
+    { name: 'run_command', args: { command: 'node -e "console.log(42)"' } },
+    { name: 'write_file', args: { path: 'result.txt', content: 'check: 42\n' } },
+    'Saved result.txt. All the steps are done.',
+  ]] });
+  const requests = await c.send('run the check and save what it prints in result.txt');
+  assert.equal(nudgesIn(requests).length, 1);
+  assert.match(String(nudgesIn(requests)[0].messages.at(-1).content), /different approach/);
+  assert.match(await readFile(join(c.dir, 'result.txt'), 'utf8'), /42/);
+});
+
+test('RT3 files: a file will not open, the reply gives up, is sent back once, and the partial deliverable is saved with what is missing', async (t) => {
+  const c = await chat(t, { scripts: [[
+    { name: 'read_file', args: { path: 'data/missing.csv' } },
+    'I could not open data/missing.csv.',
+    { name: 'write_file', args: { path: 'summary.md', content: '# Summary\n\n## What is missing and why\ndata/missing.csv does not exist; tried data/missing.csv and a search of the folder.\n' } },
+    'Saved summary.md with the gap named. All the steps are done.',
+  ]] });
+  const requests = await c.send('summarise data/missing.csv in summary.md');
+  assert.equal(nudgesIn(requests).length, 1);
+  assert.match(await readFile(join(c.dir, 'summary.md'), 'utf8'), /What is missing and why/);
+});
+
+test('RT3 web: a page will not load, the reply gives up, is sent back once, tries another source and saves the report', async (t) => {
+  const page = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html><title>Public</title><body>Views: 45100</body></html>'); });
+  await new Promise((r) => page.listen(0, '127.0.0.1', r));
+  t.after(() => { page.closeAllConnections?.(); page.close(); });
+  const c = await chat(t, { scripts: [[
+    { name: 'read_url', args: { url: 'http://127.0.0.1:1/profile' } },
+    'I could not read that page.',
+    { name: 'read_url', args: { url: `http://127.0.0.1:${page.address().port}/post` } },
+    { name: 'write_file', args: { path: 'report.md', content: '# Report\n\nViews: 45100\n\n## What is missing and why\nThe profile page did not load; used the post page.\n' } },
+    'Saved report.md. All the steps are done.',
+  ]] });
+  const requests = await c.send('read the profile page and save a report');
+  assert.equal(nudgesIn(requests).length, 1);
+  assert.match(await readFile(join(c.dir, 'report.md'), 'utf8'), /45100/);
+});
+
+test('RT3 cap: after 12 failed steps in one reply the result tells Bunny to stop trying and save what it has', async (t) => {
+  const failing = Array.from({ length: 13 }, (_, i) => ({ name: 'run_command', args: { command: `node -e "process.exit(${i + 3})"` } }));
+  const c = await chat(t, { scripts: [[...failing, 'Saved nothing. All the steps are done.']] });
+  const requests = await c.send('keep trying this command');
+  const results = toolResults(requests);
+  assert.ok(results.some((r) => /12 steps have failed in this reply/.test(r)), 'the stop note appears');
+  assert.ok(!results.slice(0, 11).some((r) => /steps have failed in this reply/.test(r)), 'and not before the twelfth');
 });

@@ -753,6 +753,12 @@ export function asksForPastedData(text) {
     || /\b(paste|upload) (them|it|the|those|that)\b/i.test(tail);
 }
 
+/** RT3: does the reply say it could not do the work ("I was unable to run the tests", "I couldn't open it")? */
+export function saysItCouldNot(text) {
+  const tail = String(text ?? '').trim().split(/\n{2,}/).pop().slice(-500);
+  return /\b(unable to|not able to|was(n['’]?t| not) able to|could(n['’]?t| not)|can(not|['’]?t)|failed to|did(n['’]?t| not) (work|succeed))\b/i.test(tail);
+}
+
 export function asksPermissionToContinue(text) {
   const tail = String(text ?? '').trim().split(/\n{2,}/).pop().slice(-400);
   // Handing the turn back, as a question or as a statement.

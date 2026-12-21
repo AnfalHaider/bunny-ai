@@ -57,7 +57,7 @@ import { listTools as httpListTools, callTool as httpCallTool, connectorTools, m
 import { createLocalMcp, checkProposedCommand } from './mcpLocal.js';
 import { createComputerStore } from './computer.js';
 import { createTerminalStore } from './terminal.js';
-import { streamChat as streamChatRaw, stripToolMarkup, asksPermissionToContinue, asksForPastedData, statesDoneOrBlocked, goesThenStops as typedStop, fitResult, contextCharsFor } from './chat.js';
+import { streamChat as streamChatRaw, stripToolMarkup, asksPermissionToContinue, asksForPastedData, saysItCouldNot, statesDoneOrBlocked, goesThenStops as typedStop, fitResult, contextCharsFor } from './chat.js';
 import { clip } from './clip.js';
 import { validWaitSeconds } from './waitLimits.js';
 import { resolveArtifact, htmlDocument } from '../ui/artifact-content.js';
@@ -111,7 +111,7 @@ import { replyCaps as capsFor } from './caps.js';
 import { buildHistory, CONTINUE_NOTE } from './history.js';
 import { readScreenLines } from './ocr.js';
 import { screenIdsOf, removeScreens, pruneScreens } from './screensCleanup.js'; // LT-3: the pictures of the screen go with the chat, and after 30 days
-import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
+import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
 import { createRequestGuard, makeToken } from './requestGuard.js';
 import { DEVICE_ACCESS_MESSAGE, NOT_OPENED_NO_PASSCODE, NOT_OPENED_UNKNOWN_NETWORK, canReopen, checkPasscodeChoice, createRemoteAccess, deviceRefusal, ENGINE_REFUSED_MESSAGE, chooseLan, defaultRouteAlias, networkProfileOf, generatePasscode, readCookie, remoteBody, remoteException, remotePatch, remotePolicy, remoteSettings, remoteToolBlocked, REMOTE_CAPABILITIES, LEVELS, COOKIE as REMOTE_COOKIE } from './remoteAccess.js';
@@ -2919,6 +2919,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const rewindText = typeof session.rewindNote === 'string' ? session.rewindNote : ''; // REWIND: said once, to the next message (fixed text, no file contents)
       if (rewindText) sessions.update(id, { rewindNote: null }).catch(() => {});
       let savedAFile = false; // RT3: a file was written or edited in this reply
+      let failedSteps = 0; // RT3: failed tool steps in this reply
       let reportNudged = false; // RT3: the ask-for-data nudge fires at most once per reply
       let taskNudged = false; // W6-12: the open-steps nudge fires at most once per reply
       if (workspace) {
@@ -4556,6 +4557,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         // A command that exits non-zero, cannot start or runs out of time is a failed step, not a "done" one (Q2-29).
         if (isWorkspace && name === 'run_command' && status === 'done' && /^\[(exit code [1-9]\d*|could not start|stopped after)/.test(result)) status = 'failed';
         if (status === 'done' && isWorkspace && !agentScope.getStore() && ['write_file', 'edit_file', 'multi_edit'].includes(name)) savedAFile = true; // RT3
+        if (status === 'failed' && !agentScope.getStore()) { failedSteps += 1; if (failedSteps >= MAX_FAILED_STEPS) result += `\n\n[Bunny: ${failedSteps} steps have failed in this reply. Stop trying new things: save what the person asked for, partial if need be, with a "What is missing and why" section listing what you tried, and tell them.]`; }
         const command = name === 'run_command' ? clip(String(parsed.command ?? ''), 1200) : '';
         // Brave's terms: no storing of its results. The chat keeps one line (who answered and how many), not the text; the person and the model see the results during this reply only.
         // search_plugins keeps its catalogue part and, when Brave answered the open-web part, only one line for that part (never Brave's titles or links)
@@ -4846,11 +4848,11 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
                 return `Your task list still has ${open} open step${open === 1 ? '' : 's'}. Carry on with the first open step and finish them all; mark each done with update_tasks. If you are finished or blocked, say so plainly.`;
               }
               // RT3: a Code reply that hands the job back by asking for pasted data, with nothing saved in the folder, is sent back once: try the pages, then save what was found.
-              if (workspace && !reportNudged && permissionNudges < 3 && !askedThisReply && asksForPastedData(text) && !savedAFile) {
+              if (workspace && !reportNudged && permissionNudges < 3 && !askedThisReply && (asksForPastedData(text) || (failedSteps > 0 && saysItCouldNot(text))) && !savedAFile) {
                 permissionNudges += 1;
                 reportNudged = true;
-                return 'Do not ask for the data yet. Open each page you found that you have not opened, and use what it actually shows (a page needs a sign-in only if it showed one). '
-                  + 'Then save the report and the raw data you got in the folder you were asked to use, with a section "What is missing and why", and only then ask for the rest.';
+                return 'Do not stop or ask yet. Try a different approach to what failed (another tool, another source, another method; open each page you found that you have not opened, and a page needs a sign-in only if it showed one). '
+                  + 'If you have already tried several different ways, save what the person asked for, partial if need be, with the raw data you got, in the folder you were asked to use, with a section "What is missing and why" listing what you tried, and only then ask for the rest.';
               }
               if (!workspace || !asksPermissionToContinue(text)) return null; // the permission-question branch stays for folders
               // No plan at all: a model that stops mid-job without one is asked to say whether it is finished (W6-3b).
