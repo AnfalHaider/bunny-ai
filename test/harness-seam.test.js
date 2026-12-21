@@ -82,7 +82,7 @@ test('the stubs are no-ops: what a hook returns when nothing is wired', async ()
   assert.equal(hooks.askGate(ctx, {}), null); assert.equal(hooks.limitGate(ctx, 'x', {}), null); assert.deepEqual(hooks.limitToolDefinitions(ctx), []);
   assert.equal(hooks.decide(ctx, 'x', {}), null); assert.equal(hooks.judgeModel(ctx), null); assert.equal(hooks.researchGate(ctx, 'x', {}), null);
   assert.deepEqual(hooks.uncitedLinks(ctx, 'see https://a.example'), []); assert.equal(hooks.scopeFor(ctx), null); assert.equal(await hooks.loadScoped(ctx), '');
-  assert.equal(hooks.limitFor({ typed: ['Do not change any source code. Save in out'] }).broad, true, 'P0 limitFor wraps fixes-0120\'s write limit');
+  assert.equal(hooks.limitFor({ typed: ['Do not change any source code. Save in out'] }), null, 'the typed write limit is off in P0 (Security FAIL; piece C turns it on)');
 });
 
 test('startContext, loadScoped and the context object reach the instructions; offeredTools and limitToolDefinitions change the tool list', async (t) => {
