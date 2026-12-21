@@ -134,12 +134,12 @@ export function taskUpdate(ctx, args) {
   // a step turned done needs work behind it: a tool ran since it became doing (or since it was first shown); a list step needs the list
   for (const step of next) {
     const key = norm(step.text);
-    if (b.doingAt[key] === undefined) { b.doingAt[key] = b.tools; b.wroteAt[key] = b.written.length; } // first time this step is seen
+    if (b.doingAt[key] === undefined) { b.doingAt[key] = prev.length ? (b.lastUpdate ?? 0) : b.tools; b.wroteAt[key] = prev.length ? (b.lastUpdateWrites ?? 0) : b.written.length; } // first time this step is seen: in a later update, work counts from the previous update_tasks
     const was = prev.find((p) => norm(p.text) === key);
     if (step.state === 'doing' && was && was.state !== 'doing') { b.doingAt[key] = b.tools; b.wroteAt[key] = b.written.length; }
     if (step.state === 'done' && !(was?.done)) {
       const item = items.find((i) => i.kind === 'inventory' && covers(step, i));
-      const carried = !was; // first shown already done: a list carried from an earlier reply, or work this reply did before it made a list; the evidence rule starts once a step has been shown open
+      const carried = ctx.workMode !== 'code' || (!was && !prev.length); // Chat mode has no tools to show work with // first update of the reply: a list carried from an earlier reply, or work done before the list. In a later update a new step that is already done needs a tool since the last update_tasks
       if (!carried && b.tools <= b.doingAt[key] && (b.refused[key] ?? 0) < 2) { b.refused[key] = (b.refused[key] ?? 0) + 1; return { error: `ERROR: step "${clip(step.text, 60)}" has no work behind it yet. Next step: do it with a tool (read, run, write), then mark it done.` }; }
       if (item && !looksListed(step.text, b.written.length > (b.wroteAt[key] ?? 0)) && (b.refused[`l:${key}`] ?? 0) < 2) {
         b.refused[`l:${key}`] = (b.refused[`l:${key}`] ?? 0) + 1;
@@ -156,6 +156,7 @@ export function taskUpdate(ctx, args) {
     merged.push({ text: clip(item.text, 160), done: false, state: 'todo' });
     b.doingAt[norm(item.text)] = b.tools; b.wroteAt[norm(item.text)] = b.written.length;
   }
+  b.lastUpdate = b.tools; b.lastUpdateWrites = b.written.length;
   return { args: { ...args, tasks: merged } };
 }
 

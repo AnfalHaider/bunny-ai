@@ -53,7 +53,7 @@ export function workRecord(messages) { // everything here but the person's own r
   if (open.length) lines.push(`Open task steps: ${open.map((t) => JSON.stringify(clip(t.text, 100))).join('; ')}`);
   // v0.1.20 piece B: what the request asked for (built from the person's own typed words, so it survives compaction) and what the person has already answered
   const typedByMe = list.filter((m) => m.role === 'user' && m.kind === 'text' && m.origin === 'person' && typeof m.content === 'string').map((m) => m.content);
-  const asked = [...new Map(list.filter((m) => m.asked?.question && m.asked.answer && m.asked.answer !== 'Skipped').map((m) => [clip(m.asked.question, 120), clip(m.asked.answer, 160)])).entries()].slice(-8);
+  const asked = [...new Map(list.filter((m) => m.question?.question && m.question.answer && m.question.answer !== 'Skipped').map((m) => [clip(m.question.question, 120), clip(m.question.answer, 160)])).entries()].slice(-8); // the shape app.js saves for an ask_user step
   const items = extractChecklist(typedByMe).filter((i) => i.kind !== 'output');
   if (items.length) lines.push(`The request's checklist (from the person's words): ${items.map((i) => JSON.stringify(clip(i.text, 80))).join('; ')}`);
   if (asked.length) lines.push(`Already answered by the person (do not ask again): ${asked.map(([q, a]) => `${JSON.stringify(q)} -> ${JSON.stringify(a)}`).join(' | ')}`);

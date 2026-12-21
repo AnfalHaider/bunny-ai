@@ -227,11 +227,13 @@ test('askGate: one question per call, and at most three per reply', () => {
 test('the work record carries the request\'s checklist and the answered questions, so compaction keeps them', () => {
   const messages = [
     { role: 'user', kind: 'text', origin: 'person', content: 'Run the tests and list every failure. Save it in out/report.md.' },
-    { role: 'assistant', kind: 'tool_call', tool: 'Asked: "Which folder?"', status: 'done', asked: { question: 'Which folder?', answer: 'the src folder' } },
+    { role: 'assistant', kind: 'tool_call', tool: 'Asked: "Which folder?"', status: 'done', question: { question: 'Which folder?', choices: [], answer: 'the src folder' } }, // the shape app.js saves for an ask_user step
+    { role: 'assistant', kind: 'tool_call', tool: 'Asked: "Colour?"', status: 'done', question: { question: 'Colour?', choices: [], answer: 'Skipped' } },
   ];
   const record = workRecord(messages);
   assert.match(record, /The request's checklist .*Run the tests/);
   assert.match(record, /Already answered by the person \(do not ask again\): "Which folder\?" -> "the src folder"/);
+  assert.ok(!record.includes('"Colour?" ->'), 'a skipped question is not an answer');
 });
 
 test('nothing from piece B touches the disk: the hooks read the work folder and write nothing', async (t) => {
@@ -255,4 +257,12 @@ test('a list of deliverables after one verb is one item each (live test 06 and 0
   assert.deepEqual(texts([PROMPTS['06'][0]]).slice(1, 8), ['Add the migration', 'Add the route', 'Add controller action', 'Add a test for each rule', 'run the tests', 'check the page as a member', 'check the page as an admin']);
   assert.ok(extractChecklist([PROMPTS['06'][0]]).length >= 8);
   assert.deepEqual(texts(['Add a button, run the tests and bump the version to 2.0.0.']), ['Add a button', 'run the tests', 'bump the version to 2.0.0']);
+});
+
+test('a step added already done in a LATER update needs a tool since the previous update; in the first update it is accepted', () => {
+  const c = ctxFor({ typed: ['Add a button, run the tests and bump the version to 2.0.0.'] });
+  assert.ok(apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing'])).args, 'first update: carried or earlier work');
+  assert.match(apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing'], ['Bump the version to 2.0.0', 'done'])).error, /"Bump the version to 2\.0\.0" has no work behind it/);
+  afterTool(c, 'edit_file', { path: 'package.json' }, 'edited');
+  assert.ok(apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing'], ['Bump the version to 2.0.0', 'done'])).args, 'a tool ran since the last update');
 });
