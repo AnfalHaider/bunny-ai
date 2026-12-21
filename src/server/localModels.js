@@ -196,7 +196,7 @@ export function createLocalModels({ dataDir, fake = false, list = FAKE_LIST, pc 
       return { id: e.id, displayName: e.name, ownedBy: e.publisher, contextLength: v.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: e.size, toolsOk: v.tools, fit: v.fit, fitText: v.fitText, note: v.tools ? 'uses tools' : 'chat only' };
     });
   }
-  /** The address of the running server, looked up per request (LM-2). Fake mode may point at a stand-in server (BUNNY_FAKE_LOCAL_URL); the real runtime is not built yet. */
+  /** The address of the running server, looked up per request (LM-2). Fake mode may point at a stand-in server (BUNNY_FAKE_LOCAL_URL); the runtime is built (Bunny local). */
   const baseUrl = () => (fake && process.env.BUNNY_FAKE_LOCAL_URL ? process.env.BUNNY_FAKE_LOCAL_URL : '');
   const hasReady = () => loaded && state.installed && readyModels().length > 0;
 

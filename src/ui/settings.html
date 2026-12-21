@@ -1495,7 +1495,11 @@
         const li = document.createElement('li');
         const name = document.createElement('span'); name.textContent = f.folder;
         const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'btn btn-ghost'; rm.textContent = 'Remove'; rm.setAttribute('aria-label', `Stop trusting ${f.folder}`);
-        rm.addEventListener('click', async () => { try { paint((await sendJSON('/api/folder-trust', 'DELETE', { folder: f.folder })).folders ?? []); } catch { /* stays as it was */ } });
+        rm.addEventListener('click', async () => { try { paint((await sendJSON('/api/folder-trust', 'DELETE', { folder: f.folder })).folders ?? []); } catch (err) {
+          // POLISH S3: the list stays as it is, and a line says the folder is still trusted
+          list.querySelector('.trust-error')?.remove();
+          const li2 = document.createElement('li'); li2.className = 'trust-error'; li2.setAttribute('role', 'alert'); li2.textContent = `Couldn't stop trusting ${f.folder}: ${err?.message ?? 'the request failed'}. It is still trusted.`; list.append(li2);
+        } });
         li.append(name, ' ', rm); list.append(li);
       }
     };
@@ -1857,7 +1861,7 @@
     bind('keep-address', 'address-state', 'keepAddress');
     $('address-note').textContent = prefs.addressNote || '';
     $('address-note').hidden = !prefs.addressNote;
-    $('open-browser').addEventListener('click', async () => { try { await desk.openInBrowser(); } catch { /* the shell says nothing more */ } });
+    $('open-browser').addEventListener('click', async () => { try { await desk.openInBrowser(); } catch (err) { const p = $('open-browser-pointer'); p.hidden = false; p.textContent = `Couldn't open your browser: ${err?.message ?? 'the request failed'}.`; /* POLISH N3 */ } });
     bootRemote();
 
     // Quick ask (W4-8): the shell checks the shortcut and keeps it in step with the tray setting; this page shows what it says.

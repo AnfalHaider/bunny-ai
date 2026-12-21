@@ -812,6 +812,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     return results;
   }
 
+  // POLISH S6: a provider whose model list could not be read is remembered here, so the picker can say so (and offer a retry) instead of the provider just being gone
+  const listProblems = new Map();
   /** All models across connected providers, for the picker. */
   async function allModels({ refresh = false } = {}) {
     await localModels.refreshReady?.(); // Bunny local counts as connected only while a model is on disk
@@ -820,6 +822,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     for (const provider of connected) {
       try {
         const models = await registry.models(provider.id, { refresh });
+        listProblems.delete(provider.id);
         const known = await unavailable.forProvider(provider.id);
         for (const m of models) {
           out.push({
@@ -833,10 +836,12 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
             coolingUntil: unavailable.coolingUntil(provider.id, m.id) || null,
           });
         }
-      } catch {
-        // One dead provider must not empty the picker.
+      } catch (err) {
+        // One dead provider must not empty the picker, and it must not just vanish: the picker is told which one failed and why.
+        listProblems.set(provider.id, { providerId: provider.id, providerName: provider.name, message: redactSecrets(String(err?.message ?? 'the list could not be read')).slice(0, 200) });
       }
     }
+    for (const id of [...listProblems.keys()]) if (!connected.some((p) => p.id === id)) listProblems.delete(id);
     return allowedModels(out);
   }
 
@@ -1092,6 +1097,9 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       // W4-13: the Free tag comes only from the catalogue and the provider's own list entry: 'free', 'daily' (a stated daily allowance) or null
       return sendJson(res, 200, models.map((m) => ({ ...m, freeKind: freeKindOf(m.providerId, m.free === true) })));
     }
+
+    // POLISH S6: the providers whose model list could not be read at the last look
+    if (path === '/api/models/problems' && method === 'GET') return sendJson(res, 200, [...listProblems.values()]);
 
     // Model ability labels, for the picker to group by ability.
     if (path === '/api/abilities' && method === 'GET') {
@@ -3680,8 +3688,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const helperModels = async () => {
         const all = await allModels().catch(() => []);
         const offered = settings.modelFilter === 'all' ? all
-          : all.filter((m) => m.providerId === 'nvidia' || m.free === true || /(?::|-)free$/i.test(m.id));
-        return offered.filter((m) => !m.unavailable);
+          : all.filter((m) => m.providerId === 'nvidia' || m.providerId === 'bunny-local' || m.free === true || /(?::|-)free$/i.test(m.id)); // POLISH S7: the picker's own rule, Bunny local included
+        return offered.filter((m) => !m.unavailable && !(m.coolingUntil && m.coolingUntil > Date.now())); // a model resting after a 402 or a rate limit is not handed to a helper
       };
       const pickHelperModel = async ({ job, wanted }) => {
         if (!job && !wanted) return parentModel();
@@ -3713,6 +3721,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           const top = rankModels(list, job).slice(0, 6);
           if (top.length) lines.push(`Best for ${job}: ${top.map((m) => m.id).join(', ')}`);
         }
+        const local = list.filter((m) => m.providerId === 'bunny-local').slice(0, 6);
+        if (local.length) lines.push(`On this PC (Bunny local, by name only): ${local.map((m) => m.id).join(', ')}`);
         return lines.join('\n');
       };
 
@@ -4607,6 +4617,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       let thinkingMs = 0;
       let thinkingSince = 0;
       const closeThinking = () => { if (thinkingSince) { thinkingMs += Date.now() - thinkingSince; thinkingSince = 0; } };
+      let lowRoom = false; // POLISH: the credit left only covers a smaller reply, so this one was asked for less room
+      let ranShort = false; // ...and it stopped at that limit
       let maxTokens = Math.min(64_000, Math.round((Number(settings.maxTokens) || 4096) * EFFORT.tokens));
       const apiKey = await providerKey(providerId);
 
@@ -4670,6 +4682,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             noToolsNote: NO_TOOLS_NOTE,
             runTool,
             maxTokens,
+            onFinish: ({ finish }) => { if (finish === 'length') ranShort = true; },
             maxToolRounds: () => maxToolRounds,
             // W6-2: out of steps in Code mode is not the end: keep going, up to the cap set in Settings, and say so.
             extendRounds: (round) => {
@@ -4808,7 +4821,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // A fallback model has answered: the failed attempts' "could not finish" notes are not left behind.
             if (body.retry === true) await sessions.dropTrailingErrors(id).catch(() => {});
             closeThinking();
-            const savedSession = await sessions.append(id, { role: 'assistant', content: assembled, ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) });
+            const savedSession = await sessions.append(id, { role: 'assistant', content: assembled, ...(lowRoom && ranShort ? { shortAnswer: String(provider?.name ?? providerId).slice(0, 60) } : {}), ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) });
             session = await sessions.get(id);
             await judgeSummary();
             send('done', { sessionId: id, lookups: textOnly ? quickLookups : undefined, noAutoLoad: pcTurn.tainted || undefined, pcSources: pcTurn.files.length ? pc.sourcesOf(pcTurn) : undefined, model, messageId: savedSession.messages.at(-1)?.id, context: sessions.context(session) });
@@ -4835,12 +4848,14 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           const affordable = affordableTokens(err.message);
           if (attempt === 1 && !stepsTaken.length && !assembled.trim() && affordable && affordable < maxTokens) {
             maxTokens = affordable;
+            lowRoom = true;
             continue;
           }
           // RT3: "lower max_tokens" with no number: one retry on the same model with less room before it is given up on
           const smaller = smallerTokens(err.message, maxTokens);
           if (attempt === 1 && !stepsTaken.length && !assembled.trim() && smaller) {
             maxTokens = smaller;
+            lowRoom = true;
             continue;
           }
 

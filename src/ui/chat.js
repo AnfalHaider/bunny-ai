@@ -245,7 +245,7 @@ function renderTerminalTabs(programs) {
     if (p.running && (state.terminalView ?? 'shell') === p.id) {
       host.append(button(say('terminal.stop'), {
         className: 'ghost sm terminal-stop', 'aria-label': `Stop ${p.command}`,
-        onclick: async () => { await sendJSON(`/api/processes/${p.id}/stop`, 'POST').catch(() => {}); host.dataset.key = ''; },
+        onclick: async () => { await sendJSON(`/api/processes/${p.id}/stop`, 'POST').catch((err) => flashStatus(`The program did not stop: ${err?.message ?? 'the request failed'}. It is still running.`, 12000)); host.dataset.key = ''; }, // POLISH S4: the Stop button stays while it runs
       }));
     }
   }
@@ -521,7 +521,24 @@ function openPicker(host, trigger) {
   filtersBtn.addEventListener('click', () => { bar.hidden = !bar.hidden; filtersBtn.setAttribute('aria-expanded', String(!bar.hidden)); });
   paintBar();
 
-  panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, list);
+  // POLISH S6: a provider whose model list could not be read is named here with a retry, never just missing
+  const problems = element('div', { className: 'picker-problems' });
+  const paintProblems = async () => {
+    let rows = [];
+    try { rows = await getJSON('/api/models/problems'); } catch { /* no word is better than a wrong one */ }
+    problems.replaceChildren(...rows.map((r) => {
+      const again = button('Retry', { className: 'ghost sm' });
+      again.addEventListener('click', async () => {
+        again.disabled = true;
+        try { state.models = visibleModels(await getJSON('/api/models?refresh=1')); } catch { /* the problem line says what is still true */ }
+        await paintProblems();
+        paint(search.value);
+      });
+      return element('div', { className: 'hint picker-problem', role: 'status', title: r.message ?? '' }, `${r.providerName} couldn't load its models. `, again);
+    }));
+  };
+  panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, problems, list);
+  paintProblems();
   panel.querySelector('.picker-handle').addEventListener('click', () => { closePicker(); trigger.focus(); });
   // On a phone the list is a bottom sheet over a dimmed page; a tap on the dimmed page closes it
   const scrim = element('div', { className: 'picker-scrim' });
@@ -1664,6 +1681,11 @@ ${m.result ?? ''}`.trim())) ? 'Copied' : 'Copy failed'); });
 
   // The files this reply changed can be put back.
   if (m.role === 'assistant' && m.checkpoint?.files) wrap.append(undoBar(m));
+  if (m.role === 'assistant' && m.shortAnswer && m.id === [...state.messages].reverse().find((x) => x.shortAnswer)?.id) { // only the latest short answer carries the line;  POLISH: the credit is low, so the reply was asked for less room and stopped at it: said plainly, with a way to go on
+    wrap.append(element('div', { className: 'msg-meta short-answer', role: 'status' },
+      element('span', { textContent: `Short answer: your ${m.shortAnswer} credit is low, so Bunny had less room. Continue or switch model. ` }),
+      button('Continue', { className: 'ghost sm', onclick: () => send('continue') }))); // sends "continue" itself: what the person has typed in the box stays
+  }
 
   // Task list under latest message
   if (m.tasks?.length) wrap.append(taskList(m.tasks));
@@ -2389,7 +2411,7 @@ function stoppedReport(m) {
   const actions = element('div', { className: 'stopped-actions' });
   actions.append(button('Continue', {
     className: 'primary small',
-    onclick: () => { $('input').value = 'continue'; send(); },
+    onclick: () => send('continue'), // the draft in the box stays
   }));
   if (m.checkpoint?.files && !m.checkpoint.restored) {
     actions.append(button('Undo these changes', {
@@ -3037,7 +3059,13 @@ function watchRemote() {
         event: ev,
         onActivity: (id) => openSettings('desktop', id ? { activity: id } : {}),
         onSettings: () => openSettings('desktop'),
-        onTurnOff: async () => { try { show(await sendJSON('/api/remote', 'PUT', { enabled: false })); } catch { /* it stays as it was */ } },
+        onTurnOff: async () => {
+          try { show(await sendJSON('/api/remote', 'PUT', { enabled: false })); } catch (err) {
+            // POLISH S2: say it did not work, and show what is really true now (it is probably still on), never a silent "off"
+            flashStatus(`Couldn't turn off access: ${err?.message ?? 'the request failed'}. It is still on.`, 12000);
+            try { show(await getJSON('/api/remote')); } catch { /* the chip keeps what it had */ }
+          }
+        },
       });
     },
   });
@@ -3199,13 +3227,14 @@ function askAboutPcFile(row) {
   send();
 }
 
-async function send() {
+async function send(forcedText = null) { // forcedText (a string): send exactly that, leaving the message box and its draft and files alone (the Continue button of a short answer)
   document.querySelectorAll('.local-error-card').forEach((n) => n.remove()); // a local model's error card goes when the next message is sent
+  const forced = typeof forcedText === 'string';
   const input = $('input');
-  const text = input.value.trim();
+  const text = forced ? forcedText.trim() : input.value.trim();
   $('error').textContent = '';
   // W4-12: while the reply waits on a question card, what is typed in the message box is the answer
-  if (state.openQuestion && text && !text.startsWith('/')) { input.value = ''; state.openQuestion.answer(text); return; }
+  if (!forced && state.openQuestion && text && !text.startsWith('/')) { input.value = ''; state.openQuestion.answer(text); return; }
   if (!text && !state.pendingFiles.length) return;
   // Typing something new while a message waits for the network: the waiting one is cancelled, not sent later.
   if (state.queued) cancelQueued(); // the waiting message is cancelled, not sent later (and the person is told)
@@ -3217,13 +3246,12 @@ async function send() {
 
   if (!state.selected && !(state.modelAuto && state.autoPick)) { $('error').textContent = 'Choose a model first.'; return; }
 
-  input.value = '';
+  if (!forced) input.value = '';
   state.noAutoLoad = false;
   state.lastSent = text;
   if ($('prompt-suggestions')) $('prompt-suggestions').hidden = true;
-  const files = state.pendingFiles;
-  state.pendingFiles = [];
-  renderPendingFiles();
+  const files = forced ? [] : state.pendingFiles;
+  if (!forced) { state.pendingFiles = []; renderPendingFiles(); }
 
   // Offline (both signals agree): no model is tried. A model on this computer still answers; otherwise the message waits.
   let offlineLocal = null;
