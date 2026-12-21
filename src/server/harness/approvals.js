@@ -102,28 +102,35 @@ export function approvalsFor(ctx) {
 export function forgetChat(chatId) { chatLedger.delete(chatId); }
 
 // ---- Code-ready models ---------------------------------------------------------------------------------------------------------------------------------
-// The list is data written by `scripts/model-eval` (piece H) after a passing run: src/providers/codeReady.json. Until that file exists the list is unknown, and only models that are
-// plainly small (a "nano" or a 1B to 8B name) and Bunny's own local models are treated as not Code-ready, so a cloud model keeps being checked as today.
+// The list is data (src/providers/codeReady.json, written by piece H): { models: [ready], notReady: [tested and failed] }, entries as ids or { id | model, providerId? }.
+// Three states, and only a known "not ready" stops the judge: in `models` = ready; in `notReady`, or a plainly small name ("nano", 1B to 8B), or Bunny's own local model = not ready;
+// anything else is unknown, and an unknown model is checked as before. "Not in models" is never read as "not ready".
 const SMALL_NAME = /(?:nano|tiny|micro|[^a-z0-9]([1-8](?:\.\d)?)b(?![a-z0-9]))/i;
 let listCache; // undefined = not read yet; null = no usable file
 const listFile = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'providers', 'codeReady.json');
+const ids = (items) => (Array.isArray(items) ? items : []).map((e) => (typeof e === 'string' ? e : `${e?.providerId ? `${e.providerId}/` : ''}${e?.model ?? e?.id ?? ''}`)).filter(Boolean).map((x) => x.toLowerCase());
 export function loadCodeReady(file = listFile) {
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8'));
-    const items = Array.isArray(raw) ? raw : Array.isArray(raw?.models) ? raw.models : null;
-    if (!items) return null;
-    return items.map((e) => (typeof e === 'string' ? e : `${e?.providerId ? `${e.providerId}/` : ''}${e?.model ?? e?.id ?? ''}`)).filter(Boolean).map((s) => s.toLowerCase());
+    if (Array.isArray(raw)) return { models: ids(raw), notReady: [] };
+    if (!raw || typeof raw !== 'object') return null;
+    return { models: ids(raw.models), notReady: ids(raw.notReady) };
   } catch { return null; }
 }
-/** Test hook: forget the cached list (or set one). */
-export function setCodeReadyForTests(list) { listCache = list; }
-export function isCodeReady(model, providerId, list = (listCache === undefined ? (listCache = loadCodeReady()) : listCache)) {
+/** Test hook: set the list (an array = models, or { models, notReady }), null = no file, undefined = read the file again. */
+export function setCodeReadyForTests(list) { listCache = Array.isArray(list) ? { models: ids(list), notReady: [] } : list && typeof list === 'object' ? { models: ids(list.models), notReady: ids(list.notReady) } : list; }
+const hit = (list, m, p) => list.some((id) => id === m || id === `${p}/${m}` || id.endsWith(`/${m}`) || m.endsWith(`/${id}`));
+/** @returns {'ready' | 'notReady' | 'unknown'} */
+export function codeReadyState(model, providerId, list = (listCache === undefined ? (listCache = loadCodeReady()) : listCache)) {
   const m = String(model ?? '').toLowerCase();
-  if (!m) return true; // no model name: nothing to judge by
-  if (Array.isArray(list)) return list.includes(m) || list.includes(`${String(providerId ?? '').toLowerCase()}/${m}`);
-  if (String(providerId ?? '') === 'bunny-local') return false;
-  return !SMALL_NAME.test(m);
+  const p = String(providerId ?? '').toLowerCase();
+  if (!m) return 'unknown';
+  if (list && hit(list.notReady, m, p)) return 'notReady';
+  if (list && hit(list.models, m, p)) return 'ready';
+  if (p === 'bunny-local' || SMALL_NAME.test(m)) return 'notReady';
+  return 'unknown';
 }
+export const isCodeReady = (model, providerId, list) => codeReadyState(model, providerId, list) !== 'notReady';
 
 /**
  * @returns {null | 'allow' | 'ask' | 'judge'} 'allow' = the person allowed exactly this call, so the judge does not look at it; 'ask' = the judge must not run (a card asks);

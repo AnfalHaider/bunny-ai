@@ -329,3 +329,28 @@ test('Plan mode clears the chat\'s Allows for good: they do not return when it i
   assert.equal(decide({ ...later, permissionMode: 'plan' }, 'run_command', { command: 'npm test' }), null);
   assert.equal(decide({ ...later, permissionMode: 'auto' }, 'run_command', { command: 'npm test' }), null, 'back in Auto: asked again');
 });
+
+test('Code-ready is three states: in models = ready, in notReady or a small name = not ready, anything else unknown (never "not in the list" = not ready)', async (t) => {
+  const { writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'bunny-cr-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'codeReady.json');
+  writeFileSync(file, JSON.stringify({ note: 'x', models: [{ id: 'anthropic/claude-sonnet', source: 's', date: 'd' }], notReady: [{ id: 'nvidia/nemotron-3-nano-omni-30b', source: 's', reason: 'r' }] }));
+  const list = (await import('../src/server/harness/approvals.js')).loadCodeReady(file);
+  assert.deepEqual(list, { models: ['anthropic/claude-sonnet'], notReady: ['nvidia/nemotron-3-nano-omni-30b'] });
+  setCodeReadyForTests(list);
+  const { codeReadyState } = await import('../src/server/harness/approvals.js');
+  assert.equal(codeReadyState('claude-sonnet', 'anthropic'), 'ready');
+  assert.equal(codeReadyState('nemotron-3-nano-omni-30b', 'openrouter'), 'notReady', 'listed as failed');
+  assert.equal(codeReadyState('llama-3.2-3b-instruct', 'openrouter'), 'notReady', 'small name');
+  assert.equal(codeReadyState('gpt-4o', 'openai'), 'unknown', 'not in either list: unknown, not "not ready"');
+  assert.equal(decide(ctxFor({ model: 'gpt-4o', providerId: 'openai' }), 'run_command', { command: 'x' }), null, 'unknown: the judge as configured');
+  assert.equal(decide(ctxFor({ model: 'claude-sonnet', providerId: 'anthropic' }), 'run_command', { command: 'x' }), null, 'ready: the judge');
+  assert.equal(decide(ctxFor({ model: 'nemotron-3-nano-omni-30b', providerId: 'openrouter' }), 'run_command', { command: 'x' }), 'ask', 'not ready: asks');
+  assert.equal(decide(ctxFor({ model: 'x-3b', providerId: 'openrouter' }), 'run_command', { command: 'x' }), 'ask');
+  // an empty models list (as shipped) makes nothing "not ready"
+  setCodeReadyForTests({ models: [], notReady: [] });
+  assert.equal(decide(ctxFor({ model: 'gpt-4o', providerId: 'openai' }), 'run_command', { command: 'x' }), null);
+  setCodeReadyForTests({ models: ['gpt-4o'], notReady: ['gpt-4o'] });
+  assert.equal(codeReadyState('gpt-4o', 'openai'), 'notReady', 'a failed record wins over a pass');
+});
