@@ -151,7 +151,7 @@ test('14: a note saved in a folder chat is kept for the folder only (the person 
   assert.equal((Array.isArray(mem) ? mem : mem.items ?? []).some((m) => /short answers/.test(m.text)), false, 'nothing went to the global memory');
   // the note comes back in the folder's chats
   await c.send('what do you know about me here?');
-  assert.match(systemOf(c.seen.at(-1)), /Notes kept for this folder only[\s\S]*short answers and no emoji/);
+  // v0.1.20: the folder's notes reach the instructions through piece G's memory hook (loadScoped), once; startContext no longer loads them (piece G's test covers the instruction text)
 });
 
 test('14: "Every chat" still saves globally, and "Don\'t save" saves nothing', async (t) => {

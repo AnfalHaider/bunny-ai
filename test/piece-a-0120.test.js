@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { folderOverview, briefFiles, READ_FIRST_RULE } from '../src/server/folderLook.js';
 import { startContext } from '../src/server/harness/startContext.js';
-import { offeredTools, pointsOutside, looksSmall, smallProfile, resetCodeReadyCache, setCodeReadyLists, modelKey, SMALL_PROFILE_MAX } from '../src/server/harness/toolSet.js';
+import { offeredTools, pointsOutside, smallProfile, SMALL_PROFILE_MAX } from '../src/server/harness/toolSet.js';
+import { codeState, normModelId } from '../src/providers/codeReady.js';
 import { checkArgs, argFailures, resetArgFailures } from '../src/server/harness/toolArgs.js';
 import { createWorkspace } from '../src/server/workspace.js';
 import { pictureInfo, pictureType, readPicture, encodePng } from '../src/server/documents.js';
@@ -69,7 +70,7 @@ test('startContext: nothing without a folder; with one, the block, the folder-fi
   assert.match(text, /CLAUDE\.md/); assert.match(text, /board\.md/);
   assert.doesNotMatch(text, /UNTRUSTED-INSTRUCTION/);
   assert.match(text, /Look in the chosen folder FIRST/); assert.match(text, /one at a time/);
-  assert.match(text, /Notes kept for this folder only[^]*remember the milk/);
+  assert.doesNotMatch(text, /remember the milk/, 'the notes kept for the folder are loaded once, by the memory hook (piece G), not here');
 });
 
 test('a chat in a folder gets the block in its instructions, and a trusted folder\'s rules file still arrives by its own path (names here, contents there)', async (t) => {
@@ -140,31 +141,47 @@ test('outside a folder chat the list is returned as it is', () => {
   assert.equal(offeredTools(input, { workMode: 'code', root: null, typed: [] }), input);
 });
 
-test('small-model profile: a small free model, or one that failed 3 argument checks in this chat, gets at most 15 tools by job; a Code-ready model does not', () => {
-  resetArgFailures(); resetCodeReadyCache();
-  assert.equal(looksSmall('nvidia/nemotron-3-nano-30b-a3b:free'), true);
-  assert.equal(looksSmall('llama-3.2-3b-instruct'), true);
-  assert.equal(looksSmall('gpt-4o'), false); assert.equal(looksSmall('claude-sonnet-5-5'), false); assert.equal(looksSmall('deepseek-v3.2-exp'), false);
+const listFile = async (t, data) => { const dir = await folder(t, { 'codeReady.json': JSON.stringify(data) }); return join(dir, 'codeReady.json'); };
+
+test('small-model profile: a model the Code-ready lists call not ready, or one that failed 3 argument checks in this chat, gets at most 15 tools by job; ready and unknown models keep all of theirs', async (t) => {
+  resetArgFailures();
+  const file = await listFile(t, { models: [{ id: 'gpt-6.3-astra' }], notReady: [{ id: 'nvidia/some-failed-model' }] });
   const many = [...defs(), ...Array.from({ length: 30 }, (_, i) => def(`tool_${i}`))];
-  const small = names(offeredTools(many, codeCtx(['hi'], { model: 'nemotron-3-nano-30b-a3b' })));
+  const withModel = (model, extra = {}) => codeCtx(['hi'], { model, codeReadyFile: file, state: {}, ...extra });
+  const small = names(offeredTools(many, withModel('some-failed-model:free')));
   assert.ok(small.length <= SMALL_PROFILE_MAX && small.length >= 8, `kept ${small.length}`);
   assert.ok(small.includes('read_file') && small.includes('write_file') && small.includes('run_command') && small.includes('update_tasks'));
   assert.ok(!small.some((n) => n.startsWith('tool_')));
-  assert.ok(names(offeredTools(many, codeCtx(['hi']))).length > SMALL_PROFILE_MAX, 'a normal model keeps every tool');
-  // three failed argument checks in the chat turn the profile on for that chat only
-  const offered = offeredTools(many, codeCtx(['hi'], { chatId: 'chat-fails' }));
-  const writeFile = offered.find((d) => d.function.name === 'read_file');
-  const strict = { ...writeFile };
-  assert.equal(smallProfile({ model: 'gpt-4o', chatId: 'chat-fails' }), false);
-  for (let i = 0; i < 3; i += 1) checkArgs('read_file', {}, offered.find((d) => d.function.name === 'update_tasks') && def('x', 'x', { path: { type: 'string' } }, ['path']));
-  assert.equal(argFailures('chat-fails'), 0, 'a definition the hook did not offer is not counted to any chat');
-  const linked = offeredTools([def('read_file', 'r', { path: { type: 'string' } }, ['path']), ...many], codeCtx(['hi'], { chatId: 'chat-fails' }));
+  assert.ok(names(offeredTools(many, withModel('gpt-6.3-astra'))).length > SMALL_PROFILE_MAX, 'ready: all tools');
+  assert.ok(names(offeredTools(many, withModel('brand-new-model-9'))).length > SMALL_PROFILE_MAX, 'unknown: as today');
+  assert.equal(codeState('gpt-6.3-astra', file), 'ready'); assert.equal(normModelId('OpenAI/GPT-6.3-Astra:free'), 'gpt-6.3-astra');
+  // three failed argument checks turn the profile on for that chat only
+  assert.equal(smallProfile({ model: 'gpt-6.3-astra', chatId: 'chat-fails', codeReadyFile: file }), false);
+  const linked = offeredTools([def('read_file', 'r', { path: { type: 'string' } }, ['path']), ...many], withModel('brand-new-model-9', { chatId: 'chat-fails' }));
   const link = linked.find((d) => d.function.name === 'read_file');
   for (let i = 0; i < 3; i += 1) assert.ok(checkArgs('read_file', {}, link).error);
   assert.equal(argFailures('chat-fails'), 3); assert.equal(argFailures('other-chat'), 0);
-  assert.equal(smallProfile({ model: 'gpt-4o', chatId: 'chat-fails' }), true);
-  assert.ok(names(offeredTools(many, codeCtx(['hi'], { chatId: 'chat-fails' }))).length <= SMALL_PROFILE_MAX);
-  void strict; resetArgFailures();
+  assert.equal(smallProfile({ model: 'brand-new-model-9', chatId: 'chat-fails', codeReadyFile: file }), true);
+  resetArgFailures();
+});
+
+test('the tools the small profile leaves out are not lost: their names and definitions go to the reply\'s state for the deferral loader (find_tools)', async (t) => {
+  const file = await listFile(t, { models: [], notReady: [{ id: 'weak-one' }] });
+  const many = [...defs(), def('browser_open'), def('start_process'), def('preview_folder'), ...Array.from({ length: 20 }, (_, i) => def(`tool_${i}`))];
+  const ctx = codeCtx(['hi'], { model: 'weak-one', codeReadyFile: file, state: {} });
+  const offered = names(offeredTools(many, ctx));
+  assert.ok(offered.length <= SMALL_PROFILE_MAX);
+  for (const n of ['browser_open', 'start_process', 'preview_folder', 'tool_3']) { assert.ok(!offered.includes(n)); assert.ok(ctx.state.deferMore.includes(n), n); }
+  assert.deepEqual(ctx.state.deferredDefs.map((d) => d.function.name), ctx.state.deferMore);
+  assert.equal(offered.length + ctx.state.deferMore.length, many.filter((d) => !['search_pc', 'read_pc_file', 'create_artifact', 'update_artifact'].includes(d.function.name)).length, 'every other tool is either offered or deferred');
+});
+
+test('a web address in the person\'s words is not a path outside the folder (http://127.0.0.1... must not bring the PC tools back)', () => {
+  assert.equal(pointsOutside(['open http://127.0.0.1:5173/ and check the page', 'see https://example.com/a/b?x=1'], FOLDER), false);
+  assert.equal(pointsOutside(['read D:\\other\\file.txt'], FOLDER), true);
+  assert.equal(pointsOutside(['read d:/other/file.txt'], FOLDER), true);
+  assert.equal(pointsOutside(['file at C:\\Users\\sam\\x.txt'], FOLDER), true);
+  assert.equal(names(offeredTools(defs(), codeCtx(['browse http://localhost:3000/ please']))).includes('search_pc'), false);
 });
 
 // ------------------------------------------------------------------ 3. the argument check
@@ -273,18 +290,4 @@ test('readPicture: a picture within 1,568 px is sent as it is, and a failing sca
 test('checkArgs leaves a browser call with no element number to the browser tools\' own words (they name browser_read)', () => {
   assert.deepEqual(checkArgs('browser_click', { label: 'Next' }, browserDef), { args: { label: 'Next' } });
   assert.match(checkArgs('read_file', {}, readDef).error, /needs "path"/, 'every other tool is checked');
-});
-
-test('three states: on the Code-ready list = full tools, on the not-ready list or a small-sounding name = small profile, an unknown model = today\'s tool set', () => {
-  setCodeReadyLists({ ready: ['gpt-6.3-astra', 'tiny-but-proven'].map(modelKey), notReady: ['glm-5.4', 'nvidia/nemotron-3-nano-omni-30b'].map(modelKey) });
-  try {
-    assert.equal(looksSmall('gpt-6.3-astra'), false);
-    assert.equal(looksSmall('openai/gpt-6.3-astra:free'), false, 'provider prefix and suffix do not matter');
-    assert.equal(looksSmall('tiny-but-proven'), false, 'a proven model is never small, whatever its name says');
-    assert.equal(looksSmall('glm-5.4'), true, 'tested and failed');
-    assert.equal(looksSmall('nvidia/nemotron-3-nano-omni-30b:free'), true);
-    assert.equal(looksSmall('some-new-model-9'), false, 'unknown and nothing in the name: as today');
-    assert.equal(looksSmall('brand-new-mini'), true, 'the name rule still applies to an unknown model');
-    assert.equal(looksSmall(''), false);
-  } finally { resetCodeReadyCache(); }
 });

@@ -7,7 +7,7 @@
  *  - small-model profile: a model that is not known to cope with a big tool list, or that has already failed 3 argument checks in this chat, is offered at most 15 tools by job.
  * It only removes tools or adds words to a description: it never offers a tool the reply was not given, so nothing here widens what Bunny can do.
  */
-import { readFileSync } from 'node:fs';
+import { codeState, normModelId } from '../../providers/codeReady.js'; // ONE Code-ready rule for the release (piece F's file: the lists, the normalised ids, the small-model rule)
 import { resolve, sep } from 'node:path';
 import { argFailures, registerCtx } from './toolArgs.js';
 
@@ -30,7 +30,7 @@ const USE_THIS = {
 
 const OUTSIDE_WORDS = /\b(on|in|from) (my|this|the) (pc|computer|laptop|machine|hard (disk|drive))\b|\bmy (downloads|documents|desktop|pictures|onedrive)\b|\b(in|from|on) (the |my )?(downloads|documents|desktop|pictures|onedrive)( folder)?\b|\b(across|all over|anywhere on) (my|this|the) (pc|computer|drive)\b/i;
 const WORDS_FOR_ARTIFACT = /\b(artifacts?|preview|show me|mock-?up|prototype|live page|render it)\b/i;
-const ABSOLUTE_PATH = /(?:[A-Za-z]:[\\/][^\s"'<>|?*]*|\\\\[^\s"'<>|]+|(?:^|\s)~[\\/][^\s"'<>|]*)/g;
+const ABSOLUTE_PATH = /(?:(?<![A-Za-z])[A-Za-z]:[\\/][^\s"'<>|?*]*|\\\\[^\s"'<>|]+|(?:^|\s)~[\\/][^\s"'<>|]*)/g;
 
 const norm = (p) => resolve(String(p).replace(/^~/, '')).replace(/[\\/]+$/, '').toLowerCase();
 
@@ -49,42 +49,11 @@ export function pointsOutside(typed, root) {
   return false;
 }
 
-let listCache;
-/** The Code-ready data file (src/providers/codeReady.json, written by scripts/model-eval): { models: ready, notReady: tested and failed }. Either list is [] when there is no file. */
-export function codeReadyLists() {
-  if (listCache) return listCache;
-  const ids = (list) => (Array.isArray(list) ? list : []).map((e) => modelKey(typeof e === 'string' ? e : e?.id)).filter(Boolean);
-  try {
-    const raw = JSON.parse(readFileSync(new URL('../../providers/codeReady.json', import.meta.url), 'utf8'));
-    listCache = { ready: ids(Array.isArray(raw) ? raw : raw?.models), notReady: ids(raw?.notReady) };
-  } catch { listCache = { ready: [], notReady: [] }; }
-  return listCache;
-}
-/** A model id as the lists compare it: lower case, no provider prefix, no ":free" style suffix. */
-export const modelKey = (id) => String(id ?? '').toLowerCase().split('/').pop().replace(/:.*$/, '').trim();
-export const normaliseModelId = modelKey; // the name the other pieces (D, F, H) import
-/** Test hooks: forget the cached lists, or set them. */
-export const resetCodeReadyCache = () => { listCache = undefined; };
-export const setCodeReadyLists = (lists) => { listCache = lists; };
-
-const SMALL_NAME = /(?:^|[-_/:. ])(nano|mini|tiny|lite|small|micro|e[24]b)(?:$|[-_/:. ])|(?:^|[^0-9.])(?:[1-9]|1[0-4]|2[0-9]|3[0-9])b(?:$|[^a-z0-9])/i;
-/**
- * Three states: on the Code-ready list = false (the full tool set); on the not-ready list, or a name that says it is small (nano, mini, A3B-class) = true (the small profile);
- * a model nobody has tested and whose name says nothing = false (today's tool set).
- */
-export function looksSmall(model) {
-  const key = modelKey(model);
-  if (!key) return false;
-  const { ready, notReady } = codeReadyLists();
-  if (ready.includes(key)) return false;
-  if (notReady.includes(key)) return true;
-  return SMALL_NAME.test(String(model).toLowerCase());
-}
-
-/** Should this reply get the small-model profile? (the model looks small, or it has failed 3 argument checks in this chat) */
+/** Should this reply get the small-model profile? (the Code-ready lists say not ready, or it has failed 3 argument checks in this chat; ready or unknown models keep their tools) */
 export function smallProfile(ctx) {
-  return looksSmall(ctx.model) || argFailures(ctx.chatId) >= FAILS_FOR_SMALL_PROFILE;
+  return codeState(ctx.model, ctx.codeReadyFile) === 'notReady' || argFailures(ctx.chatId) >= FAILS_FOR_SMALL_PROFILE;
 }
+export { normModelId as normaliseModelId };
 
 const describe = (def, extra) => ({ ...def, function: { ...def.function, description: `${def.function.description ?? ''}${extra}` } });
 
@@ -108,7 +77,13 @@ export function offeredTools(defs, ctx) {
   if (smallProfile(ctx) && list.length > SMALL_PROFILE_MAX) {
     const byName = new Map(list.map((d) => [d?.function?.name, d]));
     const kept = SMALL_PROFILE_ORDER.filter((n) => byName.has(n)).slice(0, SMALL_PROFILE_MAX).map((n) => byName.get(n));
-    if (kept.length) { list = kept; changed = true; }
+    if (kept.length) {
+      // the rest are not gone: their names (and definitions) go to the reply's state so the loader that defers tools (find_tools) can offer them on request
+      const keptSet = new Set(kept);
+      const rest = list.filter((d) => !keptSet.has(d));
+      if (ctx.state) { ctx.state.deferMore = rest.map((d) => d?.function?.name).filter(Boolean); ctx.state.deferredDefs = rest.map((d) => registerCtx({ ...d }, ctx)); }
+      list = kept; changed = true;
+    }
   }
   void changed;
   return list.map((def) => registerCtx({ ...def }, ctx));
