@@ -92,3 +92,18 @@ test('a failed look-up where the model answered anyway (no refusal) leaves the m
   assert.equal(c.got.at(-1).type, 'done');
   assert.equal(c.got.some((e) => e.type === 'error'), false);
 });
+
+test('"what\'s it like tomorrow?" and "how\'s it going tomorrow" have no topic of their own: the contraction leftovers (s, re, ll...) are filler', () => {
+  assert.equal(hasOwnTopic("what's it like tomorrow?"), false);
+  assert.equal(hasOwnTopic("how's tomorrow?"), false);
+  assert.equal(followUpQuery("what's it like tomorrow?", 'weather in Islamabad today'), 'weather islamabad tomorrow');
+});
+
+test('closing the bar starts a new chat with no earlier topic: after reset(), "and tomorrow?" searches its own words, not the previous chat\'s topic', async () => {
+  const s = server([refuse, found, refuse, found]);
+  const bar = createAnswerer({ adminFetch: s.adminFetch, emit: () => {} });
+  await bar.ask({ text: 'weather in Islamabad today' });
+  bar.reset();
+  await bar.ask({ text: 'and tomorrow?' });
+  assert.deepEqual(s.messages().filter((m) => m.body.lookupFirst).map((m) => m.body.lookupQuery), ['weather in Islamabad today', 'and tomorrow?']);
+});

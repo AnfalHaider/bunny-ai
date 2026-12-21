@@ -44,7 +44,7 @@ export const isRefusal = (text) => REFUSAL.test(String(text ?? ''));
 /** The words to search for: the question without the "search the internet" asking. */
 export const searchQueryOf = (text) => String(text ?? '').replace(/\b(please|pls)\b/gi, ' ').replace(/[,.]?\s*\b(search|google|look\s?up|browse|check)\s+(for\s+it\s+)?(on\s+)?(the\s+)?(internet|web|net|online)\b[.!?]*/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
 // A follow-up with no topic of its own ("and tomorrow?") searches the earlier question's topic with the new words; one with its own topic ("what about Lahore?") searches its own words.
-const FOLLOW_FILLER = new Set(['and', 'or', 'but', 'so', 'then', 'what', 'whats', 'about', 'how', 'hows', 'is', 'it', 'its', 'that', 'this', 'there', 'here', 'the', 'a', 'an', 'in', 'on', 'for', 'of', 'to', 'ok', 'okay', 'also', 'too', 'again', 'more', 'same', 'instead', 'please', 'pls', 'thanks', 'thank', 'you', 'why', 'who', 'when', 'where', 'which', 'do', 'does', 'did', 'are', 'was', 'were', 'will', 'be', 'me', 'tell', 'show', 'give', 'now']);
+const FOLLOW_FILLER = new Set(['and', 'or', 'but', 'so', 'then', 'what', 'whats', 'about', 'how', 'hows', 'is', 'it', 'its', 'that', 'this', 'there', 'here', 'the', 'a', 'an', 'in', 'on', 'for', 'of', 'to', 'ok', 'okay', 'also', 'too', 'again', 'more', 'same', 'instead', 'please', 'pls', 'thanks', 'thank', 'you', 'why', 'who', 'when', 'where', 'which', 'do', 'does', 'did', 'are', 'was', 'were', 'will', 'be', 'me', 'tell', 'show', 'give', 'now', 'like', 'going', 'looks', 'look', 'doing', 's', 're', 'll', 'd', 't', 've', 'm']); // (the last seven are what is left of what's, how's, you're, I'll, I'd, don't, I've, I'm)
 const FOLLOW_TIME = new Set(['today', 'tomorrow', 'tonight', 'yesterday', 'week', 'weekend', 'morning', 'evening', 'afternoon', 'later', 'next', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']);
 const wordsOf = (t) => String(t ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** True when the question names something of its own (a word that is neither filler nor a time word). */
@@ -59,7 +59,7 @@ export function followUpQuery(text, previous = '') {
   return query || own;
 }
 // Bunny's own words, used whatever the model said
-export const LOOKUP_FAILED_TEXT = "The web search didn't work.";
+export const LOOKUP_FAILED_TEXT = "The web search did not work.";
 export const LOOKUP_NONE_TEXT = 'The web search found nothing on that.';
 export const PC_CHAT_TEXT = "Quick ask does not look at your files. Ask it in a Bunny chat, where Search this PC can look for them. Nothing was searched.";
 
@@ -215,6 +215,6 @@ export function createAnswerer({ adminFetch, emit, onFinishedDetached = () => {}
     /** Open in Bunny and Ctrl+Enter wait for what the bar showed to be stored as the chat's reply, for a moment at most, so the chat opens with that reply and not the refusal. */
     whenStored(ms = 1500) { return Promise.race([storing, new Promise((r) => setTimeout(r, ms))]); },
     /** A new bar session starts with no chat. (The chat itself is kept.) */
-    reset() { sessionId = null; detached = false; },
+    reset() { sessionId = null; detached = false; lastTopic = ''; }, // a new bar chat starts with no earlier topic
   };
 }
