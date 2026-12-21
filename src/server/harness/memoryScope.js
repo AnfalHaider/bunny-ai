@@ -13,7 +13,7 @@ import { join } from 'node:path';
 const MAX_LINES = 40;
 const MAX_CHARS = 3000;
 
-const closed = (ctx) => ctx.settings?.memoryEnabled === false || ctx.incognito === true || ctx.remote === true || ctx.scheduled === true;
+const closed = (ctx) => ctx.settings?.memoryEnabled === false || ctx.incognito === true || ctx.remote === true || ctx.scheduled === true || ctx.device === true;
 
 /** @returns {null | 'folder' | 'project' | 'global'} a decision with no card, or null to ask (second argument: the remember call's arguments, when the caller passes them) */
 export function scopeFor(ctx, args) {

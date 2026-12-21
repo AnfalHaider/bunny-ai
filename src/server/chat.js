@@ -223,7 +223,7 @@ export async function* streamChat({
         const ended = onReplyEnd({ text, round }); // v0.1.20 P0: a string (a nudge) as before, or { nudge, note }: the nudge goes back to the model, the note is added to the visible reply
         const nudge = typeof ended === 'string' ? ended : ended?.nudge ?? null;
         const note = typeof ended === 'object' && ended ? String(ended.note ?? '').trim() : '';
-        if (note) yield `\n\n${note}`;
+        if (note && !nudge) yield `\n\n${note}`; // the note is shown once, at the true end of the reply (a nudge sends the model round again, and the note comes with the next end)
         if (nudge) {
           conversation.push({ role: 'assistant', content: text }, { role: 'user', content: `${nudge} (Your earlier words are already on the person's screen: do not write them or your summary again. Write only what is new, and put the one closing summary last.)` });
           continue;
