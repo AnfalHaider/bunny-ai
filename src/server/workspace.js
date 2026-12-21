@@ -231,7 +231,7 @@ export function gitBranch(folder) {
 }
 
 /** beforeWrite(absolutePath) runs before a file is written or edited (for undo). */
-export function createWorkspace(rootFolder, { protect = [], allow = [], envRunner = undefined, beforeWrite = null, readLog = null, onCommand = null, signal = null, hidden = null, clock = Date.now, allowLoopback = process.env.BUNNY_ALLOW_LOOPBACK_DOWNLOAD === '1' } = {}) {
+export function createWorkspace(rootFolder, { protect = [], allow = [], envRunner = undefined, beforeWrite = null, writeLimit = null, readLog = null, onCommand = null, signal = null, hidden = null, clock = Date.now, allowLoopback = process.env.BUNNY_ALLOW_LOOPBACK_DOWNLOAD === '1' } = {}) {
   const root = resolve(rootFolder);
 
   // S-3 (Security baseline 0.1.4): Bunny's own secrets (the provider keys and sign-in tokens, the account file) are never reachable by the agent's tools, whatever folder the chat works in:
@@ -316,7 +316,12 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return abs;
   }
   /** inside(), for the tools that change a file. */
-  const insideEdit = async (path, opts) => refuseGit(await inside(path, opts), path);
+  const insideEdit = async (path, opts) => {
+    const abs = await refuseGit(await inside(path, opts), path);
+    const why = writeLimit?.(relative(root, abs)); // v0.1.20: a "do not change ..." the person typed (writeLimit.js)
+    if (why) throw new Error(why);
+    return abs;
+  };
 
   /** The path as the file system will see it (links resolved, ".." applied), relative to the folder; null when it leaves the folder; false when it cannot be worked out (a dangling link, no permission). For the person's rules. */
   async function canon(path = '.') {

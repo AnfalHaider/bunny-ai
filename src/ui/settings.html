@@ -1081,8 +1081,8 @@
   });
   $('instructions').addEventListener('blur', saveInstructions);
   $('manage-memory').addEventListener('click', () => {
-    if (window.parent !== window) window.parent.postMessage({ type: 'bunny:open-section', section: 'automation' }, location.origin);
-    else location.href = './automation.html';
+    if (window.parent !== window) window.parent.postMessage({ type: 'bunny:open-section', section: 'automation', view: 'memory' }, location.origin);
+    else location.href = './automation.html#memory';
   });
   $('start-import').addEventListener('click', () => { $('memory-import').hidden = !$('memory-import').hidden; });
   $('copy-import-prompt').addEventListener('click', async () => {

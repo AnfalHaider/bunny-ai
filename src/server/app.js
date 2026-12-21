@@ -7,7 +7,7 @@
 
 import { createServer } from 'node:http';
 import { exec } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -116,6 +116,8 @@ import { declinedText, toolErrorText } from './chat.js'; // RT4 (items 4, 10)
 import { workRecord } from './workRecord.js'; // RT4 (item 5)
 import { namedOutputs, missingOutputs } from './namedOutputs.js';
 import { dropRepeatedParagraphs } from './repeatedText.js';
+import { parseWriteRule, writeRefusal, ruleChip } from './writeLimit.js';
+import { folderListing, folderNotes, FOLDER_FIRST_RULE, QUESTIONS_RULE } from './folderLook.js';
 import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, INVENTORY_RULES, STAY_ON_TASK_RULES, SAVE_WHERE_ASKED_RULE, WALL_ROUTE_RULE, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
 import { createRequestGuard, makeToken } from './requestGuard.js';
@@ -2916,8 +2918,10 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (commandsRan) await checkpoint.markCommands();
         await checkpoint.capture(abs);
       };
+      let writeRule = null; // v0.1.20: a "do not change ..." in the person's own typed words, for this chat (writeLimit.js)
+      const writeLimit = (rel) => writeRefusal(writeRule, rel);
       const undoInfo = () => (checkpoint?.count() ? { checkpoint: { id: checkpoint.id, files: checkpoint.count() } } : {});
-      let workspace = workMode !== 'chat' && folder?.ok ? createWorkspace(folder.folder, { protect: [dataDir, ...(localModels.protectedPaths?.() ?? [])], allow: folder.copy ? [folder.folder] : [], beforeWrite, readLog: readLogFor(id), onCommand: markCommand, signal: () => controller?.signal, hidden: (rel) => readDenied(activeRules(), rel) }) : null;
+      let workspace = workMode !== 'chat' && folder?.ok ? createWorkspace(folder.folder, { protect: [dataDir, ...(localModels.protectedPaths?.() ?? [])], allow: folder.copy ? [folder.folder] : [], beforeWrite, writeLimit, readLog: readLogFor(id), onCommand: markCommand, signal: () => controller?.signal, hidden: (rel) => readDenied(activeRules(), rel) }) : null;
 
       // W6-12: a Code chat carries its task list from one message to the next. The newest saved list that still has an open step
       // is the starting list of this reply (and is told to the model); a finished list is not carried. Not in Chat mode (no workspace).
@@ -2929,6 +2933,12 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // v0.1.20: the folders and files the person's own words said to save in (checked against the disk when the reply ends)
       const namedOut = namedOutputs([...(((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text').map((m) => m.content)), content].join('\n'));
       let outputsNudged = false;
+      {
+        const typed = [...(((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text').map((m) => m.content))];
+        if (typed.at(-1) !== content) typed.push(content);
+        writeRule = parseWriteRule(typed);
+        if (writeRule && session.writeRuleShown !== writeRule.quote) { sessions.update(id, { writeRuleShown: writeRule.quote }).catch(() => {}); send('notice', { text: ruleChip(writeRule) }); }
+      }
       let autoGo = 0; // RT4 (item 6): times a limit card was waived because task steps were open (capped at 3 per reply)
       let failedSteps = 0; // RT3: failed tool steps in this reply
       let editSeq = 0; let checkSeq = 0; let stepNo = 0; let lastCheckFailed = false; let checkNudged = false; // RT4 (item 1): when a file last changed, when a check last ran
@@ -3079,9 +3089,12 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         + 'Call request_capability with code_mode so the person can choose a folder. Never ask the person to run a command in a terminal.';
       const codeTextFor = (canRun) => modeTexts.code.replace('%RUN%', canRun ? RUN_TEXT : PLAN_TEXT);
       const modeText = workMode === 'code' ? (workspace ? codeTextFor(permissionMode !== 'plan') : NO_FOLDER_TEXT) : modeTexts[workMode];
+      const listing = workspace ? await folderListing(workspace.root) : '';
+      const folderNote = workspace ? await folderNotes(workspace.root) : '';
       const folderText = workspace
         ? `Workspace folder: ${workspace.root}. All file paths are relative to it. Permission mode: ${permissionMode}`
           + (permissionMode === 'plan' ? ' (read-only: propose a plan, do not change anything).' : '.')
+          + (listing ? ` What is in the folder (top level): ${listing}. ` : ' ') + FOLDER_FIRST_RULE + ' ' + QUESTIONS_RULE + (folderNote ? `\n${folderNote}` : '')
         : workMode === 'code'
           ? 'No workspace folder is chosen yet. Call request_capability with code_mode so the person can pick one.'
           : '';
@@ -3599,7 +3612,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           const fresh = await sessions.get(id);
           const checked = await effectiveRoot(fresh);
           if (!checked?.ok) return checked?.gone ? checked.reason : 'No folder was chosen, so Code mode is not on yet.';
-          workspace = createWorkspace(checked.folder, { protect: [dataDir, ...(localModels.protectedPaths?.() ?? [])], allow: checked.copy ? [checked.folder] : [], beforeWrite, readLog: readLogFor(id), onCommand: markCommand, signal: () => controller?.signal, hidden: (rel) => readDenied(activeRules(), rel) });
+          workspace = createWorkspace(checked.folder, { protect: [dataDir, ...(localModels.protectedPaths?.() ?? [])], allow: checked.copy ? [checked.folder] : [], beforeWrite, writeLimit, readLog: readLogFor(id), onCommand: markCommand, signal: () => controller?.signal, hidden: (rel) => readDenied(activeRules(), rel) });
           await sessions.update(id, { workMode: 'code' });
           toolDefinitions.push(...workspaceToolDefinitions(risks), ...processToolDefinitions(risks));
           // The reply goes on in Code mode: its rules and its longer step limit apply from here.
@@ -4038,6 +4051,21 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
               break;
             }
             case 'remember': {
+              // v0.1.20 (live test 03): a note saved while working in a folder or project went into the global memory and applied to every chat. There the person is asked where it belongs, and the answer says where it went.
+              if (workspace || project) {
+                const note = String(parsed.text ?? '').trim().slice(0, 400);
+                if (!note) { result = 'Nothing to save: the note was empty.'; break; }
+                const here = project ? 'Only this project' : 'Only this folder';
+                const answer = await askQuestion(cleanQuestion({ question: `Where should Bunny keep this note? "${note.slice(0, 160)}"`, choices: [{ label: here, recommended: true }, { label: 'Every chat' }, { label: "Don't save" }] }));
+                const pick = ((Array.isArray(answer.choices) ? answer.choices : [])[0] ?? '').toString();
+                if (pick === here) {
+                  if (project) { const m = await projects.memoryAdd(project.id, { kind: 'fact', text: note, source: 'assistant', chatId: id }); result = `Saved to this project's memory: "${m.text}". It applies to chats in this project only, not to every chat.`; break; }
+                  await mkdir(join(workspace.root, '.bunny'), { recursive: true });
+                  await appendFile(join(workspace.root, '.bunny', 'notes.md'), `- ${note.replace(/\s+/g, ' ')}\n`, 'utf8');
+                  result = `Saved to this folder's notes (.bunny/notes.md): "${note}". It applies to chats in this folder only, not to every chat.`; break;
+                }
+                if (pick !== 'Every chat') { result = answer.skipped ? 'The person did not answer, so nothing was saved.' : 'The person chose not to save it. Nothing was saved.'; break; }
+              }
               const saved = await memory.add({ text: parsed.text, source: 'assistant', chatId: id });
               result = `Saved to memory: "${saved.text}". Every new chat will know it; the person can edit or remove it in Automation, Memory.`;
               break;
@@ -4433,6 +4461,8 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         }
         let officeSpec = null; // OFFICE-MAKE (Code mode): the checked call, its outline for the card, and the person's READ rules on every picture it names
         if (isWorkspace && OFFICE_TOOLS.includes(name)) {
+          const limited = writeLimit(String(parsed.path ?? '').replace(/\\/g, '/'));
+          if (limited) { await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '', result: limited }); send('tool', { tool: summary, status: 'denied', result: limited }); return limited; }
           try { officeSpec = validateOffice(name, parsed, { code: true }); } catch (err) { if (!(err instanceof OfficeError)) throw err; await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '', result: err.message }); send('tool', { tool: summary, status: 'denied', result: err.message }); return err.message; }
           for (const ip of [...(officeSpec.blocks ?? []).map((b) => b.path), ...(officeSpec.slides ?? []).map((sl) => sl.image?.path)].filter(Boolean)) {
             const readRule = checkToolCall(activeRules(), 'read_file', { path: ip }, await workspace.canon(ip).catch(() => false));

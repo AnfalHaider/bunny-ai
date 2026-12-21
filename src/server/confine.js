@@ -141,7 +141,14 @@ export function createConfiner({ dataDir, windows = process.platform === 'win32'
     if (refused) return { ok: false, why: `Bunny will not label ${refused}.`, refused: true };
     const before = await readLabel(real);
     const set = await run(exeFile('icacls.exe'), [real, '/setintegritylevel', '(OI)(CI)L']);
-    if (!set.ok) return { ok: false, why: `The label could not be set: ${(set.stderr || set.stdout).trim().slice(0, 200)}` };
+    if (!set.ok) {
+      const said = (set.stderr || set.stdout).trim().slice(0, 200);
+      // v0.1.20: "Access is denied" on a folder the person can write to: Windows lets only the folder's owner (or someone with Take ownership) change its label; a folder made by an administrator or outside the user profile (C:\Work) is not theirs in that sense
+      const why = /access is denied/i.test(said)
+        ? `Windows did not allow it: only the owner of a folder can change its security label, and your account is not the owner of ${real} (it was probably made by an administrator, or sits outside your user folder). Put the project in a folder you own (for example under Documents), or take ownership of this one, then try again.`
+        : `The label could not be set: ${said}`;
+      return { ok: false, why };
+    }
     return { ok: true, folder: real, before: { level: before.level, flags: before.flags } };
   }
 

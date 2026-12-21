@@ -2675,7 +2675,7 @@ function showLivePermission(bodyEl, info) {
   const msg = bodyEl.closest('.msg');
   if (!msg) return;
   const card = element('div', { className: 'permission-prompt live-permission' });
-  card.append(element('h4', { textContent: info.choices ? info.title : `Allow: ${info.title}?` }));
+  card.append(element('h4', { textContent: info.choices ? info.title : `Allow: ${String(info.title).replace(/[?\s]+$/, '')}?` }));
   if (info.detail) card.append(element('pre', { className: 'code' }, element('code', { textContent: info.detail })));
   const actions = element('div', { className: 'permission-actions' });
   const answer = async (allowed, forSession = false, choice = null) => {
@@ -4466,7 +4466,7 @@ function applyProfile(settings) {
 // Settings (in its frame) says when the name or photo changed, so the sidebar updates at once.
 window.addEventListener('message', async (e) => {
   if (e.origin !== location.origin) return;
-  if (e.data?.type === 'bunny:open-section' && typeof e.data.section === 'string') { showSettingsSection(e.data.section); return; }
+  if (e.data?.type === 'bunny:open-section' && typeof e.data.section === 'string') { showSettingsSection(e.data.section, { view: e.data.view }); return; }
   if (e.data?.type === 'bunny:shortcuts') { openShortcuts(document); return; }
   if (e.data?.type === 'bunny:escape') { if (e.source === $('settings-frame')?.contentWindow) closeSettings(); return; } // Esc pressed inside the Settings frame
   // SEARCH-PC: Settings asks which model is in use, to name it in the one-time dialog (the model that will get file text)
@@ -4552,8 +4552,9 @@ function showSettingsSection(section, extra = {}) {
   const frame = $('settings-frame');
   const base = SETTINGS_PAGES[section] ?? './settings.html';
   const query = (SETTINGS_PAGES[section] ? '?embed=1' : `?embed=1&section=${encodeURIComponent(section)}`) + (typeof extra.activity === 'string' && /^[a-f0-9]{16}$/.test(extra.activity) ? `&activity=${extra.activity}` : '');
-  if (frame) frame.src = base + query;
-  setSettingsPage('section', document.querySelector(`#settings-nav-list [data-section="${section}"]`)?.textContent?.trim() ?? '');
+  const view = extra.view === 'memory' && section === 'automation' ? 'memory' : ''; // "Manage" under Memory and instructions opens the Memory part of that page, titled Memory
+  if (frame) frame.src = base + query + (view ? '#memory' : '');
+  setSettingsPage('section', view ? 'Memory' : (document.querySelector(`#settings-nav-list [data-section="${section}"]`)?.textContent?.trim() ?? ''));
   document.querySelectorAll('#settings-nav-list [data-section]').forEach((b) => {
     const on = b.dataset.section === section;
     b.classList.toggle('is-active', on);
