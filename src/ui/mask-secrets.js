@@ -1,11 +1,11 @@
 // What the connector confirm shows of a command: exactly what will run, except a value that looks like a secret, which is shown as dots and its last 4 characters
 // (enough to tell which key it is). A name looks secret only when it ENDS with key, token, secret or password (--api-key, API_KEY, AUTH_TOKEN): "auth" alone never counts,
 // so --no-auth and --keyboard are not names of secrets. A value (the flag's next argument, or what follows KEY=) is masked unless it is shown in full: one that starts with - or @
-// (another flag, a package such as @scope/pkg), or that starts like a path (a drive letter C:\ or C:/, ".", "/" or "\"). A "/" in the middle does not make a path: a base64 token holds one.
+// (another flag, a package such as @scope/pkg), or that names where a package comes from (a scheme of two or more letters and a colon: github:user/repo, npm:pkg, git+https://..., https://..., file:...), or that starts like a path (a drive letter C:\ or C:/, ".", "/" or "\"). A "/" in the middle does not make a path: a base64 token holds one.
 
 export const looksSecret = (name) => /(key|token|secret|password)$/i.test(String(name ?? '').replace(/^-+/, ''));
 const secretFlag = (arg) => /^--?(?!no-)[\w-]*(key|token|secret|password)$/i.test(arg);
-const plainValue = (arg) => !/^[-@]/.test(arg) && !/^(?:[A-Za-z]:[\\/]|[./\\])/.test(arg);
+const plainValue = (arg) => !/^[-@]/.test(arg) && !/^(?:[A-Za-z][A-Za-z0-9+.-]+:|[A-Za-z]:[\\/]|[./\\])/.test(arg);
 export const maskValue = (v) => `••••${String(v).length > 4 ? String(v).slice(-4) : ''}`;
 const quoted = (part) => (/\s/.test(part) ? `"${part.replace(/"/g, '\\"')}"` : part);
 

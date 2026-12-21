@@ -82,6 +82,14 @@ test('mask-paths-0119: a value is shown only when it starts like a path (C:\\ C:
   assert.deepEqual(maskedArgs(['API_KEY=ab/cd+ef==', 'TOKEN=./t.txt']), ['API_KEY=••••ef==', 'TOKEN=./t.txt']);
 });
 
+test('mask-paths-0119: a value that names where a package comes from (a scheme of two or more letters and a colon) stays visible; a drive path too; a base64 token is still masked', async () => {
+  const { maskedArgs } = await import('../src/ui/mask-secrets.js');
+  const same = ['--api-key', 'github:user/repo', '--token', 'https://x/y', '--secret', 'npm:pkg', '--key', 'git+https://h/r.git', '--password', 'file:../p', '--token', 'C:\\keys\\k'];
+  assert.deepEqual(maskedArgs(same), same);
+  assert.deepEqual(maskedArgs(['--token', 'abc/def+ghi==', '--api-key', 'a:b']), ['--token', '••••hi==', '--api-key', '••••'], 'a one-letter "scheme" is not a scheme');
+  assert.deepEqual(maskedArgs(['API_KEY=github:user/repo', 'TOKEN=abc/def+ghi==']), ['API_KEY=github:user/repo', 'TOKEN=••••hi==']);
+});
+
 test('merge guard: the doing step is bold and its box tinted in the built app.css (agent-like-claude), and README has no unpaired V0115 markers', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../src/ui/app.css', import.meta.url), 'utf8');
