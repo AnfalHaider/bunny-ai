@@ -101,7 +101,7 @@ test('9: after a model is connected in Settings the card moves to its next step,
   const card = page.locator('#first-run');
   await expect(card).toContainText('Connected');
   await expect(page.locator('#input')).toBeEnabled();
-  await card.locator('.fr-chip').first().click();
+  await card.locator('.fr-prompt').first().click();
   await expect(page.locator('#input')).toHaveValue('Explain what this folder is for');
   await page.locator('#send').click();
   await expect(page.locator('#first-run')).toHaveCount(0);

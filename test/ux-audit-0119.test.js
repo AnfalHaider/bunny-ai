@@ -106,3 +106,12 @@ test('merge guard: the doing step is bold and its box tinted in the built app.cs
   assert.match(css, /\.task-item\.is-doing \.checkbox \{ border-color: var\(--accent\); background: color-mix\(in srgb, var\(--accent\) 25%, transparent\); \}/);
   assert.doesNotMatch(readFileSync(new URL('../README.md', import.meta.url), 'utf8'), /<!-- V0115:/);
 });
+
+test('class guard: the first-run card shares no class name with the folder-rules card (.fr-n and .fr-chip once collided and crushed the file names)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  const mine = new Set([...read('../src/ui/first-run.js').matchAll(/class: '([^']+)'/g)].flatMap((m) => m[1].split(' ')).filter((c) => c.startsWith('fr-')));
+  const theirs = new Set([...read('../src/ui/folder-rules-ui.js').matchAll(/fr-[a-z-]+/g)].map((m) => m[0]));
+  assert.ok(mine.size >= 8, 'found the first-run classes');
+  assert.deepEqual([...mine].filter((c) => theirs.has(c)), []);
+});

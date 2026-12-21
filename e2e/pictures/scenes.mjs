@@ -103,9 +103,9 @@ async function codeChatWith(page, api, folder, { mode = 'ask', title = 'Instruct
 const TASKS = (() => {
   const base = { prompt: 'Summarise the news about rabbits and send me the three most important items', everyMinutes: 60, providerId: 'openai', model: 'gpt-4o', permissionMode: 'plan', folder: null, lastRun: '2026-01-15T13:40:00.000Z', noticeSeen: true, createdAt: '2026-01-10T09:00:00.000Z' };
   return [
-    { ...base, id: '11111111-1111-4111-8111-111111111111', name: 'Morning news', enabled: false, failures: 3, lastFailed: true, pausedAt: '2026-01-15T13:40:00.000Z', pausedReason: '3 runs in a row failed. The last: The provider answered 402: Insufficient credits to run this model.', lastResult: 'failed: The provider answered 402: Insufficient credits to run this model.' },
-    { ...base, id: '22222222-2222-4222-8222-222222222222', name: 'Evening check', enabled: true, failures: 1, lastFailed: true, lastResult: 'stopped: terminated' },
-    { ...base, id: '33333333-3333-4333-8333-333333333333', name: 'Weekly report', enabled: true, failures: 0, lastFailed: false, lastResult: "Ran on openai/gpt-4o-mini; openai/gpt-4o failed: credits. This task's own model did not answer: choose another model for it if that stays so.\nThe report is ready." },
+    { ...base, id: '11111111-1111-4111-8111-111111111111', name: 'Morning news', prompt: 'Summarise the news about rabbits and send me the three most important items', everyMinutes: 480, enabled: false, failures: 3, lastFailed: true, pausedAt: '2026-01-15T13:40:00.000Z', pausedReason: '3 runs in a row failed. The last: The provider answered 402: Insufficient credits to run this model.', lastResult: 'failed: The provider answered 402: Insufficient credits to run this model.' },
+    { ...base, id: '22222222-2222-4222-8222-222222222222', name: 'Evening check', prompt: 'Look through my garden notes and tell me what needs watering tomorrow', everyMinutes: 120, enabled: true, failures: 1, lastFailed: true, lastResult: 'stopped: terminated' },
+    { ...base, id: '33333333-3333-4333-8333-333333333333', name: 'Weekly report', prompt: 'Write this week\'s report from the notes in my work folder', everyMinutes: 1440, enabled: true, failures: 0, lastFailed: false, lastResult: "Ran on openai/gpt-4o-mini; openai/gpt-4o failed: credits. This task's own model did not answer: choose another model for it if that stays so.\nThe report is ready." },
   ];
 })();
 

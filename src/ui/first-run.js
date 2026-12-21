@@ -20,7 +20,7 @@ export function buildFirstRun(doc, o) {
   const say = o.say;
   const btn = (text, onClick, primary = false) => { const b = make(doc, 'button', { type: 'button', class: `btn ${primary ? 'btn-primary' : 'btn-ghost fr-alt'}`, text }); b.addEventListener('click', onClick); return b; };
   const step = (n, title, body, opts, { done = false, later = false } = {}) => make(doc, 'li', { class: `fr-step${done ? ' is-done' : ''}${later ? ' is-later' : ''}` },
-    make(doc, 'span', { class: 'fr-n', 'aria-hidden': 'true', text: done ? '✓' : String(n) }),
+    make(doc, 'span', { class: 'fr-step-n', 'aria-hidden': 'true', text: done ? '✓' : String(n) }),
     make(doc, 'div', { class: 'fr-text' }, make(doc, 'h3', { class: 'fr-title' }, title), body ? make(doc, 'p', { class: 'fr-body', text: body }) : null, opts ? make(doc, 'div', { class: 'fr-opts' }, ...opts) : null));
 
   const one = o.connected
@@ -33,7 +33,7 @@ export function buildFirstRun(doc, o) {
     p.append(make(doc, 'p', { class: 'fr-body' }, `${say('firstRun.autoPicks')} `, change));
   }
   const folder = step(2, say('firstRun.step2.title'), say('firstRun.step2.body'), [btn(say('firstRun.step2.button'), o.onFolder)], { later: !o.connected });
-  const chips = EXAMPLE_PROMPTS.map((key) => { const text = say(key); const b = make(doc, 'button', { type: 'button', class: 'fr-chip', text }); b.addEventListener('click', () => o.onPrompt(text)); b.disabled = !o.connected; return b; });
+  const chips = EXAMPLE_PROMPTS.map((key) => { const text = say(key); const b = make(doc, 'button', { type: 'button', class: 'fr-prompt', text }); b.addEventListener('click', () => o.onPrompt(text)); b.disabled = !o.connected; return b; });
   const first = step(3, say('firstRun.step3.title'), say('firstRun.step3.body'), chips, { later: !o.connected });
   const hide = make(doc, 'button', { type: 'button', class: 'fr-link', text: say('firstRun.hide') });
   hide.addEventListener('click', o.onHide);

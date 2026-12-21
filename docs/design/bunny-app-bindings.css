@@ -1724,16 +1724,16 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .fr-lead { margin: 0 0 10px; font-size: var(--fs-base); color: var(--text); }
 .fr-steps { list-style: none; margin: 0; padding: 0; }
 .fr-step { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
-.fr-n { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; font-size: 12.5px; color: var(--text-dim); flex: none; }
-.fr-step.is-done .fr-n { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.fr-step-n { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; font-size: 12.5px; color: var(--text-dim); flex: none; }
+.fr-step.is-done .fr-step-n { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .fr-title { margin: 0; font-size: var(--fs-base); font-weight: 600; }
 .fr-body { margin: 2px 0 8px; color: var(--text-dim); font-size: var(--fs-sm); }
 .fr-opts { display: flex; gap: 8px; flex-wrap: wrap; }
 .fr-step.is-later .fr-title, .fr-step.is-later .fr-body { color: var(--text-faint); }
-.fr-chip { border: 1px solid var(--line); border-radius: 999px; padding: 0 12px; line-height: 28px; background: var(--surface); color: var(--text-dim); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.fr-chip:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.fr-chip:disabled { cursor: default; opacity: .7; }
+.fr-prompt { border: 1px solid var(--line); border-radius: 999px; padding: 0 12px; line-height: 28px; background: var(--surface); color: var(--text-dim); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.fr-prompt:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.fr-prompt:disabled { cursor: default; opacity: .7; }
 .fr-link { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
 .fr-skip { font-size: var(--fs-xs); text-align: right; padding-top: 8px; border-top: 1px solid var(--line); }
 .fr-skip .fr-link { color: var(--text-dim); }
-@media (pointer: coarse) { .fr-chip, .fr-opts .btn { min-height: 44px; } }
+@media (pointer: coarse) { .fr-prompt, .fr-opts .btn { min-height: 44px; } }
