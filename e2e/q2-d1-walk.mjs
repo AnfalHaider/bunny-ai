@@ -35,10 +35,10 @@ for (const size of ['desktop', 'phone']) for (const theme of ['light', 'dark']) 
     const box = await btn.boundingBox(); ok(box && box.width >= 80 && box.height >= 28, 'button too small: ' + JSON.stringify(box));
     await Promise.all([page.waitForURL(/providers\.html/, { timeout: 5000 }).catch(() => {}), btn.click()]); ok(/providers\.html/.test(page.url()), 'did not open Providers: ' + page.url());
   });
-  await row(`P-${tag}`, `Providers: the custom provider form comes before Popular providers (${tag})`, async () => {
+  await row(`P-${tag}`, `Providers: the custom provider form comes after Popular providers (${tag})`, async () => {
     await page.goto('/src/ui/providers.html'); await page.waitForTimeout(800); await shot('providers');
     const y = await page.evaluate(() => { const h = [...document.querySelectorAll('h2')]; const top = (re) => h.find((e) => re.test(e.textContent))?.getBoundingClientRect().top ?? null; return { custom: top(/custom provider/i), popular: top(/popular providers/i) }; });
-    ok(y.custom !== null && y.popular !== null, 'a heading is missing: ' + JSON.stringify(y)); ok(y.custom < y.popular, 'custom form is below Popular providers: ' + JSON.stringify(y));
+    ok(y.custom !== null && y.popular !== null, 'a heading is missing: ' + JSON.stringify(y)); ok(y.custom > y.popular, 'custom form is above Popular providers: ' + JSON.stringify(y));
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(over <= 1, 'horizontal overflow ' + over);
     return JSON.stringify(y);
   });

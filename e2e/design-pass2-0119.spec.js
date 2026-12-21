@@ -131,3 +131,49 @@ test('C: the phone drawer dims the page behind it, a tap on the dim area closes 
   await page.mouse.click(360, 400);
   await expect(page.locator('#app.sidebar-open')).toHaveCount(0);
 });
+
+test('23: on a phone choosing a chat closes the drawer; the chat "..." menu closes when it opens the delete dialog (phone and desktop)', async ({ page, request }) => {
+  const made = await (await request.post('/api/sessions', { data: { title: 'Carrot notes' } })).json();
+  for (const size of [{ width: 375, height: 760 }, { width: 1100, height: 760 }]) {
+    await page.setViewportSize(size);
+    await page.goto('/');
+    if (size.width < 700) await page.locator('#sidebar-toggle').click();
+    await page.locator(`.session-row[data-session="${made.id}"]`).hover();
+    await page.locator(`.session-row[data-session="${made.id}"] .row-menu`).click();
+    await expect(page.locator('.session-menu')).toBeVisible();
+    await page.locator('.session-menu').getByRole('menuitem', { name: 'Delete' }).click();
+    await expect(page.locator('.confirm-modal')).toBeVisible();
+    await expect(page.locator('.session-menu')).toHaveCount(0);
+    await page.locator('.confirm-modal').getByRole('button', { name: 'Cancel' }).click();
+  }
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.goto('/');
+  await page.locator('#sidebar-toggle').click();
+  await expect(page.locator('#app.sidebar-open')).toHaveCount(1);
+  await page.locator(`.session-row[data-session="${made.id}"] .session-link`).click();
+  await expect(page.locator('#app.sidebar-open')).toHaveCount(0);
+  await expect(page.locator('#sidebar-toggle')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('24: Settings → Providers reads Connected, Bunny local, Popular providers, and the custom provider form last', async ({ page }) => {
+  await page.goto('/src/ui/providers.html?embed=1');
+  const order = await page.evaluate(() => [...document.querySelectorAll('main h2')].map((h) => h.textContent.trim()));
+  const at = (re) => order.findIndex((t) => re.test(t));
+  expect([at(/Connected/), at(/on this PC/), at(/Popular/), at(/custom provider/i)]).toEqual([0, 1, 2, 3]);
+});
+
+test('26 + 28 + 22: on a phone the delete dialog is centred and its buttons are at least 44 px high', async ({ page, request }) => {
+  const made = await (await request.post('/api/sessions', { data: { title: 'Carrot notes' } })).json();
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.goto('/');
+  await page.locator('#sidebar-toggle').click();
+  await page.locator(`.session-row[data-session="${made.id}"] .row-menu`).click();
+  await page.locator('.session-menu').getByRole('menuitem', { name: 'Delete' }).click();
+  const m = await page.evaluate(() => {
+    const card = document.querySelector('.confirm-modal').getBoundingClientRect();
+    const hs = [...document.querySelectorAll('.confirm-modal .modal-foot .btn')].map((b) => Math.round(b.getBoundingClientRect().height));
+    return { top: card.top, bottom: window.innerHeight - card.bottom, hs };
+  });
+  expect(Math.abs(m.top - m.bottom)).toBeLessThan(24);
+  expect(Math.min(...m.hs)).toBeGreaterThanOrEqual(44);
+});

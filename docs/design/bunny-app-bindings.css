@@ -1703,7 +1703,7 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .left-card .desc { color: var(--text-dim); }
 .left-card .left-acts { display: flex; gap: var(--sp-3); flex-wrap: wrap; align-items: center; }
 .left-card .left-del-anyway { border-color: var(--bad); color: var(--bad); background: transparent; }
-@media (max-width: 620px) { .left-card .left-acts .btn { width: 100%; white-space: normal; } }
+@media (max-width: 620px) { .left-card .left-acts .btn { width: 100%; white-space: normal; min-height: 44px; padding-top: var(--sp-3); padding-bottom: var(--sp-3); line-height: 1.35; } .left-card .row:last-child { padding-bottom: var(--sp-5); } }
 .engine-switch-card .es-note { color: var(--text-dim); font-size: var(--fs-sm); }
 
 /* UX-AUDIT 4: editing a message */
@@ -1732,7 +1732,7 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .confirm-input { width: 100%; font-family: var(--font-mono, ui-monospace, Consolas, monospace); }
 .confirm-modal .confirm-danger { background: var(--bad-text); color: var(--on-bad); border-color: var(--bad-text); }
 .confirm-modal .confirm-danger:hover { background: var(--bad-text); opacity: .88; }
-@media (max-width: 600px) { .confirm-backdrop { padding: 16px; } .confirm-modal .modal-foot { flex-wrap: nowrap; } }
+@media (max-width: 600px) { .confirm-backdrop { padding: 16px; align-items: center; } .confirm-modal .modal-foot { flex-wrap: nowrap; } .confirm-modal .modal-foot .btn { min-height: 44px; } }
 
 /* UX-AUDIT 9: the first-run card in the empty chat */
 @media (max-width: 700px) { #empty:has(.first-run) { padding-bottom: calc(var(--composer-h, 0px) + var(--sp-6)); } }

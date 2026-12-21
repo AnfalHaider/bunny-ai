@@ -1117,6 +1117,7 @@ function renderSessionMenu(s) {
     b.addEventListener('click', async (e) => {
       e.preventDefault();
       state.menuFor = null;
+      renderSidebar(); // the row menu closes before its dialog opens (design-pass2, 23)
       await act();
     });
     return b;
@@ -2968,6 +2969,8 @@ function chatLinkClick(event, id) {
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   if (state.streaming) return;
   event.preventDefault();
+  $('app')?.classList.remove('sidebar-open'); // the phone drawer closes on choosing a chat (design-pass2, 23)
+  $('sidebar-toggle')?.setAttribute('aria-expanded', 'false');
   openChatInPlace(id);
 }
 
