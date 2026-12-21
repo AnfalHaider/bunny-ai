@@ -302,3 +302,13 @@ test('C2: the key carries the folder; the same command in another folder, in Pla
   assert.equal(decide({ ...b, state: emptyState() }, 'run_command', { command: 'echo "a b"' }), null, 'spaces inside a command count');
   assert.equal(decide({ ...b, state: emptyState() }, 'run_command', { command: 'echo "a  b"' }), 'allow');
 });
+
+test('Plan mode clears the chat\'s Allows for good: they do not return when it is turned off', () => {
+  const a = ctxFor({ root: 'C:\\w' });
+  dispatch(a, 'run_command', { command: 'npm test' });
+  recordAllow(a, 'run_command', { command: 'npm test' }, 'chat');
+  const later = { ...a, state: emptyState() };
+  assert.equal(decide(later, 'run_command', { command: 'npm test' }), 'allow');
+  assert.equal(decide({ ...later, permissionMode: 'plan' }, 'run_command', { command: 'npm test' }), null);
+  assert.equal(decide({ ...later, permissionMode: 'auto' }, 'run_command', { command: 'npm test' }), null, 'back in Auto: asked again');
+});
