@@ -2,6 +2,34 @@
 
 Newest entry on top. Only this session writes this file.
 
+## 2026-12-21 - LT-3 (screen safety), S-K1 (computer_key injection) and their follow-ups
+
+**Task:** the owner's "Fix these first" after the Instagram run on v0.1.17 (a blind click at 0,1 before any screenshot, then a reCAPTCHA page), widened by the owner's
+"check all other similar issues first", then Security's follow-ups, then S-K1 (HIGH, already in released builds), then a test fix on the integration line.
+
+**What I built, and where it went (all with tests; no Electron, e2e or live site run by me)**
+- LT-3, 5a007fd9 then e2cc1488, e31d9cf6, c41f08a9, 5358acdf, f82d6888, 8838dc43 (Security passed, HIGH, 3e3e4623): `src/server/screenSafety.js`, wired in `app.js`.
+  Look first (per run, again after a click, key or scroll; the 2 px corner and points off the captured screen refused); CAPTCHA, sign-in and age walls refuse
+  click and type in the panel and on the screen; the screenshot scale is per run; cards and the Auto check see what is clicked; password, card and code fields are
+  never typed into (page script and server); Post/Send/Like/Follow/Buy/Pay/Delete-type labels (English and Urdu) ask in every mode; stale or unknown browser numbers
+  refused (`chat.js` now passes the reply number to the tool); `screens/` pictures go with their chat and after 30 days; computer_use and banner rules for the model.
+- Follow-ups F1 to F5, 99e474b5, b0fc9924, ec7dc8ef, d6eafee7, 234e66a1 (Security passed, c795476d); then, with S-K1 underneath, a3d167a1 (re-signed, f6b7dd6c),
+  f4eb0e9a (no click yet: Enter judged like after a Tab) and cfe06600 (the Windows key refused in words). A `createApp({ computer, readScreen })` test seam was added for F5.
+- S-K1, 8f9c90d5 (Security passed, HIGH, d170fe4e): `computer_key` takes only allow-listed key names, refused before PowerShell runs; keys, typed text, paths and
+  sizes reach PowerShell through environment variables, never the script text; `createComputerStore({ run })` is a test seam.
+- On the integration line: 1ec204cf, the four `test/browser-kind.test.js` tests now read the page one step before clicking (the stale-number rule is intended).
+
+**Open items**
+- UNKNOWN until a live run: how Instagram, Facebook, TikTok, X, Threads, YouTube and Google behave under the new refusals; the page script's hint, near-text and
+  editor detection is tested on a fake page only; the Urdu button words are from my own knowledge, not a native list (Security or the owner should check them).
+- Over-asking is expected: "Accept all", "Message", "Remove", "Submit" and "Report" buttons now always ask.
+- Left alone on the Chief's word: screenshots going to a cloud vision model, and the panel's persistent cookies (notes for the owner).
+- A new `("tab","tab")` refusal and a 6-key cap change what a model may send; the chat-delete route removing screens is covered by module and wiring tests only.
+
+**Lesson:** three full unit suites at once on one PC gave a file-level flake in `test/history.test.js` (no assertion, "test failed"; it passed alone 3 of 3 and passed in
+the second full run). Before changing code for a failure with no assertion, run that file alone, and run one full suite at a time. Also: a new rule that refuses
+by sequence (the stale-number check) breaks every older test that clicks without reading first; search the tests for the tools it touches before pushing it.
+
 ## 2026-11-17 - v0.1.8 second build lane: final entry (retired by the Chief of Staff)
 
 **Task:** second build lane for v0.1.8 under the Chief of Staff: the W6 line, then the queue the Chief set.
