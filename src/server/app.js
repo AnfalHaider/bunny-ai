@@ -38,7 +38,7 @@ import { createArtifactStore } from './artifacts.js';
 import { normaliseAttachments, prepareAttachments, safeName, toModelMessage } from './attachments.js';
 import { parseImport } from './import.js';
 import { createUsageStore } from './usage.js';
-import { createUnavailableStore, modelSpecificFailure, affordableTokens, notProvisioned, failureKind, cooldownFor } from './unavailable.js';
+import { createUnavailableStore, modelSpecificFailure, affordableTokens, smallerTokens, notProvisioned, failureKind, cooldownFor } from './unavailable.js';
 const CHECK_KEY = '. Open Settings, Providers, and paste a new key or sign in again; or choose another model.';
 const ADD_CREDITS = ' Add credits at that provider, or choose another model.'; // LT-2: what to do next when the answer was about credits
 import { appVersion, checkForUpdate, RELEASES_FEED } from './updates.js';
@@ -4922,6 +4922,12 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
             maxTokens = affordable;
             continue;
           }
+          // RT3: "lower max_tokens" with no number: one retry on the same model with less room before it is given up on
+          const smaller = smallerTokens(err.message, maxTokens);
+          if (attempt === 1 && !stepsTaken.length && !assembled.trim() && smaller) {
+            maxTokens = smaller;
+            continue;
+          }
 
           // Nvidia provisions a model on first use: the first call answers
           // "not found for account" and a short wait later the same call
@@ -4944,6 +4950,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
           const wholeProvider = coolMs >= 60 * 60_000 || reason === 'key';
           const coolingUntil = coolMs ? unavailable.cool(providerId, coolMs, wholeProvider ? null : model, reason) : 0;
           const credits = reason === 'credits' ? ADD_CREDITS : reason === 'key' ? CHECK_KEY : '';
+          if (reason === 'credits') console.warn(`credits: ${providerId} refused a request (attempt ${Number(body.fellBackTries ?? 0) + 1}, ${Number(body.attemptsLeft ?? 0)} left, max_tokens ${maxTokens}, auto ${Boolean(body.auto)})`); // RT3: counts and the provider only, no key and no text
           send('error', {
             code: err.code ?? 'chat.failed',
             message: redactSecrets(err.message) + credits,

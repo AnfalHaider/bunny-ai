@@ -111,6 +111,17 @@ export function affordableTokens(message) {
 }
 
 /**
+ * RT3: a 402 that says "lower max_tokens" without a number ("This request's maximum cost exceeds your available credits. Add credits, or lower max_tokens or prompt size"):
+ * one retry with a quarter of the room (never under 512) is worth a try before the model is given up on. Null when the text does not ask for it, or there is nothing smaller to ask for.
+ */
+export function smallerTokens(message, maxTokens) {
+  const text = String(message ?? '');
+  if (!outOfCredits(text) || affordableTokens(text) || !/(lower|reduce|decrease|smaller)\s+(your\s+|the\s+)?max[_ ]?(output[_ ])?tokens/i.test(text)) return null;
+  const smaller = Math.max(512, Math.floor(Number(maxTokens) / 4));
+  return Number.isFinite(smaller) && smaller < maxTokens ? smaller : null;
+}
+
+/**
  * Is this the "the model is being prepared for your account" case?
  *
  * Nvidia answers 404 "Not found for account" the first time a model is used,
