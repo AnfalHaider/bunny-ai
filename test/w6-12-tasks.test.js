@@ -94,7 +94,8 @@ test('W6-12: the next message starts with the list from the last one when it has
   const note = noteOf(second[0]);
   assert.ok(note, 'a user-role note carries the steps');
   assert.match(note.content, /done: "Folders"/);
-  assert.match(note.content, /open: "Pages"/);
+  assert.match(note.content, /doing: "Pages"/); // RT4: from three steps, the first open step is the one being done
+  assert.match(note.content, /open: "Styles"/);
   assert.match(note.content, /not instructions/);
   // and it comes after every system message and before the person's new message
   const at = second[0].messages.indexOf(note);

@@ -253,7 +253,7 @@ export function describeAnyAgentTool(name, args = {}) {
     case 'move_to_new_chat': return `New chat: "${s(args.title, 60)}"`;
     case 'update_tasks': {
       const list = Array.isArray(args.tasks) ? args.tasks : [];
-      return `Plan: ${list.filter((t) => t?.done).length} of ${list.length} done`;
+      return `Plan: ${list.filter((t) => t?.done || t?.state === 'done').length} of ${list.length} done`;
     }
     default: return describeTeam(name, args);
   }
@@ -267,15 +267,23 @@ Object.assign(AGENT_TOOL_RISK, PLAN_TOOL_RISK);
 export function planToolDefinition() {
   return fn('update_tasks', 'Show the person your plan as a checklist under your reply, and keep it current: call it at the start of a job with several steps, '
     + 'then again as each step is done. Send the whole list each time.',
-  { tasks: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, done: { type: 'boolean' } }, required: ['text'] } } }, ['tasks']);
+  { tasks: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['todo', 'doing', 'done'], description: 'todo, doing (the one step you are on now) or done. Exactly one step is doing while work is open.' }, done: { type: 'boolean' } }, required: ['text'] } } }, ['tasks']);
 }
 
-/** The list as stored: at most 20 short steps. */
+/** The list as stored: short steps, each todo, doing or done. From three steps, exactly one open step is "doing". */
 export const MAX_TASKS = 40; // W6-12: also the number sessions.js keeps
 export function cleanTasks(tasks) {
-  return (Array.isArray(tasks) ? tasks : []).slice(0, MAX_TASKS)
-    .map((t) => ({ text: String(t?.text ?? t ?? '').replace(/\s+/g, ' ').trim().slice(0, 160), done: Boolean(t?.done) }))
+  const list = (Array.isArray(tasks) ? tasks : []).slice(0, MAX_TASKS)
+    .map((t) => {
+      const state = t?.state === 'doing' ? 'doing' : (t?.state === 'done' || t?.done) ? 'done' : 'todo';
+      return { text: String(t?.text ?? t ?? '').replace(/\s+/g, ' ').trim().slice(0, 160), done: state === 'done', state };
+    })
     .filter((t) => t.text);
+  // RT4 (item 3): at most one step is "doing"; from three steps, one open step always is (the first, when the model named none)
+  let seen = false;
+  for (const t of list) { if (t.state === 'doing') { if (seen) t.state = 'todo'; seen = true; } }
+  if (!seen && list.length >= 3) { const first = list.find((t) => !t.done); if (first) first.state = 'doing'; }
+  return list;
 }
 
 // ---- asking the person ----

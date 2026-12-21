@@ -19,7 +19,7 @@ function script(body) {
   const asked = String([...body.messages].reverse().find((m) => m.role === 'user')?.content ?? '');
   const tools = body.messages.filter((m) => m.role === 'tool').length;
   if (/write one/.test(asked)) return tools === 0 ? call('write_file', { path: 'note.txt', content: 'carrots\n' }) : frame({ content: 'Wrote note.txt.' });
-  if (/change readme/.test(asked)) return tools === 0 ? call('write_file', { path: 'README.md', content: '# changed by Bunny\n' }) : frame({ content: 'Changed README.md.' });
+  if (/change readme/.test(asked)) return tools === 0 ? call('read_file', { path: 'README.md' }) : tools === 1 ? call('write_file', { path: 'README.md', content: '# changed by Bunny\n' }) : frame({ content: 'Changed README.md. Not checked: nothing to run here.' });
   return frame({ content: `Reply to: ${asked.slice(0, 40)}` });
 }
 let server; let port;

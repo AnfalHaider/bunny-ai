@@ -120,7 +120,7 @@ test('the plan is shown as a live checklist and kept with the reply, without a s
   assert.equal((stream.match(/event: tasks/g) ?? []).length, 2);
   assert.doesNotMatch(stream, /"tool":"Plan/);
   const reply = (await json(base, `/api/sessions/${session.id}`)).body.messages.at(-1);
-  assert.deepEqual(reply.tasks, [{ text: 'Read the files', done: true }, { text: 'Write the summary', done: false }]);
+  assert.deepEqual(reply.tasks, [{ text: 'Read the files', done: true, state: 'done' }, { text: 'Write the summary', done: false, state: 'todo' }]); // RT4 item 3: each step also has its state
 });
 
 test('step text for the person is short; the model still gets the details', async (t) => {

@@ -102,7 +102,7 @@ export function buildHistory(allMessages, toModel) {
   const tasks = [...view].reverse().find((m) => m.tasks?.length)?.tasks ?? [];
   const pictures = unfinished.filter((m) => m.kind === 'tool_call').flatMap((m) => m.attachments ?? []).filter((a) => a.kind === 'image').slice(-2);
   if (tasks.length && (interrupted || tail || unfinished.some((m) => m.kind === 'tool_call'))) {
-    history.push({ role: 'user', content: `[Your plan so far:\n${tasks.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.text}`).join('\n')}\nKeep it up to date with update_tasks.]` });
+    history.push({ role: 'user', content: `[Your plan so far:\n${tasks.map((t) => `${t.done ? '[x]' : t.state === 'doing' ? '[>]' : '[ ]'} ${t.text}`).join('\n')}\nKeep it up to date with update_tasks.]` });
   }
   return { history, interrupted, pictures };
 }

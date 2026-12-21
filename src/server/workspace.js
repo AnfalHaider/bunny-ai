@@ -231,7 +231,7 @@ export function gitBranch(folder) {
 }
 
 /** beforeWrite(absolutePath) runs before a file is written or edited (for undo). */
-export function createWorkspace(rootFolder, { protect = [], allow = [], envRunner = undefined, beforeWrite = null, onCommand = null, signal = null, hidden = null, clock = Date.now, allowLoopback = process.env.BUNNY_ALLOW_LOOPBACK_DOWNLOAD === '1' } = {}) {
+export function createWorkspace(rootFolder, { protect = [], allow = [], envRunner = undefined, beforeWrite = null, readLog = null, onCommand = null, signal = null, hidden = null, clock = Date.now, allowLoopback = process.env.BUNNY_ALLOW_LOOPBACK_DOWNLOAD === '1' } = {}) {
   const root = resolve(rootFolder);
 
   // S-3 (Security baseline 0.1.4): Bunny's own secrets (the provider keys and sign-in tokens, the account file) are never reachable by the agent's tools, whatever folder the chat works in:
@@ -366,12 +366,16 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return lines.join('\n') || '(empty folder)';
   }
 
+  // RT4 (item 9): readLog (a Map kept per chat) remembers when each file was last read or written by the model, so write_file can refuse to overwrite a file the model never read
+  const noteSeen = async (abs) => { if (readLog) readLog.set(abs, await stat(abs).then((s) => s.mtimeMs, () => null)); };
+
   async function read_file({ path, start_line, end_line } = {}) {
     const abs = await inside(path);
     if ((await stat(abs)).isDirectory()) {
       const listing = (await list_files({ path })).split('\n').slice(0, 200).join('\n');
       return `(that is a folder; its contents:)\n${listing}`;
     }
+    await noteSeen(abs);
     const kind = documentKind(abs);
     let text;
     if (kind && kind !== 'html') {
@@ -539,9 +543,18 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
 
   async function write_file({ path, content = '' } = {}) {
     const abs = await insideEdit(path, { mustExist: false });
+    if (readLog) {
+      const now = await stat(abs).catch(() => null);
+      if (now?.isFile() && now.size > 0) {
+        const seen = readLog.get(abs);
+        if (seen === undefined) throw new Error(`${show(abs)} already exists and you have not read it in this chat. Read it first (read_file), then edit it with edit_file or write the whole file.`);
+        if (seen !== now.mtimeMs) throw new Error(`${show(abs)} changed since you read it. Read it again first, then edit it or write the whole file.`);
+      }
+    }
     await beforeWrite?.(abs);
     await mkdir(dirname(abs), { recursive: true });
     await writeFile(abs, String(content), 'utf8');
+    await noteSeen(abs);
     return `Wrote ${show(abs)} (${String(content).split('\n').length} lines)`;
   }
 
@@ -615,6 +628,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     const done = replaceIn(text, { old_text, new_text, replace_all: replace_all === true }, path);
     await beforeWrite?.(abs);
     await writeFile(abs, done.text, 'utf8');
+    await noteSeen(abs);
     return `Edited ${show(abs)}${done.count > 1 ? ` (${done.count} replacements)` : ''}`;
   }
 
@@ -635,6 +649,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     }
     await beforeWrite?.(abs); // once, so one Undo restores the file
     await writeFile(abs, text, 'utf8');
+    await noteSeen(abs);
     return `Edited ${show(abs)} (${edits.length} edits, ${total} replacements)`;
   }
 

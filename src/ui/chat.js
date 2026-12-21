@@ -2347,10 +2347,10 @@ function thinkingBlock(text, { ms = 0 } = {}) {
 function taskList(tasks) {
   const tl = element('div', { className: 'task-list', role: 'list', 'aria-label': 'Plan' });
   for (const task of tasks) {
-    const ti = element('div', { className: `task-item${task.done ? ' is-done' : ''}`, role: 'listitem' });
+    const ti = element('div', { className: `task-item${task.done ? ' is-done' : ''}${task.state === 'doing' ? ' is-doing' : ''}`, role: 'listitem' });
     ti.append(element('div', { className: 'checkbox' + (task.done ? ' checked' : ''), 'aria-hidden': 'true' }),
       element('span', { className: 'text', textContent: task.text }),
-      element('span', { className: 'sr', textContent: task.done ? ' (done)' : ' (to do)' }));
+      element('span', { className: 'sr', textContent: task.done ? ' (done)' : task.state === 'doing' ? ' (doing now)' : ' (to do)' }));
     tl.append(ti);
   }
   return tl;

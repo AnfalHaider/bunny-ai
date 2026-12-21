@@ -88,6 +88,15 @@
     "alt": "A checklist ticked off step by step, tests passing, and an Undo button",
     "usedBy": ["README.md"]
   },
+  "task-doing.png": {
+    "scene": "task-doing",
+    "viewport": [1424, 861],
+    "theme": "light",
+    "scale": 1,
+    "capture": "viewport",
+    "alt": "A plan with one step in bold as the one being done now, and a reply ending in Changed, Checked and Left paragraphs",
+    "usedBy": ["README.md"]
+  },
   "providers.png": {
     "scene": "providers",
     "viewport": [1424, 861],

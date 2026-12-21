@@ -1773,6 +1773,8 @@ pre.code:not(.is-folded) .code-foot { border-top: 1px solid var(--line); }
 .terminal-stop { margin-left: auto; }
 
 /* the model's checklist */
+.task-item.is-doing .text { font-weight: 600; }
+.task-item.is-doing .checkbox { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); }
 .task-item.is-done .text { color: var(--text-dim); text-decoration: line-through; }
 .live-tasks .task-list { margin-left: var(--sp-8); }
 .tasks-progress { padding: var(--sp-4) var(--sp-6) 0; }

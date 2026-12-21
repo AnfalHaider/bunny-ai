@@ -14,8 +14,8 @@ function script(body) {
   const asked = String([...body.messages].reverse().find((m) => m.role === 'user')?.content ?? '');
   const tools = body.messages.filter((m) => m.role === 'tool').length;
   if (/write note/.test(asked)) return tools === 0 ? call('write_file', { path: 'note.txt', content: 'carrots\nand more\n' }) : frame({ content: 'Wrote note.txt.' });
-  if (/edit greet/.test(asked)) return tools === 0 ? call('write_file', { path: 'src/greet.js', content: 'export const greet = (n) => `hi ${n}`;\nexport const bye = () => 1;\n' }) : frame({ content: 'Edited.' });
-  if (/multi edit/.test(asked)) return tools === 0 ? call('multi_edit', { path: 'src/greet.js', edits: [{ old_text: 'hi', new_text: 'hello' }, { old_text: 'greet', new_text: 'greeting' }, { old_text: 'export', new_text: 'export' }] }) : frame({ content: 'Edited.' });
+  if (/edit greet/.test(asked)) return tools === 0 ? call('read_file', { path: 'src/greet.js' }) : tools === 1 ? call('write_file', { path: 'src/greet.js', content: 'export const greet = (n) => `hi ${n}`;\nexport const bye = () => 1;\n' }) : frame({ content: 'Edited. Not checked: nothing to run here.' });
+  if (/multi edit/.test(asked)) return tools === 0 ? call('multi_edit', { path: 'src/greet.js', edits: [{ old_text: 'hi', new_text: 'hello' }, { old_text: 'greet', new_text: 'greeting' }, { old_text: 'export', new_text: 'export' }] }) : frame({ content: 'Edited. Not checked: nothing to run here.' });
   if (/stop me/.test(asked)) return tools === 0 ? call('write_file', { path: 'stop-note.txt', content: 'x\n' }) : 'SLOW';
   return frame({ content: 'ok' });
 }
