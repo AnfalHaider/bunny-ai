@@ -66,7 +66,7 @@ export function createStore({ dataDir, places, rules, hashFile = sha256File, fre
   async function setDownloadFolder(path, { busy = false } = {}) {
     await places.load();
     if (busy) throw new PlaceError('place.busy', MSG.busy);
-    const r = await rules.checkFolder(path, { kind: 'download', models: st().modelFolders.map((f) => f.real) });
+    const r = await rules.checkFolder(path, { kind: 'download', freshKnown: true, models: st().modelFolders.map((f) => f.real) });
     const lm = await places.lmStudio(); if (lm.state === 'found' && (isInside(lm.real, r.real) || isInside(r.real, lm.real))) throw new FolderError('overlap', 'This folder overlaps your download folder. Choose a separate folder.');
     const bunny = join(r.real, BUNNY_DIR);
     const existing = await lstat(bunny).catch(() => null);

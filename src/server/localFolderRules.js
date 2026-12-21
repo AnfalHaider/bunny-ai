@@ -95,7 +95,7 @@ export function createFolderRules({
   }
 
   /** LF-14, LF-15: a folder (model folder or download folder). `download` adds the rules only a place Bunny writes needs. */
-  async function checkFolder(path, { kind = 'model', models = [], download = null } = {}) {
+  async function checkFolder(path, { kind = 'model', models = [], download = null, freshKnown = false } = {}) {
     const raw = String(path ?? '');
     if (/^\\\\/.test(raw)) refuse('network', MESSAGES.network);
     if (kind === 'download') { // the download folder itself must not be a link (Bunny writes there); links in its parents are fine
@@ -113,7 +113,7 @@ export function createFolderRules({
     if (norm(r).split('\\').some((seg) => seg === '$recycle.bin' || seg === 'system volume information' || seg === '.git')) refuse('system', MESSAGES.system);
     if (isProtected(r)) refuse('system', MESSAGES.system);
     if (kind === 'download') {
-      const known = await knownFolders({ fresh: true }); // a folder is being picked or changed: ask again, so a Desktop or Downloads the person moved in the last 10 minutes is seen
+      const known = await knownFolders({ fresh: freshKnown }); // only a real pick (setDownloadFolder) asks again; the checks on every use keep the 10-minute answer. So a Desktop or Downloads the person moved in the last 10 minutes is seen
       for (const p of [known?.desktop, known?.downloads, wp.join(home, 'Downloads'), wp.join(home, 'Desktop')].filter(Boolean)) if (isInside(r, p)) refuse('place', MESSAGES.place); // LF-23
       for (const p of projectFolders()) if (insideOrContains(r, p)) refuse('place', MESSAGES.place);
       for (const m of models) if (insideOrContains(r, m)) refuse('overlap', MESSAGES.overlap); // LF-19

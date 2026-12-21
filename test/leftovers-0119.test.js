@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createUnavailableStore } from '../src/server/unavailable.js';
@@ -30,11 +30,14 @@ test('N3: a spent "rejected key" rest and a credit rest are kept apart: a new ke
 
 test('the known-folders answer is asked fresh when a folder is picked (the 10-minute cache is not used for a pick)', async () => {
   const seen = [];
-  const rules = createFolderRules({ dataDir: '/data', home: '/home', env: {}, driveType: async () => 'Fixed', knownFolders: async (o) => { seen.push(o); return {}; } });
-  await rules.checkFolder('/', { kind: 'download' }).catch(() => {});
-  const src = readFileSync(new URL('../src/server/localFolderRules.js', import.meta.url), 'utf8');
-  assert.match(src, /knownFolders\(\{ fresh: true \}\)/);
-  assert.match(src, /windowsKnownFolders\(\{ fresh = false \}/);
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-known-'));
+  const rules = createFolderRules({ dataDir: join(dir, 'data'), home: join(dir, 'home'), env: {}, driveType: async () => 'Fixed', knownFolders: async (o) => { seen.push(o); return {}; } });
+  const target = join(dir, 'target'); await mkdir(target);
+  await rules.checkFolder(target, { kind: 'download' }); // a check on every use (localStore.root)
+  await rules.checkFolder(target, { kind: 'download', freshKnown: true }); // a real pick (setDownloadFolder)
+  assert.deepEqual(seen, [{ fresh: false }, { fresh: true }]);
+  const store = readFileSync(new URL('../src/server/localStore.js', import.meta.url), 'utf8');
+  assert.match(store, /kind: 'download', freshKnown: true/, 'setDownloadFolder is the caller that asks fresh'); // root() at line 61 does not
 });
 
 test('the Auto note shows the model\'s display name, not its id', () => {
