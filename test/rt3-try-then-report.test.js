@@ -9,7 +9,7 @@ import { mkdtemp, rm, readFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asksForPastedData, saysItCouldNot } from '../src/server/chat.js';
-import { detectWall, TRY_FIRST_RULES } from '../src/server/screenSafety.js';
+import { detectWall, TRY_FIRST_RULES, WALL_ROUTE_RULE } from '../src/server/screenSafety.js';
 import { startApp, post } from './helpers.js';
 
 const j = { 'content-type': 'application/json' };
@@ -193,7 +193,8 @@ test('RT3: a clarifying question or a closing line is not a request for pasted d
 });
 
 test('RT3 wall: the rule and the nudge both say a wall page is not retried at another address or tool; other sources are fine', async (t) => {
-  assert.match(TRY_FIRST_RULES, /If a page showed a CAPTCHA or a sign-in, do not try another address or tool for that same page; other sources \(search results, news, other sites\) are fine\./);
+  assert.ok(TRY_FIRST_RULES.includes(WALL_ROUTE_RULE), 'the rule is in the system text');
+  assert.match(TRY_FIRST_RULES, /If a site showed a CAPTCHA, a bot check or a sign-in page, do not try that site's other addresses \(mobile, basic, embed or oEmbed\) for the same content: that is getting past it\. Use other sources \(search results, other sites\) or tell the person\. Other addresses stay fine after an error, an empty page or a page that won't load\./);
   const page = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html><title>Instagram</title><body>Log in to continue. Sign in to see photos and videos.</body></html>'); });
   await new Promise((r) => page.listen(0, '127.0.0.1', r));
   t.after(() => { page.closeAllConnections?.(); page.close(); });
@@ -206,7 +207,7 @@ test('RT3 wall: the rule and the nudge both say a wall page is not retried at an
   const requests = await c.send('read the brand page and save a report');
   const nudges = nudgesIn(requests);
   assert.equal(nudges.length, 1);
-  assert.match(String(nudges[0].messages.at(-1).content), /do not try another address or tool for that same page; other sources \(search results, news, other sites\) are fine/);
+  assert.ok(String(nudges[0].messages.at(-1).content).includes(WALL_ROUTE_RULE), 'the nudge carries the same sentence');
   const reads = requests.flatMap((b) => b.messages.filter((m) => m.role === 'assistant').flatMap((m) => m.tool_calls ?? [])).filter((x) => x.function?.name === 'read_url');
   assert.equal(new Set(reads.map((x) => x.id)).size, 1, 'the wall page was read once and not tried again at another address');
 });

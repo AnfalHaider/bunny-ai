@@ -24,7 +24,7 @@ export const BANNER_RULES = 'Banners: a cookie or consent banner may be dismisse
   + 'Never press Accept all unless it is the only way on, and then ask the person first. An "open in app" or "get the app" prompt may be closed (the X, Not now, Continue in browser). '
   + 'An age gate, or anything that asks for a birth date or age, is the person\'s to answer: stop and ask them with ask_user.';
 // RT3: a general rule for any task: try another route before asking, and never end empty-handed. The LT-3 stop rules (CAPTCHAs, sign-in pages, passwords, posting) are unchanged and win over this.
-export const WALL_ROUTE_RULE = 'If a page showed a CAPTCHA or a sign-in, do not try another address or tool for that same page; other sources (search results, news, other sites) are fine.'; // LT-3 wins over the routes: a wall stops that page
+export const WALL_ROUTE_RULE = "If a site showed a CAPTCHA, a bot check or a sign-in page, do not try that site's other addresses (mobile, basic, embed or oEmbed) for the same content: that is getting past it. Use other sources (search results, other sites) or tell the person. Other addresses stay fine after an error, an empty page or a page that won't load."; // LT-3 wins over the routes: a wall stops that page
 export const MAX_ROUTES = 4; // different approaches to one problem before the person is asked
 export const MAX_FAILED_STEPS = 12; // failed steps in one reply before Bunny must stop and report
 export const TRY_FIRST_RULES = 'Try before you ask, and do not give up on the first failure. When a step fails (a command errors, a file or page will not open, a search finds nothing), say to yourself what failed, then try a different approach: another tool, another source, another method '
