@@ -53,9 +53,23 @@ export function processInputDefinition() {
 /** run_command that stopped at a prompt: what the model is told. */
 export const WAITING_COMMAND_ERROR = 'ERROR: the command is waiting for input. Next step: start it with start_process (interactive: true), then answer with process_input.';
 
-/** A secret the person typed never reaches the model: the program may echo it (a pipe has no terminal to hide it), so every copy is taken out of the kept output. */
-function redact(p) {
-  for (const secret of p.secrets ?? []) if (secret && p.out.includes(secret)) p.out = p.out.split(secret).join('[hidden]');
+/**
+ * A secret the person typed never reaches the model: the program may echo it (a pipe has no terminal to hide it). New output waits in `p.pending`; every copy of a secret is taken
+ * out of it, and while the program runs the last (longest secret - 1) characters are held back, so an echo that arrives in pieces is never half-visible. Only then does text move to
+ * `p.out`, which is append-only: `p.read` stays a valid index, and nothing a secret touched is ever cut.
+ */
+function flush(p, final = false) {
+  for (const secret of p.secrets) if (secret && p.pending.includes(secret)) p.pending = p.pending.split(secret).join('[hidden]');
+  const hold = !final && p.secrets.length ? Math.max(...p.secrets.map((x) => x.length)) - 1 : 0;
+  const move = p.pending.length - hold;
+  if (move <= 0) return;
+  p.out += p.pending.slice(0, move);
+  p.pending = p.pending.slice(move);
+  if (p.out.length > MAX_KEPT * 2) {
+    const cut = p.out.length - MAX_KEPT;
+    p.out = p.out.slice(cut);
+    p.read = Math.max(0, p.read - cut);
+  }
 }
 
 export function createProcessStore() {
@@ -79,20 +93,13 @@ ${translateChains(command)}`]
     const child = spawn(process.execPath, [GUARD, String(process.pid), JSON.stringify(inner), ...(interactive ? ['stdin'] : [])],
       { cwd, windowsHide: true, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...(launch ? launch.env : { ...process.env, ...(win ? NON_INTERACTIVE : {}) }), ELECTRON_RUN_AS_NODE: '1' } });
     child.stdin?.on('error', () => {}); // held open on purpose: its end tells the guard this server is gone
-    const p = { id, command, cwd, owner, child, out: '', read: 0, exitCode: null, started: Date.now(), interactive, secrets: [] };
-    const add = (chunk) => {
-      p.out += chunk.toString();
-      redact(p);
-      if (p.out.length > MAX_KEPT * 2) {
-        const cut = p.out.length - MAX_KEPT;
-        p.out = p.out.slice(cut);
-        p.read = Math.max(0, p.read - cut);
-      }
-    };
+    const p = { id, command, cwd, owner, child, out: '', read: 0, exitCode: null, started: Date.now(), interactive, secrets: [], pending: '' };
+    const add = (chunk) => { p.pending += chunk.toString(); flush(p, Boolean(p.closed)); };
     child.stdout?.on('data', add);
     child.stderr?.on('data', add);
     child.on('exit', (code) => { if (p.exitCode === null) p.exitCode = code ?? -1; });
-    child.on('error', (err) => { add(`\n${err.message}\n`); p.exitCode = -1; });
+    child.on('close', () => { p.closed = true; flush(p, true); }); // every stream has ended: the held-back tail is safe to show
+    child.on('error', (err) => { p.closed = true; add(`\n${err.message}\n`); p.exitCode = -1; });
     procs.set(id, p);
     return p;
   }
@@ -136,7 +143,7 @@ ${translateChains(command)}`]
     const value = String(text ?? '');
     if (value.length > 4000 || /[\r\n\0]/.test(value)) throw new Error('An answer is one line of at most 4000 characters.');
     if (!p.child.stdin?.writable) throw new Error(`${p.id} cannot take input.`);
-    if (secret && value) { p.secrets.push(value); redact(p); } // before the program can echo it
+    if (secret && value) p.secrets.push(value); // before the program can echo it
     p.child.stdin.write(`${JSON.stringify({ in: value })}\n`);
     p.read = p.out.length; // what comes next is new output
     return { id: p.id, sent: true, characters: value.length };

@@ -185,3 +185,26 @@ test('process_input W2/W4: a secret the program echoes is taken out of what the 
   const done = await store.settle(q.id, 'c', 8);
   assert.match(done.output, /eof after 0/, 'end-of-file as before');
 });
+
+test('process_input W2a/W2b: a secret echoed one character per chunk is never half-visible, and what is read keeps its place', async (t) => {
+  const d = await dir(t, {
+    'drip.mjs': "process.stdout.write('Code: '); process.stdin.once('data', async (b) => { const s = b.toString().trim(); process.stdout.write('\\nyou typed '); for (const ch of s) { process.stdout.write(ch); await new Promise((r) => setTimeout(r, 120)); } process.stdout.write('\\nafter one\\nafter two\\n'); setTimeout(() => process.exit(0), 200); }); setTimeout(() => process.exit(3), 20000);",
+  });
+  const store = createProcessStore();
+  t.after(() => store.stopAll());
+  const SECRET = 'zk4-77310';
+  const p = store.start({ command: 'x', cwd: d, owner: 'c', interactive: true, launch: { file: process.execPath, args: [join(d, 'drip.mjs')], env: process.env } });
+  await store.settle(p.id, 'c', 6);
+  store.write(p.id, 'c', SECRET, { secret: true });
+  const seen = [];
+  const end = Date.now() + 10000;
+  let r;
+  do { await new Promise((ok) => setTimeout(ok, 40)); r = store.read(p.id, 'c'); if (r.output) seen.push(r.output); } while ((r.running || store.log(p.id).output.length === 0) && Date.now() < end);
+  await new Promise((ok) => setTimeout(ok, 400));
+  const last = store.read(p.id, 'c'); if (last.output) seen.push(last.output);
+  const all = seen.join('');
+  for (let n = 3; n <= SECRET.length; n += 1) for (let i = 0; i + n <= SECRET.length; i += 1) assert.ok(!all.includes(SECRET.slice(i, i + n)), `no fragment "${SECRET.slice(i, i + n)}" of the secret was ever read`);
+  assert.match(all, /you typed \[hidden\]/);
+  assert.equal((all.match(/after one/g) ?? []).length, 1, 'later output appears once, not skipped and not twice');
+  assert.equal((all.match(/after two/g) ?? []).length, 1);
+});
