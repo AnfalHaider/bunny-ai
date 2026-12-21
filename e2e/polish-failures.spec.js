@@ -135,3 +135,24 @@ test('N4: a folder that fails the check is said so and is not added to a skill',
   expect(patched).toBe(false);
   await expect(row).not.toContainText('Only in:');
 });
+
+test('The stopped report\'s Continue sends "continue" and leaves what is typed in the box alone', async ({ page, request }) => {
+  const at = new Date().toISOString();
+  const { id } = await (await request.post('/api/sessions', { data: { title: 'stopped', messages: [
+    { id: 'u-1', role: 'user', kind: 'text', content: 'go', at },
+    { id: 's-1', role: 'assistant', kind: 'tool_call', tool: 'Read src/a.js', status: 'done', content: '', result: 'ok', at },
+    { id: 'p-1', role: 'assistant', kind: 'partial', content: 'I was in the middle of', at },
+  ] } })).json();
+  await page.goto('/');
+  await page.evaluate(() => { localStorage.setItem('bunny.modelAuto', '0'); localStorage.setItem('bunny.workMode', 'chat'); });
+  await page.goto(`/src/ui/index.html?s=${id}`);
+  await page.locator('#picker-button').click();
+  await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click();
+  const report = page.locator('.stopped-report');
+  await expect(report).toBeVisible();
+  await page.locator('#input').fill('my unsent draft');
+  await report.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.locator('.msg.user').last()).toContainText('continue', { timeout: 20_000 });
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('#input')).toHaveValue('my unsent draft');
+});

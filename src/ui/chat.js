@@ -2425,7 +2425,7 @@ function stoppedReport(m) {
   const actions = element('div', { className: 'stopped-actions' });
   actions.append(button('Continue', {
     className: 'primary small',
-    onclick: () => { $('input').value = 'continue'; send(); },
+    onclick: () => send('continue'), // the draft in the box stays
   }));
   if (m.checkpoint?.files && !m.checkpoint.restored) {
     actions.append(button('Undo these changes', {
