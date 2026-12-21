@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { KINDS, DEFAULT_KINDS, parsePrompt, deliverablesOf, prepareWorkDir, runKind, scoreKind, verdict, updateCodeReady, renderReport, resultFileName, MIN_KINDS_FOR_RECORD } from '../scripts/model-eval/lib.mjs';
+import { KINDS, DEFAULT_KINDS, parsePrompt, deliverablesOf, prepareWorkDir, runKind, scoreKind, verdict, updateCodeReady, normaliseModelId, renderReport, resultFileName, MIN_KINDS_FOR_RECORD } from '../scripts/model-eval/lib.mjs';
 import { startApp, post } from './helpers.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -125,4 +125,11 @@ test('the command line: no key means nothing is called, a key on the command lin
   const noKey = run(['--model', 'x']); assert.equal(noKey.status, 2); assert.match(noKey.stderr, /BUNNY_EVAL_KEY is not set: nothing was called/);
   const argKey = run(['--model', 'x', '--base-url', 'sk-abc1234567890']); assert.notEqual(argKey.status, 0);
   assert.equal(run(['--model', 'x', '--kinds', '99'], { BUNNY_EVAL_KEY: 'k' }).status, 2);
+});
+
+test('model ids are compared without provider prefix, case or :tag suffix, so a record for a:free replaces the one for A', () => {
+  assert.equal(normaliseModelId('NVIDIA/Nemotron-3-Nano:free'), 'nemotron-3-nano');
+  const v = { pass: true, ratio: 0.9, reasons: [] };
+  const file = updateCodeReady({ models: [{ id: 'openrouter/Model-X:free', source: 's', date: 'd', score: 0.5 }], notReady: [] }, { id: 'model-x', source: 's2', date: 'd2', verdict: v });
+  assert.equal(file.models.length, 1); assert.equal(file.models[0].source, 's2');
 });

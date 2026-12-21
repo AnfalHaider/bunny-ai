@@ -217,7 +217,8 @@ export function renderReport({ model, providerId, results, verdict: v, date = st
  */
 export function updateCodeReady(current, { id, source, date, verdict: v }) {
   const file = { models: [...(current?.models ?? [])], notReady: [...(current?.notReady ?? [])] };
-  file.models = file.models.filter((m) => m.id !== id); file.notReady = file.notReady.filter((m) => m.id !== id);
+  const same = (m) => normaliseModelId(m.id) === normaliseModelId(id);
+  file.models = file.models.filter((m) => !same(m)); file.notReady = file.notReady.filter((m) => !same(m));
   if (v.pass) file.models.push({ id, source, date, score: v.ratio });
   else file.notReady.push({ id, source, date, reason: v.reasons.join('; ') || 'did not pass' });
   return file;
