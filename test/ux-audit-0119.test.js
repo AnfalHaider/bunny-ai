@@ -65,7 +65,11 @@ test('N1: the connector confirm masks secret-looking values in the settings AND 
   const { shownCommand, maskedArgs } = await import('../src/ui/mask-secrets.js');
   assert.deepEqual(maskedArgs(['-y', 'srv', '--api-key', 'sk-live-abcdef', '--token=tok123456', 'API_KEY=zzzz9999', '--root', 'C:\\My Notes', 'MODE=fast']),
     ['-y', 'srv', '--api-key', '••••cdef', '--token=••••3456', 'API_KEY=••••9999', '--root', '"C:\\My Notes"', 'MODE=fast']);
-  assert.deepEqual(maskedArgs(['--password', 'abc', '--author', 'Sam']), ['--password', '••••', '--author', '••••'.length ? '••••' : ''], '--author contains auth: it is masked too');
+  assert.deepEqual(maskedArgs(['--password', 'abc', '--author', 'Sam']), ['--password', '••••', '--author', 'Sam'], 'only names that END with key, token, secret or password count');
+  assert.deepEqual(maskedArgs(['-y', '--no-auth', '@someone/server-x']), ['-y', '--no-auth', '@someone/server-x'], '--no-auth hides nothing');
+  assert.deepEqual(maskedArgs(['--keyboard', 'us', 'server.js']), ['--keyboard', 'us', 'server.js'], '--keyboard is not a key');
+  assert.deepEqual(maskedArgs(['--api-key', '@scope/pkg', '--token', '--verbose', '--secret', 'C:\\keys\\a.pem']), ['--api-key', '@scope/pkg', '--token', '--verbose', '--secret', '"C:\\keys\\a.pem"'.replace(/"/g, '')], 'a next argument that starts with - or @ or holds a path is shown');
+  assert.equal(shownCommand('npx', ['-y', '--no-auth', '@someone/server-x'], { MONKEY: 'abc', AUTHOR: 'Sam', MY_API_KEY: 'sk-12345678' }), 'MONKEY=••••\nAUTHOR=Sam\nMY_API_KEY=••••5678\nnpx -y --no-auth @someone/server-x'.replace('MONKEY=••••', 'MONKEY=••••'));
   assert.equal(shownCommand('npx', ['-y', 'srv', '--secret', 'hunter2hunter2'], { API_KEY: 'sk-abc123', REGION: 'eu' }), 'API_KEY=••••c123\nREGION=eu\nnpx -y srv --secret ••••ter2');
   assert.doesNotMatch(shownCommand('npx', ['--api-key=sk-verysecret'], {}), /verysecret/);
 });
