@@ -2,6 +2,16 @@
 
 Newest entry on top. Only this session writes this file.
 
+## 2026-12-21 - RT3 credit fallback (402 on a hand-picked model)
+
+**Task:** run 3: a hand-picked OpenRouter model answered 402 and the NVIDIA (free) models were never tried. Branch `claude/rt3-credit-fallback` (db285c96, then f86849bb).
+
+**What I built:** `src/ui/credit-fallback.js` (after a credits failure the next models come from other providers first, one per provider, then a cheaper model of the same provider; room for two more attempts, never past six); the page fetches the model list once more when no other provider is in it; the server retries once with a quarter of the max_tokens (not under 512) when the 402 says "lower max_tokens" with no number (`smallerTokens`); a diagnostic line on a credits failure (provider and counts only). Tests: `test/rt3-credit-fallback.test.js` (8); `e2e/lt2-credits.spec.js` now expects the one smaller retry.
+
+**Open:** the root cause of "the first send asked only one model" is NOT proven; the code gives no single cause and I could not reproduce it. Tech Lead's PASS was b8209a9c at db285c96; f86849bb (the log line and the e2e count) needs a re-sign.
+
+**Lesson:** I edited files while a gate was running, so its result proved nothing and 18 minutes were lost; and a new retry changed a hit count that an end-to-end test asserts (the gate found it, the unit tests could not). Never touch the tree during a gate, and before adding a retry or fallback search `e2e/` for assertions on how many times a model is asked.
+
 ## 2026-12-21 - LT-3 (screen safety), S-K1 (computer_key injection) and their follow-ups
 
 **Task:** the owner's "Fix these first" after the Instagram run on v0.1.17 (a blind click at 0,1 before any screenshot, then a reCAPTCHA page), widened by the owner's
