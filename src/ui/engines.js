@@ -159,8 +159,50 @@ let watching = 0;
 /** After a sign-in starts: look again every 3 s for two minutes (the page also refreshes by itself). */
 function watchSignIn() { const run = (watching += 1); let n = 0; const tick = async () => { if (run !== watching || n >= 40) return; n += 1; await load(); if (state?.engines.find((e) => e.id === 'claude-code')?.signedIn === true) return; setTimeout(tick, 3000); }; setTimeout(tick, 3000); }
 
+/** ENGINES-OUT-1 (0.1.19): the engines are gone. This section only says what they left on the PC and offers one button, pressed by the person, that deletes it. */
+const mbOf = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+function renderRetired(found) {
+  const section = document.getElementById('engines-section');
+  for (const el of section.querySelectorAll('#engines-list, #engines-defaults, #engines-warning, #engine-rules, #engines-note, #engines-window-only, #engines-record, h3')) el.hidden = true;
+  document.getElementById('engine-licences-row')?.setAttribute('hidden', '');
+  const box = document.getElementById('engines-retired');
+  const list = document.getElementById('engines-left-list');
+  const sign = document.getElementById('engines-left-sign');
+  const said = document.getElementById('engines-clean-said');
+  const button = document.getElementById('engines-clean');
+  box.hidden = false;
+  list.replaceChildren();
+  for (const p of found?.programs ?? []) {
+    const row = document.createElement('div'); row.className = 'row';
+    const name = document.createElement('div'); name.className = 'meta-col';
+    const n = document.createElement('div'); n.className = 'name'; n.textContent = `${p.name}: the downloaded program`;
+    const d = document.createElement('div'); d.className = 'desc'; d.textContent = mbOf(p.bytes);
+    name.append(n, d); row.append(name); list.append(row);
+  }
+  sign.textContent = found?.signIn ? 'Also on this PC: your Claude Code sign-in. Deleting signs out of Claude Code first, then removes its saved login.' : '';
+  list.hidden = !(found?.programs?.length);
+  box.querySelector('.row').hidden = !found?.any;
+  button.hidden = !found?.any;
+  said.textContent = found?.any ? '' : 'Nothing from Claude Code or Codex is left on this PC.';
+  if (deviceView) { button.disabled = true; said.textContent = "Only Bunny's window can delete these files."; }
+}
+async function cleanUp() {
+  const button = document.getElementById('engines-clean');
+  const said = document.getElementById('engines-clean-said');
+  button.disabled = true;
+  said.textContent = 'Deleting…';
+  try {
+    await sendJSON('/api/engines/cleanup', 'POST', { confirm: true });
+    const body = await getJSON('/api/engines');
+    renderRetired(body.leftovers);
+    said.textContent = 'Deleted. Nothing from Claude Code or Codex is left on this PC.';
+    try { const nav = window.parent?.document?.querySelector('#settings-nav-list [data-section="engines"]'); if (nav) nav.hidden = true; } catch { /* not in the app's frame */ }
+  } catch (err) { said.textContent = err.message; button.disabled = false; }
+}
+document.getElementById('engines-clean')?.addEventListener('click', () => { if (!deviceView) cleanUp(); });
+
 async function load() {
-  try { state = await getJSON('/api/engines'); render(); loadRecord(); } catch (err) { if (mount) mount.textContent = `Engines could not be loaded: ${err.message}`; }
+  try { state = await getJSON('/api/engines'); if (state.retired) { renderRetired(state.leftovers); return; } render(); loadRecord(); } catch (err) { if (mount) mount.textContent = `Engines could not be loaded: ${err.message}`; }
 }
 
 const NAMES = { 'claude-code': 'Claude Code', codex: 'Codex CLI', bunny: 'Bunny\'s engine' };

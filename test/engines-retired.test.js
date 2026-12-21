@@ -84,6 +84,7 @@ test('starting the app moves engine chats; the engine routes, the switch and the
     [await put(base, '/api/settings', { useBunnyEngine: false }), 'settings useBunnyEngine'],
     [await put(base, '/api/settings', { engines: { codex: { enabled: true } } }), 'settings engines'],
     [await post(base, `/api/sessions/${id}/engine`, { to: 'codex' }), 'switch to codex'],
+    [await json(base, `/api/sessions/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ engine: { id: 'claude-code' } }) }), 'a chat PATCH to an engine'],
   ]) {
     assert.equal(res.status, 410, what);
     assert.equal(res.body.code, 'engine.retired', what);

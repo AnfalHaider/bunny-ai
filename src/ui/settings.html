@@ -654,8 +654,15 @@
 
   <section data-section="engines" id="engines-section">
     <h2>Engines</h2>
+    <div id="engines-retired" hidden>
+      <p class="lead"><b>Claude Code and Codex were removed.</b> Chats that used them now continue on Bunny's engine. These files are still on this PC:</p>
+      <div class="group" id="engines-left-list"></div>
+      <p class="lead" id="engines-left-sign"></p>
+      <div class="row"><div class="meta-col"><div class="name">Delete them</div><div class="desc">Nothing is deleted until you press the button. This cannot be undone.</div></div><div class="right"><button type="button" class="btn btn-danger" id="engines-clean">Delete these files</button></div></div>
+      <p class="lead" id="engines-clean-said" role="status" aria-live="polite"></p>
+    </div>
     <div class="group" id="engines-list" aria-live="polite">Loading…</div>
-    <div class="group">
+    <div class="group" id="engines-defaults">
       <div class="row"><div class="meta-col"><div class="name">Engine for new chats</div><div class="desc">A Code chat with a folder runs on this engine. It is fixed when the chat's first message is sent; a change here applies to new chats.</div></div><div class="right"><select id="engine-default" aria-label="Engine for new chats"><option value="bunny">Bunny</option></select></div></div>
       <div class="row"><div class="meta-col"><div class="name">Use Bunny's engine</div><div class="desc">On: your Bunny rules decide each step. Off: new chats follow the engine's own rules, which you set here.</div></div><div class="right"><label class="switch"><input type="checkbox" id="engine-bunny-rules" checked aria-label="Use Bunny's engine" /><span id="engine-bunny-rules-state">on</span></label></div></div>
     </div>

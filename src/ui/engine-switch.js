@@ -88,6 +88,8 @@ export function openNoFolderCard() {
 
 /** The divider line in the transcript: "Now on Codex CLI". */
 export function switchDivider(message) {
-  const line = el('div', { className: 'es-divider', role: 'separator' }, el('span', { textContent: `Now on ${engineName(message?.to)}` }));
+  // ENGINES-OUT-1: the line a moved chat gets says so in plain words (the server wrote it; its brackets are dropped here)
+  const text = message?.retired ? String(message.content ?? '').replace(/^\(|\)$/g, '') : `Now on ${engineName(message?.to)}`;
+  const line = el('div', { className: 'es-divider', role: 'separator' }, el('span', { textContent: text }));
   return line;
 }

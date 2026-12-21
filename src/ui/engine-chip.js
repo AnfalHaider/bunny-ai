@@ -3,9 +3,22 @@
 import { getJSON } from './api.js';
 
 let engines = null;
+// ENGINES-OUT-1 (0.1.19): Claude Code and Codex are retired. Until the server says otherwise (only the test builds that still run the old engine code do) nothing about engines is shown.
+let retired = true;
+let leftovers = null;
+export const enginesRetired = () => retired;
+export const engineLeftovers = () => leftovers;
 
 export async function loadEngines() {
-  try { engines = (await getJSON('/api/engines')).engines; } catch { engines = []; }
+  try {
+    const body = await getJSON('/api/engines');
+    engines = body.engines ?? [];
+    retired = body.retired === true;
+    leftovers = body.leftovers ?? null;
+  } catch { engines = []; }
+  // the Settings entry "Engines" is there only while the old files are on this PC (it holds the one clean-up button)
+  const nav = typeof document !== 'undefined' ? document.querySelector('#settings-nav-list [data-section="engines"]') : null;
+  if (nav) nav.hidden = retired && !leftovers?.any;
   return engines;
 }
 
@@ -59,6 +72,7 @@ export function switchRows({ session, list = engines ?? [], busy = false } = {})
 /** Paint the chip and its menu. `onPick({id, auth})` is called with what the person chose (only before the first message). */
 export function paintEngineChip({ chip, menu, session, settings, chosen, onPick, canSwitch = false, busy = false, onSwitch = null, onFix = null, deviceNote = '' }) {
   if (!chip) return;
+  if (retired) { chip.hidden = true; if (menu) menu.hidden = true; return; }
   const st = chipState({ session, settings, chosen });
   const list = engines ?? [];
   const any = list.some((e) => e.downloaded) || Boolean(session?.engine && session.engine.id !== 'bunny');

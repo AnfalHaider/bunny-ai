@@ -2502,6 +2502,7 @@ export async function createApp({ enginesRetired = ENGINES_RETIRED_DEFAULT, loca
       try {
         const rawPatch = await readBody(req);
         if (deviceRefusedBody(req, res, method, path, rawPatch)) return;
+        if (enginesRetired && ['claude-code', 'codex'].includes(rawPatch?.engine?.id)) return sendJson(res, 410, { code: 'engine.retired', message: 'Claude Code and Codex are no longer part of Bunny.' });
         if (rawPatch?.engine !== undefined) { const current = await sessions.get(sessionMatch[1]); if (current?.messages?.length && current.engine) return sendJson(res, 409, { code: 'engine.fixed', message: 'This chat already runs on an engine. To use another, start a new chat.' }); } // CE-6: a device never moves a chat to another engine
         const patch = req.bunnyRemote ? remotePatch(rawPatch) : rawPatch; // from a device: only the chat's own title, modes, effort, model and provider
         delete patch.folderRulesRead; delete patch.folderRulesNext; delete patch.folderRulesSent; // FOLDER-RULES: what an engine was last told is written only by the server
