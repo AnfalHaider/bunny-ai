@@ -246,7 +246,7 @@ function renderTerminalTabs(programs) {
     if (p.running && (state.terminalView ?? 'shell') === p.id) {
       host.append(button(say('terminal.stop'), {
         className: 'ghost sm terminal-stop', 'aria-label': `Stop ${p.command}`,
-        onclick: async () => { await sendJSON(`/api/processes/${p.id}/stop`, 'POST').catch(() => {}); host.dataset.key = ''; },
+        onclick: async () => { await sendJSON(`/api/processes/${p.id}/stop`, 'POST').catch((err) => flashStatus(`The program did not stop: ${err?.message ?? 'the request failed'}. It is still running.`, 12000)); host.dataset.key = ''; }, // POLISH S4: the Stop button stays while it runs
       }));
     }
   }
@@ -538,7 +538,24 @@ function openPicker(host, trigger) {
   filtersBtn.addEventListener('click', () => { bar.hidden = !bar.hidden; filtersBtn.setAttribute('aria-expanded', String(!bar.hidden)); });
   paintBar();
 
-  panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, list);
+  // POLISH S6: a provider whose model list could not be read is named here with a retry, never just missing
+  const problems = element('div', { className: 'picker-problems' });
+  const paintProblems = async () => {
+    let rows = [];
+    try { rows = await getJSON('/api/models/problems'); } catch { /* no word is better than a wrong one */ }
+    problems.replaceChildren(...rows.map((r) => {
+      const again = button('retry', { className: 'ghost sm' });
+      again.addEventListener('click', async () => {
+        again.disabled = true;
+        try { state.models = visibleModels(await getJSON('/api/models?refresh=1')); } catch { /* the problem line says what is still true */ }
+        await paintProblems();
+        paint(search.value);
+      });
+      return element('div', { className: 'hint picker-problem', role: 'status', title: r.message ?? '' }, `${r.providerName}: Couldn't load models: `, again);
+    }));
+  };
+  panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, problems, list);
+  paintProblems();
   panel.querySelector('.picker-handle').addEventListener('click', () => { closePicker(); trigger.focus(); });
   // On a phone the list is a bottom sheet over a dimmed page; a tap on the dimmed page closes it
   const scrim = element('div', { className: 'picker-scrim' });
@@ -3040,7 +3057,13 @@ function watchRemote() {
         event: ev,
         onActivity: (id) => openSettings('desktop', id ? { activity: id } : {}),
         onSettings: () => openSettings('desktop'),
-        onTurnOff: async () => { try { show(await sendJSON('/api/remote', 'PUT', { enabled: false })); } catch { /* it stays as it was */ } },
+        onTurnOff: async () => {
+          try { show(await sendJSON('/api/remote', 'PUT', { enabled: false })); } catch (err) {
+            // POLISH S2: say it did not work, and show what is really true now (it is probably still on), never a silent "off"
+            flashStatus(`Couldn't turn off access: ${err?.message ?? 'the request failed'}. It is still on.`, 12000);
+            try { show(await getJSON('/api/remote')); } catch { /* the chip keeps what it had */ }
+          }
+        },
       });
     },
   });

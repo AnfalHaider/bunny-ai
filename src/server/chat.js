@@ -60,7 +60,7 @@ export async function* streamChat({
   fake = false, tools = null, runTool = null, maxTokens = 4096, auth = null, stallMs, waitSeconds: waitSetting, onThinkingRefused = null,
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
-  onReplyEnd = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
+  onReplyEnd = null, onFinish = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
   onRetry = null, retryWaits = RETRY_WAITS, sleep = abortableSleep,
 }) {
   if (fake) {
@@ -224,6 +224,7 @@ export async function* streamChat({
           continue;
         }
       }
+      if (typeof onFinish === 'function' && !signal?.aborted) onFinish({ finish, round }); // POLISH: how the last reply ended ('length' = it stopped at the token limit)
       return;
     }
 

@@ -801,6 +801,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     return results;
   }
 
+  // POLISH S6: a provider whose model list could not be read is remembered here, so the picker can say so (and offer a retry) instead of the provider just being gone
+  const listProblems = new Map();
   /** All models across connected providers, for the picker. */
   async function allModels({ refresh = false } = {}) {
     await localModels.refreshReady?.(); // Bunny local counts as connected only while a model is on disk
@@ -809,6 +811,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
     for (const provider of connected) {
       try {
         const models = await registry.models(provider.id, { refresh });
+        listProblems.delete(provider.id);
         const known = await unavailable.forProvider(provider.id);
         for (const m of models) {
           out.push({
@@ -822,10 +825,12 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
             coolingUntil: unavailable.coolingUntil(provider.id, m.id) || null,
           });
         }
-      } catch {
-        // One dead provider must not empty the picker.
+      } catch (err) {
+        // One dead provider must not empty the picker, and it must not just vanish: the picker is told which one failed and why.
+        listProblems.set(provider.id, { providerId: provider.id, providerName: provider.name, message: redactSecrets(String(err?.message ?? 'the list could not be read')).slice(0, 200) });
       }
     }
+    for (const id of [...listProblems.keys()]) if (!connected.some((p) => p.id === id)) listProblems.delete(id);
     return allowedModels(out);
   }
 
@@ -1081,6 +1086,9 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       // W4-13: the Free tag comes only from the catalogue and the provider's own list entry: 'free', 'daily' (a stated daily allowance) or null
       return sendJson(res, 200, models.map((m) => ({ ...m, freeKind: freeKindOf(m.providerId, m.free === true) })));
     }
+
+    // POLISH S6: the providers whose model list could not be read at the last look
+    if (path === '/api/models/problems' && method === 'GET') return sendJson(res, 200, [...listProblems.values()]);
 
     // Model ability labels, for the picker to group by ability.
     if (path === '/api/abilities' && method === 'GET') {
@@ -3704,8 +3712,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       const helperModels = async () => {
         const all = await allModels().catch(() => []);
         const offered = settings.modelFilter === 'all' ? all
-          : all.filter((m) => m.providerId === 'nvidia' || m.free === true || /(?::|-)free$/i.test(m.id));
-        return offered.filter((m) => !m.unavailable);
+          : all.filter((m) => m.providerId === 'nvidia' || m.providerId === 'bunny-local' || m.free === true || /(?::|-)free$/i.test(m.id)); // POLISH S7: the picker's own rule, Bunny local included
+        return offered.filter((m) => !m.unavailable && !(m.coolingUntil && m.coolingUntil > Date.now())); // a model resting after a 402 or a rate limit is not handed to a helper
       };
       const pickHelperModel = async ({ job, wanted }) => {
         if (!job && !wanted) return parentModel();
@@ -3737,6 +3745,8 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
           const top = rankModels(list, job).slice(0, 6);
           if (top.length) lines.push(`Best for ${job}: ${top.map((m) => m.id).join(', ')}`);
         }
+        const local = list.filter((m) => m.providerId === 'bunny-local').slice(0, 6);
+        if (local.length) lines.push(`On this PC (Bunny local, by name only): ${local.map((m) => m.id).join(', ')}`);
         return lines.join('\n');
       };
 
