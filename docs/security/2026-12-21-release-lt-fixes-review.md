@@ -90,3 +90,11 @@ I didn't run e2e or the gate myself; the Chief of Staff reports the gate result.
 - **6d63dcac "version 0.1.18".** The three `version` lines in `package.json` and `package-lock.json` change from 0.1.17 to 0.1.18. No dependency changes.
 - **a9df3f88 and aea9f5eb.** The README and one `pictures.json` alt text now name the Settings path as "Use Bunny in a browser" instead of "Phone access". Text only.
 - **Checks.** Nothing else changed: `git diff --stat ca1eab2b aea9f5eb` lists only these four files. I ran no tests, as asked, because the gate was running; the Chief of Staff reports 13/13 at 6d63dcac.
+
+## Re-check at c3a859ba, the push sha (supersedes aea9f5eb): PASS
+
+- **What c3a859ba is.** A merge of aea9f5eb with origin/main at 58706b1b. Its parents are aea9f5eb and 58706b1b.
+- **What it adds.** `git diff --name-only aea9f5eb c3a859ba` lists 10 files, all under `docs/`: the v0.1.17 release record, its evidence and its sign-offs. No code changes.
+- **Why re-sign.** The pre-push check counts this merge as code, so the sign-off has to be at c3a859ba.
+- **What follows it.** `claude/release-0118` (1f313baa) adds only docs after c3a859ba.
+- **The HIGH pieces' go.** For sk1-computer-keys, lt3-screen-safety and e7-lan-adapter, the go is recorded by the Chief of Staff in the 0.1.18 release record, not checked by Security.
