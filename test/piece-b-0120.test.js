@@ -157,7 +157,10 @@ test('end check: a missing named file, a wrong path and an empty file are each r
   // once it is all there, nothing is said
   await mkdir(join(root, 'site'), { recursive: true });
   await writeFile(join(root, 'site', 'index.html'), '<p>x</p>'); await writeFile(join(root, 'out', 'notes.txt'), 'n'); await writeFile(join(root, 'out', 'report.md'), 'r');
-  assert.deepEqual(finishCheck(ctxFor({ root, typed: c.typed })), {});
+  const done = ctxFor({ root, typed: c.typed }); done.state.tasks = done.state.checklist.filter((i) => i.kind !== "output").map((i) => ({ text: i.text, done: true, state: "done" }));
+  assert.deepEqual(finishCheck(done), {});
+  const noPlan = ctxFor({ root, typed: c.typed });
+  assert.match(finishCheck(noPlan).nudge, /no plan was shown/, "toolChoice false: the plan is asked for at the end");
 });
 
 test('end check: a plan step that was dropped or left open is a gap; "no command was run" for a test item', async (t) => {
@@ -246,4 +249,10 @@ test('end check: a file that is only missing is not asked for twice (the named-o
   const r = finishCheck(c);
   assert.equal(r.nudge, undefined);
   assert.match(r.note, /out\/notes\.txt does not exist/);
+});
+
+test('a list of deliverables after one verb is one item each (live test 06 and 08)', () => {
+  assert.deepEqual(texts([PROMPTS['06'][0]]).slice(1, 8), ['Add the migration', 'Add the route', 'Add controller action', 'Add a test for each rule', 'run the tests', 'check the page as a member', 'check the page as an admin']);
+  assert.ok(extractChecklist([PROMPTS['06'][0]]).length >= 8);
+  assert.deepEqual(texts(['Add a button, run the tests and bump the version to 2.0.0.']), ['Add a button', 'run the tests', 'bump the version to 2.0.0']);
 });

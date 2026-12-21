@@ -51,7 +51,21 @@ export function extractChecklist(typed) {
     const mine = TEST_WORDS.test(clean) ? 'test' : SHOT_WORDS.test(clean) ? 'screenshot' : 'step';
     return { kind: mine, text: clip(clean) };
   };
+  // "Add the migration, the route and controller action, and a test for each rule" is one verb over a list of deliverables: one item each
+  const LIST_VERB = /^(add|create|write|build|include|make|put|update|fix|bump|install)\s+(.+)$/i;
+  const deliverables = (text) => {
+    const m = LIST_VERB.exec(text);
+    if (!m || !text.includes(',') || /[:(]/.test(text)) return null;
+    const pieces = m[2].split(/\s*,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.trim().replace(/^(?:and|then)\s+/i, '')).filter(Boolean);
+    return pieces.length >= 2 && pieces.every((x) => x.split(/\s+/).length >= 2) ? pieces.map((x) => `${m[1]} ${x}`) : null;
+  };
+  const asEach = (text) => { // "check the page as a member and as an admin": one check per role
+    const m = /^(.*?)\s+(as an? [\w-]+)\s+and\s+(as an? [\w-]+)$/i.exec(text);
+    return m ? [`${m[1]} ${m[2]}`, `${m[1]} ${m[3]}`] : null;
+  };
   const addFrom = (text) => {
+    const many = deliverables(text) ?? asEach(text);
+    if (many) { for (const one of many) addFrom(one); return; }
     const first = kindOf(text);
     push(first);
     const noun = inventoryNoun(text);
@@ -182,6 +196,8 @@ export function gaps(ctx) {
     }
   }
   const tasks = ctx.state.tasks ?? [];
+  // no provider forces the tool (toolChoice false), or the model ignored it: the plan is still required, and asked for once here
+  if (!tasks.length && ctx.permissionMode !== 'plan' && (plannable(all).length >= 2 || all.some((i) => i.kind === 'inventory'))) out.push('no plan was shown (call update_tasks with a step for each thing asked)');
   if (tasks.length) {
     const wide = plannable(all).length >= 2 || all.some((i) => i.kind === 'inventory'); // a one-item request was not forced a plan: the model's own steps need not mirror it
     for (const item of plannable(all)) {
