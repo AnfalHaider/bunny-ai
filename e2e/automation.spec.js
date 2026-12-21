@@ -12,7 +12,7 @@ test('a memory can be written and switched off', async ({ page }) => {
   await page.goto('/src/ui/automation.html');
 
   await page.locator('#memory-text').fill('I prefer short answers');
-  await page.getByRole('button', { name: 'Remember' }).click();
+  await page.getByRole('button', { name: 'Add a memory' }).click();
 
   await expect(page.locator('#memory-list')).toContainText('I prefer short answers');
   const toggle = page.locator('#memory-list .switch input[type="checkbox"]');
@@ -42,7 +42,7 @@ test('a schedule is added', async ({ page }) => {
 
   await page.locator('#schedule-name').fill('morning digest');
   await page.locator('#schedule-prompt').fill('summarise my day');
-  await page.getByRole('button', { name: 'Add schedule' }).click();
+  await page.getByRole('button', { name: 'Add a schedule' }).click();
 
   await expect(page.locator('#schedule-list')).toContainText('morning digest');
   await expect(page.locator('#schedule-list')).toContainText('summarise my day');

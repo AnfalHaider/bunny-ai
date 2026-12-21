@@ -32,7 +32,8 @@ export function buildFirstRun(doc, o) {
     change.addEventListener('click', o.onChange);
     p.append(make(doc, 'p', { class: 'fr-body' }, `${say('firstRun.autoPicks')} `, change));
   }
-  const folder = step(2, say('firstRun.step2.title'), say('firstRun.step2.body'), [btn(say('firstRun.step2.button'), o.onFolder)], { later: !o.connected });
+  // Code mode (design-pass2, finding 15): the folder is not optional there, so the title drops "(optional)" and, once a model is connected, the button is the primary one
+  const folder = step(2, say(o.code ? 'firstRun.step2.titleCode' : 'firstRun.step2.title'), say('firstRun.step2.body'), [btn(say('firstRun.step2.button'), o.onFolder, Boolean(o.code && o.connected))], { later: !o.connected });
   const chips = EXAMPLE_PROMPTS.map((key) => { const text = say(key); const b = make(doc, 'button', { type: 'button', class: 'fr-prompt', text }); b.addEventListener('click', () => o.onPrompt(text)); b.disabled = !o.connected; return b; });
   const first = step(3, say('firstRun.step3.title'), say('firstRun.step3.body'), chips, { later: !o.connected });
   const hide = make(doc, 'button', { type: 'button', class: 'fr-link', text: say('firstRun.hide') });

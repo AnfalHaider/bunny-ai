@@ -1068,6 +1068,7 @@ function renderSessionRow(s, depth) {
 
   if (depth) a.append(element('span', { className: 'branch-mark', textContent: '↳', 'aria-hidden': 'true' }));
   if (s.pinned) a.append(element('span', { className: 'pin', textContent: '★', 'aria-label': 'Pinned', role: 'img' }));
+  if (s.archived) a.append(element('span', { className: 'tag archived-tag', textContent: say('chat.archived'), title: 'Archived: it stays here until you unarchive it' })); // design-pass2, finding 20
   if (s.incognito) a.append(element('span', { className: 'tag', textContent: 'incognito' }));
   if (s.remoteAuto) a.append(element('span', { className: 'tag', textContent: 'Auto from a device', title: 'A device on your network set this chat to Auto. It goes back to Ask when that device signs out.' })); // R6
   if (s.origin === 'quick-ask') a.append(element('span', { className: 'tag', textContent: 'Quick ask' })); // QA-ANSWERS: it began in the Quick ask bar
@@ -4011,6 +4012,7 @@ function applyWorkMode(mode, { save = false, remember = false } = {}) {
   if (!WORK_MODES.includes(mode)) mode = 'chat';
   state.workMode = mode;
   document.body.dataset.workMode = mode;
+  if (state.firstRun) queueMicrotask(() => paintFirstRun()); // the card's step 2 reads differently in Code mode
   const input = $('input');
   if (input) input.placeholder = MODE_HINTS[mode].placeholder;
   const emptyText = $('empty-text');
@@ -4376,6 +4378,16 @@ function openProvidersButton(text) {
  * UX-AUDIT 9: the first-run card. It is shown for a person who had no provider connected when Bunny opened (state.firstRun), in the empty chat,
  * until the first message is sent or "Hide this". The message box is off until a model is connected.
  */
+// design-pass2, finding 14: on a phone the message box covers the foot of the card. The empty chat gets bottom padding equal to the box's height (--composer-h), kept up to date as the box grows.
+let composerWatch = null;
+function keepCardClearOfComposer(empty) {
+  const box = $('composer');
+  if (!box) return;
+  const set = () => empty.style.setProperty('--composer-h', `${Math.ceil(box.getBoundingClientRect().height)}px`);
+  set();
+  if (!composerWatch && typeof ResizeObserver === 'function') { composerWatch = new ResizeObserver(() => { const e = $('empty'); if (e) { e.style.setProperty('--composer-h', `${Math.ceil(box.getBoundingClientRect().height)}px`); } }); composerWatch.observe(box); }
+}
+
 function paintFirstRun() {
   const empty = $('empty');
   const input = $('input');
@@ -4384,13 +4396,14 @@ function paintFirstRun() {
   const connected = state.models.length > 0;
   const named = connected ? (state.selected?.providerName ?? state.models[0]?.providerName ?? '') : '';
   const card = buildFirstRun(document, {
-    say, connected, connectedName: named,
+    say, connected, connectedName: named, code: state.workMode === 'code',
     onLocal: () => openSettings('providers'), onProvider: () => openSettings('providers'), onChange: () => openSettings('providers'),
     onFolder: async () => { await chooseFolder(); applyWorkMode('code', { save: true }); },
     onPrompt: (text) => { input.value = text; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); },
     onHide: () => endFirstRun(),
   });
   empty.append(card);
+  keepCardClearOfComposer(empty);
   for (const sel of ['.empty-title', '#empty-text']) { const el = empty.querySelector(sel); if (el) el.hidden = true; }
   input.disabled = !connected;
   input.placeholder = connected ? say('chat.placeholder') : say('firstRun.placeholder');

@@ -95,7 +95,7 @@ await row('PV3', 'Providers: custom provider add and remove', 'adds, shows conne
 
 // ---------------- Automation ----------------
 await row('AU1', 'Automation: Memory add / edit / switch / delete', 'all four work', async () => {
-  await go('/src/ui/automation.html'); await page.locator('#memory-text').fill('I like carrots'); await page.getByRole('button', { name: 'Remember' }).click(); await page.waitForTimeout(600);
+  await go('/src/ui/automation.html'); await page.locator('#memory-text').fill('I like carrots'); await page.getByRole('button', { name: 'Add a memory' }).click(); await page.waitForTimeout(600);
   const list = (await page.locator('#memory-list').innerText()).replace(/\s+/g, ' '); ok(/carrots/.test(list), 'not listed: ' + list); const btns = await page.locator('#memory-list button, #memory-list input[type=checkbox]').evaluateAll((e) => e.map((b) => b.getAttribute('aria-label') || b.textContent.trim()));
   const del = page.locator('#memory-list button', { hasText: /Delete|Remove|×/ }).first(); if (await del.count()) { await del.click(); await page.waitForTimeout(500); ok(!/carrots/.test(await page.locator('#memory-list').innerText()), 'not deleted'); } return 'controls: ' + JSON.stringify(btns);
 });
@@ -104,9 +104,9 @@ await row('AU2', 'Automation: MCP server (bad address)', 'refuses with a clear m
   const err = (await page.locator('.err:visible, .error:visible, [role="alert"]:visible').allInnerTexts()).join('|'); const lst = (await page.locator('#mcp-list').innerText()).replace(/\s+/g, ' '); ok(err.trim() || !/Bad/.test(lst), 'accepted a bad address silently'); return `message: "${err}" list: "${lst.slice(0, 80)}"`;
 });
 await row('AU3', 'Automation: Schedule add / switch / delete', 'validates and works', async () => {
-  await go('/src/ui/automation.html'); await page.locator('#schedule-name').fill('Daily carrots'); await page.locator('#schedule-prompt').fill('Say hello'); await page.locator('#schedule-every').fill('60'); await page.getByRole('button', { name: 'Add schedule' }).click(); await page.waitForTimeout(700);
+  await go('/src/ui/automation.html'); await page.locator('#schedule-name').fill('Daily carrots'); await page.locator('#schedule-prompt').fill('Say hello'); await page.locator('#schedule-every').fill('60'); await page.getByRole('button', { name: 'Add a schedule' }).click(); await page.waitForTimeout(700);
   const t = (await page.locator('#schedule-list').innerText()).replace(/\s+/g, ' '); ok(/Daily carrots/.test(t), 'not listed: ' + t);
-  await page.locator('#schedule-name').fill('Zero'); await page.locator('#schedule-prompt').fill('x'); await page.locator('#schedule-every').fill('0'); await page.getByRole('button', { name: 'Add schedule' }).click(); await page.waitForTimeout(600);
+  await page.locator('#schedule-name').fill('Zero'); await page.locator('#schedule-prompt').fill('x'); await page.locator('#schedule-every').fill('0'); await page.getByRole('button', { name: 'Add a schedule' }).click(); await page.waitForTimeout(600);
   const t2 = (await page.locator('#schedule-list').innerText()).replace(/\s+/g, ' '); const zero = /Zero/.test(t2); const del = page.locator('#schedule-list button', { hasText: /Delete|Remove|×/ }); for (let i = await del.count(); i > 0; i--) { await del.first().click(); await page.waitForTimeout(400); }
   ok(!zero, 'accepted "every 0 minutes"'); return t.slice(0, 120);
 });
