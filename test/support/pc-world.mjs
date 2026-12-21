@@ -44,7 +44,8 @@ export async function pcWorld(t, { files = {}, settings = { pcSearchEnabled: tru
       requests.push(JSON.parse(raw));
       const call = calls[requests.length - 1];
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      const frame = call
+      const frame = typeof call === 'string' ? { choices: [{ delta: { content: call } }] } // a string in the script is plain reply text (v0.1.20 D: the judge's verdict, for a replay)
+        : call
         ? { choices: [{ delta: { tool_calls: [{ index: 0, id: `c${requests.length}`, function: { name: call[0], arguments: JSON.stringify(call[1]) } }] } }] }
         : { choices: [{ delta: { content: 'done' } }] };
       res.end(`data: ${JSON.stringify(frame)}\n\ndata: [DONE]\n\n`);
