@@ -54,13 +54,13 @@ table.w th{background:var(--surface)}
 <tr><td>Confirm: buttons</td><td>Cancel · Delete (red, the one destructive button; Cancel has focus)</td></tr>
 <tr><td>While running</td><td>Signing out of Claude Code first, then deleting the files…  (button "Deleting…", disabled)</td></tr>
 <tr><td>Done</td><td>Deleted. The Claude Code and Codex programs (770 MB) and the Claude sign-in were removed from this PC. This section will not show again.</td></tr>
-<tr><td>Sign-out failed</td><td>Couldn't sign out of Claude Code, so nothing was deleted. / Claude Code did not answer. You can try again, or delete the files anyway: the sign-in file is removed from this PC.  Buttons: Try again · Delete anyway</td></tr>
+<tr><td>Sign-out failed</td><td>Couldn't sign out of Claude Code, so nothing was deleted. / Claude Code did not answer. You can try again, or delete the files anyway: the sign-in file is removed from this PC, but Bunny couldn't confirm that Claude Code ended the sign-in.  Buttons: Try again · Delete anyway</td></tr>
 <tr><td>Another device's browser</td><td>Only Bunny's window can delete these. Open Bunny on the PC.</td></tr>
 </table></section>
 
 <section class="screen"><h2>Questions for the Chief and Tech Lead (drawn on the recommendation)</h2>
 <ul class="notes">
-<li><b>Settled (Tech Lead, 2026-12-21):</b> the sign-out-failed state makes no claim about Anthropic's side. It says only that the sign-in file is removed from this PC, because whether a failed or missing sign-out ends the sign-in at Anthropic is not documented.</li>
+<li><b>Settled (Tech Lead, 2026-12-21):</b> the sign-out-failed state makes no claim about Anthropic's side. It says only that the sign-in file is removed from this PC, because whether a failed or missing sign-out ends the sign-in at Anthropic is not documented, so the text says Bunny couldn't confirm it.</li>
 <li><b>One place, not two.</b> The card lives only in Usage and data, with a small dot on that nav row while it exists. I did not add a banner at the top of Settings; say if the owner wants one.</li>
 <li><b>No engine anywhere else.</b> The other places that name an engine (the permission card's third answer, the "Switch this chat to…" card, the Code-chats note about Bunny's rules) are the build's to remove under the same spec; I drew nothing for them because they disappear rather than change.</li>
 </ul></section>
@@ -72,7 +72,7 @@ const SEC=[
    '<b>Proposed:</b> the row and the whole section are gone: the engine list, "Engine for new chats", "Use Bunny\'s engine", the engine rules boxes and "What was done". <b>Nothing in them has a new home.</b> They only existed to choose and configure an engine. Nothing else in Settings changes: Code chats keeps its own options.',
    '<b>The dot</b> on <b>Usage and data</b> is there only while the leftover card exists (see 4) and goes away after the delete. It is the only trace in Settings, so a person who had an engine can still find the files.',
    '<b>Phone:</b> same list, one row shorter.']},
- {t:'2. Settings: the Engines section itself, today (and gone)',kind:'engsec',risk:'HIGH',files:'src/ui/engines.js, engine-chip.js, engine-switch.js are removed in release N+1; in this release the section is not shown',
+ {t:'2. Settings: the Engines section itself, today (and gone)',kind:'engsec',risk:'HIGH',files:'src/ui/engines.js, engine-chip.js, engine-switch.js are deleted in 0.1.19 together with the section (owner: 0.1.19 is the complete update); the screens do not change because of that',
   notes:['The proposal is an empty space: the section does not exist. Shown beside today only so Builder sees exactly what is removed.'],
   today:'settings',noprop:true},
  {t:'3. The Code chat footer: no engine chip, no engine switch',kind:'footer',risk:'HIGH',files:'src/ui/index.html:219-220 (#engine-chip, #engine-menu), src/ui/chat.js:286 (paintEngineChip), engine-chip.js, engine-switch.js',
