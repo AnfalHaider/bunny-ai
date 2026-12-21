@@ -1,12 +1,71 @@
 {
-  "note": "Models known to cope with Code mode. A model is in `models` only with a passing record: `source` is its result file (scripts/model-eval writes it) or the public benchmark page it was taken from, and `date` is when it was checked. `notReady` lists models that were tested and failed, with the reason. Not edited by hand without a source.",
-  "models": [],
+  "note": "Models known to cope with Code mode. A model is in `models` only with a passing record: `source` is its result file (scripts/model-eval writes it) or the public benchmark page it was taken from, and `date` is when it was checked. `notReady` lists models that were tested and failed, with the reason. Not edited by hand without a source. Seed entries (basis 'Terminal-Bench 4.1') come from a public benchmark, not from Bunny's own eval; each agent and effort differs, so scores are not comparable with model-eval scores. Confirm each with scripts/model-eval.",
+  "models": [
+    {
+      "id": "gpt-6.3-astra",
+      "provider": "openai",
+      "source": "https://www.tbench.ai/leaderboard/terminal-bench/4.1",
+      "date": "2026-12-22",
+      "score": 0.68,
+      "basis": "Terminal-Bench 4.1: 68.18% (Codex, max effort, run 2026-12-11); id from https://developers.openai.com/api/docs/models/gpt-6.3-astra.md"
+    },
+    {
+      "id": "claude-opus-5-6",
+      "provider": "anthropic",
+      "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+      "date": "2026-12-22",
+      "score": 0.73,
+      "basis": "Terminal-Bench 4.1: 73.0% VENDOR-REPORTED (Anthropic, 2026-12-21), not yet on the independent board; predecessor Opus 5.5 is 65.76% on https://www.tbench.ai/leaderboard/terminal-bench/4.1"
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "provider": "anthropic",
+      "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+      "date": "2026-12-22",
+      "score": 0.68,
+      "basis": "Terminal-Bench 4.1: 67.9% VENDOR-REPORTED (Anthropic, 2026-12-21); predecessor Sonnet 5.5 is 63.94% on https://www.tbench.ai/leaderboard/terminal-bench/4.1"
+    },
+    {
+      "id": "gemini-4-carbon",
+      "provider": "google",
+      "source": "https://www.tbench.ai/leaderboard/terminal-bench/4.1",
+      "date": "2026-12-22",
+      "score": 0.65,
+      "basis": "Terminal-Bench 4.1: 64.55% (Antigravity CLI, high, run 2026-10-28); id from https://ai.google.dev/gemini-api/docs/models.md; whether the catalog's /v1beta/openai endpoint serves it is UNVERIFIED"
+    },
+    {
+      "id": "gemini-4-neon",
+      "provider": "google",
+      "source": "https://www.tbench.ai/leaderboard/terminal-bench/4.1",
+      "date": "2026-12-22",
+      "score": 0.61,
+      "basis": "Terminal-Bench 4.1: 61.21% (Antigravity CLI, xhigh); same id page and same endpoint caveat"
+    }
+  ],
   "notReady": [
     {
       "id": "nvidia/nemotron-3-nano-omni-30b",
       "source": "docs/live-tests/results/2026-12-22-v0.1.19.md",
       "date": "2026-12-22",
       "reason": "live tests on 0.1.19 (free tier, Code mode): hard stops in 01 and 02; 00, 04, 06, 07, 08, 09, 10, 11 and 12 failed; 03 and 05 partial. Baseline, before the 0.1.20 harness."
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "source": "https://www.tbench.ai/leaderboard/terminal-bench/4.1",
+      "date": "2026-12-22",
+      "reason": "Terminal-Bench 4.1: DeepSeek V4 Pro 0813 at 6.67%"
+    },
+    {
+      "id": "glm-5.4",
+      "source": "https://www.tbench.ai/leaderboard/terminal-bench/4.1",
+      "date": "2026-12-22",
+      "reason": "Terminal-Bench 4.1: 44.24% (Claude Code, max), under the 60% seed line"
+    },
+    {
+      "id": "qwen4-max",
+      "source": "https://www.tbench.ai/leaderboard/terminal-bench/4.1",
+      "date": "2026-12-22",
+      "reason": "Terminal-Bench 4.1: 45.15% (mini-swe-agent, xhigh), under the 60% seed line; endpoint host UNVERIFIED"
     }
   ]
 }
