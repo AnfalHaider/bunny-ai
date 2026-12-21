@@ -108,7 +108,9 @@ export function forgetChat(chatId) { chatLedger.delete(chatId); }
 const SMALL_NAME = /(?:nano|tiny|micro|[^a-z0-9]([1-8](?:\.\d)?)b(?![a-z0-9]))/i;
 let listCache; // undefined = not read yet; null = no usable file
 const listFile = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'providers', 'codeReady.json');
-const ids = (items) => (Array.isArray(items) ? items : []).map((e) => (typeof e === 'string' ? e : `${e?.providerId ? `${e.providerId}/` : ''}${e?.model ?? e?.id ?? ''}`)).filter(Boolean).map((x) => x.toLowerCase());
+/** The id both sides are compared by: lower case, no provider prefix (up to the last "/"), no ":free" or other ":tag" suffix. */
+export const normModelId = (x) => String(x ?? '').trim().toLowerCase().replace(/:[^/:]*$/, '').split('/').pop();
+const ids = (items) => (Array.isArray(items) ? items : []).map((e) => normModelId(typeof e === 'string' ? e : (e?.id ?? e?.model ?? ''))).filter(Boolean);
 export function loadCodeReady(file = listFile) {
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -119,14 +121,14 @@ export function loadCodeReady(file = listFile) {
 }
 /** Test hook: set the list (an array = models, or { models, notReady }), null = no file, undefined = read the file again. */
 export function setCodeReadyForTests(list) { listCache = Array.isArray(list) ? { models: ids(list), notReady: [] } : list && typeof list === 'object' ? { models: ids(list.models), notReady: ids(list.notReady) } : list; }
-const hit = (list, m, p) => list.some((id) => id === m || id === `${p}/${m}` || id.endsWith(`/${m}`) || m.endsWith(`/${id}`));
+const hit = (list, m) => list.includes(m);
 /** @returns {'ready' | 'notReady' | 'unknown'} */
 export function codeReadyState(model, providerId, list = (listCache === undefined ? (listCache = loadCodeReady()) : listCache)) {
-  const m = String(model ?? '').toLowerCase();
+  const m = normModelId(model);
   const p = String(providerId ?? '').toLowerCase();
   if (!m) return 'unknown';
-  if (list && hit(list.notReady, m, p)) return 'notReady';
-  if (list && hit(list.models, m, p)) return 'ready';
+  if (list && hit(list.notReady, m)) return 'notReady';
+  if (list && hit(list.models, m)) return 'ready';
   if (p === 'bunny-local' || SMALL_NAME.test(m)) return 'notReady';
   return 'unknown';
 }
