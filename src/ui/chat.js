@@ -3871,9 +3871,9 @@ async function startVoiceInput() {
   $('error').textContent = '';
   const mine = { held: true, chunks: [], startedAt: 0, timer: 0, rec: null, stream: null };
   recorder = mine;
-  if (!(await voiceReady())) { recorder = null; $('error').textContent = voiceInfo?.message ?? say('chat.voiceFailed'); return; }
+  if (!(await voiceReady())) { recorder = null; $('error').textContent = voiceInfo?.message ?? say('chat.voiceNoServer'); return; }
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { recorder = null; $('error').textContent = say('chat.noVoice'); return; }
-  try { mine.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { recorder = null; $('error').textContent = say('chat.voiceNoMic'); return; }
+  try { mine.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (err) { recorder = null; $('error').textContent = say(['NotFoundError', 'OverconstrainedError', 'DevicesNotFoundError'].includes(err?.name) ? 'chat.voiceNoInput' : err?.name === 'NotReadableError' ? 'chat.voiceMicBusy' : 'chat.voiceNoMic'); return; }
   if (!mine.held) { releaseMic(mine); recorder = null; return; } // let go before the mic was ready
   const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported?.(t)) ?? '';
   mine.rec = new MediaRecorder(mine.stream, type ? { mimeType: type } : undefined);
@@ -3907,7 +3907,7 @@ async function finishVoiceInput(r) {
     if (out?.text) $('input').value = `${$('input').value} ${out.text}`.trim();
     else $('error').textContent = say('chat.voiceNothing');
   } catch (err) {
-    $('error').textContent = err?.message || say('chat.voiceFailed');
+    $('error').textContent = err?.message || say('chat.voiceNoServer');
   } finally {
     $('status').textContent = '';
     $('input').dispatchEvent(new Event('input'));

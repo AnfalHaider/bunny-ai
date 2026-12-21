@@ -135,3 +135,15 @@ test('a chat can suggest a memory, and it is kept only when accepted', async ({ 
   await suggestions.getByRole('button', { name: 'Remember' }).first().click();
   await expect(page.locator('#memory-list')).toContainText('Lisbon');
 });
+
+for (const [name, message] of [['NotAllowedError', /Allow it in Windows privacy settings/], ['NotFoundError', /No microphone was found/], ['NotReadableError', /in use by another program/]]) {
+  test(`voice input: ${name} says the reason, never a bare "Listening failed."`, async ({ page, request }) => {
+    await request.post('/api/providers/groq/connect', { data: { apiKey: 'gsk_1234567890abcdef' } });
+    await page.addInitScript((n) => { navigator.mediaDevices.getUserMedia = async () => { throw Object.assign(new Error('x'), { name: n }); }; window.MediaRecorder = class { static isTypeSupported() { return true; } }; }, name);
+    await page.goto('/');
+    await page.locator('#voice').dispatchEvent('pointerdown');
+    await expect(page.locator('#error')).toContainText(message);
+    await expect(page.locator('#error')).not.toContainText('Listening failed');
+    await request.delete('/api/providers/groq').catch(() => {});
+  });
+}
