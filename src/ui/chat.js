@@ -2264,7 +2264,9 @@ function showLiveQuestion(bodyEl, info) {
   );
   const picked = new Set();
   const choiceBox = element('div', { className: 'question-choices', role: info.multiple ? 'group' : 'radiogroup' });
-  const text = element('textarea', { className: 'question-text', rows: 2, placeholder: info.placeholder || (info.choices?.length ? 'Or type your own answer…' : 'Type your answer…'), 'aria-label': 'Your answer' });
+  const text = info.secret // v0.1.20: a secret the person types for a program: masked, never shown again, never kept
+    ? element('input', { type: 'password', className: 'question-text', autocomplete: 'off', placeholder: info.placeholder || 'Type it here', 'aria-label': 'Your answer (hidden)' })
+    : element('textarea', { className: 'question-text', rows: 2, placeholder: info.placeholder || (info.choices?.length ? 'Or type your own answer…' : 'Type your answer…'), 'aria-label': 'Your answer' });
   const actions = element('div', { className: 'permission-actions' });
   const send = async (answer) => {
     state.openQuestion = null;
@@ -2273,7 +2275,7 @@ function showLiveQuestion(bodyEl, info) {
     for (const el of card.querySelectorAll('button, textarea, input')) el.disabled = true;
     try {
       await sendJSON(`/api/sessions/${state.sessionId}/question/${info.id}`, 'POST', answer);
-      const said = answer.skipped ? 'Skipped' : [...(answer.choices ?? []), answer.text].filter(Boolean).join(', ');
+      const said = answer.skipped ? 'Skipped' : info.secret ? '(hidden)' : [...(answer.choices ?? []), answer.text].filter(Boolean).join(', ');
       card.replaceChildren(element('p', { className: 'capability-eyebrow', textContent: 'Bunny asked' }),
         element('h4', { textContent: info.question }),
         element('p', { className: 'question-answer', textContent: answer.skipped ? 'You skipped this question.' : `You answered: ${said}` }));

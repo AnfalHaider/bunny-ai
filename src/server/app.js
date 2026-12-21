@@ -56,7 +56,7 @@ import { createHookStore, EVENTS as HOOK_EVENTS } from './hooks.js';
 import { createSkillStore } from './skills.js';
 import { listTools as httpListTools, callTool as httpCallTool, connectorTools, mcpResultText, connectorInstructions, isReadOnlyTool, relistReason, RETRY_FAILED_MS, outsideTrust } from './mcp.js';
 import { createLocalMcp, checkProposedCommand } from './mcpLocal.js';
-import { createComputerStore } from './computer.js';
+import { createComputerStore, createPanelGuard } from './computer.js';
 import { createTerminalStore } from './terminal.js';
 import { streamChat as streamChatRaw, stripToolMarkup, asksPermissionToContinue, asksForPastedData, saysItCouldNot, statesNotChecked, isCheckCommand, statesDoneOrBlocked, goesThenStops as typedStop, fitResult, contextCharsFor } from './chat.js';
 import { clip } from './clip.js';
@@ -75,7 +75,7 @@ import { PC_TOOLS, pcToolDefinitions, PC_SYSTEM_TEXT, createPcTurn, holdsPcFileT
 import { createAppTools, appToolDefinitions, describeAppTool, APP_TOOL_RISK } from './appTools.js';
 import { bunnyText } from './bunnyText.js';
 import { createSpeech } from './speech.js';
-import { browserToolDefinitions, describeBrowserTool, isBrowserTool, browserResultText, normaliseBrowserArgs, BROWSER_TOOL_RISK } from './browserTools.js';
+import { browserToolDefinitions, describeBrowserTool, isBrowserTool, browserResultText, normaliseBrowserArgs, browserOpenError, screenshotWidth, BROWSER_TOOL_RISK } from './browserTools.js';
 import { MAX_RULES, checkCommand, checkPath, checkRule, checkToolCall, coveredByDeny, describeRule, normaliseRules, readDenied, rulesFor } from './permissionRules.js';
 import { createConfiner, confineApplies, confineMode, CONFINE_VALUES, NOT_COVERED } from './confine.js';
 import { createWorkspace, workspaceToolDefinitions, describeToolCall, checkFolder, gitBranch, detectDevServer, TOOL_RISK, POWERSHELL_PRELUDE, NON_INTERACTIVE, translateChains } from './workspace.js';
@@ -95,11 +95,12 @@ import { startDeviceFlow as startGithubDevice, waitForToken as waitGithubToken }
 import { googleToolDefinitions, isGoogleTool, describeGoogleTool, runGoogleTool, GOOGLE_TOOL_RISK } from './google.js';
 
 // GitHub and Google tools are judged by the same risk table as the other agent tools.
-Object.assign(AGENT_TOOL_RISK, GITHUB_TOOL_RISK, GOOGLE_TOOL_RISK);
+Object.assign(AGENT_TOOL_RISK, GITHUB_TOOL_RISK, GOOGLE_TOOL_RISK, PROCESS_INPUT_RISK, PREVIEW_TOOL_RISK);
 
 // Which helper agent (if any) a tool step belongs to, carried through async calls.
 const agentScope = new AsyncLocalStorage();
-import { createProcessStore } from './processes.js';
+import { createProcessStore, processInputDefinition, inputCard, describeInputStep, PROCESS_INPUT_RISK } from './processes.js';
+import { createPreviewStore, previewToolDefinition, PREVIEW_TOOL_RISK } from './previewServer.js';
 import { createCustomTools, CUSTOM_PREFIX } from './customTools.js';
 import { createCheckpoints } from './checkpoints.js';
 import { apply as applyRewind, plan as planRewind, publicPlan as publicRewindPlan } from './rewind.js';
@@ -402,6 +403,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   const terminals = createTerminalStore();
   // Programs the model started and left running, and tools it built for itself.
   const processes = createProcessStore();
+  const previews = createPreviewStore(); // v0.1.20 piece E: the chat's folder served read-only on 127.0.0.1 (a token in the address), closed when the reply ends
+  const panelGuard = createPanelGuard(); // a picture of the whole screen is not how a panel page is checked
   const confiner = createConfiner({ dataDir }); // F13: the low-integrity helper for "Confine commands"
   const confineDeclined = new Set(); // chat ids whose person answered the label card with Deny: their commands run normally
   const customTools = createCustomTools({ dir: join(dataDir, 'tools') });
@@ -2536,7 +2539,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         } catch { kept = doomed.worktree.branch; /* the copy could not be removed: it is listed in Settings as a leftover, never deleted by itself */ }
       }
       await sessions.remove(sessionMatch[1]);
-      harness.forgetChat(sessionMatch[1]);
+      harness.forgetChat(sessionMatch[1]); previews.closeFor(sessionMatch[1]).catch(() => {});
       readLogs.delete(sessionMatch[1]); longJobGo.delete(sessionMatch[1]); // RT4: what the model had read, and its limit choice, go with the chat
       await removeScreens(screensDir, screenIdsOf(doomed?.messages)).catch(() => {}); // LT-3
       return sendJson(res, 200, { ok: true, ...(kept ? { keptBranch: kept } : {}) });
@@ -2981,6 +2984,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         }
       }
       longJobGo.delete(id); // RT4 (item 6): "don't ask again" lasts for the message it was said in; the next message asks again
+      res.once('close', () => { previews.closeFor(id).catch(() => {}); panelGuard.clear(id); }); // v0.1.20 piece E: the preview and the panel mark end with the reply
       harnessCtx.state.tasks = currentTasks.map((t) => ({ ...t })); // the list carried from the earlier reply: piece B compares steps against it
       harnessCtx.state.checklist = harness.buildChecklist(harnessCtx);
 
@@ -3219,6 +3223,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         ...(googleOn ? googleToolDefinitions(permissionMode === 'plan' ? ['read'] : ['read', 'edit', 'send']) : []),
         ...(githubToken ? githubToolDefinitions(permissionMode === 'plan' ? ['read'] : ['read', 'edit', 'run'], { canClone: Boolean(workspace) }) : []),
         ...harness.limitToolDefinitions(harnessCtx),
+        ...(workspace && permissionMode !== 'plan' && !scheduledTask && !textOnly ? [processInputDefinition()] : []), // v0.1.20 piece E: answer a prompt of a program started with start_process (always asks)
+        ...(workspace && workMode === 'code' && permissionMode !== 'plan' && !scheduledTask && !textOnly ? [previewToolDefinition()] : []),
       ];
       const beforeOffered = [...toolDefinitions];
       { const offeredNow = harness.offeredTools(toolDefinitions, harnessCtx); if (offeredNow !== toolDefinitions) toolDefinitions.splice(0, toolDefinitions.length, ...offeredNow); harnessCtx.offered = toolDefinitions; }
@@ -3581,6 +3587,44 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         send('question', { id: qid, ...q });
       });
       let runAskRefusals = 0;
+      // v0.1.20 piece E: process_input. Only in a Code chat's window, never in a scheduled run or from a device. It always asks, in every mode: it is not offered to the ledger, a rule, the judge or the taint card.
+      // A secret is typed by the person into the card (a masked field): the model's own text is ignored, and nothing the person typed is kept in the chat or the log.
+      const runProcessInput = async (parsed) => {
+        const pidName = String(parsed?.id ?? '').slice(0, 20);
+        const step = describeInputStep(parsed);
+        const stop = (why) => { send('tool', { tool: step, status: 'denied', result: why }); return why; };
+        if (!workspace) return stop('Programs run in Code mode, inside the workspace folder.');
+        if (scheduledTask) return stop('Nobody is there to answer, so process_input is not run in a scheduled run.');
+        if (permissionMode === 'plan') return stop('Plan mode only looks: nothing is typed into a program.');
+        if (req.bunnyRemote || req.bunnyDevice) return stop("A program's prompt is answered in Bunny's window on the PC.");
+        const secret = parsed?.secret === true;
+        let text;
+        if (secret) {
+          const a = await askQuestion({ question: `Type the answer for ${pidName} (only you see it; Bunny does not show it to the model or keep it)`, secret: true, choices: [], multiple: false, placeholder: 'Type it here' });
+          text = typeof a.text === 'string' ? a.text : '';
+          if (a.skipped || !text) return stop('The person did not give it. Do not ask again; say plainly what you could not do.');
+        } else {
+          text = String(parsed?.text ?? '');
+          const card = inputCard({ id: pidName, text });
+          const ok = await askPermissionRaw(card.title, `Bunny will type exactly this into the program and press Enter:\n${card.shown}`);
+          if (!ok) return stop('The person said no. Do not ask again; carry on without it, or say plainly what you could not do.');
+        }
+        send('tool', { tool: step, status: 'running' });
+        try { await processes.write(pidName, id, text, { secret }); } catch (err) { return stop(String(err?.message ?? err).slice(0, 300)); }
+        const r = await processes.settle(pidName, id, 3);
+        await logStep({ role: 'assistant', kind: 'tool_call', tool: step, status: 'done', content: '' });
+        send('tool', { tool: step, status: 'done' });
+        return `Typed the answer${secret ? ' (the person entered it; you do not see it)' : ''}.\n${r.id} is ${r.running ? 'still running' : `finished (exit code ${r.exitCode})`}.\nNew output:\n${String(r.output ?? '').slice(-4000) || '(nothing new)'}${r.waiting ? `\nwaiting for input: "${String(r.waiting).slice(0, 200)}". Ask with ask_user, then process_input.` : ''}`;
+      };
+      // v0.1.20 piece E: preview_folder: this chat's own folder (the server's workspace.root, never a path of the model's), read-only, on a random port with a token in the address; closed when the reply ends
+      const runPreview = async (parsed) => {
+        if (!workspace || workMode !== 'code') { send('tool', { tool: 'preview_folder', status: 'denied' }); return 'preview_folder works in a Code chat with a folder.'; }
+        try {
+          const r = await previews.open({ owner: id, root: workspace.root, sub: typeof parsed?.path === 'string' ? parsed.path : '' });
+          send('tool', { tool: 'preview_folder', status: 'done' });
+          return `Serving the folder read-only at ${r.url} until this reply ends. Open it with browser_open, then browser_screenshot at width 390 and 1280 to check the layout.`;
+        } catch (err) { send('tool', { tool: 'preview_folder', status: 'failed' }); return `ERROR: ${String(err?.message ?? err).slice(0, 300)}`; }
+      };
       const grantCapability = async (capability, reason, args_ = {}) => {
         if (!CAPABILITIES[capability]) return `There is no such capability. Choose one of: ${Object.keys(CAPABILITIES).join(', ')}.`;
         if (capability === 'code_mode' && workspace) return `Code mode is already on in ${workspace.root}.`;
@@ -4194,16 +4238,16 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
                 if (!w.ok) throw new Error(`Couldn't confine this command (${w.why}). It was not started.`);
                 launch = { file: w.file, args: w.args, env: w.env };
               }
-              const p = processes.start({ command: String(parsed.command ?? ''), cwd, owner: id, launch });
+              const p = processes.start({ command: String(parsed.command ?? ''), cwd, owner: id, launch, interactive: parsed.interactive === true });
               const r = await processes.settle(p.id, id, parsed.wait_seconds ?? 5);
-              result = `${r.running ? `Started ${r.id}; it is still running.` : `${r.id} finished with exit code ${r.exitCode}.`}\nOutput:\n${r.output.slice(-6000) || '(nothing yet)'}`;
+              result = `${r.running ? `Started ${r.id}; it is still running.` : `${r.id} finished with exit code ${r.exitCode}.`}\nOutput:\n${r.output.slice(-6000) || '(nothing yet)'}${r.waiting ? `\nwaiting for input: "${String(r.waiting).slice(0, 200)}". Ask with ask_user, then process_input.` : ''}`;
               if (r.running && browserControl && /https?:\/\/(localhost|127\.0\.0\.1)/i.test(r.output)) result += '\nOpen its address with browser_open to look at it.';
               break;
             }
             case 'read_process': {
               const wait = Math.max(0, Math.min(30, Number(parsed.wait_seconds) || 0));
               const r = wait ? await processes.settle(parsed.id, id, wait) : processes.read(parsed.id, id);
-              result = `${r.id} is ${r.running ? 'still running' : `finished (exit code ${r.exitCode})`}.\nNew output:\n${r.output.slice(-6000) || '(nothing new)'}`;
+              result = `${r.id} is ${r.running ? 'still running' : `finished (exit code ${r.exitCode})`}.\nNew output:\n${r.output.slice(-6000) || '(nothing new)'}${r.waiting ? `\nwaiting for input: "${String(r.waiting).slice(0, 200)}". Ask with ask_user, then process_input.` : ''}`;
               break;
             }
             case 'stop_process':
@@ -4216,6 +4260,7 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
               break;
             }
             case 'computer_screenshot': {
+              { const guarded = panelGuard.refusal(id); if (guarded) { result = guarded; break; } }
               const cap = await computer.capture();
               let lines;
               try { lines = await (readScreenOverride ?? readScreenLines)(cap.fullPath); } finally { await rm(cap.fullPath, { force: true }).catch(() => {}); } // LT-3: the full-size picture never stays in %TEMP%, even when reading its text fails
@@ -4402,6 +4447,14 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         }
         // SEARCH-PC: the two tools. Their text is data, and once any file text is in the reply every other tool that is not a plain local read asks, even in Auto (SP-3).
         // F8 / QUICK-ASK-JUST-WORKS: the first time a search runs in this profile, one non-blocking notice says what goes where and how to turn it off. Never on a device or in the bar.
+        // v0.1.20 piece E: process_input (always its own card, whatever the mode, rule, ledger or judge: it is never routed to them), preview_folder, and the browser checks that need no card
+        if (name === 'process_input') return runProcessInput(parsed);
+        if (name === 'preview_folder') return runPreview(parsed);
+        if (name === 'browser_open') {
+          const bad = browserOpenError(parsed) ?? (() => { try { const u = new URL(/^[a-z]+:/i.test(String(parsed.url)) ? String(parsed.url) : `http://${parsed.url}`); const other = previews.list().find((x) => String(x.port) === u.port && /^(127\.0\.0\.1|localhost|\[::1\])$/i.test(u.hostname) && x.owner !== id); return other ? 'ERROR: that address is another chat\'s preview. Next step: use preview_folder in this chat.' : null; } catch { return null; } })();
+          if (bad) { send('tool', { tool: name, status: 'denied', result: bad }); return bad; }
+        }
+        if (name === 'browser_screenshot') { const w = screenshotWidth(parsed); if (w.error) { send('tool', { tool: name, status: 'denied', result: w.error }); return w.error; } }
         if (PC_TOOLS.includes(name)) await pcFirstNotice();
         if (PC_TOOLS.includes(name)) return pc.runTool({ name, parsed, turn: pcTurn, who: pcWho, incognito: Boolean(session.incognito), gate: id, chat: id, send, logStep });
         if (pcTurn.tainted && !textOnly && !PC_TAINT_FREE.includes(name) && !(workspace?.has(name) && TOOL_RISK[name] === 'read') && !planRefuses(riskOf(name), name)) {
@@ -4448,6 +4501,7 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
           let seenImages = [];
           try {
             ({ text: result, attachments, images: seenImages } = await runBrowserTool(name, parsed, expectHost));
+            if (name === 'browser_open' || name === 'browser_read') panelGuard.mark(id); // a page from this reply is in the panel
           } catch (err) {
             status = 'failed';
             result = `The browser action failed: ${err.message}`;
@@ -5426,7 +5480,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
   server.on('listening', () => registerOwnPort(server.address().port));
 
   // Programs the model left running stop with the server.
-  server.on('close', () => { processes.stopAll().catch(() => {}); terminals.stopAll(); localMcp.stopAll().catch(() => {}); });
+  server.on('close', () => { previews.closeAll().catch(() => {}); processes.stopAll().catch(() => {}); terminals.stopAll(); localMcp.stopAll().catch(() => {}); });
 
   return {
     server, registry, localModels, processes, localMcp, sessions, projects, artifacts, memory, mcp, schedules, hooks, skills, usage,

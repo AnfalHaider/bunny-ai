@@ -73,7 +73,7 @@ export function processToolDefinitions(risks) {
       + '(separate commands with ;  — && and || are translated for you). Pass cwd to run in a subfolder; cd in an earlier call does not carry over. '
       + 'Waits a few seconds and returns its first output and id. Use run_command instead for commands that finish.',
     { command: { type: 'string' }, cwd: { type: 'string', description: 'Folder inside the workspace to run in, e.g. "web". Default: the workspace folder' },
-      wait_seconds: { type: 'integer', description: '1 to 30, default 5' } }, ['command']),
+      wait_seconds: { type: 'integer', description: '1 to 30, default 5' }, interactive: { type: 'boolean', description: 'true only for a program that asks questions you may need to answer (a login, a pairing code): then you can answer with process_input. Default false.' } }, ['command']),
     fn('read_process', 'Read what a started program printed since you last looked, and whether it is still running.',
       { id: { type: 'string' }, wait_seconds: { type: 'integer', description: 'Wait up to this long for output, 0 to 30. Default 0' } }, ['id']),
     fn('stop_process', 'Stop a program you started.', { id: { type: 'string' } }, ['id']),

@@ -10,6 +10,7 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { gitPath, powershellPath, safeEnv, taskkillPath } from './safeExec.js';
+import { promptAtEnd, WAITING_COMMAND_ERROR } from './processes.js';
 import { clip } from './clip.js';
 import { realpathSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
@@ -770,6 +771,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
         const hint = (spawnErr || code) && notKnown ? shellHint(command) : null;
         if (hint) status += `${status ? String.fromCharCode(10) : ''}[hint: ${hint}]`;
         // The status comes first, so it survives even when long output is cut.
+        if (killedFor === 'timeout' && promptAtEnd(stdout)) { done(`${WAITING_COMMAND_ERROR}\nIt stopped at: "${promptAtEnd(stdout).slice(0, 200)}"`); return; } // v0.1.20 piece E: a command that stopped at a question
         const out = [status, clip(body, KEEP_OUTPUT)].filter(Boolean).join('\n');
         done(out || '(no output)');
       };
