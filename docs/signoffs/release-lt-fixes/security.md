@@ -1,9 +1,9 @@
 ---
 piece: release-lt-fixes
 role: security
-sha: aea9f5eb
+sha: c3a859ba
 verdict: PASS
 date: 2026-12-21
 ---
 
-Supersedes ca1eab2b: only the 0.1.18 version lines and the Settings path name in the README and one alt text changed. HIGH pieces unchanged: sk1-computer-keys, lt3-screen-safety, e7-lan-adapter
+Supersedes aea9f5eb for the push: c3a859ba merges origin/main 58706b1b into aea9f5eb and adds only v0.1.17 docs (10 files under docs/, no code)
