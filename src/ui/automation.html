@@ -116,6 +116,7 @@
   import { applyLanguage } from './i18n.js';
   import { askConfirm } from './confirm.js';
   import { ux } from './ux-words.js';
+  import { shownCommand } from './mask-secrets.js';
   getJSON('/api/settings').then((s) => { applyAppearance(s); applyLanguage(s.language ?? 'en'); }).catch(() => {});
   applyEmbed();
 
@@ -312,11 +313,9 @@
     }
     // It runs a program: say exactly which, and only go on with a yes.
     // exactly what will run: the settings it is given (one per line, as typed) and the command, with an argument that has a space in it in quotes
-    const quoted = (part) => (/\s/.test(part) ? `"${part.replace(/"/g, '\\"')}"` : part);
-    // a setting whose name looks secret is not put on the screen: dots and the last 4 characters (enough to tell which key it is); the rest, and the command, stay exact
-    const looksSecret = (name) => /key|token|secret|password|auth/i.test(name);
-    const envLines = Object.entries(env).map(([k, v]) => `${k}=${looksSecret(k) ? `••••${v.length > 4 ? v.slice(-4) : ''}` : v}`);
-    const shown = [...envLines, [command, ...args].map(quoted).join(' ')].join('\n');
+    // a value that looks secret (a setting named KEY, TOKEN, SECRET, PASSWORD or AUTH, or the value of --api-key / --token / --password, or KEY=value inside the arguments)
+    // is not put on the screen: dots and the last 4 characters; the rest, and the command, stay exact
+    const shown = shownCommand(command, args, env);
     if (!(await askConfirm({ title: ux('confirm.connector.title'), lines: [ux('confirm.connector.body')], code: shown, dim: ux('confirm.connector.dim'), action: ux('confirm.connector.go'), danger: false })).ok) return;
     try {
       await sendJSON('/api/mcp', 'POST', { name: $('mcp-local-name').value, command, args, env, confirmLocal: true });

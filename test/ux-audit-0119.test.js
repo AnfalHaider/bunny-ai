@@ -60,3 +60,12 @@ test('i18n: every key of the new confirm, undo, first-run and empty-state words 
   // placeholders are kept in every language
   for (const k of en) for (const m of AGENT_STRINGS.en[k].match(/\{\w+\}/g) ?? []) for (const code of ['es', 'fr', 'ar']) assert.ok(AGENT_STRINGS[code][k].includes(m), `${code} ${k} keeps ${m}`);
 });
+
+test('N1: the connector confirm masks secret-looking values in the settings AND in the arguments, and shows everything else exactly', async () => {
+  const { shownCommand, maskedArgs } = await import('../src/ui/mask-secrets.js');
+  assert.deepEqual(maskedArgs(['-y', 'srv', '--api-key', 'sk-live-abcdef', '--token=tok123456', 'API_KEY=zzzz9999', '--root', 'C:\\My Notes', 'MODE=fast']),
+    ['-y', 'srv', '--api-key', '••••cdef', '--token=••••3456', 'API_KEY=••••9999', '--root', '"C:\\My Notes"', 'MODE=fast']);
+  assert.deepEqual(maskedArgs(['--password', 'abc', '--author', 'Sam']), ['--password', '••••', '--author', '••••'.length ? '••••' : ''], '--author contains auth: it is masked too');
+  assert.equal(shownCommand('npx', ['-y', 'srv', '--secret', 'hunter2hunter2'], { API_KEY: 'sk-abc123', REGION: 'eu' }), 'API_KEY=••••c123\nREGION=eu\nnpx -y srv --secret ••••ter2');
+  assert.doesNotMatch(shownCommand('npx', ['--api-key=sk-verysecret'], {}), /verysecret/);
+});

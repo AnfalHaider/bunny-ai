@@ -197,3 +197,37 @@ test('5: the trap\'s Esc finds the way out by data-esc or .confirm-cancel, not b
   await page.keyboard.press('Escape');
   await expect.poll(() => page.evaluate(() => window.__closed)).toEqual(['es-a', 'es-b']); // never the action button
 });
+
+test('5: a dialog open inside a Settings page takes the Esc (closes the dialog, not Settings), whether it has its own handler or not', async ({ page }) => {
+  await page.request.put('/api/settings', { data: { firstRunDone: true } });
+  await page.goto('/src/ui/index.html');
+  await page.keyboard.press('Control+,');
+  await page.locator('#settings-nav-list [data-section="automation"]').click();
+  const frame = page.frameLocator('#settings-frame');
+  await frame.locator('#mcp-local-name').waitFor();
+  const inFrame = (fn, arg) => page.frames().find((f) => /automation\.html/.test(f.url())).evaluate(fn, arg);
+  // 1) a dialog with its own Esc handler that closes it at once and does not stop the key
+  await inFrame(() => {
+    const back = document.createElement('div'); back.className = 'modal-backdrop'; back.id = 'own';
+    const card = document.createElement('div'); card.setAttribute('role', 'dialog'); card.className = 'modal'; card.innerHTML = '<button id="own-b">x</button>';
+    back.append(card); document.body.append(back);
+    back.addEventListener('keydown', (e) => { if (e.key === 'Escape') back.remove(); });
+    document.getElementById('own-b').focus();
+  });
+  await page.keyboard.press('Escape');
+  await expect(frame.locator('#own')).toHaveCount(0);
+  await expect(page.locator('#settings-backdrop')).toBeVisible();
+  // 2) a dialog with no Esc handler: the trap closes it through its data-esc button
+  await inFrame(() => {
+    const back = document.createElement('div'); back.className = 'modal-backdrop'; back.id = 'plain';
+    const card = document.createElement('div'); card.setAttribute('role', 'dialog'); card.className = 'modal';
+    const b = document.createElement('button'); b.setAttribute('data-esc', ''); b.textContent = 'Cerrar'; b.addEventListener('click', () => back.remove());
+    card.append(b); back.append(card); document.body.append(back); b.focus();
+  });
+  await expect(frame.locator('#plain[data-trapped]')).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(frame.locator('#plain')).toHaveCount(0);
+  await expect(page.locator('#settings-backdrop')).toBeVisible();
+  await page.keyboard.press('Escape'); // nothing open: Settings closes
+  await expect(page.locator('#settings-backdrop')).toBeHidden();
+});
