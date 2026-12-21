@@ -318,7 +318,8 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   /** inside(), for the tools that change a file. */
   const insideEdit = async (path, opts) => {
     const abs = await refuseGit(await inside(path, opts), path);
-    const why = writeLimit?.(relative(root, abs)); // v0.1.20: a "do not change ..." the person typed (writeLimit.js)
+    // v0.1.20: a "do not change ..." the person typed (writeLimit.js), asked again on the real path at the moment of the write (a link made while a card waited)
+    const why = writeLimit ? writeLimit(await canon(abs).catch(() => false), relative(root, abs)) : null;
     if (why) throw new Error(why);
     return abs;
   };

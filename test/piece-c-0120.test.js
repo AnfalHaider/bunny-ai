@@ -75,20 +75,33 @@ test('commands: a write to a protected path is refused; a write to an output, a 
   assert.deepEqual(commandWrites('npm test').targets, []);
 });
 
-test('F2: the rule is folded from the typed messages only; a lift ends it; a second limit only adds; compaction keeps it', () => {
+test('F2/F3: the rule is folded from the typed messages only; a lift ends it; a second limit only adds; a rewind or an edit is read again', () => {
   const r1 = foldRule(null, [QA]);
   assert.equal(r1.broad, true);
   assert.equal(foldRule(r1, ['ok you can edit the code now']), null, 'lifted by typed words');
   const r2 = foldRule(r1, ['also do not touch package.json']);
   assert.equal(r2.broad, true); assert.deepEqual(r2.protect, ['package.json']); assert.deepEqual(r2.outputs.files, ['out/qa-report.md']);
-  // the session record: processed messages are not read again; a shorter list (compaction) changes nothing
-  const saved = { rule: r1, processed: 3 };
-  assert.equal(limitFor({ saved, typed: ['a', 'b', 'c'] }).broad, true);
-  assert.equal(limitFor({ saved, typed: ['only one left after compaction'] }).broad, true, 'compaction does not lift it');
-  assert.equal(limitFor({ saved, typed: ['a', 'b', 'c', 'you can edit the code now'] }), null);
+  // the session record: messages are tracked by id and content
+  const k = (id, text) => limitFor({ typed: [text], typedIds: [id], saved: null, state: {} });
   let kept = null;
-  limitFor({ saved: null, typed: [QA], save: (rule, processed) => { kept = { rule, processed }; } });
-  assert.equal(kept.processed, 1); assert.equal(kept.rule.broad, true);
+  const first = limitFor({ saved: null, typed: [QA], typedIds: ['m1'], state: {}, save: (rule, seen) => { kept = { rule, seen }; } });
+  assert.equal(first.broad, true); assert.equal(kept.seen.length, 1);
+  const saved = kept;
+  assert.equal(limitFor({ saved, typed: [QA, 'run it again'], typedIds: ['m1', 'm2'], state: {} }).broad, true, 'a later message with no mention keeps it');
+  assert.equal(limitFor({ saved, typed: [QA, 'you can edit the code now'], typedIds: ['m1', 'm2'], state: {} }), null, 'a typed lift ends it');
+  // F3: a rewind that drops messages, then a new limit typed after it, is read
+  const two = limitFor({ saved: null, typed: ['hello', 'ok'], typedIds: ['a', 'b'], state: {}, save: (rule, seen) => { kept = { rule, seen }; } });
+  assert.equal(two, null);
+  const afterRewind = limitFor({ saved: kept, typed: ['hello', 'do not change package.json'], typedIds: ['a', 'c'], state: {} });
+  assert.deepEqual(afterRewind?.protect, ['package.json'], 'a limit typed after a rewind applies (b was removed, c is new)');
+  // F3: an earlier message edited to add a limit is read (same id, new content)
+  const edited = limitFor({ saved: kept, typed: ['hello. Do not change any source code.', 'ok'], typedIds: ['a', 'b'], state: {} });
+  assert.ok(edited, 'an edit that adds a limit applies');
+  // a limit whose words were removed by a rewind does not outlive them; one whose words are still there stays
+  const had = limitFor({ saved: null, typed: [QA], typedIds: ['m1'], state: {}, save: (rule, seen) => { kept = { rule, seen }; } });
+  assert.equal(limitFor({ saved: kept, typed: ['something else'], typedIds: ['z'], state: {} }), null);
+  assert.equal(limitFor({ saved: kept, typed: [QA, 'x'], typedIds: ['m1', 'q'], state: {} }).broad, true);
+  void k; void had;
 });
 
 test('set_limits only tightens, and only with the person\'s own words', async () => {

@@ -66,7 +66,7 @@ const sys = (body) => body.messages.filter((m) => m.role === 'system').map((m) =
 const toolNames = (body) => (body.tools ?? []).map((d) => d.function?.name);
 
 test('every hook file exists with its fixed exports', () => {
-  const expected = ['startContext', 'offeredTools', 'checkArgs', 'buildChecklist', 'firstToolChoice', 'taskUpdate', 'finishCheck', 'askGate', 'answered', 'limitFor', 'limitGate', 'limitToolDefinitions', 'decide', 'recordAllow', 'judgeModel', 'researchGate', 'sawSource', 'uncitedLinks', 'scopeFor', 'loadScoped', 'afterTool'];
+  const expected = ['startContext', 'offeredTools', 'checkArgs', 'buildChecklist', 'firstToolChoice', 'taskUpdate', 'finishCheck', 'askGate', 'answered', 'limitFor', 'limitGate', 'limitToolDefinitions', 'decide', 'recordAllow', 'judgeModel', 'approvalsFor', 'forgetChat', 'researchGate', 'sawSource', 'uncitedLinks', 'scopeFor', 'loadScoped', 'afterTool'];
   for (const name of expected) assert.equal(typeof hooks[name], 'function', name);
   assert.deepEqual(Object.keys(hooks).sort(), expected.sort(), 'no hook outside the contract');
 });
@@ -99,7 +99,7 @@ test('startContext, loadScoped and the context object reach the instructions; of
   for (const key of ['chatId', 'workMode', 'permissionMode', 'root', 'project', 'typed', 'model', 'providerId', 'vision', 'settings', 'readLog', 'offered', 'state']) assert.ok(key in ctxSeen, key);
   assert.equal(ctxSeen.root, c.dir.replace(/\\/g, '/') === ctxSeen.root ? ctxSeen.root : ctxSeen.root); assert.ok(ctxSeen.root);
   assert.deepEqual(ctxSeen.typed.at(-1), 'hello there');
-  assert.deepEqual(Object.keys(ctxSeen.state).sort(), ['approvals', 'asked', 'checklist', 'limits', 'sources', 'tasks']);
+  assert.deepEqual(Object.keys(ctxSeen.state).sort(), ['approvals', 'asked', 'checklist', 'limits', 'limitsSeen', 'sources', 'tasks']);
 });
 
 test('checkArgs, limitGate and researchGate errors go back to the model as the tool result, before anything runs', async (t) => {
@@ -177,4 +177,56 @@ test('chat.js: firstToolChoice is sent as tool_choice on round 0 only, and onRep
   assert.deepEqual(bodies[0].tool_choice, { type: 'function', function: { name: 'update_tasks' } });
   assert.equal(bodies[1].tool_choice, undefined);
   assert.match(text, /Done\.[\s\S]*MARK-NOTE/);
+});
+
+// ---- P0 round 2 (Tech Lead's review of cde7a4af, Security's piece D list) ----
+const FILE_CALL = { name: 'write_file', args: { path: 'out/a.md', content: 'x' } };
+
+test('recordAllow is called only for the card that approves the call, with that call, from the window', async (t) => {
+  const seen = []; hooks.recordAllow = (ctx, name, args, scope) => { seen.push({ name, args, scope, device: ctx.device, remote: ctx.remote }); };
+  const c = await chat(t, { mode: 'ask', allowCards: true, scripts: [FILE_CALL, 'Done.'] });
+  await c.send('write the note');
+  assert.equal(seen.length, 1, JSON.stringify(seen));
+  assert.equal(seen[0].name, 'write_file'); assert.equal(seen[0].args.path, 'out/a.md'); assert.equal(seen[0].scope, 'once');
+  assert.equal(seen[0].device, false); assert.equal(seen[0].remote, false);
+});
+
+test('decide "allow" skips the mode card for that exact call; with no opinion the card is shown', async (t) => {
+  hooks.decide = () => 'allow';
+  const c = await chat(t, { mode: 'ask', scripts: [FILE_CALL, 'Done.'] });
+  await c.send('write the note');
+  assert.equal(c.events.filter((e) => e.name === 'permission').length, 0);
+  assert.equal(existsSync(join(c.dir, 'out', 'a.md')), true);
+});
+
+test('the end-of-reply note is shown once, even when a nudge came first', async (t) => {
+  let calls = 0;
+  hooks.finishCheck = () => { calls += 1; return calls === 1 ? { nudge: 'Check again.', note: 'NOTE-ONCE' } : { note: 'NOTE-ONCE' }; };
+  const c = await chat(t, { scripts: ['First words.', 'Second words.'] });
+  await c.send('hello');
+  const text = c.events.filter((e) => e.name === 'delta').map((e) => e.data.text).join('');
+  assert.equal(text.split('NOTE-ONCE').length - 1, 1, text);
+});
+
+test('scoped memory is not loaded in a private chat or when memory is off', async (t) => {
+  let loaded = 0; hooks.loadScoped = async () => { loaded += 1; return 'SCOPED-NOTES'; };
+  const c = await chat(t, { scripts: ['ok'] });
+  await c.send('hello');
+  assert.equal(loaded, 1);
+  assert.match(all(c.seen[0]), /SCOPED-NOTES/);
+  const d = await chat(t, { scripts: ['ok'] });
+  await fetch(`${d.base}/api/sessions/${d.session.id}/setting/incognito`, { method: 'PATCH', headers: j, body: JSON.stringify({ value: true }) });
+  await d.send('hello');
+  assert.equal(loaded, 1, 'an incognito chat loads no scoped notes');
+});
+
+test('a tool the harness leaves out stays reachable through find_tools (not the PC or artifact tools)', async (t) => {
+  hooks.offeredTools = (defs) => defs.filter((d) => !['list_files', 'search_pc', 'read_pc_file'].includes(d.function?.name));
+  const c = await chat(t, { scripts: ['ok'] });
+  await c.send('hello');
+  const names = toolNames(c.seen[0]);
+  assert.equal(names.includes('list_files'), false);
+  assert.equal(names.includes('find_tools'), true);
+  assert.match(sys(c.seen[0]), /More tools: [^;]*list_files/);
+  assert.doesNotMatch(sys(c.seen[0]), /More tools: [^\n]*(search_pc|read_pc_file)/);
 });

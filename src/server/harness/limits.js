@@ -5,6 +5,7 @@
  *   limitToolDefinitions  the set_limits tool.
  * The rule is kept on the session record (typedLimits), so it survives compaction and a new run.
  */
+import { createHash } from 'node:crypto';
 import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip } from '../writeLimit.js';
 
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
@@ -14,10 +15,18 @@ const COMMAND_TOOLS = new Set(['run_command', 'start_process']);
 export function limitFor(ctx) {
   const saved = ctx.saved && typeof ctx.saved === 'object' ? ctx.saved : null;
   const typed = Array.isArray(ctx.typed) ? ctx.typed : [];
-  const processed = Number.isInteger(saved?.processed) ? saved.processed : 0;
-  const fresh = typed.length >= processed ? typed.slice(processed) : []; // fewer messages than before: the chat was compacted, nothing new to read
-  const rule = foldRule(saved?.rule ?? null, fresh);
-  if (rule || saved) ctx.save?.(rule, Math.max(processed, typed.length));
+  // Messages are tracked by id and content (Security F3), not by a count: a rewind that drops messages, or an edit that adds a limit, is read again.
+  const ids = Array.isArray(ctx.typedIds) ? ctx.typedIds : [];
+  const keys = typed.map((text, i) => `${ids[i] ?? `#${i}`}:${createHash('sha1').update(String(text)).digest('hex').slice(0, 10)}`);
+  const seen = Array.isArray(saved?.seen) ? saved.seen : [];
+  const still = seen.every((k) => keys.includes(k)); // every message read before is still there, unchanged
+  // otherwise something was removed or changed: read them all again; the kept rule stays only while the words it came from are still there (a limit never falls away by itself)
+  const base = still ? (saved?.rule ?? null) : (saved?.rule?.quote && typed.some((t) => String(t).includes(saved.rule.quote)) ? saved.rule : null);
+  const fresh = still ? typed.filter((_, i) => !seen.includes(keys[i])) : typed;
+  const rule = foldRule(base, fresh);
+  const keep = keys.filter((k) => !k.startsWith('current:')); // the window's own message that is not on the record yet is read again next time
+  if (ctx.state) ctx.state.limitsSeen = keep;
+  if (rule || saved) ctx.save?.(rule, keep);
   return rule;
 }
 
@@ -27,7 +36,7 @@ export async function limitGate(ctx, name, args) {
     const out = applySetLimits(ctx.state?.limits ?? null, args, ctx.typed);
     if (out.error) return { error: out.error };
     ctx.state.limits = out.rule;
-    ctx.save?.(out.rule, Array.isArray(ctx.typed) ? ctx.typed.length : 0);
+    ctx.save?.(out.rule, ctx.state?.limitsSeen ?? []);
     return { done: `Limit set (it can only be lifted by the person): ${ruleChip(out.rule)}` };
   }
   const rule = ctx.state?.limits ?? null;
