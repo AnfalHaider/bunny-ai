@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { resetProfile } from './helpers.js';
 import { startFake } from '../test/fake-mcp-oauth.js';
 
@@ -13,7 +15,7 @@ test.beforeEach(async ({ request, baseURL }) => {
 });
 test.afterEach(async () => { await fake.close(); });
 
-const SHOTS = 'docs/design/review-w36/built';
+const SHOTS = mkdtempSync(join(tmpdir(), 'bunny-connector-shots-')); // temp folder: a run must not rewrite the tracked pictures in docs/design/review-w36/built
 
 /** The system browser coming back: no page token, a cross-site navigation. */
 async function comeBack(baseURL, authUrl, { deny = false } = {}) {

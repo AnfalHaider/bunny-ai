@@ -273,7 +273,7 @@ test('LT-3e: a click in the reply after the page was read goes ahead; in the sam
 test('LT-3e: a click when no page has been read is refused; when the loop gives no reply number only the stale-turn check is off', () => {
   const g = createScreenGuard();
   g.beginCall(2);
-  assert.match(g.checkPanel('browser_click', { ref: 5 }), /No page has been read in this chat yet/);
+  assert.match(g.checkPanel('browser_click', { ref: 5 }), /No page has been read in this reply yet/);
   const h = createScreenGuard();
   h.beginCall(undefined);
   h.sawPage(PAGE);

@@ -44,7 +44,7 @@ test('returns names, kinds and the bytes (never a path); skips links-not-plain, 
   const pick = (await import('../electron/attach-files.js')).createAttachPicker({
     dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [png, txt, big, join(work, 'gone.txt')] }) },
     startFolders: c.startFolders, windowOf: () => ({}), allowedSender: () => true, chatFolder: async () => null,
-    lstat: async (p) => (p === big ? { isSymbolicLink: () => false, isFile: () => true, size: MAX_ATTACH_BYTES + 1 } : (await import('node:fs/promises')).lstat(p)),
+    lstat: async (p, o) => (p === big ? { isSymbolicLink: () => false, isFile: () => true, size: MAX_ATTACH_BYTES + 1 } : (await import('node:fs/promises')).lstat(p, o)),
   });
   const got = await pick({}, CHAT);
   assert.deepEqual(got.files.map((f) => [f.name, f.mime, f.bytes.length]), [['pic.PNG', 'image/png', 3], ['a.txt', '', 2]]);
@@ -89,4 +89,21 @@ test('Attach reads from the SAME handle it checked: the handle\'s size and kind 
   const grew = await run(['/x/e.txt'], { '/x/e.txt': handleFor({ isFile: () => true, size: 2 }, Buffer.from('hello')) }); // grew a little after the check, still under the limit: read whole
   assert.equal(Buffer.from(grew.files[0].bytes).toString(), 'hello');
   assert.deepEqual(swapped.skipped.sort(), ['b.bin is not a plain file', 'c.bin is over 30 MB', 'd.bin is over 30 MB'].sort());
+});
+
+test('Attach refuses a file whose device or file id changed between the check by path and the open (swapped in between)', async () => {
+  const startFolders = createStartFolders({ read: () => undefined, write() {}, documents: () => process.cwd() });
+  const handleFor = (stat, content) => ({ stat: async () => stat, read: async (buf, off, len, pos) => { const n = Math.min(len, content.length - pos); content.copy(buf, off, pos, pos + n); return { bytesRead: n }; }, close: async () => {} });
+  const looked = { isSymbolicLink: () => false, isFile: () => true, size: 5n, dev: 7n, ino: 100n };
+  const run = (stat) => createAttachPicker({
+    dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['/x/a.txt'] }) }, startFolders, windowOf: () => ({}), allowedSender: () => true, chatFolder: async () => null,
+    lstat: async () => looked, open: async () => handleFor(stat, Buffer.from('hello')),
+  })({ sender: { id: 1 }, senderFrame: { url: 'app://bunny/index.html' } }, null);
+  const same = await run({ isFile: () => true, size: 5n, dev: 7n, ino: 100n });
+  assert.equal(same.files.length, 1);
+  const otherFile = await run({ isFile: () => true, size: 5n, dev: 7n, ino: 101n });
+  assert.deepEqual(otherFile.files, []);
+  assert.deepEqual(otherFile.skipped, ['a.txt changed while it was being opened']);
+  const otherDrive = await run({ isFile: () => true, size: 5n, dev: 8n, ino: 100n });
+  assert.deepEqual(otherDrive.files, []);
 });
