@@ -3,6 +3,7 @@
 // and deletes nothing until the person presses the button and then confirms. Window only: another device's browser is told to open Bunny on the PC.
 import { getJSON, sendJSON } from './api.js';
 import { isDevicePage } from './browser-mode.js';
+import { askConfirm } from './confirm.js';
 
 const card = document.getElementById('left-card');
 const head = document.getElementById('left-head');
@@ -60,25 +61,9 @@ function hideEverything() {
   try { const dot = window.parent?.document?.getElementById('usage-dot'); if (dot) dot.hidden = true; } catch { /* not inside the app's frame */ }
 }
 
-function confirmCard(w) {
-  return new Promise((resolve) => {
-    const back = el('div', { className: 'modal-backdrop' });
-    const cancel = el('button', { type: 'button', className: 'btn btn-ghost', textContent: 'Cancel' });
-    const del = el('button', { type: 'button', className: 'btn btn-danger', textContent: 'Delete' });
-    const box = el('div', { className: 'modal engine-switch-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': w.confirmTitle },
-      el('div', { className: 'modal-head' }, el('h3', { className: 'modal-title', textContent: w.confirmTitle })),
-      el('div', { className: 'modal-body' }, ...w.confirmText.map((t) => el('p', { className: 'es-p', textContent: t })), el('p', { className: 'es-p es-note', textContent: "This can't be undone. To use them again you would download them yourself, outside Bunny." })),
-      el('div', { className: 'actions' }, cancel, del));
-    const close = (answer) => { back.remove(); document.removeEventListener('keydown', onKey, true); resolve(answer); };
-    const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); close(false); } else if (ev.key === 'Enter' && document.activeElement !== del) { ev.preventDefault(); close(false); } };
-    cancel.addEventListener('click', () => close(false));
-    del.addEventListener('click', () => close(true));
-    back.addEventListener('click', (ev) => { if (ev.target === back) close(false); });
-    document.addEventListener('keydown', onKey, true);
-    back.append(box);
-    document.body.append(back);
-    cancel.focus(); // Cancel is the default on Enter and Esc
-  });
+// the one confirm dialog (confirm.js): Cancel on the left and focused, the action named on a filled red button; Esc and a click outside are Cancel
+async function confirmCard(w) {
+  return (await askConfirm({ title: w.confirmTitle, lines: [...w.confirmText, "This can't be undone. To use them again you would download them yourself, outside Bunny."], action: 'Delete' })).ok;
 }
 
 function paintIdle(found) {
@@ -96,11 +81,11 @@ async function run(found, anyway) {
   card.replaceChildren(row(words(w.title, found.signIn ? 'Signing out of Claude Code first, then deleting the files…' : 'Deleting the files…')), row(el('div', { className: 'left-acts' }, busy)));
   try {
     await sendJSON('/api/engines/cleanup', 'POST', { confirm: true, ...(anyway ? { anyway: true } : {}) });
-    if (found.small) { card.replaceChildren(row(words('Deleted', `Deleted. The small files (${kb(found.bytes)}) were removed from this PC. This section will not show again.`))); hideDot(); return; }
+    if (found.small) { card.replaceChildren(row(words('Deleted', `The small files (${kb(found.bytes)}) were removed from this PC. This section will not show again.`))); hideDot(); return; }
     const parts = [];
     if (found.programs?.length) parts.push(`The ${found.programs.length === 2 ? 'Claude Code and Codex programs' : `${found.programs[0].name} program`}${found.programBytes ? ` (${mb(found.programBytes)})` : ''}`);
     if (found.signIn) parts.push(parts.length ? 'the Claude sign-in' : 'The Claude sign-in');
-    card.replaceChildren(row(words('Deleted', `Deleted. ${parts.join(' and ')} ${parts.length > 1 || found.programs?.length === 2 ? 'were' : 'was'} removed from this PC. This section will not show again.`)));
+    card.replaceChildren(row(words('Deleted', `${parts.join(' and ')} ${parts.length > 1 || found.programs?.length === 2 ? 'were' : 'was'} removed from this PC. This section will not show again.`)));
     hideDot();
   } catch (err) {
     if (err?.code === 'engine.signoutFailed' || /sign out of Claude Code/.test(String(err?.message))) { paintFailed(found); return; }

@@ -112,3 +112,22 @@ test('20: an archived chat carries an "Archived" mark in the list', async ({ pag
   const row = page.locator('.session-row', { hasText: 'Old carrots' }).first();
   await expect(row.locator('.archived-tag')).toHaveText('Archived');
 });
+
+test('C: the phone drawer dims the page behind it, a tap on the dim area closes it, and it has a close mark', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.goto('/');
+  await expect(page.locator('#sidebar-close')).toBeHidden();
+  await page.locator('#sidebar-toggle').click();
+  await expect(page.locator('#app.sidebar-open')).toHaveCount(1);
+  const dim = await page.evaluate(() => { const cs = getComputedStyle(document.getElementById('app'), '::after'); return { position: cs.position, bg: cs.backgroundColor }; });
+  expect(dim.position).toBe('fixed');
+  expect(dim.bg).toMatch(/rgba\(0, 0, 0, 0\.4/);
+  await expect(page.locator('#sidebar-close')).toBeVisible();
+  await page.locator('#sidebar-close').click();
+  await expect(page.locator('#app.sidebar-open')).toHaveCount(0);
+  await expect(page.locator('#sidebar-toggle')).toBeFocused();
+  await page.locator('#sidebar-toggle').click();
+  await expect(page.locator('#app.sidebar-open')).toHaveCount(1);
+  await page.mouse.click(360, 400);
+  await expect(page.locator('#app.sidebar-open')).toHaveCount(0);
+});

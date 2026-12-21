@@ -20,7 +20,7 @@ for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', 
     await expect(page.locator('#left-card')).toContainText('Claude Code and Codex were removed from Bunny');
     await expect(page.locator('#left-card')).toContainText('Their downloaded programs (770 MB) and your Claude sign-in are still on this PC');
     await page.locator('#left-delete').click();
-    const card = page.locator('.modal.engine-switch-card');
+    const card = page.locator('.confirm-modal');
     await expect(card).toContainText('Delete Claude Code and Codex from this PC?');
     await expect(card).toContainText('Bunny signs out first, then deletes.');
     await expect(card.getByRole('button', { name: 'Cancel' })).toBeFocused();
@@ -38,7 +38,7 @@ test('a failed sign-out deletes nothing and offers Try again and Delete anyway',
   const bodies = [];
   await open(page, FOUND, (r) => { bodies.push(r.request().postDataJSON()); return bodies.length === 1 ? r.fulfill({ status: 409, json: { code: 'engine.signoutFailed', message: "Couldn't sign out of Claude Code, so nothing was deleted." } }) : r.fulfill({ json: { ok: true } }); });
   await page.locator('#left-delete').click();
-  await page.locator('.engine-switch-card').getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.locator('.confirm-modal').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.locator('#left-card')).toContainText("Couldn't sign out of Claude Code, so nothing was deleted");
   await expect(page.locator('#left-card')).toContainText("Bunny couldn't confirm that Claude Code ended the sign-in");
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
@@ -68,8 +68,38 @@ test('only small files left: says so, no sign-in claimed, "Delete these files", 
   await expect(page.locator('#left-card')).toContainText('Small files left by Claude Code and Codex (4 KB) are still on this PC');
   await expect(page.locator('#left-card')).not.toContainText('sign-in');
   await page.getByRole('button', { name: 'Delete these files' }).click();
-  await expect(page.locator('.engine-switch-card')).not.toContainText('signs you out');
-  await page.locator('.engine-switch-card').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.locator('.confirm-modal')).not.toContainText('signs you out');
+  await page.locator('.confirm-modal').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.locator('#left-card')).toContainText('This section will not show again.');
   expect(asked).toEqual({ confirm: true });
+});
+
+test('the delete confirm is the one app dialog: Cancel (left, focused) and a filled red Delete; the done line has no leading "Deleted. "', async ({ page }) => {
+  await open(page, FOUND, (r) => r.fulfill({ json: { ok: true } }));
+  await page.locator('#left-delete').click();
+  const card = page.locator('.confirm-modal');
+  await expect(card).toBeVisible();
+  const del = card.getByRole('button', { name: 'Delete', exact: true });
+  await expect(card.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(del).toHaveClass(/confirm-danger/);
+  const look = await page.evaluate(() => {
+    const c = document.querySelector('.confirm-modal .confirm-cancel').getBoundingClientRect();
+    const d = document.querySelector('.confirm-modal .confirm-danger');
+    const m = document.querySelector('.confirm-modal').getBoundingClientRect();
+    return { cancelLeftOfDelete: c.right <= d.getBoundingClientRect().left, bg: getComputedStyle(d).backgroundColor, inset: c.left - m.left };
+  });
+  expect(look.cancelLeftOfDelete).toBe(true);
+  expect(look.bg).not.toBe('rgba(0, 0, 0, 0)');
+  expect(look.inset).toBeGreaterThan(8);
+  await del.click();
+  await expect(page.locator('#left-card')).toContainText('were removed from this PC. This section will not show again.');
+  await expect(page.locator('#left-card')).not.toContainText('Deleted. ');
+});
+
+test('the small-files done line has no leading "Deleted. " either', async ({ page }) => {
+  await open(page, { leftovers: { programs: [], signIn: false, programBytes: 0, bytes: 4000, small: true, any: true } }, (r) => r.fulfill({ json: { ok: true } }));
+  await page.getByRole('button', { name: 'Delete these files' }).click();
+  await page.locator('.confirm-modal').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.locator('#left-card')).toContainText('The small files (4 KB) were removed from this PC.');
+  await expect(page.locator('#left-card')).not.toContainText('Deleted. ');
 });

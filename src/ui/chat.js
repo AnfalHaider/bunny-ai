@@ -4858,7 +4858,9 @@ async function boot() {
     const open = $('app').classList.toggle('sidebar-open');
     $('sidebar-toggle').setAttribute('aria-expanded', String(open));
   });
-  // a tap outside the slid-over sidebar closes it
+  // design-pass2 (C): the close mark in the phone drawer
+  $('sidebar-close')?.addEventListener('click', (e) => { e.stopPropagation(); $('app').classList.remove('sidebar-open'); $('sidebar-toggle')?.setAttribute('aria-expanded', 'false'); $('sidebar-toggle')?.focus(); });
+  // a tap outside the slid-over sidebar closes it (the dim area is part of the page behind it)
   document.addEventListener('click', (e) => {
     if ($('app')?.classList.contains('sidebar-open') && !e.target.closest('.sidebar')) {
       $('app').classList.remove('sidebar-open');

@@ -493,6 +493,14 @@ html.embedded .group { border-radius: var(--r-lg); }
 /* ===================================================================   CUSTOMIZE (connectors, skills, plugins)
    ========================================================================== */
 .brave-field input { width: 100%; max-width: 420px; box-sizing: border-box; }
+/* design-pass2 (C): the phone drawer dims the page behind it (a tap on the dim area closes it, see chat.js) and has a close mark */
+.sidebar-close { display: none; }
+@media (max-width: 760px) {
+  .app.sidebar-open::after { content: ''; position: fixed; inset: 0; z-index: calc(var(--z-modal) - 1); background: rgba(0, 0, 0, .45); }
+  .app.sidebar-open .sidebar-close { display: inline-grid; place-items: center; position: fixed; top: var(--sp-4); left: calc(min(var(--sidebar-w), 86vw) + var(--sp-2)); z-index: var(--z-modal); width: 44px; height: 44px; border: 0; border-radius: var(--r-md, 8px); background: transparent; color: #fff; cursor: pointer; }
+  .app.sidebar-open .sidebar-close:hover { background: rgba(255, 255, 255, .16); }
+  .app.sidebar-open .sidebar-close svg { width: 20px; height: 20px; }
+}
 .how-rules { margin: 0 0 var(--sp-6); }
 .how-rules > summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-sm); padding: var(--sp-2) 0; }
 .how-rules > summary:hover { color: var(--text); }
