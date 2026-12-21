@@ -1,0 +1,109 @@
+import { test, expect } from '@playwright/test';
+import { resetProfile, connectAndChat } from './helpers.js';
+
+// UX-AUDIT 0.1.19, items 1, 2 and 9 (Design's drawings, docs/design/review-audit-0119/index.html): the one confirm dialog, Settings over the chat, the first-run card.
+// Invented profile only (resetProfile + the fake upstream the e2e server runs with).
+
+test.beforeEach(async ({ request }) => { await resetProfile(request); await request.put('/api/settings', { data: { firstRunDone: false } }); }); // after resetProfile (which starts a test past the first-run card): this file is about that card
+
+test('1: Delete project asks in the app\'s own dialog: Cancel (left, focused) and a red "Delete project"; Cancel keeps it', async ({ page, request }) => {
+  page.on('dialog', () => { throw new Error('a system confirm box was used'); });
+  const created = await (await request.post('/api/projects', { data: { name: 'Carrot shop' } })).json();
+  await page.goto('/');
+  await page.locator('#project-filter').selectOption(created.id);
+  await page.locator('#edit-project').click();
+  const form = page.locator('#projects .project-form');
+  await form.getByRole('button', { name: 'Delete project' }).click();
+  const dlg = page.locator('.confirm-modal');
+  await expect(dlg).toBeVisible();
+  await expect(dlg).toContainText('Delete the project “Carrot shop”?');
+  await expect(dlg.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  const [cancelBox, goBox] = await Promise.all([dlg.getByRole('button', { name: 'Cancel' }).boundingBox(), dlg.locator('.confirm-go').boundingBox()]);
+  expect(cancelBox.x, 'Cancel is on the left').toBeLessThan(goBox.x);
+  expect(await dlg.locator('.confirm-go').evaluate((b) => getComputedStyle(b).backgroundColor), 'the destructive button is solid').not.toBe('rgba(0, 0, 0, 0)');
+  await page.keyboard.press('Escape'); // Esc is Cancel
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator('#project-filter option', { hasText: 'Carrot shop' })).toHaveCount(1);
+  await form.getByRole('button', { name: 'Delete project' }).click();
+  await page.locator('.confirm-modal .confirm-go').click();
+  await expect(page.locator('#project-filter option', { hasText: 'Carrot shop' })).toHaveCount(0);
+});
+
+test('1: Delete artifact names the action on the button', async ({ page }) => {
+  await connectAndChat(page, 'make me something');
+  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  await expect(page.locator('#artifact-view')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.locator('.confirm-modal .confirm-go')).toHaveText('Delete artifact');
+  await page.locator('.confirm-modal .confirm-go').click();
+  await expect(page.locator('#artifact-count')).toHaveText('0');
+});
+
+test('1: the connector dialog shows the program in a code block, and Cancel adds nothing', async ({ page, request }) => {
+  await page.goto('/src/ui/automation.html');
+  await page.locator('#mcp-local-name').fill('Notes');
+  await page.locator('#mcp-local-command').fill('npx -y @example/notes-server --root C:\\Users\\Sam\\notes');
+  await page.locator('#mcp-local-form button[type="submit"]').click();
+  const dlg = page.locator('.confirm-modal');
+  await expect(dlg).toContainText('This connector runs a program on your computer:');
+  await expect(dlg.locator('pre.confirm-code')).toHaveText('npx -y @example/notes-server --root C:\\Users\\Sam\\notes');
+  await expect(dlg.locator('.confirm-go')).toHaveText('Add connector');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dlg).toHaveCount(0);
+  const list = await (await request.get('/api/mcp')).json();
+  expect(JSON.stringify(list)).not.toContain('Notes');
+});
+
+test('2: "No models available" and Add a provider open Settings → Providers over the chat, and the draft stays', async ({ page }) => {
+  await page.request.put('/api/settings', { data: { firstRunDone: true } }); // not a first run: the box is on, and the chip and button are the old doors
+  await page.goto('/');
+  await page.locator('#input').fill('a draft that must survive');
+  await page.locator('#picker-button, #model-button, .picker-btn').first().click({ trial: true }).catch(() => {});
+  const chip = page.locator('text=No models available').first();
+  if (await chip.count()) await chip.click(); else await page.locator('.first-run button', { hasText: 'Add a provider' }).click();
+  await expect(page.locator('#settings-backdrop')).toBeVisible();
+  await expect(page).toHaveURL(/index\.html$/); // the chat page was not replaced
+  await expect.poll(() => page.locator('#settings-frame').getAttribute('src')).toContain('providers.html');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#settings-backdrop')).toBeHidden();
+  await expect(page.locator('#input')).toHaveValue('a draft that must survive');
+});
+
+test('9: the first run shows the card with three steps, the box is off until a model is connected, and Hide this removes it for good', async ({ page }) => {
+  await page.goto('/');
+  const card = page.locator('#first-run');
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Bunny is an AI assistant that runs on your PC.');
+  await expect(card.locator('.fr-step')).toHaveCount(3);
+  await expect(card.getByRole('button', { name: 'Use a model on this PC' })).toBeVisible();
+  await expect(page.locator('#input')).toBeDisabled();
+  await expect(page.locator('#input')).toHaveAttribute('placeholder', 'Connect a model to start…');
+  await expect(page.locator('#greeting')).toContainText('Welcome to Bunny');
+  await card.getByRole('button', { name: 'Hide this' }).click();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('#first-run')).toHaveCount(0);
+  const settings = await (await page.request.get('/api/settings')).json();
+  expect(settings.firstRunDone).toBe(true);
+});
+
+test('9: after a model is connected in Settings the card moves to its next step, a prompt chip fills the box, and the first send ends the card', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#first-run').getByRole('button', { name: 'Add a provider' }).click();
+  const frame = page.frameLocator('#settings-frame');
+  await frame.locator('#available .row').first().waitFor();
+  await frame.getByRole('button', { name: 'Connect Anthropic' }).click();
+  await frame.locator('#f-anthropic-apiKey').fill('sk-test-000000000000');
+  await frame.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(frame.locator('#connected')).toContainText('Anthropic');
+  await page.locator('#settings-close').click();
+  await expect(page.locator('#settings-backdrop')).toBeHidden();
+  const card = page.locator('#first-run');
+  await expect(card).toContainText('Connected');
+  await expect(page.locator('#input')).toBeEnabled();
+  await card.locator('.fr-chip').first().click();
+  await expect(page.locator('#input')).toHaveValue('Explain what this folder is for');
+  await page.locator('#send').click();
+  await expect(page.locator('#first-run')).toHaveCount(0);
+  await expect(page.locator('.msg.user .body').last()).toHaveText('Explain what this folder is for');
+});

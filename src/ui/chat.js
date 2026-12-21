@@ -39,6 +39,8 @@ import { fitViewport } from './viewport-fit.js';
 import { bindPhoneBar } from './phone-bar.js';
 import { installFocusTrap } from './focus-trap.js';
 import { openShortcuts } from './shortcuts.js';
+import { askConfirm } from './confirm.js';
+import { buildFirstRun } from './first-run.js';
 import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered } from './model-abilities.js';
 
 const $ = (id) => document.getElementById(id);
@@ -423,7 +425,7 @@ function renderPicker() {
   if (!state.models.length) {
     // Models exist but the "Show models" setting hides them: one click shows them. Otherwise there is nothing yet: add a provider.
     if (hiddenModelCount()) trigger.addEventListener('click', () => { showAllModels().catch((err) => { $('error').textContent = err.message; }); });
-    else trigger.addEventListener('click', () => { location.href = './providers.html'; });
+    else trigger.addEventListener('click', () => openSettings('providers')); // Settings opens over the chat, on Providers: the draft, folder and files stay
     return;
   }
 
@@ -1139,10 +1141,13 @@ function renderSessionMenu(s) {
   }));
 
   menu.append(item('Delete', async () => {
-    if (!window.confirm(`Delete “${s.title}”? This cannot be undone.`)) return;
-    // W2-9: a chat with its own copy: the copy goes, the branch stays with the work, unless the person says to discard it too (asked a second time)
-    let discard = false;
-    if (s.worktree?.branch) discard = window.confirm(`This chat has its own copy of the project on the branch ${s.worktree.branch}.\n\nOK: also delete that branch and everything on it (cannot be undone).\nCancel: keep the branch, with the work.`);
+    // W2-9: a chat with its own copy: the copy goes, the branch stays with the work, unless the person ticks the box to discard it too (one decision, off by default)
+    const asked = await askConfirm({
+      title: `Delete “${s.title}”?`, lines: ['This chat and its messages will be deleted. This can’t be undone.'], action: 'Delete chat',
+      tick: s.worktree?.branch ? { label: `Also delete the branch ${s.worktree.branch} and everything on it`, dim: 'Leave this off to keep the branch, with the work.' } : null,
+    });
+    if (!asked.ok) return;
+    const discard = asked.ticked;
     const gone = await sendJSON(`/api/sessions/${s.id}${discard ? '?worktree=discard' : ''}`, 'DELETE');
     if (gone?.keptBranch) flashStatus(`The branch ${gone.keptBranch} is kept with the work.`, 8000);
     if (s.id === state.sessionId) startNewChat();
@@ -1226,7 +1231,7 @@ function renderProjects() {
         className: 'ghost danger-text',
         onclick: async () => {
           const count = state.sessions.filter((s) => s.projectId === current.id).length;
-          if (!confirm(`Delete the project "${current.name}"? Its ${count} chat${count === 1 ? '' : 's'} will stay, under All chats.`)) return;
+          if (!(await askConfirm({ title: `Delete the project “${current.name}”?`, lines: [`Its ${count} chat${count === 1 ? '' : 's'} stay${count === 1 ? 's' : ''}, under All chats.`], action: 'Delete project' })).ok) return;
           try {
             await sendJSON(`/api/projects/${current.id}`, 'DELETE');
             state.projectEdit = null;
@@ -1465,6 +1470,10 @@ function paintGreeting() {
     more.hidden = !state.greeting.rest;
     const tag = document.querySelector('.empty-title');
     if (tag) tag.textContent = state.greeting.tagline;
+    if (state.firstRun) { // UX-AUDIT 9: the first run says welcome, in plain words
+      el.textContent = name ? `Welcome to Bunny, ${name}.` : 'Welcome to Bunny.';
+      more.textContent = 'Three quick steps and you are chatting.'; more.hidden = false;
+    }
     return;
   }
   const key = hour < 12 ? 'chat.greetingMorning' : hour < 18 ? 'chat.greetingAfternoon' : 'chat.greetingEvening';
@@ -2450,7 +2459,7 @@ function undoBar(m) {
       className: 'ghost sm',
       onclick: async (e) => {
         const b = e.currentTarget;
-        if (!confirm(say('undo.confirm', { n }))) return;
+        if (!(await askConfirm({ title: say('undo.confirmTitle'), lines: [say('undo.confirmBody', { n, files: n === 1 ? 'file' : 'files' })], dim: say('undo.confirmNote'), action: say('undo.confirmGo'), danger: false })).ok) return;
         b.disabled = true;
         try {
           const r = await sendJSON(`/api/sessions/${state.sessionId}/checkpoints/${m.checkpoint.id}/restore`, 'POST');
@@ -3242,6 +3251,7 @@ async function send() {
   if (!state.selected && !(state.modelAuto && state.autoPick)) { $('error').textContent = 'Choose a model first.'; return; }
 
   input.value = '';
+  endFirstRun(); // the first message was sent: the first-run card goes
   state.noAutoLoad = false;
   state.lastSent = text;
   if ($('prompt-suggestions')) $('prompt-suggestions').hidden = true;
@@ -3762,7 +3772,7 @@ function renderArtifactView(artifact, { mode } = {}) {
     }, { className: `icon-btn${artifact.starred ? ' is-starred' : ''}` }),
     iconButton('edit', 'Edit', () => renderArtifactView(artifact, { mode: 'edit' })),
     iconButton('trash', 'Delete', async () => {
-      if (!window.confirm(`Delete “${summary?.name ?? artifact.title}”?`)) return;
+      if (!(await askConfirm({ title: `Delete “${summary?.name ?? artifact.title}”?`, lines: ['This artifact will be deleted. This can’t be undone.'], action: 'Delete artifact' })).ok) return;
       await sendJSON(`/api/artifacts/${artifact.id}`, 'DELETE');
       state.artifact = null;
       host.replaceChildren();
@@ -4259,7 +4269,7 @@ async function openWorkingFolder() {
     });
     const status = element('div', { className: 'modal-sub', role: 'status' });
     const go = button('Finish', { className: 'btn btn-primary', onclick: async () => {
-      if (choice.value === 'discard' && !window.confirm(`Delete the branch ${info.branch} and everything on it? This cannot be undone.`)) return;
+      if (choice.value === 'discard' && !(await askConfirm({ title: `Delete the branch ${info.branch}?`, lines: ['The branch and everything on it will be deleted. This can’t be undone.'], action: 'Delete branch' })).ok) return;
       try {
         await sendJSON(`/api/sessions/${sid}/worktree/finish`, 'POST', { action: choice.value });
         state.session = await getJSON(`/api/sessions/${sid}`);
@@ -4329,6 +4339,50 @@ function hiddenModelCount() {
 }
 
 /** Settings, Models, "Show models": everything a connected provider offers. */
+/** UX-AUDIT 2: the button that opens Settings → Providers over the chat (it was a link that replaced the chat with another page). */
+function openProvidersButton(text) {
+  const b = element('button', { type: 'button', className: 'primary empty-cta', textContent: text });
+  b.addEventListener('click', () => openSettings('providers'));
+  return b;
+}
+
+/**
+ * UX-AUDIT 9: the first-run card. It is shown for a person who had no provider connected when Bunny opened (state.firstRun), in the empty chat,
+ * until the first message is sent or "Hide this". The message box is off until a model is connected.
+ */
+function paintFirstRun() {
+  const empty = $('empty');
+  const input = $('input');
+  document.getElementById('first-run')?.remove();
+  if (!empty || !state.firstRun) { if (input?.dataset.firstRunOff) { input.disabled = false; input.placeholder = say('chat.placeholder'); delete input.dataset.firstRunOff; } return; }
+  const connected = state.models.length > 0;
+  const named = connected ? (state.selected?.providerName ?? state.models[0]?.providerName ?? '') : '';
+  const card = buildFirstRun(document, {
+    connected, connectedName: named,
+    onLocal: () => openSettings('providers'), onProvider: () => openSettings('providers'), onChange: () => openSettings('providers'),
+    onFolder: async () => { await chooseFolder(); applyWorkMode('code', { save: true }); },
+    onPrompt: (text) => { input.value = text; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); },
+    onHide: () => endFirstRun(),
+  });
+  empty.append(card);
+  for (const sel of ['.empty-title', '#empty-text']) { const el = empty.querySelector(sel); if (el) el.hidden = true; }
+  input.disabled = !connected;
+  input.placeholder = connected ? say('chat.placeholder') : 'Connect a model to start…';
+  input.dataset.firstRunOff = '1';
+  paintGreeting();
+}
+
+/** The first message was sent, or "Hide this": the card goes and does not come back. */
+function endFirstRun() {
+  if (!state.firstRun) return;
+  state.firstRun = false;
+  state.settings = { ...state.settings, firstRunDone: true };
+  sendJSON('/api/settings', 'PUT', { firstRunDone: true }).catch(() => {});
+  for (const sel of ['.empty-title', '#empty-text']) { const el = $('empty')?.querySelector(sel); if (el) el.hidden = false; }
+  paintFirstRun();
+  paintGreeting();
+}
+
 async function showAllModels() {
   await sendJSON('/api/settings', 'PUT', { modelFilter: 'all' });
   state.settings = { ...state.settings, modelFilter: 'all' };
@@ -4488,9 +4542,10 @@ async function closeSettings() {
     applyLanguage(state.language);
     state.providers = await getJSON('/api/providers');
     state.models = visibleModels(await getJSON('/api/models'));
-    renderPicker();
+    refreshAutoPreview(); // Auto's pick is read again from the new list (a provider connected in Settings can answer at once); it redraws the picker
     renderComposerHeader();
     paintMessages();
+    paintFirstRun(); // a provider may have been connected in Settings: the card moves to its next step
     renderSidebar(); // "Label chats by status" and the like are read when the list is drawn
   } catch { /* the chat keeps working with what it had */ }
 }
@@ -5022,9 +5077,11 @@ async function boot() {
         show.addEventListener('click', () => { showAllModels().catch((err) => { $('error').textContent = err.message; }); });
         empty.replaceChildren(element('span', { className: 'empty-note', textContent: `${n} ${n === 1 ? 'model is' : 'models are'} hidden by your "Show models" setting.` }), show);
       } else if (connected) {
-        empty.replaceChildren(element('span', { className: 'empty-note', textContent: 'Your connected providers offer no models right now.' }), element('a', { className: 'primary empty-cta', href: './providers.html', textContent: 'Manage providers' }));
+        empty.replaceChildren(element('span', { className: 'empty-note', textContent: 'Your connected providers offer no models right now.' }), openProvidersButton('Manage providers'));
+      } else if (!settings.firstRunDone) {
+        state.firstRun = true; // UX-AUDIT 9: the first-run card replaces the single button (paintFirstRun, once the page is drawn)
       } else {
-        empty.replaceChildren(element('a', { className: 'primary empty-cta', href: './providers.html', textContent: say('chat.addProvider') }));
+        empty.replaceChildren(openProvidersButton(say('chat.addProvider')));
       }
     }
   } catch (err) {
@@ -5038,6 +5095,7 @@ async function boot() {
   await loadAbilities();
   if (state.sessionId) await openSession(state.sessionId);
   else { paintMessages(); renderContext(null); }
+  paintFirstRun();
   renderMode();
   renderRail();
   renderComposerHeader();

@@ -297,8 +297,8 @@ test('an artifact can be starred and deleted', async ({ page }) => {
   await page.getByRole('button', { name: /Star$/ }).click();
   await expect(page.locator('#artifact-list')).toContainText('★');
 
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Delete' }).click();
+  await page.locator('.confirm-modal .confirm-go').click(); // the app's own confirm dialog (UX-AUDIT 1)
   await expect(page.locator('#artifact-count')).toHaveText('0');
 });
 
@@ -432,8 +432,8 @@ test('a project can be renamed, given instructions, and deleted from the sidebar
   await expect(form).toHaveCount(0);
 
   await page.locator('#edit-project').click();
-  page.once('dialog', (d) => d.accept());
   await form.getByRole('button', { name: 'Delete project' }).click();
+  await page.locator('.confirm-modal .confirm-go').click(); // the app's own confirm dialog (UX-AUDIT 1)
   await expect(page.locator('#project-filter option', { hasText: 'Carrot shop' })).toHaveCount(0);
   await expect(page.locator('#project-filter')).toHaveValue('');
   await expect(page.locator('#edit-project')).toHaveCount(0);

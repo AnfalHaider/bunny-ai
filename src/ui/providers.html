@@ -56,6 +56,7 @@
   import { applyEmbed } from './embed.js';
   import { applyLanguage, t } from './i18n.js';
   import { mountLocalModels } from './local-models.js';
+  import { askConfirm } from './confirm.js';
   applyEmbed();
   const tt = (key) => t(key, document.documentElement.lang || 'en');
   // The page speaks the language chosen in Settings.
@@ -264,7 +265,7 @@
         right.append(el('button', {
           className: 'ghost', textContent: tt('providers.remove'), 'aria-label': `Remove ${p.name}`,
           onclick: async () => {
-            if (!confirm(`Remove ${p.name}? Its key is deleted from this computer.`)) return;
+            if (!(await askConfirm({ title: `Remove ${p.name}?`, lines: ['Its key is deleted from this computer.'], action: 'Remove provider' })).ok) return;
             await sendJSON(`/api/providers/${p.id}`, 'DELETE');
             state.models.delete(p.id);
             await reload();

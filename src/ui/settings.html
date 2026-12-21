@@ -872,6 +872,7 @@
   // Words in the page's language, for text the script writes.
   const tt = (key, vars) => fill(t(key, document.documentElement.lang || 'en'), vars);
   import { applyEmbed } from './embed.js';
+  import { askConfirm } from './confirm.js';
 
   applyEmbed();
 
@@ -1229,7 +1230,7 @@
       });
       const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost small', textContent: 'Remove' });
       remove.addEventListener('click', async () => {
-        if (!confirm(`Remove the tool my_${tool.name}? The AI will no longer be able to use it.`)) return;
+        if (!(await askConfirm({ title: `Remove the tool my_${tool.name}?`, lines: ['Bunny will no longer be able to use it.'], action: 'Remove tool' })).ok) return;
         await sendJSON(`/api/tools/${tool.name}`, 'DELETE');
         renderCustomTools();
       });

@@ -27,6 +27,7 @@ for (const [theme, t] of [['light', light], ['dark', dark]]) {
     rows.push([theme, `--warn-text on ${ground}`, ratio(rgb(t['warn-text']), g)]);
     rows.push([theme, `--ok-text on ${ground}`, ratio(rgb(t['ok-text']), g)]);
   }
+  rows.push([theme, 'destructive button (--on-bad on --bad-text)', ratio(rgb(t['on-bad']), rgb(t['bad-text']))]);
   // the sidebar status tags: text on its own tint over the sidebar
   rows.push([theme, 'tag "needs you" (--warn-text on 20% --warn)', ratio(rgb(t['warn-text']), mix(t.warn, 20, side))]);
   rows.push([theme, 'tag "ready" (--ok-text on 16% --ok)', ratio(rgb(t['ok-text']), mix(t.ok, 16, side))]);

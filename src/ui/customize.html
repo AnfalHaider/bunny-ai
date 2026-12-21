@@ -102,6 +102,7 @@
   import { connectorStatus, createSignInFlows } from './connectorStatus.js';
   import { tightRow } from './tight-rows.js';
   import { keyBox } from './connector-key.js';
+  import { askConfirm, askPath } from './confirm.js';
   applyEmbed();
 
   const $ = (id) => document.getElementById(id);
@@ -205,7 +206,7 @@
     };
     const pick = async () => {
       const desk = desktopBridge(); // the Settings pages run in an iframe: the bridge is the parent's
-      const chosen = desk?.pickFolder ? await desk.pickFolder() : window.prompt('The full path of a folder');
+      const chosen = desk?.pickFolder ? await desk.pickFolder() : await askPath({ title: 'Choose a folder', hint: 'Type the full path of a folder on this PC.', placeholder: 'C:\\Users\\you\\notes', action: 'Use folder' });
       if (!chosen) return;
       await sendJSON('/api/folder/check', 'POST', { folder: chosen }).catch(() => {}); // in the browser a typed path is a chosen path; in the app the picker already did this
       await change([...folders, chosen]);
@@ -429,7 +430,9 @@
       const removable = kind === 'plugins' ? ids : ids.filter((id) => !pluginOf(kind, id));
       if (!removable.length) return;
       const what = kind === 'plugins' ? 'Uninstall' : 'Remove';
-      if (!window.confirm(`${what} ${removable.length} ${kind === 'plugins' ? 'plugin' : kind.slice(0, -1)}${removable.length === 1 ? '' : 's'}?`)) return;
+      const noun = `${kind === 'plugins' ? 'plugin' : kind.slice(0, -1)}${removable.length === 1 ? '' : 's'}`;
+      const asked = await askConfirm({ title: `${what} ${removable.length} ${noun}?`, lines: kind === 'plugins' ? ['Their skills and connectors go with them.'] : [], action: what });
+      if (!asked.ok) return;
     }
     const buttons = $('cz-bulk').querySelectorAll('button');
     buttons.forEach((b) => { b.disabled = true; });

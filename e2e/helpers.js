@@ -16,6 +16,7 @@ import { expect } from '@playwright/test';
  * every later test, so each test cleans up through the same API.
  */
 export async function resetProfile(request) {
+  await request.put('/api/settings', { data: { firstRunDone: true } }); // the first-run card (UX-AUDIT 9) is for a brand-new profile: a test that is not about it starts past it
   const providers = await (await request.get('/api/providers')).json();
   for (const p of providers) {
     if (p.status === 'connected' || p.status === 'error') {

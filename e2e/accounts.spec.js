@@ -28,8 +28,8 @@ test('a custom provider is added from the form, shows as Custom, and can be remo
   await expect(row.locator('.tag', { hasText: 'Custom' })).toBeVisible();
   await expect(page.locator('#custom-name')).toHaveValue('');
 
-  page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: 'Remove Team gateway' }).click();
+  await page.locator('.confirm-modal .confirm-go').click(); // the app's own confirm dialog (UX-AUDIT 1)
   await expect(page.locator('#connected .row', { hasText: 'Team gateway' })).toHaveCount(0);
   await expect(page.locator('#available .row', { hasText: 'Team gateway' })).toHaveCount(0);
 });

@@ -27,3 +27,18 @@ test('11: the shortcuts list names the keys the page binds, with Ctrl on Windows
   assert.match(chat, /e\.key === '\/'\) \{ e\.preventDefault\(\); openShortcuts/);
   assert.match(chat, /e\.key === 'k' \|\| e\.key === 'K'/);
 });
+
+test('1: no page asks with the system confirm or prompt box any more; the one dialog (askConfirm) is used instead', () => {
+  for (const f of ['chat.js', 'automation.html', 'customize.html', 'providers.html', 'settings.html']) {
+    const src = readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /(?<![\w.])(?:window\.)?(?:confirm|prompt)\(/, `${f} still uses a system box`);
+    assert.match(src, /askConfirm/, `${f} uses askConfirm`);
+  }
+});
+
+test('9: the first-run example prompts are one list, and the first-run setting is a known setting key', async () => {
+  const { EXAMPLE_PROMPTS } = await import('../src/ui/first-run.js');
+  assert.equal(EXAMPLE_PROMPTS.length, 3);
+  const { ORDINARY_SETTING_KEYS } = await import('../src/server/settingKeys.js');
+  assert.ok(ORDINARY_SETTING_KEYS.includes('firstRunDone'));
+});

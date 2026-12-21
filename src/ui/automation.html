@@ -114,6 +114,7 @@
   import { connectorStatus, createSignInFlows } from './connectorStatus.js';
   import { tightRow } from './tight-rows.js';
   import { applyLanguage } from './i18n.js';
+  import { askConfirm } from './confirm.js';
   getJSON('/api/settings').then((s) => { applyAppearance(s); applyLanguage(s.language ?? 'en'); }).catch(() => {});
   applyEmbed();
 
@@ -125,7 +126,7 @@
   // An empty list says what it is for in one sentence and offers the one action that fills it (it takes the person to the add form just below).
   function emptyState(text, actionLabel, fieldId) {
     const box = document.createElement('div');
-    box.className = 'row empty-state';
+    box.className = 'row empty-list';
     const desc = document.createElement('div');
     desc.className = 'desc';
     desc.textContent = text;
@@ -310,7 +311,7 @@
     }
     // It runs a program: say exactly which, and only go on with a yes.
     const shown = [command, ...args].join(' ');
-    if (!confirm(`This connector runs a program on your computer:\n\n${shown}\n\nOnly add it if you trust where it comes from. Add it?`)) return;
+    if (!(await askConfirm({ title: 'Add this connector?', lines: ['This connector runs a program on your computer:'], code: shown, dim: 'Only add it if you trust where it comes from.', action: 'Add connector', danger: false })).ok) return;
     try {
       await sendJSON('/api/mcp', 'POST', { name: $('mcp-local-name').value, command, args, env, confirmLocal: true });
       $('mcp-local-name').value = '';
