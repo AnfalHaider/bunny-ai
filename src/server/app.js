@@ -114,7 +114,9 @@ import { readScreenLines } from './ocr.js';
 import { screenIdsOf, removeScreens, pruneScreens } from './screensCleanup.js'; // LT-3: the pictures of the screen go with the chat, and after 30 days
 import { declinedText, toolErrorText } from './chat.js'; // RT4 (items 4, 10)
 import { workRecord } from './workRecord.js'; // RT4 (item 5)
-import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, INVENTORY_RULES, STAY_ON_TASK_RULES, WALL_ROUTE_RULE, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
+import { namedOutputs, missingOutputs } from './namedOutputs.js';
+import { dropRepeatedParagraphs } from './repeatedText.js';
+import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, INVENTORY_RULES, STAY_ON_TASK_RULES, SAVE_WHERE_ASKED_RULE, WALL_ROUTE_RULE, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
 import { createRequestGuard, makeToken } from './requestGuard.js';
 import { DEVICE_ACCESS_MESSAGE, NOT_OPENED_NO_PASSCODE, NOT_OPENED_UNKNOWN_NETWORK, canReopen, checkPasscodeChoice, createRemoteAccess, deviceRefusal, ENGINE_REFUSED_MESSAGE, chooseLan, defaultRouteAlias, networkProfileOf, generatePasscode, readCookie, remoteBody, remoteException, remotePatch, remotePolicy, remoteSettings, remoteToolBlocked, REMOTE_CAPABILITIES, LEVELS, COOKIE as REMOTE_COOKIE } from './remoteAccess.js';
@@ -2802,7 +2804,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const send = (event, data) => {
         // The sidebar's status label follows what the reply is doing.
         const status = { question: 'needs-you', permission: 'needs-you', capability: 'needs-you', tool: 'working', delta: 'working', done: 'ready', error: 'failed' }[event];
-        if (status) replyStatus.set(id, status);
+        // v0.1.20: after Stop (or a closed window) the run can still send a last step or a word: that must not put "Working" back, nobody is left to clear it. Only an ending (Ready, Failed) is kept then.
+        if (status && (!(res.writableEnded || res.destroyed) || status === 'ready' || status === 'failed')) replyStatus.set(id, status);
         if (res.writableEnded || res.destroyed) return;
         const helper = agentScope.getStore()?.label;
         let out = data;
@@ -2923,6 +2926,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const rewindText = typeof session.rewindNote === 'string' ? session.rewindNote : ''; // REWIND: said once, to the next message (fixed text, no file contents)
       if (rewindText) sessions.update(id, { rewindNote: null }).catch(() => {});
       let savedAFile = false; // RT3: a file was written or edited in this reply
+      // v0.1.20: the folders and files the person's own words said to save in (checked against the disk when the reply ends)
+      const namedOut = namedOutputs([...(((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text').map((m) => m.content)), content].join('\n'));
+      let outputsNudged = false;
       let autoGo = 0; // RT4 (item 6): times a limit card was waived because task steps were open (capped at 3 per reply)
       let failedSteps = 0; // RT3: failed tool steps in this reply
       let editSeq = 0; let checkSeq = 0; let stepNo = 0; let lastCheckFailed = false; let checkNudged = false; // RT4 (item 1): when a file last changed, when a check last ran
@@ -3096,7 +3102,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         + 'straight away, without asking in words first. '
         + 'Keep the person informed as you work, like a colleague: before each tool call (or group of calls), write one short plain sentence '
         + 'saying what you are about to do and why ("Checking what the build printed."); when a result surprises you or changes the plan, say so in a sentence. '
-        + TRY_FIRST_RULES + ' ' + INVENTORY_RULES + ' ' + STAY_ON_TASK_RULES + ' '
+        + TRY_FIRST_RULES + ' ' + INVENTORY_RULES + ' ' + STAY_ON_TASK_RULES + ' ' + SAVE_WHERE_ASKED_RULE + ' '
         + (reportOn ? 'Always finish with a short report: what you did and found, what is left, and what you need from the person, if anything. Never stop without that report. ' : 'Finish with your answer; keep it short. ')
         + (unrelatedTask === 'here' ? '' : 'When the person asks for something unrelated to the work in this chat, call move_to_new_chat with a title and the request instead of doing it here. ')
         + (settings.memorySensitive === true ? '' : 'Do not save sensitive details (health, religion, politics, sexuality, money) to memory unless the person asks you to. ')
@@ -3512,7 +3518,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         const timer = waitNudges({ kind: 'question', title: String(q.question ?? '').slice(0, 140) }); // W6-25: never skipped by itself; waits, then nudges
         pendingQuestions.set(qid, { sessionId: id, resolve: (a) => { timer.stop(); pendingQuestions.delete(qid); resolveAnswer(a ?? {}); } });
         res.once('close', () => pendingQuestions.get(qid)?.resolve({ skipped: true, gone: true }));
-        replyStatus.set(id, 'needs-you');
+        if (!(res.writableEnded || res.destroyed)) replyStatus.set(id, 'needs-you');
         send('question', { id: qid, ...q });
       });
       let runAskRefusals = 0;
@@ -4077,7 +4083,7 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
 ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
                 choices: [{ label: 'Start a new chat', reason: 'Keeps this chat about its own work', recommended: unrelatedTask === 'new' }, { label: 'Do it here', reason: 'Carry on in this chat', recommended: unrelatedTask !== 'new' }] });
               const go = (answer.choices ?? [])[0] === 'Start a new chat';
-              replyStatus.set(id, 'working');
+              if (!(res.writableEnded || res.destroyed)) replyStatus.set(id, 'working'); // not after Stop: nobody is left to clear it
               if (go) {
                 send('newChat', { title, message });
                 result = 'A new chat was started for that request. Do not work on it here: say in one short line that it continues in the new chat.';
@@ -4819,6 +4825,15 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                 return 'Do not stop or ask yet. Try a different approach to what failed (another tool, another source, another method; open each page you found that you have not opened, and a page needs a sign-in only if it showed one). ' + WALL_ROUTE_RULE + ' '
                   + 'If you have already tried several different ways, save what the person asked for, partial if need be, with the raw data you got, in the folder you were asked to use, with a section "What is missing and why" listing what you tried, and only then ask for the rest.';
               }
+              // v0.1.20: the request named a folder or a file to save in and it is not there (an artifact was made instead, or nothing): send the reply back once, with what is missing
+              if (workspace && !outputsNudged && !askedThisReply && (namedOut.folders.length || namedOut.files.length)) {
+                const missing = missingOutputs(workspace.root, namedOut);
+                if (missing.length) {
+                  permissionNudges += 1; outputsNudged = true;
+                  return `You were asked to save files in the work folder, and these are not there: ${missing.join(', ')}. Write the real files there now with write_file (a document or artifact in the chat can be an extra, never instead of the files), then check the folder and finish. `
+                    + 'If you truly cannot, say so plainly in your summary under "Left:" with what is missing; do not write "Nothing".';
+                }
+              }
               return null; // RT4 (item 2): a reply with no open steps is not pushed on because of how it is worded
             },
             extraBody,
@@ -4834,7 +4849,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           }
 
           // The words before each step were kept with that step; the reply is what came after the last one.
-          let reply = stripToolMarkup(stepsTaken.length ? sinceStep : assembled);
+          let reply = dropRepeatedParagraphs(stripToolMarkup(stepsTaken.length ? sinceStep : assembled)); // v0.1.20: a summary written again after a nudge is kept once
           if (clientGone) {
             // Stopped: keep what arrived, and do not pretend there was a reply
             // when nothing had arrived yet.

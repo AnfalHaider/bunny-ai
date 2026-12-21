@@ -58,6 +58,11 @@ test('the guidance: an "all pages" job lists first and collects after; the task\
   assert.match(INVENTORY_RULES, /out\/pages\.md/);
   assert.match(INVENTORY_RULES, /update_tasks/);
   assert.match(INVENTORY_RULES, /first search hit is a candidate/);
+  assert.match(INVENTORY_RULES, /Cover every chosen item/);
+  assert.match(INVENTORY_RULES, /counter above what you read/);
+  assert.match(INVENTORY_RULES, /Load more, Show more, Next or Older/);
+  assert.match(INVENTORY_RULES, /how many were not read and why/);
+  assert.match(INVENTORY_RULES, /limits section/);
   assert.match(STAY_ON_TASK_RULES, /Stay with the sources the task names/);
   assert.match(STAY_ON_TASK_RULES, /no code wikis/);
   assert.match(STAY_ON_TASK_RULES, /need their own sign-in when the platform itself is open/);
@@ -184,4 +189,21 @@ test('when the model opens an address of its own after the answer, Bunny does no
   await chat.say('plain open');
   await chat.say('I signed in');
   assert.deepEqual(chat.actions.slice(before).map((a) => a.action), ['open', 'open', 'read'], 'no extra reopen: only the two the model asked for and its read');
+});
+
+// v0.1.20 (live test 00): "Sign in to see comments" on one part of a page refused every click, even a plain link away from it.
+test('a sign-in notice on a page: a plain link away is allowed; a sign-in control, typing, and a bot check still stop', () => {
+  const page = { url: 'http://127.0.0.1:5810/clips/c3.html', title: 'Tasting panel (video)', text: '880 likes 31 comments Comments Sign in to see comments.',
+    elements: [{ ref: 1, kind: 'link', label: 'Back to clips' }, { ref: 2, kind: 'link', label: 'Sign in' }, { ref: 3, kind: 'button', label: 'Home' }, { ref: 4, kind: 'field', label: 'Search' }] };
+  const g = createScreenGuard();
+  assert.equal(g.sawPage(page)?.kind, 'login');
+  g.beginCall(2);
+  assert.equal(g.checkPanel('browser_click', { ref: 1 }), null, 'a plain link to another page goes ahead');
+  assert.match(g.checkPanel('browser_click', { ref: 2 }), /showing a sign-in page/, 'the Sign in link is refused');
+  assert.match(g.checkPanel('browser_click', { ref: 3 }), /showing a sign-in page/, 'only links, not buttons');
+  assert.match(g.checkPanel('browser_type', { ref: 4, text: 'x' }), /showing a sign-in page/, 'typing is refused');
+  const bot = createScreenGuard();
+  bot.sawPage({ url: 'https://example.com/', title: 'x', text: 'Select all images with a bus', elements: [{ ref: 1, kind: 'link', label: 'Home' }] });
+  bot.beginCall(2);
+  assert.match(bot.checkPanel('browser_click', { ref: 1 }), /CAPTCHA or bot check/, 'a bot check stops every click');
 });

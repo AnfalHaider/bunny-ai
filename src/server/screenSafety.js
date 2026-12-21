@@ -29,9 +29,14 @@ export const WALL_ROUTE_RULE = "If a site showed a CAPTCHA, a bot check or a sig
 export const INVENTORY_RULES = 'When a job says all, every or each (all the pages of a brand, every product, each branch, all the reports): first find the whole list, and only then collect from it. '
   + 'Search each place the thing can be (each platform, and the web) for every candidate, not just the first hit; write the list to a file in the chat\'s folder before you collect anything (for example out/pages.md; with no folder, write it out in your reply): '
   + 'the place, the name, the address, whether it is the official one, a branch or a fan page, the followers if shown, and whether you chose it (yes or no) with the reason. '
-  + 'Then collect from each chosen one and tick it off, in the file and in your task list (update_tasks), so the person sees what is done and what is left. A first search hit is a candidate, not the answer.';
+  + 'Then collect from each chosen one and tick it off, in the file and in your task list (update_tasks), so the person sees what is done and what is left. A first search hit is a candidate, not the answer. '
+  + 'Cover every chosen item, not the first one: for each page, open each of the posts or items you were asked for, one by one, and tick each off. '
+  + 'When a page shows a counter above what you read ("14 comments" and 10 shown) or a Load more, Show more, Next or Older link, click it and read on until the counter is met; if you cannot, say how many were not read and why. '
+  + 'Save what you read as data files (one row per comment or item) and end the report with a limits section: what was not read, how many, and why.';
 export const STAY_ON_TASK_RULES = 'Stay with the sources the task names. Do not switch to a different kind of site because a source failed: no code wikis or repository sites for a task that is not about code, '
   + 'and no third-party statistics or analytics sites that need their own sign-in when the platform itself is open. If a source is blocked, say what is blocked and ask the person what to do.';
+export const SAVE_WHERE_ASKED_RULE = 'When the person names a folder or a file to save in ("save the report and data in out"), write real files there with write_file or the office tools: the report as a file, and the data as files (CSV or JSON). '
+  + 'A document or artifact shown in the chat may be an extra, never the replacement. Before you finish, list that folder and check every file you promised is there. In your closing summary, "Left:" lists what is missing or not read; never write "Nothing" unless every named file exists.';
 export const MAX_ROUTES = 4; // different approaches to one problem before the person is asked
 export const MAX_FAILED_STEPS = 12; // failed steps in one reply before Bunny must stop and report
 export const TRY_FIRST_RULES = 'Try before you ask, and do not give up on the first failure. When a step fails (a command errors, a file or page will not open, a search finds nothing), say to yourself what failed, then try a different approach: another tool, another source, another method '
@@ -105,6 +110,7 @@ export const sendHint = (hint) => { const t = normaliseUrdu(hint).replace(/[_\-.
 // A box where Enter sends what was typed: its label, placeholder or the nearest text on screen.
 const MESSAGE_BOX = /\b(comment|reply|message|chat|caption|post|tweet|write|say something|what['’]?s on your mind|what is happening|type a|add a|share your|leave a|send a)\b|تبصرہ|پیغام|لکھیں|کمنٹ/i;
 
+const SIGN_IN_LIKE = /\b(sign[\s-]?in|log[\s-]?in|sign[\s-]?up|register|create (an )?account|continue with|password|captcha|verify)\b/i;
 const CORNER = 2; // a click this close to the screen's edge is a guess
 
 /** One per chat run. */
@@ -180,7 +186,13 @@ export function createScreenGuard() {
     /** Before browser_click / browser_type. */
     checkPanel(name, args = {}) {
       if (name !== 'browser_click' && name !== 'browser_type') return null;
-      if (panelWall) return wallMessage(panelWall, 'the page in the browser panel');
+      // v0.1.20 (live test 00): a sign-in notice on ONE part of a page ("Sign in to see comments") stopped every click, including a plain link to leave it for another page. A login wall now stops typing and
+      // any click on a sign-in-like control; a plain link to somewhere else is allowed (it is how the model gets away from the wall). A bot check and an age gate still stop everything.
+      if (panelWall) {
+        const el = name === 'browser_click' && panelWall.kind === 'login' ? (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(args.ref)) : null;
+        const plainLink = el && el.kind === 'link' && !SIGN_IN_LIKE.test(`${el.label ?? ''} ${el.hint ?? ''} ${el.near ?? ''}`);
+        if (!plainLink) return wallMessage(panelWall, 'the page in the browser panel');
+      }
       // Stale numbers: the numbers on a page are valid only for the page as the model last SAW it. A page made in this very reply
       // (an earlier click or read in the same turn) has not been seen yet, and a page never read has no numbers at all.
       if (round !== null) {

@@ -221,7 +221,7 @@ export async function* streamChat({
       if (offerTools && String(text ?? '').trim() && !signal?.aborted && typeof onReplyEnd === 'function') {
         const nudge = onReplyEnd({ text, round });
         if (nudge) {
-          conversation.push({ role: 'assistant', content: text }, { role: 'user', content: nudge });
+          conversation.push({ role: 'assistant', content: text }, { role: 'user', content: `${nudge} (Your earlier words are already on the person's screen: do not write them or your summary again. Write only what is new, and put the one closing summary last.)` });
           continue;
         }
       }
