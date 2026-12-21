@@ -143,3 +143,33 @@ test('settings PUT drops the engine keys instead of saving them', async (t) => {
   assert.equal(s.engine, undefined);
   assert.equal(s.useBunnyEngine, undefined);
 });
+
+test('N1: a junction inside engines, or engines itself as a junction, is unlinked and what it points at survives the clean-up', async (t) => {
+  const { symlinkSync } = await import('node:fs');
+  for (const whole of [false, true]) {
+    const outside = await mkdtemp(join(tmpdir(), 'bunny-outside-'));
+    t.after(() => rm(outside, { recursive: true, force: true }));
+    await writeFile(join(outside, 'precious.txt'), 'not Bunny\'s');
+    const dir = await mkdtemp(join(tmpdir(), 'bunny-junction-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    if (whole) symlinkSync(outside, join(dir, 'engines'), 'junction');
+    else { await mkdir(join(dir, 'engines', 'codex'), { recursive: true }); symlinkSync(outside, join(dir, 'engines', 'codex', 'link-dir'), 'junction'); }
+    const r = await cleanUp({ dataDir: dir, signOut: async () => 'none' });
+    assert.equal(r.ok, true);
+    assert.equal(existsSync(join(dir, 'engines')), false, whole ? 'the junction itself is gone' : 'engines is gone');
+    assert.equal(await readFile(join(outside, 'precious.txt'), 'utf8'), "not Bunny's", 'the outside file survived');
+  }
+});
+
+test('N2: no recorded hash for claude.exe: the sign-out is "failed" and the program is not run; Delete anyway still deletes', async (t) => {
+  const { claudeSignOut } = await import('../src/server/engineLeftovers.js');
+  const dir = await profile(t); // its current.json has a version and no sha256
+  let ran = false;
+  assert.equal(await claudeSignOut({ dataDir: dir, run: async () => { ran = true; return 0; } }), 'failed');
+  assert.equal(ran, false);
+  const blocked = await cleanUp({ dataDir: dir });
+  assert.equal(blocked.ok, false);
+  assert.ok(existsSync(join(dir, 'engines')));
+  assert.equal((await cleanUp({ dataDir: dir, anyway: true })).ok, true);
+  assert.equal(existsSync(join(dir, 'engines')), false);
+});

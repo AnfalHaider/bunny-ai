@@ -86,7 +86,7 @@ export async function claudeSignOut({ dataDir, timeoutMs = 20_000, run = null })
     const current = JSON.parse(await readFile(join(claudeDir, 'current.json'), 'utf8'));
     const exe = join(claudeDir, String(current.version), CLAUDE_EXE);
     if (!/^[\w.-]+$/.test(String(current.version)) || !existsSync(exe)) return 'failed';
-    if (current.sha256 && (await sha256File(exe)) !== current.sha256) return 'failed'; // the program changed on disk since Bunny checked it: it is not run
+    if (typeof current.sha256 !== 'string' || (await sha256File(exe)) !== current.sha256) return 'failed'; // no recorded hash, or the program changed on disk since Bunny checked it: it is not run
     const env = { ...minimalEnv(), NoDefaultCurrentDirectoryInExePath: '1', CLAUDE_CONFIG_DIR: join(home, 'config'), HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') };
     if (run) return (await run({ exe, args: ['auth', 'logout'], cwd: home, env })) === 0 ? 'signed-out' : 'failed';
     return await new Promise((resolve) => {
