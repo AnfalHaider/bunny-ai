@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { foldRule, parseWriteRule, applySetLimits, writeRefusal, commandWrites, commandRefusal, aliasFree, ruleChip } from '../src/server/writeLimit.js';
 import { limitFor, limitGate, limitToolDefinitions } from '../src/server/harness/limits.js';
 import { createWorkspace } from '../src/server/workspace.js';
+import { hooks } from '../src/server/harness/index.js';
 import { startApp, post } from './helpers.js';
 
 const j = { 'content-type': 'application/json' };
@@ -133,6 +134,7 @@ test('the chip says exactly what is covered and what is not', () => {
 });
 
 async function chat(t, { files = {}, folders = [], scripts }) {
+  const keep = hooks.finishCheck; hooks.finishCheck = () => ({}); t.after(() => { hooks.finishCheck = keep; }); // piece B's end-of-reply check would add rounds to a scripted provider
   const dir = await mkdtemp(join(tmpdir(), 'bunny-c-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   for (const f of folders) await mkdir(join(dir, f), { recursive: true });
@@ -206,4 +208,17 @@ test('the limit survives a second message with no mention of it (the session rec
   assert.equal(readFileSync(join(c.dir, 'app/src/price.js'), 'utf8'), 'export const price = () => 1;\n');
   const rec = await (await fetch(`${c.base}/api/sessions/${c.session.id}`)).json();
   assert.equal(rec.typedLimits?.rule?.broad, true);
+});
+
+test('N6: past 500 typed messages the oldest are still read as read, so an old lift never lifts a later limit', () => {
+  const typed = ['Do not change any source code. Save in out/r.md', 'you can edit the code now'];
+  for (let i = 2; i < 600; i += 1) typed.push(i === 550 ? 'Do not touch package.json' : `message ${i}`);
+  const ids = typed.map((_, i) => `m${i}`);
+  let saved = null;
+  const rule = limitFor({ saved: null, typed, typedIds: ids, state: {}, save: (r, seen) => { saved = { rule: r, seen: seen.slice(-500) }; } }); // sessions.js keeps the last 500
+  assert.deepEqual(rule?.protect, ['package.json']);
+  assert.equal(saved.seen.length, 500);
+  typed.push('one more'); ids.push('m600');
+  const next = limitFor({ saved, typed, typedIds: ids, state: {} });
+  assert.deepEqual(next?.protect, ['package.json'], 'the lift typed at message 1 is not read again');
 });

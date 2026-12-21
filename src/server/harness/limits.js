@@ -22,7 +22,10 @@ export function limitFor(ctx) {
   const still = seen.every((k) => keys.includes(k)); // every message read before is still there, unchanged
   // otherwise something was removed or changed: read them all again; the kept rule stays only while the words it came from are still there (a limit never falls away by itself)
   const base = still ? (saved?.rule ?? null) : (saved?.rule?.quote && typed.some((t) => String(t).includes(saved.rule.quote)) ? saved.rule : null);
-  const fresh = still ? typed.filter((_, i) => !seen.includes(keys[i])) : typed;
+  // the record keeps only the newest keys (sessions.js caps it): everything before the oldest kept one was read already, so an old lift is never read again on top of a newer limit (Security N6)
+  const startAt = still && seen.length ? Math.max(0, keys.indexOf(seen[0])) : 0;
+  const seenSet = new Set(seen);
+  const fresh = still ? typed.filter((_, i) => i >= startAt && !seenSet.has(keys[i])) : typed;
   const rule = foldRule(base, fresh);
   const keep = keys.filter((k) => !k.startsWith('current:')); // the window's own message that is not on the record yet is read again next time
   if (ctx.state) ctx.state.limitsSeen = keep;

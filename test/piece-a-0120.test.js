@@ -69,7 +69,7 @@ test('startContext: nothing without a folder; with one, the block, the folder-fi
   assert.match(text, /CLAUDE\.md/); assert.match(text, /board\.md/);
   assert.doesNotMatch(text, /UNTRUSTED-INSTRUCTION/);
   assert.match(text, /Look in the chosen folder FIRST/); assert.match(text, /one at a time/);
-  assert.match(text, /Notes kept for this folder only[^]*remember the milk/);
+  assert.doesNotMatch(text, /remember the milk/, 'a notes file inside the folder never reaches the instructions (notes live in the profile, piece G)');
 });
 
 test('a chat in a folder gets the block in its instructions, and a trusted folder\'s rules file still arrives by its own path (names here, contents there)', async (t) => {
