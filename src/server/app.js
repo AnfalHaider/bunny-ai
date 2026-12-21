@@ -2747,7 +2747,7 @@ export async function createApp({ localModels: localModelsOption = null, pcOptio
       // QUICK-ASK (v0.1.14.1): the bar's own retry (lookupFirst, from the main process only) asks the same question again: it is already in the chat, so it is not stored twice, and the first reply it replaces is taken off
       const lookupRetry = body.textOnly === true && (body.lookupFirst === true || body.pcLookupFirst === true) && adminOk(req) && !req.bunnyRemote && !req.bunnyDevice;
       if (lookupRetry) await sessions.dropAfterLastUser(id);
-      else if (!retry) await sessions.append(id, { role: 'user', content, attachments, origin: 'person' }); // RT4: only these turns were typed by the person (a schedule, a relay from another chat or a helper task is not)
+      else if (!retry) await sessions.append(id, { role: 'user', content, attachments, origin: (body.scheduledTask || req.bunnyRemote || req.bunnyDevice) ? (body.scheduledTask ? 'schedule' : 'device') : 'person' }); // RT4: only a turn sent from this window is typed by the person (a schedule, a paired device, a relay from another chat or a helper task is not)
       const hookReports = []; // E10: slow or failed hooks are shown as a step of this reply, not only in the hook's own record
       await runHooks('message.sent', { sessionId: id, content }, { report: (r) => hookReports.push(r) });
       // Two modes: chat (no tools) and code (tools in the folder). Retired modes count as code.
