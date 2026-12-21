@@ -6,7 +6,7 @@ import { join } from 'node:path';
 // SEARCH-PC: the Settings rows (on for finding only until the person turns it off; turning it on again has the one-time dialog), the fixed and own excluded folders, and the result list in a browser. Invented data only.
 test.describe.configure({ mode: 'serial' });
 // every test starts from, and leaves behind, the default: Search this PC on for finding only. (The run shares one server and a saved key cannot be removed through the API, so the default is written as its own values; "nothing saved" is checked on a fresh data folder in test/pc-default-f8.test.js.)
-const DEFAULT = { data: { pcSearchEnabled: true, pcSearchAfter: 'show', pcSearchBarAuto: true, pcSearchExcluded: [], pcSearchNoticeShown: false } };
+const DEFAULT = { data: { pcSearchEnabled: true, pcSearchAfter: 'show', pcSearchExcluded: [], pcSearchNoticeShown: false } };
 test.beforeEach(async ({ request }) => { await resetProfile(request); await request.put('/api/settings', DEFAULT); });
 test.afterEach(async ({ request }) => { await resetProfile(request); await request.put('/api/settings', DEFAULT); });
 

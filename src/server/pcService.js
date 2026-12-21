@@ -12,6 +12,8 @@ import { execFile } from 'node:child_process';
 
 /** SP-4: what Open may open. Everything else gets Show in folder only. Judged on the real path (the target, never a link). */
 export const OPEN_ALLOW = Object.freeze(['.txt', '.md', '.csv', '.log', '.rtf', '.pdf', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.heic']);
+/** A message or step that holds text from files on this PC. The flag is written when the text is added (runTool below); nothing is recognised by its wording. */
+export const holdsPcText = (m) => Boolean(m && (m.pcSources || m.pcResults || m.pcTainted || m.noAutoLoad));
 export const canOpen = (path) => OPEN_ALLOW.includes(extname(String(path)).toLowerCase());
 
 /** Drive letters and whether each is a network drive (A2): read from Windows once a minute; a failure leaves every drive but the system drive refused. */
@@ -71,7 +73,7 @@ export function createPcService({ dataDir, electronData = '', getSettings, run, 
       if (!got.ok) { send('tool', { tool: got.name ? `Could not read “${got.name}”` : 'Read a file', status: 'failed', result: got.message, pcState: 'unreadable', name: got.name, why: got.why }); return got.message; }
       activity.log({ who, kind: 'read', files: [{ name: got.entry.name, folder: got.entry.folder }] });
       const step = `Read 1 file: ${got.entry.name}`;
-      await logStep({ role: 'assistant', kind: 'tool_call', tool: step, status: 'done', content: '', result: `${got.entry.name} (${got.part})`, fullResult: got.block, saveable: !incognito });
+      await logStep({ role: 'assistant', kind: 'tool_call', tool: step, status: 'done', content: '', result: `${got.entry.name} (${got.part})`, fullResult: got.block, pcTainted: true, saveable: !incognito });
       send('tool', { tool: step, status: 'done', result: `${got.entry.name} · ${got.entry.folder} · ${got.part}`, pcTainted: true, pcSources: sourcesOf(turn) });
       return got.block;
     }
@@ -104,7 +106,7 @@ export function createPcService({ dataDir, electronData = '', getSettings, run, 
     activity.log({ who, kind: 'search', results: entries.length, label });
     const shown = entries.map((e) => ({ ref: e.ref, name: e.name, folder: e.folder, modified: e.modified, snippet: e.snippet, openable: canOpen(e.path) }));
     const step = `Searched this PC${said} · ${plural(entries.length, 'result', 'results')}`;
-    await logStep({ role: 'assistant', kind: 'tool_call', tool: step, status: 'done', content: '', result: entries.slice(0, SHOWN_ROWS).map((e) => `${e.name} (${e.folder})`).join('\n'), pcResults: shown.map(({ snippet, ...rest }) => rest) }); // names, folders and dates are kept; a snippet is file text and is not (SP-8)
+    await logStep({ role: 'assistant', kind: 'tool_call', tool: step, status: 'done', content: '', result: entries.slice(0, SHOWN_ROWS).map((e) => `${e.name} (${e.folder})`).join('\n'), pcResults: shown.map(({ snippet, ...rest }) => rest), pcTainted: true }); // names, folders and dates are kept; a snippet is file text and is not (SP-8)
     send('tool', { tool: step, status: 'done', result: entries.slice(0, SHOWN_ROWS).map((e) => `${e.name}\n${e.folder}`).join('\n\n'), pcResults: shown, pcShown: SHOWN_ROWS, pcState: 'results', pcTotal: entries.length, pcExcluded: excluded });
     let text = `${plural(entries.length, 'result', 'results')} (names, folders and dates; read one with read_pc_file and its ref):\n${listForModel(entries.slice(0, 20))}`;
     if (after() === 'read') {
@@ -124,7 +126,7 @@ export function createPcService({ dataDir, electronData = '', getSettings, run, 
         activity.log({ who, kind: 'read', files: readNames });
         const stepRead = `Read ${plural(readNames.length, 'file', 'files')}: ${readNames.map((f) => f.name).join(', ')}`;
         const joined = blocks.join('\n');
-        await logStep({ role: 'assistant', kind: 'tool_call', tool: stepRead, status: 'done', content: '', result: readNames.map((f) => `${f.name} (${f.folder})`).join('\n'), fullResult: joined, saveable: !incognito });
+        await logStep({ role: 'assistant', kind: 'tool_call', tool: stepRead, status: 'done', content: '', result: readNames.map((f) => `${f.name} (${f.folder})`).join('\n'), fullResult: joined, pcTainted: true, saveable: !incognito });
         send('tool', { tool: stepRead, status: 'done', result: readNames.map((f) => `${f.name} · ${f.folder} · ${f.part}`).join('\n'), pcTainted: true, pcSources: sourcesOf(turn), pcState: 'read', excludedFiles: skipped.length });
         text += `\n\nBunny read the best ${plural(readNames.length, 'match', 'matches')} for you:\n${joined}`;
       }

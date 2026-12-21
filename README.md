@@ -104,8 +104,8 @@ These are things you can type today. What I do is described from how I really be
 **I do:** Search the web (the search words go to DuckDuckGo) and read pages, and cite what I used.
 **You see:** an answer with the pages I used.
 
-### 6. "Find my tax return" (from the Quick ask bar)
-**You say (in the floating bar):** *Find the file called tax return from last year.*
+### 6. "Find my tax return" (in a chat)
+**You say (in a Bunny chat):** *Find the file called tax return from last year.*
 **I do:** I search the files Windows has indexed: names, folders, dates and snippets. Folders such as Windows, Program Files, AppData and the ones that hold keys are always left out, and you can add your own under **Excluded folders**. In v0.1.14 it is off until you turn it on in **Settings → Capabilities** (v0.1.15 turns it on, for finding only: see below). When it reads, I open up to three of the best matches, read up to three of them, and answer from them with links.
 
 <!-- V0115:begin search-pc-default -->
@@ -116,6 +116,8 @@ These are things you can type today. What I do is described from how I really be
 <!-- V0115:begin quick-ask-note -->
 > **🆕 v0.1.15 (not released yet):** Quick ask gets more dependable. When a model ignores its tools, I run one web search myself and answer from it; a "Search this PC is off" card has a button straight to the switch; and the bar names the tools it really has.
 <!-- V0115:end quick-ask-note -->
+
+> **🆕 v0.1.19 (not released yet):** Search this PC is for chats only. The Quick ask bar no longer searches your files: ask it to find one and it says so, with an **Ask in Bunny** button that opens a chat with your question. The "Quick ask searches by itself" setting is gone.
 
 ### 7. "Review my pull requests"
 **You say:** *Look at the open pull requests in my repo and tell me which have failing checks.*
@@ -288,7 +290,7 @@ Plugins, skills and downloads from other apps are shown in my words: a `SKILL.md
 - **Attach (the + button)** opens the file chooser in my window. If it says **A file chooser is already open.** finish or close that one first; if it says **The file chooser didn't open; try again.** press + again. A file over 30 MB, or one that isn't a plain file, is skipped, and the message names it.
 - **My browser, and your accounts:** before I click or type on a page I look at it first, and I look again after each step because the page changes. I stop at a CAPTCHA or a sign-in page and tell you, and I never solve a bot check or type a password. Actions that act for you on a site (posting, sending, liking, following, buying, deleting) always ask you first, in every mode. Signing in is yours: I stop at the sign-in page and you sign in yourself.
 - **Tighter rows:** connectors, skills, plugins and the other lists take one row per item, with the switch on the same line.
-- **Quick ask:** a light floating bar for a quick question, with the answer opening below it. It can search the web and read pages, cites its sources, and in the bar I can only search and read; I can't change files or run anything. **Ctrl+Enter** opens the chat in me, and with no model connected it offers **Open Bunny settings**.
+- **Quick ask:** a light floating bar for a quick question, with the answer opening below it. It can search the web and read pages, cites its sources, and in the bar I can only search the web and read pages; I don't look at your files there (ask in a chat; the bar offers **Ask in Bunny**), and I can't change files or run anything. **Ctrl+Enter** opens the chat in me, and with no model connected it offers **Open Bunny settings**.
 - **13 fonts and instant themes:** Inter, Source Sans 3, IBM Plex Sans, Atkinson Hyperlegible, Lexend, Nunito, Quicksand, Lora, Literata, Source Serif 4, Noto Serif, JetBrains Mono and IBM Plex Mono are built in. Changing the theme applies at once everywhere. Licences are under **Settings → About**.
 - **Chats open without a reload:** Back and Forward work, and Ctrl-click a chat link to open it the way your browser would.
 - **Settings stay put:** what you change is kept after a restart, and each Settings tab shows only its own settings.

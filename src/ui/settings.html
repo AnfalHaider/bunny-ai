@@ -685,7 +685,7 @@
       <div class="row">
         <div class="meta-col">
           <div class="name">Quick ask</div>
-          <div class="desc">Press <span id="quick-keys">Ctrl+Alt+Space</span> anywhere to ask Bunny in a small bar. It answers right there, as plain text. It uses no tools except reading the web (a search and reading a page) and, when Search this PC is on, a read-only search of this computer's files; it never asks for permissions in the bar. Press Open in Bunny to carry the chat over to the main window; the chat is kept in your list, tagged Quick ask. Needs Bunny to keep running in the tray.</div>
+          <div class="desc">Press <span id="quick-keys">Ctrl+Alt+Space</span> anywhere to ask Bunny in a small bar. It answers right there, as plain text. It uses no tools except reading the web (a search and reading a page); it never looks at your files and never asks for permissions in the bar. To find a file, ask in a Bunny chat: Search this PC works there (set it in Capabilities). Press Open in Bunny to carry the chat over to the main window; the chat is kept in your list, tagged Quick ask. Needs Bunny to keep running in the tray.</div>
           <div class="desc" id="quick-note" role="status" style="color:var(--warn,#b45309)" hidden></div>
         </div>
         <div class="right">
@@ -696,16 +696,6 @@
       </div>
       <div class="row" id="quickask-browser-note">
         <div class="meta-col"><div class="name">Quick ask</div><div class="desc">Quick ask is a small bar of Bunny's desktop app. Its on/off switch and its shortcut are in Bunny's own window.</div></div>
-      </div>
-      <div class="row" id="pc-bar-row">
-        <div class="meta-col">
-          <div class="name">Quick ask searches by itself</div>
-          <div class="desc">When a question in the Quick ask bar is about a file, Bunny searches without being told to. Off: the bar searches only when you choose Search this PC in its plus menu.</div>
-        </div>
-        <div class="right"><label class="switch"><input type="checkbox" id="pc-bar-auto" aria-label="Quick ask searches by itself" /><span id="pc-bar-state">on</span></label></div>
-      </div>
-      <div class="row">
-        <div class="meta-col"><div class="name">Searching this PC from the bar</div><div class="desc" id="pc-bar-why">It uses the same Search this PC switch and excluded folders as chats, set in Capabilities.</div></div>
       </div>
     </div>
   </section>
@@ -1213,17 +1203,14 @@
 
   // ---- SEARCH-PC: Search this PC (off until turned on, with a one-time dialog), what happens after a search, the bar, the excluded folders and the record of what was looked at ----
   async function bindPcSearch(settings) {
-    const on = $('pc-on'), after = $('pc-after'), barAuto = $('pc-bar-auto');
+    const on = $('pc-on'), after = $('pc-after');
     if (!on) return;
     const paint = (s) => {
       on.checked = s.pcSearchEnabled !== false;
       $('pc-on-state').textContent = on.checked ? 'on' : 'off';
       after.value = s.pcSearchAfter === 'read' ? 'read' : 'show';
-      barAuto.checked = s.pcSearchBarAuto !== false;
-      $('pc-bar-state').textContent = barAuto.checked ? 'on' : 'off';
-      for (const id of ['pc-after-row', 'pc-bar-row']) $(id).classList.toggle('is-off', !on.checked);
-      after.disabled = !on.checked; barAuto.disabled = !on.checked;
-      $('pc-bar-why').textContent = on.checked ? 'It uses the same Search this PC switch and excluded folders as chats, set in Capabilities.' : 'Search this PC is off, so "Quick ask searches by itself" does nothing yet. Turn Search this PC on in Capabilities.';
+      $('pc-after-row').classList.toggle('is-off', !on.checked);
+      after.disabled = !on.checked;
       $('pc-excl-count').textContent = String((s.pcSearchExcluded ?? []).length);
       mine(s.pcSearchExcluded ?? []);
     };
@@ -1280,7 +1267,6 @@
       window.parent?.postMessage?.({ type: 'bunny:settings' }, location.origin);
     });
     after.addEventListener('change', async () => { paint(await save({ pcSearchAfter: after.value })); });
-    barAuto.addEventListener('change', async () => { paint(await save({ pcSearchBarAuto: barAuto.checked })); });
     // excluded folders: the fixed list (read-only), then the person's own
     let fixedShown = false;
     $('pc-excl-open').addEventListener('click', async () => {

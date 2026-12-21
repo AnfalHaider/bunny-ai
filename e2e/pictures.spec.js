@@ -33,7 +33,7 @@ async function begin(page, request, entry) {
     defaultPermissionMode: null, transcriptView: null, statusLabels: null,
     // the e2e profile shows every model (every spec sets this to 'all'; the committed pictures were drawn that way), and no model, allow-list or alias carried over from a spec
     modelFilter: 'all', providerId: null, model: null, allowlist: [], aliases: {},
-    confineCommands: 'auto', pcSearchEnabled: true, pcSearchAfter: 'show', pcSearchBarAuto: true, pcSearchExcluded: [], pcSearchNoticeShown: false, autoJudgeModel: '', updateUrl: '',
+    confineCommands: 'auto', pcSearchEnabled: true, pcSearchAfter: 'show', pcSearchExcluded: [], pcSearchNoticeShown: false, autoJudgeModel: '', updateUrl: '',
   } });
   // the folders an earlier spec trusted for Auto are listed in Settings, Permissions: none on a fresh profile
   for (const f of (await (await request.get('/api/folder-trust')).json()).folders ?? []) await request.delete('/api/folder-trust', { data: { folder: f.folder } });

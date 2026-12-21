@@ -5,50 +5,50 @@ import { join } from 'node:path';
 import { pcWorld } from './support/pc-world.mjs';
 import { createAnswerer } from '../electron/quick-ask-answer.js';
 
-// AGENT-FLOW F8-4 (Security): the bar searches by itself by default, so its first search shows the same fixed notice, once, as a small line under the answer (not a card), and sets the flag.
-// Never on a device. The chat's own notice is covered in test/pc-default-f8.test.js.
+// AGENT-FLOW F8-4 (Security): the first search in a chat shows the fixed notice, once, and sets the flag. Never on a device.
+// QUICKASK-NO-PCSEARCH (0.1.19): the bar no longer searches this PC, so it never sends this notice and never sets the flag; the notice is a chat card only (no pcNotice flag, nothing relayed to the bar).
 const json = { 'content-type': 'application/json' };
 const files = { 'Documents/tax return 2025.txt': 'Income was 104,250 dollars.' };
 
-async function barAsk(w, content) {
+async function chatAsk(w, content) { return (await w.say(content)).events.map((e) => (e.event === 'notice' ? `event: notice\ndata: ${JSON.stringify(e.data)}\n` : '')).join('\n'); }
+async function barAsk(w, content, extra = {}) {
   const made = await (await fetch(`${w.base}/api/sessions`, { method: 'POST', headers: json, body: JSON.stringify({ title: 'bar', origin: 'quick-ask', workMode: 'chat' }) })).json();
-  const res = await w.app.adminFetch(`/api/sessions/${made.id}/messages`, { method: 'POST', headers: json, body: JSON.stringify({ content, providerId: 'openai', model: 'm1', workMode: 'chat', textOnly: true, pcSearch: true }) });
+  const res = await w.app.adminFetch(`/api/sessions/${made.id}/messages`, { method: 'POST', headers: json, body: JSON.stringify({ content, providerId: 'openai', model: 'm1', workMode: 'chat', textOnly: true, pcSearch: true, ...extra }) });
   return res.text();
 }
-const noticeIn = (text) => [...text.matchAll(/event: notice\ndata: (.*)\n/g)].map((m) => JSON.parse(m[1])).filter((n) => n.pcNotice === true);
+const noticeIn = (text) => [...text.matchAll(/event: notice\ndata: (.*)\n/g)].map((m) => JSON.parse(m[1])).filter((n) => /^Search this PC is on, for finding files only\./.test(String(n.text)));
 
-test('the bar\'s first search sends the notice (flagged pcNotice), once; the flag is set; a second bar search sends none', async (t) => {
+test('a chat\'s first search sends the notice, once; the flag is set; a second search sends none', async (t) => {
   const w = await pcWorld(t, { files, settings: {}, calls: [['search_pc', { terms: ['tax'] }], ['search_pc', { terms: ['return'] }]] });
-  const first = noticeIn(await barAsk(w, 'find my tax return'));
+  const first = noticeIn(await chatAsk(w, 'find my tax return'));
   assert.equal(first.length, 1, 'one notice in the first search');
   assert.match(first[0].text, /^Search this PC is on, for finding files only\. File names and folders it finds go to the model/);
   assert.match(first[0].text, /Turn it off in Settings › Capabilities\.$/);
+  assert.ok(!('pcNotice' in first[0]), 'the notice is a chat card: nothing is flagged for the bar');
   const saved = JSON.parse(await readFile(join(w.dirs.data, 'settings.json'), 'utf8'));
-  assert.equal(saved.pcSearchNoticeShown, true, 'the flag is set from the bar too');
-  assert.equal(noticeIn(await barAsk(w, 'and the other one')).length, 0, 'not again');
+  assert.equal(saved.pcSearchNoticeShown, true);
+  assert.equal(noticeIn(await chatAsk(w, 'and the other one')).length, 0, 'not again');
+});
+
+test('the bar never sends the search notice and never sets the flag (it does not search this PC)', async (t) => {
+  const w = await pcWorld(t, { files, settings: {}, calls: [['search_pc', { terms: ['tax'] }]] });
+  assert.equal(noticeIn(await barAsk(w, 'find my tax return')).length, 0);
+  assert.equal(noticeIn(await barAsk(w, 'find my tax return', { pcLookupFirst: true, pcTerms: ['tax'] })).length, 0);
+  const saved = JSON.parse(await readFile(join(w.dirs.data, 'settings.json'), 'utf8').catch(() => '{}'));
+  assert.ok(!saved.pcSearchNoticeShown, 'the flag stays unset');
 });
 
 test('a flag already set sends no notice', async (t) => {
   const shown = await pcWorld(t, { files, settings: { pcSearchNoticeShown: true }, calls: [['search_pc', { terms: ['tax'] }]] });
-  assert.equal(noticeIn(await barAsk(shown, 'find my tax return')).length, 0);
+  assert.equal(noticeIn(await chatAsk(shown, 'find my tax return')).length, 0);
 });
 
-test('the answer relay turns the notice into one fixed line for the bar (cleaned, at most 400 characters) and ignores a notice that is not the search notice', async () => {
+test('the answer relay passes no search notice to the bar: only the local-model notice becomes a line', async () => {
   const sse = (...frames) => frames.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
-  const run = async (frames) => {
-    const events = [];
-    const adminFetch = async (path) => (path === '/api/sessions' ? new Response(JSON.stringify({ id: 'aaaaaaaa-1111-4111-8111-111111111111' }), { status: 200 }) : new Response(sse(...frames), { status: 200, headers: { 'content-type': 'text/event-stream' } }));
-    const a = createAnswerer({ adminFetch, emit: (e) => events.push(e), getSettings: () => ({}) });
-    await a.ask({ text: 'find my tax return' });
-    return events;
-  };
-  const text = `Search this PC is on, for finding files only.\u0007 ${'x'.repeat(500)}`;
-  const events = await run([['notice', { text, pcNotice: true }], ['delta', { text: 'ok' }], ['done', { model: 'm1' }]]);
-  const line = events.find((e) => e.type === 'pc-notice');
-  assert.ok(line, 'the bar is sent the notice');
-  assert.ok(line.text.length <= 400 && !/[\u0000-\u001f]/.test(line.text));
-  const other = await run([['notice', { text: 'No folder is chosen', folderPicker: true }], ['delta', { text: 'ok' }], ['done', { model: 'm1' }]]);
-  assert.ok(!other.some((e) => e.type === 'pc-notice'), 'only the search notice becomes a line');
+  const events = [];
+  const adminFetch = async (path) => (path === '/api/sessions' ? new Response(JSON.stringify({ id: 'aaaaaaaa-1111-4111-8111-111111111111' }), { status: 200 }) : new Response(sse(['notice', { text: 'Search this PC is on, for finding files only.', pcNotice: true }], ['delta', { text: 'ok' }], ['done', { model: 'm1' }]), { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+  await createAnswerer({ adminFetch, emit: (e) => events.push(e) }).ask({ text: 'find my tax return' });
+  assert.ok(!events.some((e) => e.type === 'pc-notice'), 'a search notice is not relayed');
 });
 
 test('the bar page has the line under the answer (not a card) and clears it for each question', async () => {
@@ -87,28 +87,12 @@ test('never on a device: an Everything device that searches gets no notice and d
   assert.ok(!saved.pcSearchNoticeShown, 'and the flag is not set by a device');
 });
 
-test('the bar\'s own first look-up (pcLookupFirst, round 2) shows the same notice once and sets the flag, and nothing more when the flag is set', async (t) => {
-  const ask = async (w, extra) => {
-    const made = await (await fetch(`${w.base}/api/sessions`, { method: 'POST', headers: json, body: JSON.stringify({ title: 'bar', origin: 'quick-ask', workMode: 'chat' }) })).json();
-    const res = await w.app.adminFetch(`/api/sessions/${made.id}/messages`, { method: 'POST', headers: json, body: JSON.stringify({ content: 'find my tax return', providerId: 'openai', model: 'm1', workMode: 'chat', textOnly: true, pcSearch: true, pcLookupFirst: true, pcTerms: ['tax'], ...extra }) });
-    return res.text();
-  };
-  const w = await pcWorld(t, { files, settings: {}, calls: [] });
-  const first = noticeIn(await ask(w));
-  assert.equal(first.length, 1, 'the look-up the bar makes by itself shows the notice');
-  assert.match(first[0].text, /^Search this PC is on, for finding files only\./);
-  assert.equal(JSON.parse(await readFile(join(w.dirs.data, 'settings.json'), 'utf8')).pcSearchNoticeShown, true);
-  assert.equal(noticeIn(await ask(w)).length, 0, 'not again');
-  const shown = await pcWorld(t, { files, settings: { pcSearchNoticeShown: true }, calls: [] });
-  assert.equal(noticeIn(await ask(shown)).length, 0, 'a flag already set sends none');
-});
-
 test('LM-9: the bar shows "Starting your local model…" for the one flagged notice, in fixed words; a notice with the same words but no flag, or other text with the flag, is not passed through as given', async () => {
   const sse = (...frames) => frames.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
   const run = async (frames) => {
     const events = [];
     const adminFetch = async (path) => (path === '/api/sessions' ? new Response(JSON.stringify({ id: 'aaaaaaaa-1111-4111-8111-111111111111' }), { status: 200 }) : new Response(sse(...frames), { status: 200, headers: { 'content-type': 'text/event-stream' } }));
-    const a = createAnswerer({ adminFetch, emit: (e) => events.push(e), getSettings: () => ({}) });
+    const a = createAnswerer({ adminFetch, emit: (e) => events.push(e) });
     await a.ask({ text: 'hello' });
     return events;
   };
