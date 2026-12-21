@@ -27,7 +27,8 @@ const MAX_ARG_CHARS = 8000;
 /** chatId -> [{ key, tool, summary, at }]: only 'chat' scope lives past a reply. In this process's memory only; nothing is written to disk. */
 const chatLedger = new Map();
 
-const squash = (s) => String(s ?? '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim().replace(/[ \t]+/g, ' ')).join('\n').trim();
+// only the ends of a line and of the text are tidied: spaces inside a command stay (echo "a  b" and echo "a b" are different calls)
+const squash = (s) => String(s ?? '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).join('\n').trim();
 function tidy(value, depth = 0) {
   if (typeof value === 'string') return squash(value);
   if (Array.isArray(value)) return depth > 4 ? '[]' : value.map((v) => tidy(v, depth + 1));
@@ -35,11 +36,11 @@ function tidy(value, depth = 0) {
   return value;
 }
 /** The key two calls share only when they are the same call. Case and every character stay (a path or a flag differing by case is a different call). */
-export function callKey(name, args) {
+export function callKey(name, args, root = '') {
   let text;
   try { text = JSON.stringify(tidy(args && typeof args === 'object' ? args : {})); } catch { return null; }
   if (!name || typeof name !== 'string' || text.length > MAX_ARG_CHARS) return null; // a call too long to compare is never matched
-  return `${name}\u0000${text}`;
+  return `${name}\u0000${String(root ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()}\u0000${text}`;
 }
 const summaryOf = (name, args) => {
   const main = typeof args?.command === 'string' ? args.command : JSON.stringify(tidy(args ?? {}));
@@ -53,7 +54,7 @@ const fromDevice = (ctx) => Boolean(ctx?.remote || ctx?.device || ctx?.bunnyRemo
 export function recordAllow(ctx, name, args, scope = 'once') {
   const b = bag(ctx);
   if (!b || !ctx.chatId || fromDevice(ctx)) return false;
-  const key = callKey(name, args);
+  const key = callKey(name, args, ctx.root);
   if (!key) return false;
   let kind = SCOPES.has(scope) ? scope : 'once';
   if (kind === 'always') kind = 'chat';
@@ -61,7 +62,7 @@ export function recordAllow(ctx, name, args, scope = 'once') {
   if (kind === 'once') {
     const current = b.current;
     // the entry belongs to the dispatch the card was shown for: the same call asked again later is a new question
-    if (!current || callKey(current.name, current.args) !== key) return false;
+    if (!current || callKey(current.name, current.args, ctx.root) !== key) return false;
     (b.once ??= []).push({ key, call: current });
     return true;
   }
@@ -77,9 +78,9 @@ export function recordAllow(ctx, name, args, scope = 'once') {
 /** Which ledger entry (if any) covers this exact call. */
 function match(ctx, name, args) {
   const b = bag(ctx);
-  const key = callKey(name, args);
+  const key = callKey(name, args, ctx?.root);
   if (!b || !key) return null;
-  if (b.current && callKey(b.current.name, b.current.args) === key && (b.once ?? []).some((e) => e.call === b.current && e.key === key)) return { scope: 'once' };
+  if (b.current && callKey(b.current.name, b.current.args, ctx.root) === key && (b.once ?? []).some((e) => e.call === b.current && e.key === key)) return { scope: 'once' };
   if (b.reply?.has(key)) return { scope: 'reply' };
   const now = Date.now();
   if ((chatLedger.get(ctx.chatId) ?? []).some((e) => e.key === key && now - e.at < CHAT_TTL_MS)) return { scope: 'chat' };
@@ -130,7 +131,7 @@ export function isCodeReady(model, providerId, list = (listCache === undefined ?
  */
 export function decide(ctx, name, args) {
   if (!ctx || !name) return null;
-  if (match(ctx, name, args)) return 'allow';
+  if (ctx.permissionMode !== 'plan' && match(ctx, name, args)) return 'allow'; // Plan mode: no Allow lets anything run
   // The judge never runs on a model that is not Code-ready, unless the person chose a checking model of their own: the chat asks instead, as it does for a local model.
   const chosen = String(ctx.settings?.autoJudgeModel ?? '');
   // (a local model already has its own card and words in the permission path, so it is left to that)
