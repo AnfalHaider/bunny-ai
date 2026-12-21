@@ -25,7 +25,7 @@
   <img src="docs/images/artifact.png" alt="Bunny made a carrot-themed to-do app and opened it beside the chat" width="900" />
 </p>
 
-> **A note on what's shipped.** Everything here is in the v0.1.14 build unless it carries the label **🆕 v0.1.15 (not released yet)**. Those labelled parts are being built right now. Each sits between V0115 markers, so it can be cut whole if it slips.
+> **A note on what's shipped.** This describes v0.1.19, the current build.
 
 ---
 
@@ -106,18 +106,13 @@ These are things you can type today. What I do is described from how I really be
 
 ### 6. "Find my tax return" (in a chat)
 **You say (in a Bunny chat):** *Find the file called tax return from last year.*
-**I do:** I search the files Windows has indexed: names, folders, dates and snippets. Folders such as Windows, Program Files, AppData and the ones that hold keys are always left out, and you can add your own under **Excluded folders**. In v0.1.14 it is off until you turn it on in **Settings → Capabilities** (v0.1.15 turns it on, for finding only: see below). When it reads, I open up to three of the best matches, read up to three of them, and answer from them with links.
+**I do:** I search the files Windows has indexed: names, folders, dates and snippets. Folders such as Windows, Program Files, AppData and the ones that hold keys are always left out, and you can add your own under **Excluded folders**. It finds only: I show what I found (names, folders, dates), the first search says so and where to turn it off, and in **Settings** you can turn it off or choose **Read the files, then answer** instead. When it reads, I open up to three of the best matches, read up to three of them, and answer from them with links.
 
-<!-- V0115:begin search-pc-default -->
-> **🆕 v0.1.15 (not released yet):** Search this PC is on for finding only. I show what I found (names, folders, dates), the first search says so and where to turn it off, and in **Settings** you can turn it off or choose **Read the files, then answer** instead.
-<!-- V0115:end search-pc-default -->
 **You see:** the answer, **Sources** chips under it and [1], [2] marks showing which files I used.
 
-<!-- V0115:begin quick-ask-note -->
-> **🆕 v0.1.15 (not released yet):** Quick ask gets more dependable. When a model ignores its tools, I run one web search myself and answer from it; a "Search this PC is off" card has a button straight to the switch; and the bar names the tools it really has.
-<!-- V0115:end quick-ask-note -->
+Quick ask is dependable: when a model ignores its tools, I run one web search myself and answer from it, and the bar names the tools it really has.
 
-> **🆕 v0.1.19 (not released yet):** Search this PC is for chats only. The Quick ask bar no longer searches your files: ask it to find one and it says so, with an **Ask in Bunny** button that opens a chat with your question. The "Quick ask searches by itself" setting is gone.
+Search this PC is for chats only. The Quick ask bar does not search your files: ask it to find one and it says so, with an **Ask in Bunny** button that opens a chat with your question. The "Quick ask searches by itself" setting is gone.
 
 ### 7. "Review my pull requests"
 **You say:** *Look at the open pull requests in my repo and tell me which have failing checks.*
@@ -165,12 +160,9 @@ If your PC has more than one network connection (Wi-Fi, Ethernet, a VPN, the vir
 **I do:** Run that Code chat on the engine you picked, unmodified, in the version I tested. If an engine can't send every action through me, it first works in a copy of your folder (restricted mode) and I check every changed file against your rules before asking **Keep N changes from the engine?**
 **You see:** the same chat, a different engine underneath.
 
-<!-- V0115:begin examples-note -->
-> **🆕 v0.1.15 (not released yet):**
 > - **Make Office files.** Ask for a Word, Excel or PowerPoint file and I create it.
 > - **Edit an engine's own rules** as lists: Deny, Ask and Allow, one rule per row, with an add-rule line, and a read-only list of what's always protected.
 > - **Fix the Claude sign-in.** I read the sign-in address Claude Code prints, limited to https on claude.ai, claude.com and anthropic.com, and open it in your normal browser.
-<!-- V0115:end examples-note -->
 
 ---
 
@@ -334,21 +326,12 @@ flowchart TD
 
 ## New in v0.1.15
 
-> **🆕 v0.1.15.** These came in v0.1.15.
+> These came in v0.1.15.
 
-<!-- V0115:begin office-files -->
 - **Office files.** Ask me for a Word, Excel or PowerPoint file and I make it.
-<!-- V0115:end office-files -->
-<!-- V0115:begin engine-rule-lists -->
 - **Rule lists for engines.** In **Settings → Engines**, an engine's own rules become Deny, Ask and Allow lists, one rule per row, with an add-rule line and a read-only list of what's always protected, whatever the rules say.
-<!-- V0115:end engine-rule-lists -->
-<!-- V0115:begin signin-open -->
 - **Claude sign-in opens.** I open the sign-in address Claude Code prints, limited to https on claude.ai, claude.com and anthropic.com, in your normal browser.
-<!-- V0115:end signin-open -->
-<!-- V0115:begin quick-ask-dependable -->
-- **Quick ask that just works.** When a model ignores its tools I run one web search myself; a "Search this PC is off" card links to the switch; the bar names the tools it really has.
-<!-- V0115:end quick-ask-dependable -->
-<!-- V0115:begin project-instructions -->
+- **Quick ask that just works.** When a model ignores its tools I run one web search myself; the bar names the tools it really has. (Searching files is done in a Bunny chat; the Quick ask bar offers an **Ask in Bunny** button for it.)
 ### Your project's instruction files
 A folder can carry `AGENTS.md` or `CLAUDE.md` (and Cursor's `.cursorrules`, read as it is, and `.cursor/rules` files marked `alwaysApply`, which I add after the main file). The first time you open such a folder in a chat, I show them in a card instead of quietly obeying them: **Read** shows the text, **Follow them** uses it, and **Not now** asks again later.
 
@@ -359,11 +342,7 @@ Once you follow a folder, **Bunny, Claude Code and Codex CLI all get the same te
 The same card asks a second question, **Run in Auto here?**: **Trust this folder for Auto** lets commands and changes run without asking you, unless Bunny's check stops them or a rule asks, and **Not now, ask me each time** keeps asking. You can change it any time in **Settings → Permissions**, under **Trusted folders**.
 
 <p align="center"><img src="docs/images/project-instructions-changed.png" alt="The Working folder card's Project instructions block, with AGENTS.md marked &quot;changed since it was read&quot;" width="700" /></p>
-<!-- V0115:end project-instructions -->
-<!-- V0115:begin rewind -->
 - **Rewind.** A list of a chat's checkpoints, one per reply that changed files, so you can go back further than one reply and see what each step restores before you confirm.
-<!-- V0115:end rewind -->
-<!-- V0115:begin engine-switch -->
 ### Switch a chat to another engine
 Open the engine chip in a Code chat and pick **Switch this chat to…**. Bunny, Claude Code and Codex CLI are listed. An engine that can't take the chat says why on its row, with the button that fixes it (**Switch**, **Download**, **Sign in** or **Open Engines**), and a chat needs a working folder first.
 
@@ -372,10 +351,7 @@ Before it happens, I say what the new engine gets: this chat's folder, the folde
 <p align="center"><img src="docs/images/engine-switch-menu.png" alt="The engine chip's menu &quot;Switch this chat to…&quot; listing Bunny, Claude Code and Codex CLI" width="520" /></p>
 
 <p align="center"><img src="docs/images/engine-switch-confirm.png" alt="The confirm card &quot;Switch this chat to Codex CLI?&quot; saying what the new engine gets" width="700" /></p>
-<!-- V0115:end engine-switch -->
-<!-- V0115:begin settings-overhaul -->
 - **A clearer Settings,** after every setting has been checked to work, stick and read clearly.
-<!-- V0115:end settings-overhaul -->
 
 ---
 
