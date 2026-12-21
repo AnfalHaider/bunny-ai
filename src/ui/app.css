@@ -2580,8 +2580,6 @@ textarea.bad, input.bad { border-color: var(--bad); }
 /* IA-0: a long chip ("Added by you · may use a private address") must never push a phone row sideways: below 600 px a chip may shrink and cut its words with an ellipsis (the full words stay in its title) */
 @media (max-width: 600px) { .tr-l1 .tr-chip { flex: 0 1 auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; } }
 
-/* v0.1.16: the Claude Code sign-in dialog: the paste-the-code row */
-
 /* LOCAL-MODELS (design-local-models @ 4ee59efc): the Bunny local card, its model rows, fit badges and the plain error lines */
 .lm-card-host { display: grid; gap: 0; }
 .lm-body { padding: 0 16px 14px; display: grid; gap: 10px; min-width: 0; }

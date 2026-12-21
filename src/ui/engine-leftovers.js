@@ -1,4 +1,4 @@
-// ENGINES-OUT (0.1.19, Design's drawing 4ffb75e4, approved by the owner as drawn): Settings > Usage and data > "Left over from Claude Code and Codex".
+// ENGINES-OUT (0.1.19, Design's drawing d21b73e5, approved by the owner as drawn): Settings > Usage and data > "Left over from Claude Code and Codex".
 // Claude Code and Codex are gone from Bunny; their downloaded programs and the Claude sign-in may still be on this PC. This group shows only while they are, says exactly what it will delete,
 // and deletes nothing until the person presses the button and then confirms. Window only: another device's browser is told to open Bunny on the PC.
 import { getJSON, sendJSON } from './api.js';

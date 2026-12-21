@@ -332,9 +332,6 @@ flowchart TD
 <!-- V0115:begin office-files -->
 - **Office files.** Ask me for a Word, Excel or PowerPoint file and I make it.
 <!-- V0115:end office-files -->
-<!-- V0115:begin signin-open -->
-- **Claude sign-in opens.** I open the sign-in address Claude Code prints, limited to https on claude.ai, claude.com and anthropic.com, in your normal browser.
-<!-- V0115:end signin-open -->
 <!-- V0115:begin quick-ask-dependable -->
 - **Quick ask that just works.** When a model ignores its tools I run one web search myself; a "Search this PC is off" card links to the switch; the bar names the tools it really has.
 <!-- V0115:end quick-ask-dependable -->
