@@ -706,6 +706,26 @@
         </div>
       </div>
     </div>
+    <div id="browser-panel-section" hidden>
+    <h3 style="margin:22px 0 8px">Browser panel</h3>
+    <div class="group">
+      <div class="row" id="browsing-data-row">
+        <div class="meta-col">
+          <div class="name">Clear browsing data (sign-ins and cookies)</div>
+          <div class="desc">Sites you sign in to in Bunny's browser panel stay signed in, even after you close Bunny AI. This signs you out of all of them and removes their cookies, site data and cache. Your chats, keys and settings are not touched.</div>
+          <div class="desc" id="browsing-data-note" role="status" hidden></div>
+        </div>
+        <div class="right"><button type="button" id="clear-browsing-data" class="btn">Clear browsing data…</button></div>
+      </div>
+      <div class="row" id="browsing-data-confirm" role="alertdialog" aria-labelledby="browsing-data-confirm-title" aria-describedby="browsing-data-confirm-text" hidden>
+        <div class="meta-col">
+          <div class="name" id="browsing-data-confirm-title">Sign out of every website in the browser panel?</div>
+          <div class="desc" id="browsing-data-confirm-text">This cannot be undone: you will sign in again to each site you use there.</div>
+        </div>
+        <div class="right"><button type="button" id="browsing-data-yes" class="btn bad">Clear browsing data</button> <button type="button" id="browsing-data-no" class="btn">Cancel</button></div>
+      </div>
+    </div>
+    </div>
     <div id="browser-section" hidden>
     <h3 style="margin:22px 0 8px">Use Bunny in a browser</h3>
     <div class="group">
@@ -1690,15 +1710,18 @@
     const paintAdapter = (s) => {
       const list = Array.isArray(s.adapters) ? s.adapters : [];
       const pick = $('remote-adapter');
-      $('remote-adapter-row').hidden = !(list.length > 1 || s.adapterMissing);
+      const choice = list.length > 1 || Boolean(s.adapterMissing); // SIGN-IN-ONCE (small item): the line saying which address a phone uses is always there; only the list of choices needs more than one adapter
+      $('remote-adapter-row').hidden = false;
+      pick.closest('label').hidden = !choice;
       const using = list.find((a) => a.address === s.networkAddress);
       $('remote-adapter-line').textContent = s.adapterMissing ? "The adapter you chose isn't available now. Choose another, or let Bunny pick."
         : s.networkAddress ? `${s.enabled ? 'Open on' : 'Will open on'} ${using?.adapter || s.networkAdapter || 'your network'} (${s.networkAddress})${s.adapterChosen ? '' : ', picked by Bunny: the one with your internet connection'}.` : '';
       if (using?.vpn && !s.adapterMissing) $('remote-adapter-line').textContent += ' People on this VPN could reach Bunny (they still need the passcode).';
+      if (!s.networkAddress && !s.adapterMissing) $('remote-adapter-line').textContent = 'Bunny found no network to open on yet. Connect to Wi-Fi or Ethernet, then turn this on.';
       pick.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Let Bunny pick (recommended)' }),
         ...list.map((a) => Object.assign(document.createElement('option'), { value: a.adapter, textContent: `${a.adapter} · ${a.address}${a.vpn ? ' · VPN: people on this VPN could reach Bunny' : a.virtual ? ' · virtual, a phone usually cannot reach it' : ''}${a.defaultRoute ? ' · has your internet connection' : ''}` })));
       pick.value = pickedAdapter !== undefined ? pickedAdapter : (s.adapterChosen && using ? using.adapter : '');
-      $('remote-adapter-note').hidden = !s.enabled;
+      $('remote-adapter-note').hidden = !(s.enabled && choice);
     };
     const render = (s) => {
       paintRefused(Boolean(s.enabled));
@@ -1894,6 +1917,22 @@
     bind('keep-address', 'address-state', 'keepAddress');
     $('address-note').textContent = prefs.addressNote || '';
     $('address-note').hidden = !prefs.addressNote;
+    // SIGN-IN-ONCE: the panel keeps its sign-ins; this ends them, after a plain confirm that names what happens
+    $('browser-panel-section').hidden = typeof desk?.browserView?.send !== 'function'; // the heading and its group are only for the app, where the panel exists
+    const clearBtn = $('clear-browsing-data'); const confirmRow = $('browsing-data-confirm'); const clearNote = $('browsing-data-note');
+    const saySettled = (text) => { clearNote.textContent = text; clearNote.hidden = !text; };
+    clearBtn.addEventListener('click', () => { saySettled(''); confirmRow.hidden = false; clearBtn.setAttribute('aria-expanded', 'true'); $('browsing-data-no').focus(); });
+    $('browsing-data-no').addEventListener('click', () => { confirmRow.hidden = true; clearBtn.setAttribute('aria-expanded', 'false'); clearBtn.focus(); });
+    confirmRow.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); $('browsing-data-no').click(); } });
+    $('browsing-data-yes').addEventListener('click', async () => {
+      $('browsing-data-yes').disabled = true;
+      try {
+        const answer = await desk.browserView?.send?.({ op: 'clearData' });
+        if (!answer?.ok) throw new Error(answer?.error || 'The browser panel did not answer.');
+        saySettled('Cleared. Every site in the browser panel is signed out; reload an open tab to see it.');
+      } catch (err) { saySettled(`Couldn't clear browsing data: ${err?.message ?? 'the request failed'}. You are still signed in to those sites.`); }
+      $('browsing-data-yes').disabled = false; confirmRow.hidden = true; clearBtn.setAttribute('aria-expanded', 'false'); clearBtn.focus();
+    });
     $('open-browser').addEventListener('click', async () => { try { await desk.openInBrowser(); } catch (err) { const p = $('open-browser-pointer'); p.hidden = false; p.textContent = `Couldn't open your browser: ${err?.message ?? 'the request failed'}.`; /* POLISH N3 */ } });
     bootRemote();
 
