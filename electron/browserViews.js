@@ -43,21 +43,6 @@ export const isLanAddress = (url) => {
 
 export const PARTITION = 'persist:bunny-browser';
 
-/**
- * The site a host belongs to (its registrable domain, "eTLD+1"): the last two labels, or three under a country code with a generic second label (example.co.uk).
- * An address (IPv4 or IPv6) is its own site. Close enough to decide "same site" for a cookie without a public-suffix list (a wrong guess here only means a cookie is not kept).
- */
-export function registrableDomain(host) {
-  const h = String(host ?? '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-  if (!h) return '';
-  if (h.includes(':') || /^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return h;
-  const labels = h.split('.');
-  if (labels.length <= 2) return h;
-  const generic = new Set(['co', 'com', 'org', 'net', 'gov', 'edu', 'ac', 'or', 'ne', 'go']);
-  const keep = labels.at(-1).length === 2 && generic.has(labels.at(-2)) ? 3 : 2;
-  return labels.slice(-keep).join('.');
-}
-
 /** SIGN-IN-ONCE: how long a cookie that the site meant to end with the window is kept, like a browser's "continue where you left off". */
 export const SESSION_COOKIE_DAYS = 30;
 
@@ -73,11 +58,13 @@ export function keepSessionCookies(ses, { days = SESSION_COOKIE_DAYS, now = () =
     if (removed || !cookie?.session || !cookie.name) return; // a deleted cookie stays deleted; a cookie that already has an expiry is kept by Electron itself
     // CHIPS (partitioned) cookies belong to one top-level site and are set by an embedded third party. Electron's cookies.set cannot carry the partition (and its cookie object
     // does not say which cookies have one), so setting one again would turn it into a cookie every site can read. A partitioned cookie is always Secure and SameSite=None, so a cookie
-    // of that shape is kept only when it belongs to the page the person is on (same site as a top-level page the panel loaded): a sign-in cookie. An embedded third party's is left alone.
+    // of that shape is kept only when it is the page the person is on: its host IS a top-level page the panel loaded, or its domain is a parent of one (.example.com for www.example.com).
+    // No "same site" guess is made (sibling sites such as foo.github.io and bar.github.io are different sites). A single sign-on cookie is kept because the sign-in page itself is
+    // a top-level navigation. An embedded third party's cookie is left alone: it ends with the window, as before.
     if (cookie.partitionKey) return;
     if (cookie.secure && cookie.sameSite === 'no_restriction') {
-      const mine = registrableDomain(String(cookie.domain ?? '').replace(/^\./, ''));
-      if (!mine || ![...topSites()].some((h) => registrableDomain(h) === mine)) return;
+      const domain = String(cookie.domain ?? '').replace(/^\./, '').toLowerCase();
+      if (!domain || ![...topSites()].some((h) => { const top = String(h).toLowerCase(); return top === domain || top.endsWith(`.${domain}`); })) return;
     }
     const host = String(cookie.domain ?? '').replace(/^\./, '');
     if (!host) return;
