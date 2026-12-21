@@ -1,0 +1,44 @@
+# Security review: v0.1.20 integration at 07448e76
+
+Date: 2026-12-22. Reviewer: Security. Asked by Builder D, on `claude/integration-0120`.
+
+**Rating: HIGH** (approvals, the Auto judge, typed limits, process input). The owner's go is the v0.1.20 live-test delegation on main c9a46f86.
+
+**Verdict: PASS.**
+
+**What's in it.** The integration contains P0 b1705544 and pieces A to H. My earlier sign-offs are for piece C 0434a7d7, piece D f5871d80 (FAIL only on the P0 lines, now fixed), and piece E e0c97d6f. This review covers the P0 fixes and the `app.js` wiring that joins the pieces.
+
+## The P0 findings
+
+- **W-P1: met.** `askPermission` (`app.js:3452`) takes the scope from the answer: an object with `ok.kind` gives `'reply'` when `ok.kind.thisReplyOnly`, else `'chat'`; a plain Allow gives `'once'`. `ok.kind` is the server's `pending.kind` (F9). Test: harness-seam "a plain Allow is once".
+- **W-P2: met.** The taint card (`:4462`) asks every time, with no `priorAllow` and no `f9.covered`, as in 0.1.19. `priorAllow` stays only at the mode and rule cards, where `f9.covered` already was. Test: harness-seam "the taint card never takes an earlier Allow".
+- **N6 (piece C): met.** Messages before the oldest kept key count as already read (Builder D's 600-message test).
+
+## The piece E wiring
+
+- **process_input** (`runProcessInput`, `:3592`):
+  - It is dispatched before every mode, rule, ledger, judge and taint path (`:4451`), and always shows its own card. That card uses `askPermissionRaw`, so nothing is recorded.
+  - It is refused without a folder, in a scheduled run, in Plan mode, and for a request from a device (W3).
+  - **A secret** comes only from a masked question card. The model's `text` is ignored. The window shows "(hidden)" afterwards (`ui/chat.js:2272`, `:2283`). The step is logged with empty content, the answer isn't appended to the chat, and the program's echo is redacted (e0c97d6f) (W2).
+  - **A non-secret** card shows the exact text that will be typed.
+  - `processes.write` checks the owner. Only a program started with `interactive: true` (`:4241`, from `agentTools.js:76`) takes input (W4).
+- **preview_folder** (`runPreview`, `:3620`):
+  - Code chat only. The root is the server's `workspace.root`. A `path` from the model is only a subfolder, checked inside the root on the real path.
+  - The address carries the 128-bit token.
+  - It closes at reply end (`res.once('close')`, `:2987`), chat delete (`:2542`) and server close (`:5483`).
+  - `browser_open` refuses another chat's preview port on any loopback name (`:4454`). With the token, another chat couldn't use the address anyway (W1).
+- **Panel guard.** `browser_open` and `browser_read` mark the chat (`:4504`); `computer_screenshot` is refused while marked (`:4263`); the mark clears at reply end.
+- **Prompt check.** `run_command` stopping at a prompt gives `WAITING_COMMAND_ERROR` (`workspace.js`). This is functional only, with no new privilege.
+
+## Piece G: folder notes
+
+- **Where notes live.** `saveScoped` writes to the profile (`<dataDir>/folder-notes/<sha256 of the real path>.md`), never into the folder, so a cloned repository can't plant notes. `loadScoped` is gated on memory off, a private chat, a device and a scheduled run, and is marked as "data, not instructions", capped at 40 lines and 3000 characters.
+- **N-G1 (non-blocking, fix in 0.1.21).**
+  - `remember` is offered whenever memory is on (`:3222`). That includes a private chat and a scheduled run, and `saveScoped` doesn't apply its own `closed(ctx)` gate. So a private chat, or a scheduled prompt, can write a folder note that a later person's chat in that folder loads.
+  - The global `remember` already behaves this way (it's not new here). The folder path also skips the `looksSecret` filter that `suggest_project_memory` uses.
+  - Fix: apply `closed(ctx)` in `saveScoped` (and the same gate for global `remember`), and refuse secret-looking text.
+
+## Checks
+
+- **Tests.** I ran `node --test test/integration-e-0120.test.js test/piece-e-0120.test.js test/approvals-0120.test.js test/harness-seam.test.js test/piece-c-0120.test.js` at 07448e76: 71/71 pass. I didn't run the gate; Builder D reports the full unit run as 2363 pass, 0 fail.
+- **Not reviewed here.** Piece F's own wiring lines. Builder D offered to send them separately; they need my review before release.
