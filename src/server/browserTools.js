@@ -11,6 +11,8 @@
  *   edit  - browser_click, browser_type   (they change things on a page, so they follow the permission mode)
  */
 
+import { FILE_PAGE_ERROR } from './previewServer.js';
+
 export const BROWSER_TOOL_RISK = {
   browser_open: 'read', browser_read: 'read', browser_scroll: 'read', browser_back: 'read', browser_screenshot: 'read',
   browser_click: 'edit', browser_type: 'edit',
@@ -35,7 +37,8 @@ export function browserToolDefinitions(risks = ['read', 'edit']) {
     fn('browser_scroll', 'Scroll the page up or down by about one screen.',
       { direction: { type: 'string', enum: ['up', 'down'] } }, ['direction']),
     fn('browser_back', 'Go back to the previous page in the browser panel.'),
-    fn('browser_screenshot', 'Take a picture of the browser panel and show it in the chat, so the person sees what you see.'),
+    fn('browser_screenshot', 'Take a picture of the browser panel and show it in the chat, so the person sees what you see. width: 390 (phone), 768 (tablet) or 1280 (desktop) shows the page at that width, then puts the panel back; use it to check a layout (this, not computer_screenshot, is how a page is checked).',
+      { width: { type: 'integer', enum: [390, 768, 1280], description: 'Page width in pixels: 390, 768 or 1280' } }),
     fn('browser_inspect', 'Look at the page in the browser panel without changing it: what "html" is the page as it is now (after its scripts), "css" is the computed style of the element matching `selector`, "network" is the list of files the page loaded (address, kind, size, time), "fonts" is the fonts it uses.',
       { what: { type: 'string', enum: ['html', 'css', 'network', 'fonts'] }, selector: { type: 'string', description: 'For what "css": a CSS selector' } }, ['what']),
     fn('browser_compare', 'Compare two web pages as pictures: each address is opened off screen, photographed at each width, and the two pictures are compared pixel by pixel. Returns, for each width, the share of pixels that differ, and shows a picture of both pages and where they differ. Quote the score when you say whether a page matches a design or another page. Only http and https pages (a local dev server is fine); it does not use the page open in the panel.',
@@ -72,7 +75,7 @@ export function describeBrowserTool(name, args = {}) {
     case 'browser_type': return `Type into element ${ref}${args.submit ? ' and press Enter' : ''}`;
     case 'browser_scroll': return `Scroll ${args.direction === 'up' ? 'up' : 'down'}`;
     case 'browser_back': return 'Go back';
-    case 'browser_screenshot': return 'Take a screenshot of the page';
+    case 'browser_screenshot': return `Take a screenshot of the page${args.width ? ` at ${Number(args.width) || ''} px wide` : ''}`;
     case 'browser_inspect': return `Inspect the page (${String(args.what ?? 'html').slice(0, 20)}${args.selector ? ` ${String(args.selector).slice(0, 60)}` : ''})`;
     case 'browser_capture': return 'Save a copy of the page';
     case 'browser_compare': return `Compare ${String(args.a ?? '').slice(0, 60)} with ${String(args.b ?? '').slice(0, 60)}`;
@@ -81,6 +84,30 @@ export function describeBrowserTool(name, args = {}) {
 }
 
 export const isBrowserTool = (name) => Object.hasOwn(BROWSER_TOOL_RISK, name);
+
+/** v0.1.20 piece E: the page widths browser_screenshot may use (the panel is resized, photographed and put back). */
+export const SCREENSHOT_WIDTHS = Object.freeze([390, 768, 1280]);
+/** @returns {{ width: number } | { error: string } | {}} the width of a browser_screenshot call; none when the call named none */
+export function screenshotWidth(args) {
+  if (args?.width === undefined || args?.width === null || args?.width === '') return {};
+  const w = Number(args.width);
+  const near = SCREENSHOT_WIDTHS.find((x) => x === w);
+  if (near) return { width: near };
+  return { error: `ERROR: width must be one of ${SCREENSHOT_WIDTHS.join(', ')}. Next step: call browser_screenshot with width 390 for a phone or 1280 for a desktop.` };
+}
+
+/**
+ * v0.1.20 piece E: a browser_open of a file page or a bare path. The panel's address bar turns anything it does not know into a web search, and a model got a search page for a local file.
+ * @returns {string|null} the error for the model, or null when the address is a web address
+ */
+export function browserOpenError(args) {
+  const raw = String(args?.url ?? '').trim();
+  if (!raw) return 'ERROR: browser_open needs an address. Next step: pass the http or https address.';
+  if (/^https?:\/\//i.test(raw)) return null;
+  if (/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(raw)) return null; // the panel adds http:// to these
+  if (/^(?:file:|[a-z]:[\\/]|\\\\|\.{0,2}[\\/]|~[\\/]|\/)/i.test(raw) || /\.(?:html?|css|js|svg|png|jpe?g|pdf)$/i.test(raw) && !/^[\w-]+(\.[\w-]+)+(:\d+)?\//.test(raw)) return FILE_PAGE_ERROR;
+  return null;
+}
 
 /** What the window answered, as text for the model. */
 export function browserResultText(answer) {
