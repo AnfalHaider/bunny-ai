@@ -69,7 +69,7 @@ test('Auto: a 402 (not enough credits) moves the run to the next model, which an
   await expect(page.locator('.auto-meta').last()).toContainText('has no credits left for this request'); // why rich-model was left
   await expect(page.locator('.msg.assistant.error, .msg-error')).toHaveCount(0);
   await expect(page.locator('#picker-button')).not.toContainText('Bunny Code'); // the chip shows the model that really answered, not the one that could not pay
-  expect(hits.filter((m) => m === RICH).length).toBe(1);
+  expect(hits.filter((m) => m === RICH).length).toBe(2); // RT3: asked once as set and once with less room (the 402 says to lower max_tokens), then left alone
   // the next message does not ask the model that could not pay again (it rests for a while)
   hits.length = 0;
   await send(page, 'and again');

@@ -2802,6 +2802,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
       if (!pool.some((x) => x.providerId !== pick.providerId)) { try { state.models = visibleModels(await getJSON('/api/models')); pool = rankModels(state.models, job); } catch { /* the models already known are used */ } }
       queue.splice(0, queue.length, ...afterCreditsFailure({ queue, pool, tried, failed: pick }));
       MAX_ATTEMPTS = attemptsAfterCredits(MAX_ATTEMPTS, attempt);
+      console.info(`[fallback] credits failure on ${pick.providerId}: ${queue.length} left to try (${queue.map((q) => q.providerId).join(', ') || 'none'}), attempt ${attempt} of ${MAX_ATTEMPTS}, ${state.models.length} models listed, ${state.models.filter((x) => x.providerId !== pick.providerId).length} on other providers`); // RT3: provider names and counts only, so a repeat of run 3 can be diagnosed
     }
     const next = queue.find((q) => !badProviders.has(q.providerId));
     if (!next || attempt >= MAX_ATTEMPTS) break;

@@ -4960,6 +4960,7 @@ ${content}` : content), handover, root: workspace.root, permissionMode, send, lo
           const wholeProvider = coolMs >= 60 * 60_000 || reason === 'key';
           const coolingUntil = coolMs ? unavailable.cool(providerId, coolMs, wholeProvider ? null : model, reason) : 0;
           const credits = reason === 'credits' ? ADD_CREDITS : reason === 'key' ? CHECK_KEY : '';
+          if (reason === 'credits') console.warn(`credits: ${providerId} refused a request (attempt ${Number(body.fellBackTries ?? 0) + 1}, ${Number(body.attemptsLeft ?? 0)} left, max_tokens ${maxTokens}, auto ${Boolean(body.auto)})`); // RT3: counts and the provider only, no key and no text
           send('error', {
             code: err.code ?? 'chat.failed',
             message: redactSecrets(err.message) + credits,
