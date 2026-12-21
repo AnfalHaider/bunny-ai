@@ -48,3 +48,11 @@ test('a chat still searches this PC, and every step that holds file text is save
   assert.ok(steps.length >= 2, 'a search step and a read step were saved');
   for (const s of steps) assert.equal(s.pcTainted, true, `${s.tool} carries the flag`);
 });
+
+test('the main process itself keeps the bar out of Open, Show in folder and Copy path: allowedSender names Bunny\'s window only', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const main = await readFile(new URL('../electron/main.js', import.meta.url), 'utf8');
+  const block = /createPcOpen\(\{[\s\S]*?\n\}\);/.exec(main)?.[0] ?? '';
+  assert.match(block, /allowedSender: \(event\) => isOwn\(event\.senderFrame\?\.url \?\? ''\)/);
+  assert.doesNotMatch(block, /quickAsk|fromBar/, 'the bar is not an allowed sender');
+});

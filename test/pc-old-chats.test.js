@@ -18,6 +18,7 @@ const old = {
     { id: 'm1', role: 'user', kind: 'text', content: 'find my tax return', at: '2026-11-01T10:00:00Z' },
     { id: 'm2', role: 'assistant', kind: 'tool_call', tool: 'Searched this PC for “tax” · 2 results', status: 'done', content: '', result: 'tax.txt (Documents)', at: '2026-11-01T10:00:01Z' },
     { id: 'm3', role: 'assistant', kind: 'tool_call', tool: 'Read 1 file: tax return 2025.txt', status: 'done', content: '', result: 'tax return 2025.txt (all of it)', fullResult: 'FILE CONTENT PC-FILE-SECRET-42', at: '2026-11-01T10:00:02Z' },
+    { id: 'm5', role: 'assistant', kind: 'tool_call', tool: 'Opened a note', status: 'done', content: '', result: 'FILE CONTENT PC-RESULT-ONLY-7', at: '2026-11-01T10:00:02Z' },
     { id: 'm4', role: 'assistant', kind: 'tool_call', tool: 'Read src/app.js', status: 'done', content: '', result: 'ok', at: '2026-11-01T10:00:03Z' },
   ],
 };
@@ -31,7 +32,7 @@ async function loaded(t) {
 
 test('an old chat\'s search and read steps are marked on load; Bunny\'s own folder read is not', async (t) => {
   const s = await (await loaded(t)).get(ID);
-  assert.deepEqual(s.messages.map((m) => holdsPcText(m)), [false, true, true, false]);
+  assert.deepEqual(s.messages.map((m) => holdsPcText(m)), [false, true, true, true, false]);
 });
 
 test('ES-1 handover leaves an old chat\'s PC steps out, and PC-1 project context leaves the chat out whole', async (t) => {

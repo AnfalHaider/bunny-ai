@@ -212,11 +212,11 @@ ipcMain.handle('theme:set', (event, theme) => {
   if (prefs.theme !== theme) savePrefs({ theme });
   return { ok: true, dark: nativeTheme.shouldUseDarkColors };
 });
-// SEARCH-PC SP-4: Open, Show in folder and Copy path for a result, from Bunny's window and the Quick ask bar only; each names a result by ref and the server judges the path again
+// SEARCH-PC SP-4: Open, Show in folder and Copy path for a result, from Bunny's window only; each names a result by ref and the server judges the path again
 const pcOpen = createPcOpen({
   shell, clipboard,
   resolve: async (ref) => (await bunnyApp.adminFetch('/api/pcsearch/resolve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref }) })).json(),
-  allowedSender: (event) => isOwn(event.senderFrame?.url ?? '') || Boolean(quickAsk?.fromBar?.(event)),
+  allowedSender: (event) => isOwn(event.senderFrame?.url ?? ''), // Bunny's window only: the Quick ask bar no longer shows results (0.1.19)
 });
 ipcMain.handle('pcsearch:open', (event, ref) => pcOpen.open(event, ref));
 ipcMain.handle('pcsearch:show', (event, ref) => pcOpen.show(event, ref));

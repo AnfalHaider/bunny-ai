@@ -75,7 +75,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
 
   /** Bring an older file up to the current shape without losing anything. */
   /** The one place that still reads wording: a step saved before pcTainted existed (a search or read of this PC) is marked on load. Everything after this reads the flag. */
-  const legacyPcStep = (m) => /^(?:Searched this PC|Searching this PC|Read \d+ files?: |Read 1 file: )/.test(String(m.tool ?? '')) || /FILE CONTENT/.test(String(m.fullResult ?? ''));
+  const legacyPcStep = (m) => /^(?:Searched this PC|Searching this PC|Read \d+ files?: |Read 1 file: )/.test(String(m.tool ?? '')) || /FILE CONTENT/.test(String(m.fullResult ?? m.result ?? ''));
   function normalise(session) {
     session.parentId ??= null;
     session.branchFrom ??= null;
