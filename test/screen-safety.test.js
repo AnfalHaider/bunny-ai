@@ -78,7 +78,7 @@ test('LT-3: the browser panel on a CAPTCHA page refuses click and type, not read
     const said = g.checkPanel(name);
     assert.match(said, /instagram\.com is showing a CAPTCHA or bot check/);
     assert.match(said, /does not click, type into or solve CAPTCHAs/);
-    assert.match(said, /in your own browser/);
+    assert.match(said, /in the browser panel on the right/);
   }
   assert.equal(g.checkPanel('browser_read'), null);
   assert.equal(g.checkPanel('browser_open'), null);
@@ -107,7 +107,7 @@ test('LT-3: a CAPTCHA on the screen refuses computer actions after a screenshot;
 
 test('LT-3: wallMessage names the site and tells the model to stop that path', () => {
   const said = wallMessage({ kind: 'login', host: 'instagram.com', why: 'a sign-in page' });
-  assert.match(said, /instagram\.com wants a sign-in: please sign in in your own browser/);
+  assert.match(said, /instagram\.com wants a sign-in: please sign in in the browser panel on the right/);
   assert.match(said, /Do not try another way round it/);
 });
 

@@ -44,12 +44,32 @@ export function browserToolDefinitions(risks = ['read', 'edit']) {
   ].filter((d) => risks.includes(BROWSER_TOOL_RISK[d.function.name]));
 }
 
+// v0.1.20: a model sent the element number under another name or in another form ("element": "13", "#13", "[13]"), so every click read "Click element undefined" and was refused.
+const REF_KEYS = ['ref', 'element', 'element_id', 'elementId', 'element_number', 'elementNumber', 'id', 'index', 'number'];
+/** An element number from whatever form it came in: 13, 13.0, "13", " 13 ", "[13]", "#13", "(13)", "element 13". Anything else is null. */
+export function elementNumber(value) {
+  if (typeof value === 'number') return Number.isInteger(value) && value >= 0 ? value : null;
+  if (typeof value !== 'string') return null;
+  const m = /^\s*[[#(]?\s*(?:element\s*)?[[#(]?\s*(\d{1,6})\s*[\])]?\s*$/i.exec(value);
+  return m ? Number(m[1]) : null;
+}
+/** browser_click / browser_type: the call's arguments with the element number under `ref` as an integer, or with no `ref` at all when the call had none. Nothing else changes. */
+export function normaliseBrowserArgs(name, args) {
+  if (name !== 'browser_click' && name !== 'browser_type') return args;
+  const out = { ...(args && typeof args === 'object' && !Array.isArray(args) ? args : {}) };
+  let found = null;
+  for (const key of REF_KEYS) { found = elementNumber(out[key]); if (found !== null) break; }
+  if (found === null) delete out.ref; else out.ref = found;
+  return out;
+}
+
 export function describeBrowserTool(name, args = {}) {
+  const ref = Number.isInteger(args.ref) ? args.ref : '?';
   switch (name) {
     case 'browser_open': return `Open ${String(args.url ?? '').slice(0, 100)}`;
     case 'browser_read': return 'Read the page';
-    case 'browser_click': return `Click element ${args.ref}`;
-    case 'browser_type': return `Type into element ${args.ref}${args.submit ? ' and press Enter' : ''}`;
+    case 'browser_click': return `Click element ${ref}`;
+    case 'browser_type': return `Type into element ${ref}${args.submit ? ' and press Enter' : ''}`;
     case 'browser_scroll': return `Scroll ${args.direction === 'up' ? 'up' : 'down'}`;
     case 'browser_back': return 'Go back';
     case 'browser_screenshot': return 'Take a screenshot of the page';
