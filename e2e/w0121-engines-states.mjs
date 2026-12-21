@@ -6,7 +6,7 @@ const root = process.cwd(); const imp = (p) => import(pathToFileURL(resolve(root
 const { createApp } = await imp('src/server/app.js'); const { memorySecretStore } = await imp('src/providers/connections.js');
 const OUT = process.argv[2]; mkdirSync(OUT, { recursive: true }); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const rows = []; const row = (id, expected, actual, ok) => { rows.push({ id, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}\n   expected: ${expected}\n   actual:   ${String(actual).slice(0, 700)}`); };
-const app = await createApp({ secretStore: memorySecretStore(), localGuard: false, folderPickerOnly: false, dataDir: mkdtempSync(join(tmpdir(), 'bunny-qa21-eng-')), fake: true });
+const app = await createApp({ secretStore: memorySecretStore(), localGuard: true, folderPickerOnly: false, dataDir: mkdtempSync(join(tmpdir(), 'bunny-qa21-eng-')), fake: true });
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${app.server.address().port}`;
 const browser = await chromium.launch();
 const STATES = {
@@ -46,7 +46,7 @@ try {
     }
   }
   // a moved engine chat, dark and 390
-  const made = await (await fetch(`${base}/api/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Add a notes search', messages: [{ role: 'user', content: 'Add a search box to the notes list that filters by title.', createdAt: Date.now() - 6e5 }, { role: 'assistant', content: 'I added a search box above the list. It filters notes by title as you type, and the tests pass.', createdAt: Date.now() - 5e5 }, { role: 'assistant', kind: 'engine-switch', content: "Claude Code is no longer part of Bunny. This chat now runs on Bunny's own engine.", from: 'claude-code', to: 'bunny', retired: true }] }) })).json();
+  const made = await (await app.adminFetch("/api/sessions", { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Add a notes search', messages: [{ role: 'user', content: 'Add a search box to the notes list that filters by title.', createdAt: Date.now() - 6e5 }, { role: 'assistant', content: 'I added a search box above the list. It filters notes by title as you type, and the tests pass.', createdAt: Date.now() - 5e5 }, { role: 'assistant', kind: 'engine-switch', content: "Claude Code is no longer part of Bunny. This chat now runs on Bunny's own engine.", from: 'claude-code', to: 'bunny', retired: true }] }) })).json();
   for (const [w, scheme] of [[1100, 'dark'], [390, 'dark'], [390, 'light']]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: 800 }, colorScheme: scheme }); const page = await ctx.newPage(); await page.goto(`${base}/?s=${made.id}`); await page.waitForSelector('.msg.engine-switch', { timeout: 8000 }); await wait(500); await page.screenshot({ path: join(OUT, `moved-chat-${w}-${scheme}.png`) });
     const info = await page.evaluate(() => ({ line: document.querySelector('.msg.engine-switch')?.innerText, sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1, chip: document.getElementById('picker-button')?.innerText?.replace(/\s+/g, ' ') }));
