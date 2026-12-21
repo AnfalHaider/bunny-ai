@@ -83,9 +83,13 @@ test('16: Settings → Permissions: one paragraph, the rest behind "How rules wo
   const how = rules.locator('details.how-rules');
   await expect(how.locator('summary')).toHaveText('How rules work');
   await expect(how).not.toHaveAttribute('open', '');
-  await expect(rules.locator('> p.lead')).toHaveCount(1);
-  await expect(rules.locator('> p.lead')).toContainText('Deny always wins');
-  await expect(how.locator('p.lead')).toHaveCount(4);
+  // Security (N1): "A guard rail, not a sandbox" stays visible above the rules, not behind the fold
+  await expect(rules.locator('> p.lead')).toHaveCount(2);
+  await expect(rules.locator('> p.lead').first()).toContainText('Deny always wins');
+  await expect(rules.locator('> p.lead').nth(1)).toContainText('A guard rail, not a sandbox.');
+  await expect(rules.locator('> p.lead').nth(1)).toBeVisible();
+  await expect(how.locator('p.lead')).toHaveCount(3);
+  await expect(how).not.toContainText('A guard rail');
   await expect(how.locator('p.lead').first()).toBeHidden();
   await how.locator('summary').click();
   await expect(how.locator('p.lead').first()).toBeVisible();
