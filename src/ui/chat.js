@@ -2797,7 +2797,10 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
     // RT3: out of credits on this model: the same account will refuse its other pricey models too, so the next ones come from OTHER providers first (a free one that works), a cheaper model of this provider only after them
     if (reason === 'credits' && (fallbackOn || state.modelAuto)) {
       const tried = failures.map((f) => ({ providerId: f.providerId, id: f.modelId }));
-      queue.splice(0, queue.length, ...afterCreditsFailure({ queue, pool: rankModels(state.models, job), tried, failed: pick }));
+      let pool = rankModels(state.models, job);
+      // no other provider in the list at all: the catalogue may be stale or half loaded, so it is asked for once more before giving up
+      if (!pool.some((x) => x.providerId !== pick.providerId)) { try { state.models = visibleModels(await getJSON('/api/models')); pool = rankModels(state.models, job); } catch { /* the models already known are used */ } }
+      queue.splice(0, queue.length, ...afterCreditsFailure({ queue, pool, tried, failed: pick }));
       MAX_ATTEMPTS = attemptsAfterCredits(MAX_ATTEMPTS, attempt);
     }
     const next = queue.find((q) => !badProviders.has(q.providerId));

@@ -31,6 +31,17 @@ test('RT3: the run-3 case: the queue held only the same provider (two pricey mod
   assert.equal(afterCreditsFailure({ queue: [], pool: [], tried: [failed], failed }).length, 0, 'nothing else exists: nothing is invented');
 });
 
+test('RT3: Auto off, fallback on, a loaded catalogue with an nvidia model: after a 402 on the picked openrouter model the nvidia model is asked next, as the queue is built in chat.js', () => {
+  // chat.js builds: the picked model, then the best two others for the job (here both on the same pricey provider)
+  const picked = m('openrouter', 'openai/gpt-5.1-codex-max');
+  const ranked = [m('openrouter', 'openai/gpt-5.2-codex'), m('openrouter', 'openai/gpt-5.1-codex'), m('nvidia', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', { free: true })];
+  const queue = [picked, ...ranked.filter((x) => x.id !== picked.id).slice(0, 2)];
+  assert.ok(!queue.some((q) => q.providerId === 'nvidia'), 'the two best others are both openrouter, so nvidia was never in the queue');
+  const next = afterCreditsFailure({ queue: queue.slice(1), pool: ranked, tried: [picked], failed: picked });
+  assert.equal(`${next[0].providerId}/${next[0].id}`, 'nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia is asked next');
+  assert.deepEqual(next.slice(1).map((x) => x.id), ['openai/gpt-5.2-codex', 'openai/gpt-5.1-codex'], 'the pricey ones only after it');
+});
+
 test('RT3: a model already asked is not asked again, and the same model on another provider still is', () => {
   const failed = m('openrouter', 'x');
   const next = afterCreditsFailure({ queue: [m('openrouter', 'x'), m('nvidia', 'x')], tried: [failed], failed });
