@@ -24,15 +24,17 @@ export function createAttachPicker({ dialog, startFolders, chatFolder, windowOf,
     for (const path of chosen.filePaths.slice(0, MAX_ATTACH_FILES)) {
       const name = basename(path);
       try {
-        const info = await lstat(path);
+        const info = await lstat(path, { bigint: true });
         if (info.isSymbolicLink() || !info.isFile()) { skipped.push(`${name} is not a plain file`); continue; }
-        if (info.size > MAX_ATTACH_BYTES) { skipped.push(`${name} is over 30 MB`); continue; }
+        if (Number(info.size) > MAX_ATTACH_BYTES) { skipped.push(`${name} is over 30 MB`); continue; }
         // read ONCE from ONE handle (as Quick ask does): the handle's own kind and size are checked, and at most the limit + 1 is read, so a file swapped after the check above cannot get past
         const handle = await open(path, 'r');
         try {
-          const hinfo = await handle.stat();
+          const hinfo = await handle.stat({ bigint: true });
+          // the handle must be the very file that was looked at: the same device and file id (inode / Windows file id), else it was swapped in between
+          if (String(hinfo.dev) !== String(info.dev) || String(hinfo.ino) !== String(info.ino)) { skipped.push(`${name} changed while it was being opened`); continue; }
           if (!hinfo.isFile()) { skipped.push(`${name} is not a plain file`); continue; }
-          if (hinfo.size > MAX_ATTACH_BYTES) { skipped.push(`${name} is over 30 MB`); continue; }
+          if (Number(hinfo.size) > MAX_ATTACH_BYTES) { skipped.push(`${name} is over 30 MB`); continue; }
           // at most 30 MB + 1 bytes are read, whatever the handle said: a file that grew after the check is refused when it passes the limit
           const chunks = []; let total = 0;
           while (total <= MAX_ATTACH_BYTES) {

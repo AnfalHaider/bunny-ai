@@ -177,7 +177,7 @@ export function createScreenGuard() {
       // Stale numbers: the numbers on a page are valid only for the page as the model last SAW it. A page made in this very reply
       // (an earlier click or read in the same turn) has not been seen yet, and a page never read has no numbers at all.
       if (round !== null) {
-        if (!lastPage) return 'Nothing was done. No page has been read in this chat yet, so there are no element numbers. Use browser_read (or browser_open), then use the numbers it gives.';
+        if (!lastPage) return 'Nothing was done. No page has been read in this reply yet, so there are no element numbers. Use browser_read (or browser_open), then use the numbers it gives.';
         if (pageRound !== null && pageRound >= round) return 'Nothing was done. The page changed in this same step (an earlier click, typing or read), so the element numbers you have are out of date and may now be a different button. Read the page again with browser_read, then use the new numbers, one action at a time.';
       }
       // a number that is not in the last read is not an element Bunny has seen

@@ -67,13 +67,13 @@ export function createUnavailableStore({ file }) {
   // A provider-wide refusal (usage limit spent) rests every model of it; a busy model rests alone (key "provider::model").
   const cooling = new Map();
   /** Leave a provider (or one model of it) alone for `ms`; returns the time it is free again (ms since 1970). */
-  const keyRests = new Set(); // providers whose whole-provider rest is for a rejected key (401/403): a new key ends it
+  const keyRests = new Map(); // provider -> when its rest for a rejected key (401/403) ends; kept apart from the credit/limit rest so a new key ends only this one
   function cool(providerId, ms, model = null, reason = null) {
     if (!providerId || !(ms > 0)) return 0;
     const key = model ? `${providerId}::${model}` : providerId;
-    if (reason === 'key' && !model) keyRests.add(providerId);
-    const until = Math.max(cooling.get(key) ?? 0, Date.now() + ms);
-    cooling.set(key, until);
+    const map = reason === 'key' && !model ? keyRests : cooling;
+    const until = Math.max(map.get(key) ?? 0, Date.now() + ms);
+    map.set(key, until);
     return until;
   }
   /** When the provider (or this model of it) is free again, or 0 when it is not cooling. */
@@ -83,14 +83,14 @@ export function createUnavailableStore({ file }) {
       const until = cooling.get(key) ?? 0;
       if (until <= Date.now()) cooling.delete(key); else latest = Math.max(latest, until);
     }
+    const keyUntil = keyRests.get(providerId) ?? 0;
+    if (keyUntil <= Date.now()) keyRests.delete(providerId); else latest = Math.max(latest, keyUntil);
     return latest;
   }
 
   /** A key was saved or replaced (or a sign-in done): the rest that came from the OLD key's rejection ends. A rest for credits or a usage limit is not touched. */
   function clearKeyRest(providerId) {
-    if (!keyRests.delete(providerId)) return false;
-    cooling.delete(providerId);
-    return true;
+    return keyRests.delete(providerId);
   }
 
   return { mark, forProvider, clear, all, cool, coolingUntil, clearKeyRest };

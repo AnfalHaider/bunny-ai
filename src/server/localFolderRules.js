@@ -50,8 +50,8 @@ export async function windowsDriveType(letter) {
 }
 /** Where Windows keeps Desktop and Downloads for this person (they may have moved them). */
 let knownCache = null;
-export async function windowsKnownFolders() {
-  if (knownCache && Date.now() - knownCache.at < 10 * 60_000) return knownCache.value; // the shell question takes seconds and the answer rarely changes
+export async function windowsKnownFolders({ fresh = false } = {}) {
+  if (!fresh && knownCache && Date.now() - knownCache.at < 10 * 60_000) return knownCache.value; // the shell question takes seconds and the answer rarely changes
   const out = await psRun("[Environment]::GetFolderPath('Desktop'); (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path");
   const [desktop, downloads] = out.split(/\r?\n/).map((s) => s.trim());
   const value = { desktop: desktop || null, downloads: downloads || null };
@@ -95,7 +95,7 @@ export function createFolderRules({
   }
 
   /** LF-14, LF-15: a folder (model folder or download folder). `download` adds the rules only a place Bunny writes needs. */
-  async function checkFolder(path, { kind = 'model', models = [], download = null } = {}) {
+  async function checkFolder(path, { kind = 'model', models = [], download = null, freshKnown = false } = {}) {
     const raw = String(path ?? '');
     if (/^\\\\/.test(raw)) refuse('network', MESSAGES.network);
     if (kind === 'download') { // the download folder itself must not be a link (Bunny writes there); links in its parents are fine
@@ -113,7 +113,7 @@ export function createFolderRules({
     if (norm(r).split('\\').some((seg) => seg === '$recycle.bin' || seg === 'system volume information' || seg === '.git')) refuse('system', MESSAGES.system);
     if (isProtected(r)) refuse('system', MESSAGES.system);
     if (kind === 'download') {
-      const known = await knownFolders();
+      const known = await knownFolders({ fresh: freshKnown }); // only a real pick (setDownloadFolder) asks again; the checks on every use keep the 10-minute answer. So a Desktop or Downloads the person moved in the last 10 minutes is seen
       for (const p of [known?.desktop, known?.downloads, wp.join(home, 'Downloads'), wp.join(home, 'Desktop')].filter(Boolean)) if (isInside(r, p)) refuse('place', MESSAGES.place); // LF-23
       for (const p of projectFolders()) if (insideOrContains(r, p)) refuse('place', MESSAGES.place);
       for (const m of models) if (insideOrContains(r, m)) refuse('overlap', MESSAGES.overlap); // LF-19

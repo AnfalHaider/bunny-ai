@@ -1647,10 +1647,14 @@ ${m.result ?? ''}`.trim())) ? 'Copied' : 'Copy failed'); });
     wrap.append(element('div', { className: 'msg-meta switch-note', textContent: `↪ ${text}.` }));
   } else if (m.role === 'assistant' && (m.auto || m.fellBackFrom) && m.model) {
     const job = JOBS[m.job]?.label ?? 'Chat';
+    // the model's name as the person knows it (the model list's display name), not its id
+    const nameOf = (id, providerId) => (id ? (state.models?.find((x) => x.id === id && (!providerId || x.providerId === providerId)) ?? state.models?.find((x) => x.id === id))?.displayName ?? id : id);
+    const shownModel = nameOf(m.model, m.providerId);
+    const shownFrom = nameOf(m.fellBackFrom);
     wrap.append(element('div', { className: 'msg-meta auto-meta',
       textContent: m.auto
-        ? `Auto · ${job} → ${m.model}${m.fellBackFrom ? ` (${m.fellBackFrom} ${reasonPhrase(m.fellBackReason)}${alsoFailed(m.fellBackTries)})` : ''}`
-        : `${say('model.answeredInstead', { model: m.model, from: m.fellBackFrom, reason: reasonPhrase(m.fellBackReason) })}${alsoFailed(m.fellBackTries)}` }));
+        ? `Auto · ${job} → ${shownModel}${m.fellBackFrom ? ` (${shownFrom} ${reasonPhrase(m.fellBackReason)}${alsoFailed(m.fellBackTries)})` : ''}`
+        : `${say('model.answeredInstead', { model: shownModel, from: shownFrom, reason: reasonPhrase(m.fellBackReason) })}${alsoFailed(m.fellBackTries)}` }));
   }
   if (m.role === 'assistant' && m.thinking && !skipThinking) wrap.append(thinkingBlock(m.thinking, { ms: m.thinkingMs }));
   const body = element('div', { className: 'body' });
