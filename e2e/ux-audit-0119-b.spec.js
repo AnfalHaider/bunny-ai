@@ -150,13 +150,14 @@ test('1: Enter on a freshly opened confirm cancels, and so does a click outside 
   const open = async () => {
     await page.locator('#mcp-local-name').fill('Notes');
     await page.locator('#mcp-local-command').fill('npx -y @example/notes-server "C:\\My Notes"');
-    await page.locator('#mcp-local-env').fill('API_KEY=abc123');
+    await page.locator('#mcp-local-env').fill('API_KEY=sk-abc123\nREGION=eu-west\nAUTH_TOKEN=xyz');
     await page.locator('#mcp-local-form button[type="submit"]').click();
     await expect(page.locator('.confirm-modal')).toBeVisible();
   };
   await open();
   // N1: the code block shows the settings and the command exactly as they will run, with the argument that has a space quoted
-  await expect(page.locator('.confirm-code')).toHaveText('API_KEY=abc123\nnpx -y @example/notes-server "C:\\My Notes"');
+  await expect(page.locator('.confirm-code')).toHaveText('API_KEY=••••c123\nREGION=eu-west\nAUTH_TOKEN=••••\nnpx -y @example/notes-server "C:\\My Notes"'); // a secret-looking name: dots and the last 4; a short one: dots only; other values exact
+  await expect(page.locator('.confirm-modal')).not.toContainText('sk-abc123');
   await page.keyboard.press('Enter'); // Cancel has the focus
   await expect(page.locator('.confirm-modal')).toHaveCount(0);
   await open();
