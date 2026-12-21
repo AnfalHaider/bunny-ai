@@ -11,7 +11,9 @@ const env = { ...process.env, BUNNY_DATA_DIR: DATA, BUNNY_FAKE_UPSTREAM: '1' }; 
 const seen = []; // the Cookie header of every page request the test site received
 const srv = http.createServer((q, r) => {
   const ck = q.headers.cookie || '';
-  if (q.url.startsWith('/set')) r.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['sio_persist=keep; Max-Age=86400; Path=/', 'sio_session=signed-in; Path=/; HttpOnly'] }).end('<h1>cookie set</h1>');
+  // the top-level page (127.0.0.1) sets an ordinary session cookie and a Secure SameSite=None one (a single-sign-on shape); an iframe of ANOTHER site (localhost) sets the same shape (the shape of an embedded third party's partitioned cookie)
+  if (q.url.startsWith('/set')) r.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['sio_persist=keep; Max-Age=86400; Path=/', 'sio_session=signed-in; Path=/; HttpOnly', 'sio_sso=ok; Path=/; Secure; SameSite=None'] }).end('<h1>cookie set</h1><iframe src="http://localhost:5821/embed" width="50" height="50"></iframe>');
+  else if (q.url.startsWith('/embed')) r.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['sio_embed=third; Path=/; Secure; SameSite=None'] }).end('<p>embed</p>');
   else { seen.push({ url: q.url, cookie: ck }); r.writeHead(200, { 'content-type': 'text/html' }).end('<h1>read</h1>'); }
 }).listen(5821, '127.0.0.1');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -37,9 +39,13 @@ async function run(label, url, then = null) {
 
 const run1 = await run('RUN1 (the site sets a cookie with an expiry and one without)', 'http://127.0.0.1:5821/set');
 check('run 1: the site\'s session cookie arrived in the panel', run1.before.some((c) => c.name === 'sio_session'));
+check('run 1: the Secure SameSite=None cookie arrived (a local http page may set Secure cookies)', run1.before.some((c) => c.name === 'sio_sso'));
+console.log('(info) the embedded other-site cookie in run 1:', run1.before.some((c) => c.name === 'sio_embed'));
 const run2 = await run('RUN2 (Bunny reopened, the site is visited again)', 'http://127.0.0.1:5821/read');
 check('run 2: the cookie with an expiry survived the restart', run2.before.some((c) => c.name === 'sio_persist' && c.value === 'keep'));
 check('run 2: the cookie WITHOUT an expiry survived the restart (sign-in once)', run2.before.some((c) => c.name === 'sio_session' && c.value === 'signed-in'));
+check('run 2: the first-party Secure SameSite=None cookie (single sign-on shape) survived too', run2.before.some((c) => c.name === 'sio_sso' && c.value === 'ok'));
+check('run 2: the embedded other-site Secure SameSite=None cookie did NOT survive (it is not widened)', !run2.before.some((c) => c.name === 'sio_embed'));
 check('run 2: the site was sent both cookies after the restart', seen.some((s) => /sio_session=signed-in/.test(s.cookie) && /sio_persist=keep/.test(s.cookie)));
 const run3 = await run('RUN3 (Clear browsing data)', null, async ({ send, cookies, ownCookies }) => {
   const own0 = await ownCookies();

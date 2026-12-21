@@ -43,6 +43,21 @@ export const isLanAddress = (url) => {
 
 export const PARTITION = 'persist:bunny-browser';
 
+/**
+ * The site a host belongs to (its registrable domain, "eTLD+1"): the last two labels, or three under a country code with a generic second label (example.co.uk).
+ * An address (IPv4 or IPv6) is its own site. Close enough to decide "same site" for a cookie without a public-suffix list (a wrong guess here only means a cookie is not kept).
+ */
+export function registrableDomain(host) {
+  const h = String(host ?? '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!h) return '';
+  if (h.includes(':') || /^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return h;
+  const labels = h.split('.');
+  if (labels.length <= 2) return h;
+  const generic = new Set(['co', 'com', 'org', 'net', 'gov', 'edu', 'ac', 'or', 'ne', 'go']);
+  const keep = labels.at(-1).length === 2 && generic.has(labels.at(-2)) ? 3 : 2;
+  return labels.slice(-keep).join('.');
+}
+
 /** SIGN-IN-ONCE: how long a cookie that the site meant to end with the window is kept, like a browser's "continue where you left off". */
 export const SESSION_COOKIE_DAYS = 30;
 
@@ -53,12 +68,17 @@ export const SESSION_COOKIE_DAYS = 30;
  * person can end it all with "Clear browsing data". Returns the function that stops it (for tests).
  * @param {{ cookies: { on: Function, set: Function, removeListener?: Function } }} ses  the panel's session
  */
-export function keepSessionCookies(ses, { days = SESSION_COOKIE_DAYS, now = () => Date.now() } = {}) {
+export function keepSessionCookies(ses, { days = SESSION_COOKIE_DAYS, now = () => Date.now(), topSites = () => [] } = {}) {
   const onChanged = (_event, cookie, _cause, removed) => {
     if (removed || !cookie?.session || !cookie.name) return; // a deleted cookie stays deleted; a cookie that already has an expiry is kept by Electron itself
-    // CHIPS (partitioned) cookies belong to one top-level site. Electron's cookies.set cannot carry the partition (and its cookie object does not say which cookies have one),
-    // so setting one again would turn it into a cookie every site can read. A partitioned cookie is always Secure and SameSite=None, so that shape is left alone: it ends with the window, as before.
-    if (cookie.partitionKey || (cookie.secure && cookie.sameSite === 'no_restriction')) return;
+    // CHIPS (partitioned) cookies belong to one top-level site and are set by an embedded third party. Electron's cookies.set cannot carry the partition (and its cookie object
+    // does not say which cookies have one), so setting one again would turn it into a cookie every site can read. A partitioned cookie is always Secure and SameSite=None, so a cookie
+    // of that shape is kept only when it belongs to the page the person is on (same site as a top-level page the panel loaded): a sign-in cookie. An embedded third party's is left alone.
+    if (cookie.partitionKey) return;
+    if (cookie.secure && cookie.sameSite === 'no_restriction') {
+      const mine = registrableDomain(String(cookie.domain ?? '').replace(/^\./, ''));
+      if (!mine || ![...topSites()].some((h) => registrableDomain(h) === mine)) return;
+    }
     const host = String(cookie.domain ?? '').replace(/^\./, '');
     if (!host) return;
     const details = {
@@ -128,6 +148,8 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
   const views = new Map(); // tab name -> { view, owner, window, visible }
   const watched = new WeakSet(); // pages already watched for leaving
   let partitionReady = false;
+  const topHosts = new Set(); // SIGN-IN-ONCE: the sites of the top-level pages the panel has loaded (newest last)
+  const noteTop = (url) => { try { const h = new URL(String(url)).hostname; if (h) { topHosts.delete(h); topHosts.add(h); if (topHosts.size > 50) topHosts.delete(topHosts.values().next().value); } } catch { /* not an address */ } };
   const ownPort = () => String(getOwnPort() ?? '');
 
   function prepareSession() {
@@ -152,7 +174,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       const entry = [...views.entries()].find(([, e]) => e.view.webContents === contents);
       if (entry) emit(entry[1], entry[0], { event: 'download-blocked', filename: String(item?.getFilename?.() ?? '').slice(0, 120) });
     });
-    if (ses.cookies?.on) keepSessionCookies(ses); // SIGN-IN-ONCE: this partition only
+    if (ses.cookies?.on) keepSessionCookies(ses, { topSites: () => topHosts }); // SIGN-IN-ONCE: this partition only
     partitionReady = true;
   }
 
@@ -184,14 +206,14 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       if (loadable(url, ownPort())) emit(entry, tab, { event: 'new-tab', url });
       return { action: 'deny' };
     });
-    const guardNavigation = (event, url) => { if (!loadable(url, ownPort())) event.preventDefault(); };
+    const guardNavigation = (event, url) => { if (!loadable(url, ownPort())) event.preventDefault(); else if (event.isMainFrame !== false) noteTop(url); };
     contents.on('will-navigate', guardNavigation);
     contents.on('will-redirect', guardNavigation);
     contents.on('will-frame-navigate', guardNavigation);
     // a page may not lock the panel with "are you sure you want to leave": the leave goes ahead
     contents.on('will-prevent-unload', (event) => event.preventDefault());
     const navigated = (url) => emit(entry, tab, { event: 'navigated', url, title: contents.getTitle?.() ?? '', canGoBack: canBack(contents), canGoForward: canForward(contents) });
-    contents.on('did-navigate', (_e, url) => navigated(url));
+    contents.on('did-navigate', (_e, url) => { noteTop(url); navigated(url); });
     contents.on('did-navigate-in-page', (_e, url, isMainFrame) => { if (isMainFrame !== false) navigated(url); });
     contents.on('page-title-updated', (_e, title) => emit(entry, tab, { event: 'title', title: String(title ?? '').slice(0, 200) }));
     contents.on('did-start-loading', () => emit(entry, tab, { event: 'loading', loading: true }));
@@ -268,6 +290,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
         sender.once?.('destroyed', () => { watched.delete(sender); closeOwn(); });
         sender.on?.('did-navigate', closeOwn);
       }
+      if (msg.url !== undefined) noteTop(msg.url);
       if (msg.url !== undefined) view.webContents.loadURL(String(msg.url)).catch(() => {}); // a failure arrives as a did-fail-load event
       return { ok: true };
     }
@@ -278,6 +301,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
 
     if (op === 'navigate') {
       if (!loadable(msg.url, ownPort())) return { ok: false, reason: isBunnyOwn(msg.url, ownPort()) ? 'own' : 'scheme', error: 'Only http and https pages can be opened, and not Bunny AI itself.' };
+      noteTop(msg.url);
       contents.loadURL(String(msg.url)).catch(() => {});
       return { ok: true };
     }
