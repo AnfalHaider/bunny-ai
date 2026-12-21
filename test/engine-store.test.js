@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EngineStoreError, createEngineStore, fetchPinned } from '../src/server/engines/store.js';
-import { UnpackError, safeEntryPath, unpackTgz, unpackZip } from '../src/server/engines/unpack.js';
+import { UnpackError, safeEntryPath, unpackTgz, unpackZip } from '../src/server/unpack.js';
 import { makeTgz, makeZip, sha256 } from './helpers-archives.js';
 
 // CLI-ENGINES §4, CE-5, CE-9: the store's tests: a hash mismatch, a path escape, a redirect off the pin's hosts, a wrong version or signature are refused and the staging folder is removed;

@@ -20,7 +20,7 @@ import { GgufError } from './ggufHeader.js';
 import { checkRuntimePins, downloadRuntimeZip, installFromZip, loadRuntimePins, verifyRuntime, RuntimeError } from './localRuntimeInstall.js';
 import { createLocalRuntime, helperLaunch, RuntimeStartError } from './localRuntime.js';
 import { createTrial, detectGpu } from './localHardware.js';
-import { killTree } from './engines/process.js';
+import { killTree } from './process.js';
 import { createRunnerHelper } from './localRunnerHelper.js';
 import { loadLocalList } from '../providers/localList.js';
 import { LocalError, PROGRAM, IDLE_CHOICES, QUICK_ASK_STARTING } from './localModels.js';

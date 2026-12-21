@@ -17,6 +17,8 @@
  * Cleaning: the two fence words and every C0 control character (except tab and newline) are removed from every piece, so nothing in the chat can close the fence.
  */
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { holdsPcText } from '../pcService.js';
+export { holdsPcText };
 
 export const HANDOVER_OPEN = '<<<BUNNY HANDOVER';
 export const HANDOVER_CLOSE = 'BUNNY HANDOVER>>>';
@@ -39,18 +41,6 @@ export function clean(text) {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
 }
 const cut = (text, n) => { const t = clean(text); return t.length > n ? `${t.slice(0, n)}… (cut)` : t; };
-
-/** A message or step that holds text from files on this PC. */
-export function holdsPcText(m) {
-  if (!m) return false;
-  if (m.pcSources || m.pcResults || m.pcTainted || m.noAutoLoad) return true;
-  if (m.kind === 'tool_call') {
-    const tool = String(m.tool ?? '');
-    if (/^(?:Searched this PC|Searching this PC)/.test(tool) || /^Read \d+ files?: /.test(tool) || /^Read 1 file: /.test(tool)) return true;
-    if (/FILE CONTENT/.test(String(m.fullResult ?? m.result ?? ''))) return true;
-  }
-  return false;
-}
 
 /** Paths that a step names as changed: Bunny's own "Write p" / "Edit p (n changes)" and an engine's "Claude Code: Write p". */
 export function stepPath(m) {

@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { fetchHop } from './download.js';
-import { UnpackError, readZipDirectory, safeEntryPath, unpackZip } from './engines/unpack.js';
+import { UnpackError, readZipDirectory, safeEntryPath, unpackZip } from './unpack.js';
 
 export const MAX_REDIRECTS = 5;
 export const MANIFEST = 'bunny-manifest.json';

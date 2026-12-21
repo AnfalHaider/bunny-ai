@@ -20,7 +20,7 @@ import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { powershellPath, safeEnv } from '../safeExec.js';
 import { removeTree } from '../toolInstall.js';
-import { MAX_TOTAL_BYTES, UnpackError, folderBytes, safeEntryPath, unpackTgz, unpackZip } from './unpack.js';
+import { MAX_TOTAL_BYTES, UnpackError, folderBytes, safeEntryPath, unpackTgz, unpackZip } from '../unpack.js';
 
 export const ENGINES_DIR = 'engines';
 export const RECORD_MAX = 500;

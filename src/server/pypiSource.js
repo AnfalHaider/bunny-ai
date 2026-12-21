@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { treeHash } from './installSource.js';
-import { unpackZip } from './engines/unpack.js';
+import { unpackZip } from './unpack.js';
 import { execAbsolute, installEnv, pythonProgram } from './installExec.js';
 
 export const INDEX = 'https://pypi.org/simple';

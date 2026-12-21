@@ -17,7 +17,7 @@ import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 
 import { registerRuntimePort, unregisterRuntimePort } from './ownAddress.js';
-import { minimalEnv, killTree } from './engines/process.js';
+import { minimalEnv, killTree } from './process.js';
 import { verifyRuntime } from './localRuntimeInstall.js';
 import { powershellPath } from './safeExec.js';
 

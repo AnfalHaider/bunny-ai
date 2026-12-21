@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fetchLimited } from './download.js';
-import { UnpackError, unpackTgz, unpackZip } from './engines/unpack.js';
+import { UnpackError, unpackTgz, unpackZip } from './unpack.js';
 import { buildPlugin } from './pluginImport.js';
 import { fetchGitSource, parseGitAddress } from './gitSource.js';
 import { checkPublicAddress } from './publicFetch.js';

@@ -9,7 +9,7 @@ import { startClaude } from '../src/server/engines/claude-code.js';
 import { startCodex } from '../src/server/engines/codex.js';
 import { createBridge } from '../src/server/engines/bridge.js';
 import { createEngineService } from '../src/server/engines/service.js';
-import { minimalEnv } from '../src/server/engines/process.js';
+import { minimalEnv } from '../src/server/process.js';
 
 // CLI-ENGINES §5.2 (CE-3, CE-4.3, CE-8): the spawned environment is safeEnv plus the named variables only; the home is isolated and rewritten at each start; the token never appears in the spawn
 // arguments; the engine's home variables point into the isolated folder (so the person's own hostile configs are never found); no credential variable in local mode, no token in account mode;

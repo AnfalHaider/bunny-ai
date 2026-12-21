@@ -12,6 +12,8 @@
 import { copyFile, lstat, mkdir, readFile, readdir, stat, utimes } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { removeTree } from '../toolInstall.js';
+import { runsLater } from '../allowKinds.js';
+export { runsLater };
 
 export const WRITE_LIMIT_BYTES = 1_000_000_000; // a copy-back is one file of at most this size
 export const MAX_COPY_FILES = 50_000;
@@ -19,9 +21,6 @@ export const MAX_COPY_BYTES = 2 * 1024 * 1024 * 1024;
 const CONFIG_DIRS = new Set(['.claude', '.codex', '.cline', '.clinerules', '.git']);
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 
-/** Files that make something run later (CE-2.3). Matched on the path inside the workspace. */
-export const RUNS_LATER = [/(^|\/)package\.json$/i, /(^|\/)\.vscode\/(tasks|settings|launch)\.json$/i, /(^|\/)\.github\/workflows\//i, /(^|\/)makefile$/i, /\.(ps1|bat|cmd)$/i, /(^|\/)\.husky\//i, /(^|\/)\.pre-commit-config\.yaml$/i, /(^|\/)(pyproject\.toml|setup\.py)$/i];
-export const runsLater = (rel) => RUNS_LATER.some((re) => re.test(String(rel).replace(/\\/g, '/')));
 
 const isConfigName = (name) => CONFIG_DIRS.has(name.toLowerCase()) || /^\.aider/i.test(name);
 const norm = (p) => String(p).replace(/\\/g, '/');

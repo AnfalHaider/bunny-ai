@@ -11,9 +11,13 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { analyseCommand } from './commandSplit.js';
-import { runsLater } from './engines/staging.js';
 
 export const MAX_KINDS = 50;
+
+/** Files that make something run later (CE-2.3). Matched on the path inside the workspace. */
+export const RUNS_LATER = [/(^|\/)package\.json$/i, /(^|\/)\.vscode\/(tasks|settings|launch)\.json$/i, /(^|\/)\.github\/workflows\//i, /(^|\/)makefile$/i, /\.(ps1|bat|cmd)$/i, /(^|\/)\.husky\//i, /(^|\/)\.pre-commit-config\.yaml$/i, /(^|\/)(pyproject\.toml|setup\.py)$/i];
+export const runsLater = (rel) => RUNS_LATER.some((re) => re.test(String(rel).replace(/\\/g, '/')));
+
 
 /** F9-1: the only program + sub-command pairs that get a wide kind. A one-word entry is a program that is its own command. */
 export const COMMAND_PAIRS = Object.freeze([

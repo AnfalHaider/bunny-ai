@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { unpackTgz } from './engines/unpack.js';
+import { unpackTgz } from './unpack.js';
 import { treeHash } from './installSource.js';
 import { execAbsolute, installEnv, npmProgram } from './installExec.js';
 

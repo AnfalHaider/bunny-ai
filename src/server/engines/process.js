@@ -5,22 +5,14 @@
  * line (the caller writes it to stdin). On stop, abort, timeout, or a run that prints nothing for too long, the whole process tree is killed with `taskkill /T /F` (the RUN-1 lesson):
  * no engine process outlives its run, and `stragglers()` lets Bunny check on quit.
  */
-import { spawn, execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
-import { safeEnv, taskkillPath } from '../safeExec.js';
+import { safeEnv } from '../safeExec.js';
+import { killTree, minimalEnv } from '../process.js';
 import { MAX_LINE_BYTES, EngineEventError } from './events.js';
 
+export { killTree, minimalEnv }; // the shared parts live in ../process.js; kept here for the engine files until they are deleted
 const alive = new Set();
-
-/** Kill a process and everything it started. Resolves when taskkill is done (or at once where there is none). */
-export function killTree(pid) {
-  return new Promise((resolve) => {
-    if (!pid) { resolve(); return; }
-    const tk = taskkillPath();
-    if (tk) execFile(tk, ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => resolve());
-    else { try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } resolve(); }
-  });
-}
 
 /** The pids of engine processes Bunny started and that are still running (for the check on quit). */
 export const stragglers = () => [...alive];
@@ -60,12 +52,4 @@ export function spawnEngine({ file, args = [], cwd, extraEnv = {}, baseEnv, maxL
     end: () => { try { child.stdin.end(); } catch { /* ended */ } },
     kill: () => killTree(child.pid),
   };
-}
-
-/** The small environment an engine starts with: only what a program needs to run on Windows. The caller adds the engine's own variables; no key and no token of Bunny's is here. */
-export function minimalEnv(from = process.env) {
-  const keep = ['SystemRoot', 'SYSTEMROOT', 'windir', 'ComSpec', 'PATHEXT', 'PATH', 'Path', 'TEMP', 'TMP', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS'];
-  const out = {};
-  for (const k of keep) if (from[k] !== undefined) out[k] = from[k];
-  return out;
 }
