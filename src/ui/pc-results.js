@@ -1,4 +1,4 @@
-// SEARCH-PC: the result list of "Search this PC", in the chat and in the Quick ask bar. Everything is built with textContent and text nodes (SP-7): a snippet is cut into
+// SEARCH-PC: the result list of "Search this PC", in the chat only (the Quick ask bar does not search files). Everything is built with textContent and text nodes (SP-7): a snippet is cut into
 // pieces and the matches wrapped in <mark> elements, never put in as HTML. The buttons (Open, Show in folder, Copy path) exist only where the desktop bridge does: a device's page
 // shows the list without them. A result is named to the shell by its ref, never by a path.
 

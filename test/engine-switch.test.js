@@ -60,8 +60,9 @@ test('clean: the fence words and C0 controls go, tab and newline stay; holdsPcTe
   assert.equal(clean('esc\u001b[31m tab\there\nnl nul\u0000 end'), 'esc[31m tab\there\nnl nul end');
   assert.equal(holdsPcText({ pcSources: [{ n: 1 }] }), true);
   assert.equal(holdsPcText({ noAutoLoad: true }), true);
-  assert.equal(holdsPcText({ kind: 'tool_call', tool: 'Searched this PC for “tax” · 3 results' }), true);
-  assert.equal(holdsPcText({ kind: 'tool_call', tool: 'Read 2 files: a.txt, b.txt' }), true);
+  assert.equal(holdsPcText({ kind: 'tool_call', tool: 'Searched this PC for “tax” · 3 results', pcTainted: true }), true, 'a step is PC text by its flag, written when the text was added');
+  assert.equal(holdsPcText({ kind: 'tool_call', tool: 'Read 2 files: a.txt, b.txt', pcTainted: true }), true);
+  assert.equal(holdsPcText({ kind: 'tool_call', tool: 'Read 2 files: a.txt, b.txt', fullResult: 'FILE CONTENT x' }), false, 'wording alone is no longer read: a step with no flag is not PC text');
   assert.equal(holdsPcText({ kind: 'tool_call', tool: 'Read src/app.js' }), false, 'Bunny\'s own read of a folder file is not PC file text');
   assert.equal(stepPath({ kind: 'tool_call', tool: 'Write src/app.js' }), 'src/app.js');
   assert.equal(stepPath({ kind: 'tool_call', tool: 'Edit src/app.js (3 changes)' }), 'src/app.js');
@@ -131,7 +132,7 @@ test('4a ES-1: text from files on this PC never goes in: a reply with pcSources,
     turn('user', 'earlier question'),
     turn('user', 'find my tax return'),
     { role: 'assistant', kind: 'tool_call', tool: 'Searched this PC for “tax” · 2 results', status: 'done', content: '', pcResults: [{ name: 'tax.txt' }], result: 'tax.txt\nDocuments' },
-    { role: 'assistant', kind: 'tool_call', tool: 'Read 1 file: tax return 2025.txt', status: 'done', content: '', fullResult: 'FILE CONTENT PC-FILE-SECRET-42' },
+    { role: 'assistant', kind: 'tool_call', tool: 'Read 1 file: tax return 2025.txt', status: 'done', content: '', pcTainted: true, fullResult: 'FILE CONTENT PC-FILE-SECRET-42' },
     turn('assistant', 'Your income was PC-FILE-SECRET-42 [1]', { pcSources: [{ n: 1, name: 'tax return 2025.txt' }] }),
     turn('user', 'thanks', { noAutoLoad: true }),
     turn('assistant', 'You are welcome', { noAutoLoad: true }),
@@ -144,7 +145,7 @@ test('4a ES-1: text from files on this PC never goes in: a reply with pcSources,
   assert.match(text, /Person: now fix the bug/);
   assert.match(text, /Assistant \(Bunny's engine\): fixed/);
   // a summary written BEFORE the chat first held PC text is fine
-  const early = await buildHandover({ messages: [{ role: 'assistant', kind: 'summary', content: 'Plain summary' }, turn('user', 'q'), { role: 'assistant', kind: 'tool_call', tool: 'Read 1 file: a.txt', status: 'done', content: '' }], root, fromId: 'bunny' });
+  const early = await buildHandover({ messages: [{ role: 'assistant', kind: 'summary', content: 'Plain summary' }, turn('user', 'q'), { role: 'assistant', kind: 'tool_call', tool: 'Read 1 file: a.txt', status: 'done', content: '', pcTainted: true }], root, fromId: 'bunny' });
   assert.match(early.text, /Plain summary/);
   // and one written AFTER is replaced
   const late = await buildHandover({ messages: [turn('user', 'q'), turn('assistant', 'a', { pcSources: [{ n: 1 }] }), { role: 'assistant', kind: 'summary', content: 'Summary with PC-FILE-SECRET-42' }], root, fromId: 'bunny' });

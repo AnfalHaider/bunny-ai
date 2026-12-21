@@ -78,8 +78,8 @@ await api('/api/settings', 'PUT', { providerId: pid, model: 'qa-model', callName
 // ---- one bar: ask, then follow-ups, as the bar does (the same session) ----
 const { resetWebSearch } = await imp('src/server/webSearch.js');
 const newBar = () => {
-  const events = []; const a = createAnswerer({ adminFetch: (p, i) => bunny.adminFetch(p, i), emit: (e) => events.push(e), getSettings: () => bunny.getSettings() });
-  return { a, events, ask: async (text, pc = false) => { resetWebSearch(); /* v0.1.16: a repeated question is answered from memory for two minutes, and each flow here is its own person asking */ events.length = 0; searches = []; seen.length = 0; await a.ask({ text, pc }); return summarize([...events]); } };
+  const events = []; const a = createAnswerer({ adminFetch: (p, i) => bunny.adminFetch(p, i), emit: (e) => events.push(e) });
+  return { a, events, ask: async (text) => { resetWebSearch(); /* v0.1.16: a repeated question is answered from memory for two minutes, and each flow here is its own person asking */ events.length = 0; searches = []; seen.length = 0; await a.ask({ text }); return summarize([...events]); } };
 };
 const summarize = (ev) => {
   let ans = ''; for (const e of ev) { if (e.type === 'restart') ans = ''; else if (e.type === 'delta') ans += e.text; } // a restart drops what came before it (as the bar does)
@@ -92,37 +92,15 @@ const set = async (patch) => { const r = await api('/api/settings', 'PUT', patch
 const tools = () => [...new Set(seen.flatMap((s) => s.tools ?? []))];
 
 try {
-  // ===== A. Search this PC and its sub-options =====
+  // ===== A. Search this PC is for chats (0.1.19): the bar never searches files, whatever the switch says =====
   const tax = 'find my tax returns file';
-  MODE = 'tools';
-  await set({ pcSearchEnabled: false });
-  let bar = newBar(); let r = await bar.ask(tax);
-  row('A1 Search this PC OFF, "find my tax returns file", model that calls tools', 'bar says plainly that Search this PC is off and where to turn it on (not "open the app"); no file tool offered', short(r), !tools().includes('search_pc') && /search this pc|settings|turn it on|off/i.test(r.ans) && !r.needsWindow, '');
-  MODE = 'ignore'; bar = newBar(); r = await bar.ask(tax);
-  row('A2 Search this PC OFF, same question, model that ignores tools', 'same: tells the person Search this PC is off / how to turn it on', short(r), /search this pc|turn it on|settings/i.test(r.ans) && !r.needsWindow);
-  await set({ pcSearchEnabled: true, pcSearchBarAuto: true, pcSearchAfter: 'read' });
-  MODE = 'tools'; bar = newBar(); r = await bar.ask(tax);
-  row('A3 Search this PC ON (auto on, after=read), model that calls tools', 'bar searches, finds both tax returns, answers from them, names the files; no window card', short(r), tools().includes('search_pc') && /tax return 2025/i.test(r.ans) && !r.needsWindow && r.pcStates.length > 0);
-  MODE = 'ignore'; bar = newBar(); r = await bar.ask(tax);
-  row('A4 Search this PC ON, model that IGNORES tools (the owner\'s case)', 'Bunny searches itself and still lists the tax returns (the owner: it "should just simply do that, rather than getting stuck and telling me to open the app")', short(r), /tax return/i.test(r.ans) && !/open the full|open .* bunny/i.test(r.ans) && !r.needsWindow);
-  MODE = 'marker'; bar = newBar(); r = await bar.ask(tax);
-  row('A5 Search this PC ON, model answers with the needs-window marker', 'bar searches or answers; no dead-end card', short(r), !r.needsWindow && /tax return/i.test(r.ans));
-  // auto off
-  await set({ pcSearchBarAuto: false }); MODE = 'tools'; bar = newBar(); r = await bar.ask(tax);
-  row('A6 "Quick ask searches by itself" OFF, plain question', 'no file tool offered to the model; bar says to pick Search this PC in the + menu (or answers without files)', short(r), !tools().includes('search_pc') && !r.needsWindow, 'a plain "I cannot look at files here / open the full app" would be the dead end');
-  bar = newBar(); r = await bar.ask(tax, true);
-  row('A7 same, but Search this PC chosen in the + menu (force)', 'file tool offered; both tax returns found', short(r), tools().includes('search_pc') && /tax return/i.test(r.ans) && !r.needsWindow);
-  await set({ pcSearchBarAuto: true });
-  // after-a-search: show vs read
-  await set({ pcSearchAfter: 'show' }); MODE = 'tools'; bar = newBar(); r = await bar.ask(tax);
-  row('A8 "After a search" = Show what was found', 'bar shows the list; the files are NOT read (no "read" step)', short(r), r.pcStates.some((s) => s.startsWith('results')) && !r.pcStates.includes('read') && !r.pcStates.includes('reading'));
-  await set({ pcSearchAfter: 'read' }); bar = newBar(); r = await bar.ask(tax);
-  row('A9 "After a search" = Read the files, then answer', 'bar reads the best matches and names them (a "reading"/"read" step)', short(r), r.pcStates.includes('reading') || r.pcStates.includes('read'));
-  // exclusions
-  const docs = join(pcFake.home, 'Documents'); const ex = await set({ pcSearchExcluded: [docs] });
-  MODE = 'tools'; bar = newBar(); r = await bar.ask(tax);
-  row('A10 Excluded folders: Documents added', 'no result from Documents; the bar says nothing was found (with a note of exclusions)', short(r), !/tax return 2025/i.test(r.ans) && r.pcStates.some((s) => /none|results\((0|1)\)/.test(s)), 'settings reply ' + ex.status);
-  await set({ pcSearchExcluded: [] });
+  const chatCard = (r) => /quick ask does not look at your files/i.test(r.ans) && !r.needsWindow && !tools().includes('search_pc') && !tools().includes('read_pc_file') && r.pcStates.length === 0;
+  for (const [id, on, mode, label] of [['A1', false, 'tools', 'switch OFF, model that calls tools'], ['A2', false, 'ignore', 'switch OFF, model that ignores tools'], ['A3', true, 'tools', 'switch ON, model that calls tools'], ['A4', true, 'ignore', 'switch ON, model that ignores tools'], ['A5', true, 'marker', 'switch ON, model answers with the needs-window marker']]) {
+    await set({ pcSearchEnabled: on }); MODE = mode; const bar = newBar(); const r = await bar.ask(tax);
+    row(id + ' Search this PC ' + label + ', "find my tax returns file"', 'the bar searches nothing and offers no file tool; Bunny says in its own words that files are asked in a Bunny chat (the bar draws the Ask in Bunny card); no window card', short(r), chatCard(r));
+  }
+  await set({ pcSearchEnabled: true });
+  let bar; let r;
 
   // ===== B. web flows =====
   const weather = 'weather in Islamabad today';
@@ -146,13 +124,14 @@ try {
   row('B9 small talk (control)', 'answers, no search, no card', short(r), r.end === 'done' && !r.needsWindow);
 
   // ===== C. settings that survive a restart =====
-  await set({ pcSearchEnabled: true, pcSearchBarAuto: false, pcSearchAfter: 'show', pcSearchExcluded: [docs] });
+  const docs = join(pcFake.home, 'Documents');
+  await set({ pcSearchEnabled: true, pcSearchAfter: 'show', pcSearchExcluded: [docs] });
   await stopApp(); await startApp();
   const s = (await api('/api/settings')).json ?? {};
-  row('C1 Search this PC settings survive a restart (enabled, auto off, after=show, 1 excluded folder)', 'all four come back as set', JSON.stringify({ on: s.pcSearchEnabled, auto: s.pcSearchBarAuto, after: s.pcSearchAfter, excluded: (s.pcSearchExcluded ?? []).length }), s.pcSearchEnabled === true && s.pcSearchBarAuto === false && s.pcSearchAfter === 'show' && (s.pcSearchExcluded ?? []).length === 1);
+  row('C1 Search this PC settings survive a restart (enabled, after=show, 1 excluded folder)', 'all three come back as set', JSON.stringify({ on: s.pcSearchEnabled, after: s.pcSearchAfter, excluded: (s.pcSearchExcluded ?? []).length }), s.pcSearchEnabled === true && s.pcSearchAfter === 'show' && (s.pcSearchExcluded ?? []).length === 1);
   MODE = 'tools'; bar = newBar(); r = await bar.ask(tax);
-  row('C2 after the restart the bar behaves by those settings (auto off: no file tool)', 'no search_pc offered', short(r), !tools().includes('search_pc'));
-  await set({ pcSearchEnabled: true, pcSearchBarAuto: true, pcSearchAfter: 'read', pcSearchExcluded: [] });
+  row('C2 after the restart the bar still offers no file tool', 'no search_pc offered', short(r), !tools().includes('search_pc'));
+  await set({ pcSearchEnabled: true, pcSearchAfter: 'read', pcSearchExcluded: [] });
 } catch (e) { console.log('SCRIPT ERROR', e?.stack ?? e); rows.push({ id: 'script', expected: '', actual: String(e), ok: false }); }
 writeFileSync(OUT, JSON.stringify(rows, null, 1));
 const bad = rows.filter((x) => !x.ok); console.log(`\n${rows.length - bad.length} of ${rows.length} passed; ${bad.length} failed: ${bad.map((x) => x.id.split(' ')[0]).join(' ')}`);

@@ -53,11 +53,12 @@ test('a sender that is not Bunny\'s window or the bar is refused, and so is a re
   assert.deepEqual(gone.calls, []);
 });
 
-test('the shell wiring: the preload offers open, show and copy by ref; main answers only Bunny\'s own pages and the bar, and asks the server (admin secret) for the path', async () => {
+test('the shell wiring: the preload offers open, show and copy by ref; main answers only Bunny\'s own pages (not the Quick ask bar, 0.1.19), and asks the server (admin secret) for the path', async () => {
   const preload = await readFile(new URL('../electron/preload.cjs', import.meta.url), 'utf8');
   const main = await readFile(new URL('../electron/main.js', import.meta.url), 'utf8');
   for (const k of ['open', 'show', 'copy']) assert.match(preload, new RegExp(`${k}: \\(ref\\) => ipcRenderer\\.invoke\\('pcsearch:${k}', ref\\)`));
-  assert.match(main, /allowedSender: \(event\) => isOwn\(event\.senderFrame\?\.url \?\? ''\) \|\| Boolean\(quickAsk\?\.fromBar\?\.\(event\)\)/);
+  assert.match(main, /allowedSender: \(event\) => isOwn\(event\.senderFrame\?\.url \?\? ''\)[,)]/);
+  assert.doesNotMatch(/createPcOpen\(\{[\s\S]*?\n\}\);/.exec(main)?.[0] ?? '', /quickAsk|fromBar/, 'the bar is not an allowed sender');
   assert.match(main, /bunnyApp\.adminFetch\('\/api\/pcsearch\/resolve'/);
   assert.doesNotMatch(main, /openExternal\(.*pcsearch|shell\.openPath\([^)]*ref/);
   assert.doesNotMatch(await readFile(new URL('../src/server/app.js', import.meta.url), 'utf8'), /pcsearch\/(open|show|copy)/, 'no server route opens anything');

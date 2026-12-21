@@ -63,7 +63,7 @@ test('an Everything device may search in its chats, is logged by tool name, and 
   const logged = await d.app.remote.actions();
   assert.ok(logged.some((e) => e.kind === 'tool' && e.tool === 'search_pc'), 'the device log has it by tool name');
   assert.ok(!JSON.stringify(logged).includes('tax return') && !JSON.stringify(logged).includes('104,250'), 'never the query or a result');
-  for (const body of [{ pcSearchEnabled: false }, { pcSearchAfter: 'read' }, { pcSearchExcluded: [d.dirs.home] }, { pcSearchBarAuto: false }]) {
+  for (const body of [{ pcSearchEnabled: false }, { pcSearchAfter: 'read' }, { pcSearchExcluded: [d.dirs.home] }]) {
     const put = await d.dev('/api/settings', { method: 'PUT', body });
     assert.equal(put.status, 403, JSON.stringify(body));
   }
