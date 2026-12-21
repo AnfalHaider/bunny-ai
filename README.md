@@ -223,6 +223,9 @@ Long code arrives folded with **Show all**, **Copy** and **Save as artifact**. T
 
 <p align="center"><img src="docs/images/folded-code.png" alt="A 253-line script folded to a few lines with a Show all button" width="820" /></p>
 
+### Keys that do things
+**Ctrl+/** (**⌘+/** on a Mac) shows every keyboard shortcut; so does **Keyboard shortcuts** in the command palette (**Ctrl+K**) and in Settings → About. Open dialogs keep the keyboard inside them, **Esc** closes them, and focus goes back to the button that opened them. While editing a message, **Esc** cancels and **Ctrl+Enter** saves and resends.
+
 ### I work with GitHub
 Search repositories, read files, issues and pull requests (with their checks), open issues and pull requests, comment and clone private repositories. Anything that writes to GitHub, I ask first.
 

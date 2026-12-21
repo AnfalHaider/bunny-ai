@@ -37,6 +37,8 @@ import { closePanel, openPanel } from './remote-panel.js';
 import { showUpdateBar, watchInstall, watchUpdates } from './install-app.js';
 import { fitViewport } from './viewport-fit.js';
 import { bindPhoneBar } from './phone-bar.js';
+import { installFocusTrap } from './focus-trap.js';
+import { openShortcuts } from './shortcuts.js';
 import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered } from './model-abilities.js';
 
 const $ = (id) => document.getElementById(id);
@@ -113,6 +115,7 @@ function icon(name) {
     copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
     edit: '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 3 21l.5-4.5Z"/>',
     retry: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
+    rewind: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>', // an arrow turning back: put the files back (Retry is the circling arrow)
     branch: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5V15a3 3 0 0 0 3 3h6.5"/>',
     artifact: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16"/>',
     read: '<path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
@@ -1785,7 +1788,7 @@ function renderActions(m, stored) {
   }
 
   if (state.messages.some((x, i) => i > state.messages.findIndex((y) => y.id === m.id) && x.checkpoint?.files && !x.checkpoint.restored)) {
-    act(say('rewind.here'), 'retry', async () => confirmRewind(rewindCtx(), { to: m.id }, `before the reply after this message`));
+    act(say('rewind.here'), 'rewind', async () => confirmRewind(rewindCtx(), { to: m.id }, `before the reply after this message`));
   }
 
   act(say('chat.branch'), 'branch', async () => {
@@ -1808,18 +1811,36 @@ function startEditing(m) {
   // REWIND: when replies after this message changed files, the person may put those files back too
   const later = state.messages.slice(state.messages.findIndex((x) => x.id === m.id) + 1).some((x) => x.checkpoint?.files && !x.checkpoint.restored);
   const alsoFiles = later ? element('input', { type: 'checkbox', id: 'edit-files' }) : null;
-  body.replaceChildren(editor, ...(alsoFiles ? [element('label', { className: 'rewind-tick' }, alsoFiles, ' ', say('rewind.alsoFiles'))] : []), element('div', { className: 'actions' }, save, cancel));
+  const problem = element('div', { className: 'edit-error', role: 'alert' });
+  const hint = element('div', { className: 'edit-hint', textContent: `Esc cancels · ${/Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl'}+Enter saves and resends` });
+  body.replaceChildren(editor, ...(alsoFiles ? [element('label', { className: 'rewind-tick' }, alsoFiles, ' ', say('rewind.alsoFiles'))] : []), problem, element('div', { className: 'actions' }, save, cancel), hint);
   editor.focus();
 
   cancel.addEventListener('click', () => paintMessages());
+  editor.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel.click(); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save.click(); }
+  });
+  let saving = false;
   save.addEventListener('click', async () => {
+    if (saving) return;
     const text = editor.value.trim();
     if (!text) { editor.focus(); return; }
+    problem.textContent = '';
     if (alsoFiles?.checked) { // the same preview and card as a rewind; if the person backs out, nothing is edited
       const went = await confirmRewind(rewindCtx(), { to: m.id }, 'before this message');
       if (!went) return;
     }
-    const updated = await sendJSON(`/api/sessions/${state.sessionId}/messages/${m.id}`, 'PATCH', { content: text });
+    saving = true;
+    let updated;
+    try {
+      updated = await sendJSON(`/api/sessions/${state.sessionId}/messages/${m.id}`, 'PATCH', { content: text });
+    } catch (err) {
+      saving = false; // the text stays in the box; the person is told why it was not saved
+      problem.textContent = `Not saved: ${err?.message ?? 'the change did not reach Bunny'}. Your text is still here.`;
+      editor.focus();
+      return;
+    }
     state.messages = updated.messages;
     paintMessages();
     renderContext(updated.context);
@@ -4350,6 +4371,7 @@ function applyProfile(settings) {
 window.addEventListener('message', async (e) => {
   if (e.origin !== location.origin) return;
   if (e.data?.type === 'bunny:open-section' && typeof e.data.section === 'string') { showSettingsSection(e.data.section); return; }
+  if (e.data?.type === 'bunny:shortcuts') { openShortcuts(document); return; }
   // SEARCH-PC: Settings asks which model is in use, to name it in the one-time dialog (the model that will get file text)
   if (e.data?.type === 'bunny:ask-model') {
     const pick = state.selected ?? (state.modelAuto ? state.autoPick : null);
@@ -4553,6 +4575,7 @@ const PALETTE_COMMANDS = [
   { name: 'Import a chat', hint: 'Bring in a transcript from another tool', run: () => openImport() },
   { name: 'Settings', hint: 'Open settings', run: () => openSettings('profile') },
   { name: 'Providers', hint: 'Open the providers screen', run: () => openSettings('providers') },
+  { name: 'Keyboard shortcuts', hint: 'See every key that does something (Ctrl+/)', run: () => openShortcuts(document) },
 ];
 
 function openPalette() {
@@ -4837,6 +4860,7 @@ async function boot() {
       e.preventDefault();
       if ($('palette-backdrop').hidden) openPalette(); else closePalette();
     }
+    if ((e.ctrlKey || e.metaKey) && e.key === '/') { e.preventDefault(); openShortcuts(document); }
     if ((e.ctrlKey || e.metaKey) && e.key === ',') {
       e.preventDefault();
       if ($('settings-backdrop').hidden) openSettings('profile'); else closeSettings();
@@ -5027,6 +5051,7 @@ async function boot() {
   }
 
   bindPhoneBar(document);
+  installFocusTrap(document); // UX-AUDIT 5: every dialog keeps focus inside and gives it back
   fitViewport(window); // a browser without dvh units: the app takes the visible height (v0.1.14)
   // The app can be installed as a desktop app, and opened in its own window.
   // Installing Bunny as a web app (a browser tab on this computer): a service worker at the root scope, only where the browser allows one (a secure context: 127.0.0.1 and

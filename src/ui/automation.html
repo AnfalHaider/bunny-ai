@@ -36,8 +36,8 @@
   </section>
 
   <section class="auto-section" id="servers">
-    <h2>MCP servers</h2>
-    <p class="sub">Tools that live outside this app, offered to the model while switched on.</p>
+    <h2>Connected tools</h2>
+    <p class="sub">Programs and services outside this app that the AI can use (these are MCP servers). Each is offered to the model only while it is switched on.</p>
     <div class="group auto-card">
       <div id="mcp-list"></div>
       <form class="add-row cols-server" id="mcp-form">
@@ -122,6 +122,22 @@
 
   // TIGHT-ROWS (Design's drawing 5e0f5a4): one tight row per item (tight-rows.js): logo, name over one dim line, the switch at the right, and everything else (Check tools, Sign out, Delete)
   // in the "..." menu. A chip shows only when something needs the person.
+  // An empty list says what it is for in one sentence and offers the one action that fills it (it takes the person to the add form just below).
+  function emptyState(text, actionLabel, fieldId) {
+    const box = document.createElement('div');
+    box.className = 'row empty-state';
+    const desc = document.createElement('div');
+    desc.className = 'desc';
+    desc.textContent = text;
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'primary';
+    go.textContent = actionLabel;
+    go.addEventListener('click', () => { const field = document.getElementById(fieldId); field?.scrollIntoView({ block: 'center' }); field?.focus(); });
+    box.append(desc, go);
+    return box;
+  }
+
   function row(name, detail, isOn, onToggle, onDelete, toggleLabel = 'On', { chips = [], dim = null, extra = null, primary = null, items = [] } = {}) {
     const toggle = document.createElement('label');
     toggle.className = 'switch';
@@ -194,13 +210,7 @@
     const rows = await getJSON('/api/memory');
     host.replaceChildren();
     if (!rows.length) {
-      const empty = document.createElement('div');
-      empty.className = 'row';
-      const desc = document.createElement('div');
-      desc.className = 'desc';
-      desc.textContent = 'Nothing is remembered yet.';
-      empty.append(desc);
-      host.append(empty);
+      host.append(emptyState('Nothing is remembered yet. Anything you add here, Bunny keeps in mind in every chat, until you switch it off.', 'Add a memory', 'memory-text'));
       return;
     }
     for (const m of rows) {
@@ -231,13 +241,7 @@
     await Promise.all(rows.map(async (s) => { s.oauth = s.type === 'local' ? null : await getJSON(`/api/connectors/${s.id}/oauth`).catch(() => null); }));
     host.replaceChildren(); // after every await, so two paints in a row cannot double the list
     if (!rows.length) {
-      const empty = document.createElement('div');
-      empty.className = 'row';
-      const desc = document.createElement('div');
-      desc.className = 'desc';
-      desc.textContent = 'No MCP servers yet.';
-      empty.append(desc);
-      host.append(empty);
+      host.append(emptyState('No tools are connected yet. A connected tool lets the AI do things outside this app, like read a folder or use a service.', 'Add a connected tool', 'mcp-name'));
       return;
     }
     // W3-6b: the status words and the sign-in are the same as on Customize (connectorStatus.js); here a chip shows only when something needs the person
@@ -322,13 +326,7 @@
     const rows = await getJSON('/api/schedules');
     host.replaceChildren();
     if (!rows.length) {
-      const empty = document.createElement('div');
-      empty.className = 'row';
-      const desc = document.createElement('div');
-      desc.className = 'desc';
-      desc.textContent = 'No schedules yet.';
-      empty.append(desc);
-      host.append(empty);
+      host.append(emptyState('No schedules yet. A schedule asks Bunny something on its own, every so often, and keeps each answer as a chat.', 'Add a schedule', 'schedule-name'));
       return;
     }
     for (const s of rows) {
