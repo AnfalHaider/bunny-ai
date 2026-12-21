@@ -15,7 +15,7 @@ import { realpathSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { documentKind, readDocument } from './documents.js';
+import { documentKind, readDocument, pictureType, readPicture, PICTURE_MAX_BYTES } from './documents.js';
 import { readTextInPictures } from './ocr.js';
 import { globMatcher } from './glob.js';
 import { checkEnvironment } from './environment.js';
@@ -230,6 +230,19 @@ export function gitBranch(folder) {
   });
 }
 
+/** How many files git says are changed in the folder (modified, added, deleted, untracked), or null when it is not a git folder. */
+export function gitChangedCount(folder) {
+  return new Promise((done) => {
+    const program = gitPath();
+    if (!program) { done(null); return; }
+    execFile(program, ['-c', 'core.fsmonitor=false', 'status', '--porcelain'], { cwd: folder, timeout: 5000, windowsHide: true, shell: false, env: safeEnv(), maxBuffer: 4 << 20 }, (err, stdout) => {
+      done(err ? null : String(stdout).split('\n').filter((l) => l.trim()).length);
+    });
+  });
+}
+
+const PICTURES_PER_REPLY = 8; // v0.1.20 piece A: pictures one reply may look at
+
 /** beforeWrite(absolutePath) runs before a file is written or edited (for undo). */
 export function createWorkspace(rootFolder, { protect = [], allow = [], envRunner = undefined, beforeWrite = null, writeLimit = null, readLog = null, onCommand = null, signal = null, hidden = null, clock = Date.now, allowLoopback = process.env.BUNNY_ALLOW_LOOPBACK_DOWNLOAD === '1' } = {}) {
   const root = resolve(rootFolder);
@@ -375,13 +388,37 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   const seenKey = (abs) => (process.platform === 'win32' ? resolve(abs).toLowerCase() : resolve(abs)); // Windows paths differ only in case
   const noteSeen = async (abs) => { if (readLog) readLog.set(seenKey(abs), await stat(abs).then((s) => s.mtimeMs, () => null)); };
 
-  async function read_file({ path, start_line, end_line } = {}) {
+  // v0.1.20 piece A: a picture file is read as a picture. ctx.vision === true: { content, images } (the model looks at it, scaled to 1,568 px, 8 a reply); ctx.vision === false: an ERROR that says so,
+  // with the words in the picture (Windows text recognition); ctx.vision not given (a caller that cannot carry a picture): the words in it and a plain line that the picture itself was not attached.
+  let picturesLooked = 0;
+  async function readPictureFile(abs, ctx) {
+    const name = basename(abs);
+    const size = (await stat(abs)).size;
+    if (size > PICTURE_MAX_BYTES) throw new Error(`${show(abs)} is ${Math.round(size / 1_000_000)} MB, too large to open as a picture (the limit is ${Math.round(PICTURE_MAX_BYTES / 1_000_000)} MB).`);
+    const bytes = await readFile(abs);
+    const seen = await readPicture(bytes, name, { scale: ctx.scalePicture });
+    if (!seen.ok) return `ERROR: ${seen.reason} Next step: tell the person, or use a smaller copy of the picture.`;
+    if (ctx.vision === true) {
+      if (picturesLooked >= PICTURES_PER_REPLY) return `ERROR: ${PICTURES_PER_REPLY} pictures were already read in this reply. Next step: go on with what you have seen, and tell the person which pictures are left.`;
+      picturesLooked += 1;
+      return { content: seen.text, images: [seen.dataUrl] };
+    }
+    const words = (await readTextInPictures([seen.dataUrl]))[0];
+    const wordsLine = words ? `The words in the picture:\n${words}` : 'No words were found in it.';
+    if (ctx.vision === false) {
+      return `ERROR: this model cannot look at pictures (${seen.text.replace(/^Picture: /, '')}). Next step: say so to the person and suggest a model that can (the picker marks them); do not ask them to type it out.\n${wordsLine}`;
+    }
+    return `${seen.text}\n(The picture itself could not be attached here, only the words in it.)\n${wordsLine}`;
+  }
+
+  async function read_file({ path, start_line, end_line } = {}, ctx = {}) {
     const abs = await inside(path);
     if ((await stat(abs)).isDirectory()) {
       const listing = (await list_files({ path })).split('\n').slice(0, 200).join('\n');
       return `(that is a folder; its contents:)\n${listing}`;
     }
     await noteSeen(abs);
+    if (pictureType(abs)) return readPictureFile(abs, ctx ?? {});
     const kind = documentKind(abs);
     let text;
     if (kind && kind !== 'html') {
@@ -764,7 +801,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     const path = fileUrlPath(url);
     if (path === null) throw new Error('That file address is not valid, or it names another computer. read_url can only read files inside the workspace folder.');
     const abs = await inside(path).catch(() => { throw new Error('read_url can only read files inside the workspace folder.'); });
-    return read_file({ path: abs });
+    return read_file({ path: abs }, {});
   }
 
   const tools = { list_files, read_file, search_files, find_files, check_environment, write_file, make_word, make_excel, make_powerpoint, download_file, edit_file, multi_edit, run_command };
