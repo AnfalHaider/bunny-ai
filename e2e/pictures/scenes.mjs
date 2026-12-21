@@ -139,6 +139,9 @@ export const scenes = {
     await page.route('**/api/engines', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { leftovers: { programs: [{ id: 'claude-code', name: 'Claude Code', bytes: 380e6 }, { id: 'codex', name: 'Codex', bytes: 390e6 }], signIn: true, programBytes: 770e6, bytes: 770e6, any: true } } }) : route.continue()));
     await api.open('/src/ui/settings.html?embed=1&section=usage');
     await page.waitForSelector('#left-card .row');
+    // The card sits wherever the Usage page above it ends, and what earlier specs left (usage rows, chats) changes that by a fraction of a pixel: the card's own pixels then differ by one line from run to run.
+    // Its place on the page is fixed to whole pixels, so the picture is the same whatever the page held above it.
+    await page.evaluate(() => { const card = document.getElementById('left-card'); const r = card.getBoundingClientRect(); Object.assign(card.style, { position: 'fixed', top: '24px', left: `${Math.round(r.left)}px`, width: `${Math.round(r.width)}px`, margin: '0' }); });
   },
 
   // engines-moved-chat.png: a chat that was on Claude Code, the first time it is opened after the update: one plain line, once. Locator: #messages.

@@ -42,6 +42,7 @@ const provider = createServer((req, res) => {
     const call = (name, args) => { data({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_' + name, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }] }); data({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }); };
     const offered = (body.tools ?? []).map((t) => t.function?.name);
     if (MODE === 'marker') text('[[NEEDS_BUNNY_WINDOW]] This needs a tool I do not have here.');
+    else if (MODE === 'ignore' && /hello|who are you/i.test(q)) text("Hi, I'm Bunny. How can I help?");
     else if (MODE === 'ignore') text(/tax|file/i.test(q) ? 'I cannot see files on your computer. Please open the full Bunny app to do that.' : 'I cannot browse the internet, so I cannot tell you the weather. Open the full app.');
     else if (toolResults.length || injected) text(toolResults.some((t) => /tax return/i.test(t)) ? 'I found two tax return files: tax return 2025.txt and tax return 2024.txt, in your Documents folder.' : 'Islamabad is 24 degrees and clear, from the search. Source: https://weather.example.test/islamabad');
     else if (/tax/i.test(q) && offered.includes('search_pc')) call('search_pc', { terms: ['tax'] });
@@ -58,6 +59,8 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const u = String(url?.url ?? url);
   if (/html\.duckduckgo\.com/.test(u)) { searches.push(u); return new Response('<div class="result"><a class="result__a" href="https://weather.example.test/islamabad">Islamabad weather today</a><a class="result__snippet">Islamabad: 24 degrees, clear skies.</a></div>', { status: 200, headers: { 'content-type': 'text/html' } }); }
+  if (/www\.bing\.com/.test(u)) return new Response('<html><body></body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
+  if (/en\.wikipedia\.org/.test(u)) return new Response('{"query":{"search":[]}}', { status: 200, headers: { 'content-type': 'application/json' } });
   return realFetch(url, init);
 };
 
