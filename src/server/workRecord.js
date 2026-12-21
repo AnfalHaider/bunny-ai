@@ -1,3 +1,5 @@
+import { extractChecklist } from './harness/checklist.js';
+
 /**
  * RT4 (item 5): what a compaction summary must not lose. The summary is written from the chat's words only, and the chat's tool steps are
  * left out of that transcript, so which files were changed, which command last failed, what is still open and what the person said never
@@ -49,6 +51,12 @@ export function workRecord(messages) { // everything here but the person's own r
   const tasks = [...list].reverse().find((m) => Array.isArray(m.tasks) && m.tasks.length)?.tasks ?? [];
   const open = tasks.filter((t) => !t.done);
   if (open.length) lines.push(`Open task steps: ${open.map((t) => JSON.stringify(clip(t.text, 100))).join('; ')}`);
+  // v0.1.20 piece B: what the request asked for (built from the person's own typed words, so it survives compaction) and what the person has already answered
+  const typedByMe = list.filter((m) => m.role === 'user' && m.kind === 'text' && m.origin === 'person' && typeof m.content === 'string').map((m) => m.content);
+  const asked = [...new Map(list.filter((m) => m.asked?.question && m.asked.answer && m.asked.answer !== 'Skipped').map((m) => [clip(m.asked.question, 120), clip(m.asked.answer, 160)])).entries()].slice(-8);
+  const items = extractChecklist(typedByMe).filter((i) => i.kind !== 'output');
+  if (items.length) lines.push(`The request's checklist (from the person's words): ${items.map((i) => JSON.stringify(clip(i.text, 80))).join('; ')}`);
+  if (asked.length) lines.push(`Already answered by the person (do not ask again): ${asked.map(([q, a]) => `${JSON.stringify(q)} -> ${JSON.stringify(a)}`).join(' | ')}`);
   const rules = statedRules(list);
   if (rules.length) lines.push(`The person may have said (their own words, quoted; keep to them): ${rules.map((r) => JSON.stringify(r)).join(' | ')}`);
   return lines.join('\n');

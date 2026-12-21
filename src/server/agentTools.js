@@ -266,8 +266,8 @@ Object.assign(AGENT_TOOL_RISK, PLAN_TOOL_RISK);
 
 export function planToolDefinition() {
   return fn('update_tasks', 'Show the person your plan as a checklist under your reply, and keep it current: call it at the start of a job with several steps, '
-    + 'then again as each step is done. Send the whole list each time.',
-  { tasks: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['todo', 'doing', 'done'], description: 'todo, doing (the one step you are on now) or done. Exactly one step is doing while work is open.' }, done: { type: 'boolean' } }, required: ['text'] } } }, ['tasks']);
+    + 'then again as each step is done. Send the whole list each time. A step shown stays: change its state, add steps; to remove or reword one give a "reason". A step is done only after work was done for it.',
+  { reason: { type: 'string', description: 'Only when you remove or reword a step the person already sees: why.' }, tasks: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['todo', 'doing', 'done'], description: 'todo, doing (the one step you are on now) or done. Exactly one step is doing while work is open.' }, done: { type: 'boolean' } }, required: ['text'] } } }, ['tasks']);
 }
 
 /** The list as stored: short steps, each todo, doing or done. From three steps, exactly one open step is "doing". */
@@ -302,7 +302,7 @@ export const ASK_TOOL_RISK = { ask_user: 'own' };
 Object.assign(AGENT_TOOL_RISK, ASK_TOOL_RISK);
 
 export function askToolDefinition() {
-  return fn('ask_user', 'Ask the person a question and wait for the answer, in this same reply. Use it when something is unclear, '
+  return fn('ask_user', 'Ask the person a question and wait for the answer, in this same reply. Read the files they named first, ask one question at a time (three at most), and never ask what they already answered. Use it when something is unclear, '
     + 'when there are real choices to make, or before doing something they may not want. '
     + 'Offer choices tailored to what you are working on together (their project, files and goal, not generic options): '
     + 'each with a one-line reason. Always mark exactly one choice recommended: the one you would pick for them, given what you know. '
