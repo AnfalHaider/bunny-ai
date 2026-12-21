@@ -1,0 +1,28 @@
+// QA 2026-12-21: "Save as…" on a made Word file, in the real Electron window (native Save dialog): cancel does nothing; pick writes the copy. Invented profile + an invented .docx.
+import { _electron } from 'playwright';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'; import { join, resolve } from 'node:path'; import { execFile } from 'node:child_process'; import { promisify } from 'node:util'; const execFileP = promisify(execFile);
+const OUT = process.env.OUT; mkdirSync(OUT, { recursive: true });
+const root = resolve('.'); const exe = join(root, 'node_modules/electron/dist/electron.exe'); const T = process.env.TEMP;
+const DATA = mkdtempSync(join(T, 'qa21-sa-d-')); const USER = mkdtempSync(join(T, 'qa21-sa-u-')); const DEST = mkdtempSync(join(T, 'qa21-sa-f-'));
+const env = { ...process.env, BUNNY_DATA_DIR: DATA, BUNNY_FAKE_UPSTREAM: '1' }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const dlg = async (title, action, path, shot) => { try { return JSON.parse((await execFileP('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'e2e/w0121-dialog.ps1', '-Title', title, '-Action', action, '-Path', path ?? '', '-Shot', shot], { encoding: 'utf8', timeout: 90000 })).stdout.trim().split('\n').pop()); } catch (e) { return { error: String(e).slice(0, 200) }; } };
+const app = await _electron.launch({ executablePath: exe, args: [root, '--user-data-dir=' + USER], env, timeout: 90000 });
+let win = await app.firstWindow(); await wait(3000); win = app.windows().find((w) => /^http/.test(w.url())) ?? win; await win.waitForLoadState('domcontentloaded'); await wait(2000);
+const out = {};
+const FILE = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+const made = await win.evaluate(async (file) => { const r0 = await fetch('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Invented Word file', messages: [{ role: 'user', content: 'Make me a one-page letter.' }, { role: 'assistant', kind: 'tool_call', tool: 'Made letter.docx', status: 'done', content: '', result: 'Made letter.docx', madeFile: { id: file, name: 'letter.docx', kind: 'Word', size: 4096 } }, { role: 'assistant', content: 'Here is your letter.' }] }) }); return { status: r0.status, data: await r0.json().catch(() => null) }; }, FILE);
+out.created = { status: made?.status, id: made?.data?.id, msgs: made?.data?.messages?.length };
+const chat = made?.data?.id; const dir = join(DATA, 'made', chat); mkdirSync(dir, { recursive: true });
+writeFileSync(join(dir, FILE + '.docx'), Buffer.from('PK invented docx bytes')); writeFileSync(join(dir, FILE + '.json'), JSON.stringify({ name: 'letter.docx' }));
+await win.goto((await win.evaluate(() => location.origin)) + '/?s=' + chat); await wait(2500);
+out.card = await win.evaluate(() => ({ card: !!document.querySelector('.made-card'), buttons: [...document.querySelectorAll('.made-card button')].map((b) => b.textContent) }));
+await win.screenshot({ path: join(OUT, 'saveas-card.png') });
+let click = win.getByRole('button', { name: /Save letter.docx as/ }).click(); out.cancel = await dlg('Save as', 'cancel', '', join(OUT, 'saveas-dialog-cancel.png')); await click; await wait(800);
+out.cancel.after = await win.evaluate(() => document.querySelector('.made-said')?.textContent ?? '');
+const target = join(DEST, 'saved-letter.docx');
+click = win.getByRole('button', { name: /Save letter.docx as/ }).click(); out.pick = await dlg('Save as', 'pick', target, join(OUT, 'saveas-dialog-pick.png')); await click; await wait(1500);
+out.pick.after = await win.evaluate(() => document.querySelector('.made-said')?.textContent ?? ''); out.pick.fileExists = existsSync(target); out.pick.size = out.pick.fileExists ? statSync(target).size : 0; out.pick.sameBytes = out.pick.fileExists && readFileSync(target).toString() === 'PK invented docx bytes';
+await win.screenshot({ path: join(OUT, 'saveas-after-pick.png') });
+console.log(JSON.stringify(out, null, 1));
+await app.close().catch(() => {});
