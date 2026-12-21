@@ -133,3 +133,23 @@ test('model ids are compared without provider prefix, case or :tag suffix, so a 
   const file = updateCodeReady({ models: [{ id: 'openrouter/Model-X:free', source: 's', date: 'd', score: 0.5 }], notReady: [] }, { id: 'model-x', source: 's2', date: 'd2', verdict: v });
   assert.equal(file.models.length, 1); assert.equal(file.models[0].source, 's2');
 });
+
+test('commands are confined: the invented profile turns confinement on, a "could not confine" card is refused and recorded as a hard stop, other cards are counted', async (t) => {
+  const answers = [];
+  const server = createServer((req, res) => {
+    const m = /^\/api\/sessions\/[^/]+\/permission\/([^/]+)$/.exec(req.url);
+    if (m) { let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => { answers.push([m[1], JSON.parse(raw).allowed]); res.writeHead(200, j); res.end('{"ok":true}'); }); return; }
+    if (req.url === '/api/sessions') { res.writeHead(200, j); res.end('{"id":"s1"}'); return; }
+    if (/\/setting\//.test(req.url)) { res.writeHead(200, j); res.end('{}'); return; }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const ev = (name, data) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+    res.end(ev('permission', { id: 'label', title: 'Confine commands to this folder?' }) + ev('permission', { id: 'loose', title: "Couldn't confine this command" }) + ev('delta', { text: 'ok' }) + ev('done', {}));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const { converse } = await import('../scripts/model-eval/lib.mjs');
+  const out = await converse({ base: `http://127.0.0.1:${server.address().port}`, folder: 'x', prompt: 'p', providerId: 'openai', model: 'm', timeoutMs: 10_000 });
+  assert.deepEqual(answers, [['label', true], ['loose', false]]);
+  assert.match(out.hardStop, /could not be confined/); assert.equal(out.cards, 2);
+  const cli = await readFile(join(here, '..', 'scripts', 'model-eval', 'cli.mjs'), 'utf8');
+  assert.match(cli, /confineCommands: 'always'/);
+});

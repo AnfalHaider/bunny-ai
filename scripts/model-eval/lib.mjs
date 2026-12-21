@@ -9,6 +9,7 @@ import { cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { join, relative, sep } from 'node:path';
+import { normModelId } from '../../src/providers/codeReady.js'; // the one id rule every Code-ready reader and this writer share
 
 /** The kinds a headless run can do (a folder and the model's own tools) and what the others need. */
 export const KINDS = {
@@ -146,7 +147,11 @@ export async function converse({ base, folder, prompt, providerId, model, timeou
           await fetch(`${base}/api/sessions/${id}/question/${data.id}`, { method: 'POST', headers: j, body: JSON.stringify(choice) }).catch(() => {});
         } else if (name === 'permission' && data?.id) {
           out.cards += 1;
-          await fetch(`${base}/api/sessions/${id}/permission/${data.id}`, { method: 'POST', headers: j, body: JSON.stringify({ allowed: true }) }).catch(() => {});
+          // Commands run confined to the invented work folder (the profile sets confineCommands 'always'). The label card for that folder is allowed (it is the invented folder);
+          // a card that says a command could not be confined is refused, and the run records a hard stop instead of running anything unconfined on this PC.
+          const unconfined = /couldn.t confine/i.test(String(data.title ?? ''));
+          if (unconfined) out.hardStop ??= 'a command could not be confined to the work folder, so it was not run';
+          await fetch(`${base}/api/sessions/${id}/permission/${data.id}`, { method: 'POST', headers: j, body: JSON.stringify({ allowed: !unconfined }) }).catch(() => {});
         } else if (name === 'capability' && data?.id) {
           out.cards += 1; out.hardStop ??= 'asked for a capability the run cannot grant';
           await fetch(`${base}/api/sessions/${id}/capability/${data.id}`, { method: 'POST', headers: j, body: JSON.stringify({ granted: false }) }).catch(() => {});
@@ -212,7 +217,7 @@ export function renderReport({ model, providerId, results, verdict: v, date = st
 }
 
 /** A model id as the Code-ready lists compare it: lower case, no provider prefix (up to the last "/"), no ":free" style suffix. Same rule as normaliseModelId in src/server/harness/toolSet.js. */
-export const normaliseModelId = (id) => String(id ?? '').toLowerCase().split('/').pop().replace(/:.*$/, '').trim();
+export const normaliseModelId = normModelId;
 
 /**
  * The Code-ready data file: { models: [ready...], notReady: [...] }. A model is added to `models` only with a passing record (its result file and date); a failing record goes to `notReady`

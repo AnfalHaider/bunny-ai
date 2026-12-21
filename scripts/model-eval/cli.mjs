@@ -45,8 +45,9 @@ const { createApp } = await import('../../src/server/app.js');
 const { memorySecretStore } = await import('../../src/providers/connections.js');
 const tempRoot = await mkdtemp(join(tmpdir(), 'bunny-model-eval-'));
 const dataDir = join(tempRoot, 'profile'); await mkdir(dataDir, { recursive: true });
-await writeFile(join(dataDir, 'settings.json'), JSON.stringify({ autoJudgeEnabled: false }));
-process.env.BUNNY_CONFINE_DEFAULT ??= 'off'; // no label card on an invented folder
+// A weak model's commands must not run loose on this PC: every command runs confined to the invented work folder (Windows low-rights mode); where that is not possible the run stops.
+if (process.platform !== 'win32') { console.error('model-eval runs commands only where they can be confined to the work folder (Windows). Nothing was called.'); process.exit(2); }
+await writeFile(join(dataDir, 'settings.json'), JSON.stringify({ autoJudgeEnabled: false, confineCommands: 'always' }));
 const app = await createApp({ dataDir, secretStore: memorySecretStore(), localGuard: false });
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${app.server.address().port}`;
