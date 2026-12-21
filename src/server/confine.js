@@ -14,7 +14,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile, rm, realpath, lstat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rm, realpath, lstat, appendFile, stat as statFile } from 'node:fs/promises';
 import { join, parse, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { powershellPath, safeEnv } from './safeExec.js';
@@ -66,10 +66,35 @@ const run = (file, args, { timeout = 60_000, env } = {}) => new Promise((resolve
   execFile(file, args, { timeout, windowsHide: true, shell: false, maxBuffer: 1 << 20, env: safeEnv({}, env ?? process.env) }, (err, stdout, stderr) => resolveRun({ ok: !err, code: err?.code ?? 0, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }));
 });
 
+/**
+ * v0.1.20 D: who owns the folder, read-only. Windows lets only the owner (with Write owner) change a folder's security label, so a folder owned by another account (a folder made in C:\\Work by an administrator is owned by
+ * Administrators or SYSTEM) can never be confined: asking the person would only end in "Access is denied". The report is three or four lines made by a fixed PowerShell script (the folder goes in an environment variable, never in the script).
+ */
+export const OWNER_SCRIPT = "$p=$env:BUNNY_CONFINE_FOLDER; try { $a=Get-Acl -LiteralPath $p; $u=[Security.Principal.WindowsIdentity]::GetCurrent(); 'OWNER='+$a.Owner; 'OWNERSID='+$a.GetOwner([Security.Principal.SecurityIdentifier]).Value; 'USER='+$u.Name; 'USERSID='+$u.User.Value } catch { 'ERR='+$_.Exception.Message }";
+export function parseOwnerReport(text) {
+  const out = {};
+  for (const line of String(text ?? '').split(/\r?\n/)) { const m = /^(OWNER|OWNERSID|USER|USERSID|ERR)=(.*)$/.exec(line.trim()); if (m) out[m[1].toLowerCase()] = m[2].trim(); }
+  return out;
+}
+/** Does an allow entry in `icacls <folder>` output give Full control or Write owner to the user (by name or SID), to Everyone, or to the Users groups? null = no entries could be read. */
+export function hasWriteOwner(icaclsText, { user = '', userSid = '' } = {}) {
+  const text = String(icaclsText ?? '').toLowerCase();
+  if (!/:(?:\([a-z,]+\))+/.test(text)) return null;
+  const who = [user, userSid, 'everyone', 'builtin\\users', 'nt authority\\authenticated users'].filter(Boolean).map((x) => String(x).toLowerCase());
+  const escape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return who.some((w) => {
+    const re = new RegExp(`${escape(w)}:((?:\\([a-z,]+\\))+)`, 'g');
+    for (const m of text.matchAll(re)) if (!/\(deny\)/.test(m[1]) && /\((?:[a-z]+,)*(?:f|wo)(?:,[a-z]+)*\)/.test(m[1])) return true;
+    return false;
+  });
+}
+/** The one line the Working-folder card shows (once, per folder) when the folder cannot be confined. */
+export const notAvailableLine = (owner) => `Confining commands is not available for this folder (it is owned by ${owner || 'another account'}).`;
+
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
 /** @param {{ dataDir: string, windows?: boolean }} opts */
-export function createConfiner({ dataDir, windows = process.platform === 'win32' } = {}) {
+export function createConfiner({ dataDir, windows = process.platform === 'win32', exec = run } = {}) {
   const dir = join(dataDir, 'confine');
   const exe = join(dir, 'bunny-confine.exe');
   let expected = null; // the sha256 of the exe this server compiled
@@ -80,7 +105,7 @@ export function createConfiner({ dataDir, windows = process.platform === 'win32'
     await rm(exe, { force: true });
     // the source goes in through the environment, never through a file another process could change before it is compiled
     const script = `Add-Type -TypeDefinition $env:BUNNY_CONFINE_SOURCE -OutputType ConsoleApplication -OutputAssembly '${exe.replace(/'/g, "''")}'`;
-    const r = await run(powershellPath() ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 120_000, env: { ...process.env, BUNNY_CONFINE_SOURCE: HELPER_SOURCE } });
+    const r = await exec(powershellPath() ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 120_000, env: { ...process.env, BUNNY_CONFINE_SOURCE: HELPER_SOURCE } });
     if (!r.ok) throw new Error(`the helper could not be built: ${(r.stderr || r.stdout).slice(0, 200)}`);
     expected = sha256(await readFile(exe));
   }
@@ -104,8 +129,40 @@ export function createConfiner({ dataDir, windows = process.platform === 'win32'
   }
 
   async function readLabel(root) {
-    const r = await run(exeFile('icacls.exe'), [root]);
+    const r = await exec(exeFile('icacls.exe'), [root]);
     return { ...parseLabel(r.stdout), raw: r.stdout };
+  }
+  /** The real error of a failed label goes to <data>/confine/label.log (kept short), so the next report can say what Windows said and not only that it failed. */
+  async function logLabel(folder, r) {
+    try {
+      await mkdir(dir, { recursive: true });
+      const file = join(dir, 'label.log');
+      const size = await statFile(file).then((st) => st.size, () => 0);
+      const line = `${new Date().toISOString()} ${folder} code=${r.code} stderr=${JSON.stringify(String(r.stderr ?? '').trim().slice(0, 400))} stdout=${JSON.stringify(String(r.stdout ?? '').trim().slice(0, 200))}\n`;
+      if (size > 100_000) await writeFile(file, line, 'utf8'); else await appendFile(file, line, 'utf8');
+    } catch { /* the log is a help, never a reason to fail */ }
+  }
+  /** per folder (by real path): why it cannot be labelled by this account, remembered so the person is told once and never asked */
+  const cannot = new Map();
+  /**
+   * Before the first "Confine commands?" card: can this account label this folder at all? Read-only (Get-Acl and icacls without a change). Returns { available: true } or
+   * { available: false, owner, line }. When the check itself fails the answer is available (the card then asks as before; nothing is blocked on a guess).
+   */
+  async function preflight(root) {
+    if (!windows) return { available: false, line: 'Confinement is for Windows.' };
+    let real; try { real = await realpath(root); } catch { return { available: true }; }
+    const k = norm(real);
+    if (cannot.has(k)) return cannot.get(k);
+    const rep = await exec(powershellPath() ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', OWNER_SCRIPT], { timeout: 15_000, env: { ...process.env, BUNNY_CONFINE_FOLDER: real } });
+    const who = parseOwnerReport(rep.stdout);
+    let answer = { available: true };
+    if (who.ownersid && who.usersid && who.ownersid !== who.usersid) answer = { available: false, owner: who.owner || who.ownersid, line: notAvailableLine(who.owner || who.ownersid) };
+    else if (who.ownersid && who.usersid) {
+      const acl = await exec(exeFile('icacls.exe'), [real]);
+      if (hasWriteOwner(acl.stdout, { user: who.user, userSid: who.usersid }) === false) answer = { available: false, owner: who.owner, line: `Confining commands is not available for this folder (your account cannot change its security label).` };
+    }
+    if (!answer.available) cannot.set(k, answer);
+    return answer;
   }
   /**
    * The scratch folder of one project: <data folder>/confine/tmp/<hash of the project path>. It holds the TEMP and package caches of confined commands, so it carries the Low label itself; it is NOT inside the
@@ -120,7 +177,7 @@ export function createConfiner({ dataDir, windows = process.platform === 'win32'
     if (st && !st.isDirectory()) return null; // not a plain folder (nothing of Low's can be here: only Bunny makes this path)
     if (!st) {
       await mkdir(tmp, { recursive: true });
-      const set = await run(exeFile('icacls.exe'), [tmp, '/setintegritylevel', '(OI)(CI)L']);
+      const set = await exec(exeFile('icacls.exe'), [tmp, '/setintegritylevel', '(OI)(CI)L']);
       if (!set.ok) { await rm(tmp, { recursive: true, force: true }).catch(() => {}); return null; }
     }
     return tmp;
@@ -139,10 +196,13 @@ export function createConfiner({ dataDir, windows = process.platform === 'win32'
     let real; try { real = await realpath(root); } catch { return { ok: false, why: 'That folder is not there.' }; }
     const refused = labelRefusal(real, { protect: [dataDir, ...protect], allowInside: [join(dataDir, 'worktrees')] });
     if (refused) return { ok: false, why: `Bunny will not label ${refused}.`, refused: true };
+    const can = await preflight(real);
+    if (!can.available) return { ok: false, why: can.line, unavailable: true, owner: can.owner };
     const before = await readLabel(real);
-    const set = await run(exeFile('icacls.exe'), [real, '/setintegritylevel', '(OI)(CI)L']);
+    const set = await exec(exeFile('icacls.exe'), [real, '/setintegritylevel', '(OI)(CI)L']);
     if (!set.ok) {
       const said = (set.stderr || set.stdout).trim().slice(0, 200);
+      await logLabel(real, set);
       // v0.1.20: "Access is denied" on a folder the person can write to: Windows lets only the folder's owner (or someone with Take ownership) change its label; a folder made by an administrator or outside the user profile (C:\Work) is not theirs in that sense
       const why = /access is denied/i.test(said)
         ? `Windows did not allow it: only the owner of a folder can change its security label, and your account is not the owner of ${real} (it was probably made by an administrator, or sits outside your user folder). Put the project in a folder you own (for example under Documents), or take ownership of this one, then try again.`
@@ -159,12 +219,12 @@ export function createConfiner({ dataDir, windows = process.platform === 'win32'
     const had = before && typeof before === 'object' ? before : { level: null, flags: '' };
     if (had.level && /^(Low|Medium|High)$/.test(had.level)) {
       const flags = /^(?:\([A-Z]+\))+$/.test(had.flags ?? '') ? had.flags.replace(/\(NW\)|\(NR\)|\(NX\)/g, '') : '(OI)(CI)';
-      const set = await run(exeFile('icacls.exe'), [real, '/setintegritylevel', `${flags}${had.level[0]}`]);
+      const set = await exec(exeFile('icacls.exe'), [real, '/setintegritylevel', `${flags}${had.level[0]}`]);
       if (!set.ok) return { ok: false, why: `The label could not be put back: ${(set.stderr || set.stdout).trim().slice(0, 200)}` };
     } else {
       const v = await use();
       if (!v.ok) return { ok: false, why: `The helper that removes the label is not available: ${v.why}` };
-      const r = await run(v.path, ['--unlabel', real]);
+      const r = await exec(v.path, ['--unlabel', real]);
       if (!r.ok) return { ok: false, why: `The label could not be removed: ${(r.stderr || r.stdout).trim().slice(0, 200)}` };
     }
     await rm(scratchPath(real), { recursive: true, force: true }).catch(() => {}); // the project's scratch folder goes with its label (a junction inside it is unlinked, never followed)
@@ -193,7 +253,7 @@ export function createConfiner({ dataDir, windows = process.platform === 'win32'
     return { ok: true, file: v.path, args: [cwd, commandLine], env: safeEnv({ ...extraEnv, ...caches }) };
   }
 
-  return { dir, exe, use, verify, rebuild, readLabel, label, unlabel, wrap, scratchPath, helperSha: () => expected };
+  return { dir, exe, use, verify, rebuild, readLabel, label, unlabel, wrap, scratchPath, preflight, helperSha: () => expected };
 }
 
 /** What "not set" means: on in Auto. BUNNY_CONFINE_DEFAULT can change that for the test suites only, and is IGNORED in a packaged build (as BUNNY_TEST_TRANSPORT is): an environment switch must not weaken a security default for a person. */

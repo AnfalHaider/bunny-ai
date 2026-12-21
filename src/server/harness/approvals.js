@@ -1,7 +1,142 @@
-/** Piece D owns this file. P0 stubs: no opinion, so the permission path decides as before. */
-/** @returns {null | 'allow' | 'ask' | 'judge'} null = no opinion */
-export function decide(ctx, name, args) { void ctx; void name; void args; return null; }
-/** Called when an Allow click resolves. scope: 'once' | 'chat' | 'always'. */
-export function recordAllow(ctx, name, args, scope) { void ctx; void name; void args; void scope; }
-/** @returns {null | string} a model id for the check, on the chat's own provider (null = the usual choice) */
+/**
+ * v0.1.20 piece D (HIGH): the person's Allow wins.
+ *
+ * The approval ledger: a click on Allow records the exact tool and its normalised arguments, plus the scope the card offered. It is the person's own consent, made with a click in Bunny's window and
+ * never taken from text, so it is kept apart from everything a model, a file or a page can write: nothing here is reachable over HTTP, and nothing a reply says can add to it.
+ *
+ *   scope 'once'   this one call (the dispatch the card was shown for): after the click the same call is never sent to the judge again;
+ *   scope 'reply'  this exact command, as often as the model repeats it, until the reply ends (commands only);
+ *   scope 'chat'   this exact command, for the rest of this chat (commands only; 'always' is a saved rule elsewhere and counts here as 'chat' at most).
+ * A scope is never wider than the card said, and never a wildcard: only an exact match (same tool, same arguments after the white space of a command is tidied) counts. Another command, another
+ * folder or another argument is a different call and is judged or asked as before.
+ *
+ * `decide` is called where the judge would run (Auto, the check on): 'allow' = this exact call was allowed by the person (skip the judge); 'ask' = do not judge (the chat model is not Code-ready and no
+ * checking model was chosen, so a card asks, as for a local model); null = no opinion, the usual judge. It never loosens a Deny, a rule's Ask, Plan mode or a card that the mode would show.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const COMMAND_TOOLS = new Set(['run_command', 'start_process']);
+const SCOPES = new Set(['once', 'reply', 'chat', 'always']);
+export const CHAT_TTL_MS = 8 * 3600_000; // a 'chat' entry is forgotten after 8 hours, whatever happens
+const MAX_CHATS = 200;
+const MAX_PER_CHAT = 100;
+const MAX_ARG_CHARS = 8000;
+
+/** chatId -> [{ key, tool, summary, at }]: only 'chat' scope lives past a reply. In this process's memory only; nothing is written to disk. */
+const chatLedger = new Map();
+
+const squash = (s) => String(s ?? '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim().replace(/[ \t]+/g, ' ')).join('\n').trim();
+function tidy(value, depth = 0) {
+  if (typeof value === 'string') return squash(value);
+  if (Array.isArray(value)) return depth > 4 ? '[]' : value.map((v) => tidy(v, depth + 1));
+  if (value && typeof value === 'object') return depth > 4 ? {} : Object.fromEntries(Object.keys(value).sort().map((k) => [k, tidy(value[k], depth + 1)]));
+  return value;
+}
+/** The key two calls share only when they are the same call. Case and every character stay (a path or a flag differing by case is a different call). */
+export function callKey(name, args) {
+  let text;
+  try { text = JSON.stringify(tidy(args && typeof args === 'object' ? args : {})); } catch { return null; }
+  if (!name || typeof name !== 'string' || text.length > MAX_ARG_CHARS) return null; // a call too long to compare is never matched
+  return `${name}\u0000${text}`;
+}
+const summaryOf = (name, args) => {
+  const main = typeof args?.command === 'string' ? args.command : JSON.stringify(tidy(args ?? {}));
+  return `${name}: ${squash(main).slice(0, 200)}`;
+};
+
+const bag = (ctx) => (ctx?.state && typeof ctx.state === 'object' ? (ctx.state.approvals ??= {}) : null);
+const fromDevice = (ctx) => Boolean(ctx?.remote || ctx?.device || ctx?.bunnyRemote || ctx?.bunnyDevice);
+
+/** Called when an Allow click resolves (from Bunny's window only: a device's Allow is not the person's click at the desk). Returns whether an entry was written. */
+export function recordAllow(ctx, name, args, scope = 'once') {
+  const b = bag(ctx);
+  if (!b || !ctx.chatId || fromDevice(ctx)) return false;
+  const key = callKey(name, args);
+  if (!key) return false;
+  let kind = SCOPES.has(scope) ? scope : 'once';
+  if (kind === 'always') kind = 'chat';
+  if (kind !== 'once' && !COMMAND_TOOLS.has(name)) kind = 'once'; // only a command may be repeated on one click; any other call is allowed for this dispatch only
+  if (kind === 'once') {
+    const current = b.current;
+    // the entry belongs to the dispatch the card was shown for: the same call asked again later is a new question
+    if (!current || callKey(current.name, current.args) !== key) return false;
+    (b.once ??= []).push({ key, call: current });
+    return true;
+  }
+  if (kind === 'reply') { (b.reply ??= new Map()).set(key, { key, tool: name, summary: summaryOf(name, args), at: Date.now(), scope: 'reply' }); return true; }
+  const now = Date.now();
+  const list = (chatLedger.get(ctx.chatId) ?? []).filter((e) => now - e.at < CHAT_TTL_MS && e.key !== key);
+  list.push({ key, tool: name, summary: summaryOf(name, args), at: now, scope: 'chat' });
+  chatLedger.delete(ctx.chatId); chatLedger.set(ctx.chatId, list.slice(-MAX_PER_CHAT));
+  while (chatLedger.size > MAX_CHATS) chatLedger.delete(chatLedger.keys().next().value);
+  return true;
+}
+
+/** Which ledger entry (if any) covers this exact call. */
+function match(ctx, name, args) {
+  const b = bag(ctx);
+  const key = callKey(name, args);
+  if (!b || !key) return null;
+  if (b.current && callKey(b.current.name, b.current.args) === key && (b.once ?? []).some((e) => e.call === b.current && e.key === key)) return { scope: 'once' };
+  if (b.reply?.has(key)) return { scope: 'reply' };
+  const now = Date.now();
+  if ((chatLedger.get(ctx.chatId) ?? []).some((e) => e.key === key && now - e.at < CHAT_TTL_MS)) return { scope: 'chat' };
+  return null;
+}
+
+/** What the person has allowed in this chat, for the judge to read as the person's own clicks (tool and a short summary of the call; never an argument's whole text). */
+export function approvalsFor(ctx) {
+  const b = bag(ctx);
+  const now = Date.now();
+  const out = [];
+  for (const e of chatLedger.get(ctx?.chatId) ?? []) if (now - e.at < CHAT_TTL_MS) out.push({ scope: 'chat', summary: e.summary });
+  for (const e of b?.reply?.values() ?? []) out.push({ scope: 'reply', summary: e.summary });
+  for (const e of b?.once ?? []) out.push({ scope: 'once', summary: summaryOf(e.call.name, e.call.args) });
+  return out.slice(-20);
+}
+
+/** Forget a chat's entries (the chat was deleted or reset). */
+export function forgetChat(chatId) { chatLedger.delete(chatId); }
+
+// ---- Code-ready models ---------------------------------------------------------------------------------------------------------------------------------
+// The list is data written by `scripts/model-eval` (piece H) after a passing run: src/providers/codeReady.json. Until that file exists the list is unknown, and only models that are
+// plainly small (a "nano" or a 1B to 8B name) and Bunny's own local models are treated as not Code-ready, so a cloud model keeps being checked as today.
+const SMALL_NAME = /(?:nano|tiny|micro|[^a-z0-9]([1-8](?:\.\d)?)b(?![a-z0-9]))/i;
+let listCache; // undefined = not read yet; null = no usable file
+const listFile = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'providers', 'codeReady.json');
+export function loadCodeReady(file = listFile) {
+  try {
+    const raw = JSON.parse(readFileSync(file, 'utf8'));
+    const items = Array.isArray(raw) ? raw : Array.isArray(raw?.models) ? raw.models : null;
+    if (!items) return null;
+    return items.map((e) => (typeof e === 'string' ? e : `${e?.providerId ? `${e.providerId}/` : ''}${e?.model ?? e?.id ?? ''}`)).filter(Boolean).map((s) => s.toLowerCase());
+  } catch { return null; }
+}
+/** Test hook: forget the cached list (or set one). */
+export function setCodeReadyForTests(list) { listCache = list; }
+export function isCodeReady(model, providerId, list = (listCache === undefined ? (listCache = loadCodeReady()) : listCache)) {
+  const m = String(model ?? '').toLowerCase();
+  if (!m) return true; // no model name: nothing to judge by
+  if (Array.isArray(list)) return list.includes(m) || list.includes(`${String(providerId ?? '').toLowerCase()}/${m}`);
+  if (String(providerId ?? '') === 'bunny-local') return false;
+  return !SMALL_NAME.test(m);
+}
+
+/**
+ * @returns {null | 'allow' | 'ask' | 'judge'} 'allow' = the person allowed exactly this call, so the judge does not look at it; 'ask' = the judge must not run (a card asks);
+ *   null = no opinion, the usual judge
+ */
+export function decide(ctx, name, args) {
+  if (!ctx || !name) return null;
+  if (match(ctx, name, args)) return 'allow';
+  // The judge never runs on a model that is not Code-ready, unless the person chose a checking model of their own: the chat asks instead, as it does for a local model.
+  const chosen = String(ctx.settings?.autoJudgeModel ?? '');
+  // (a local model already has its own card and words in the permission path, so it is left to that)
+  if (!chosen && ctx.providerId !== 'bunny-local' && !isCodeReady(ctx.model, ctx.providerId)) return 'ask';
+  return null;
+}
+
+/** @returns {null | string} a model id for the check, on the chat's own provider (null = the usual choice: the chat's own model, or the one the person chose in Settings) */
 export function judgeModel(ctx) { void ctx; return null; }
