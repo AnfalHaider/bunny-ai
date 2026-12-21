@@ -165,3 +165,35 @@ test('1: Enter on a freshly opened confirm cancels, and so does a click outside 
   await expect(page.locator('.confirm-modal')).toHaveCount(0);
   expect(JSON.stringify(await (await request.get('/api/mcp')).json())).not.toContain('Notes');
 });
+
+test('5: the trap\'s Esc finds the way out by data-esc or .confirm-cancel, not by English words: a Spanish dialog with no Esc handler of its own closes', async ({ page }) => {
+  await page.goto('/src/ui/index.html');
+  await expect(page.locator('html[data-focus-trap="1"]')).toBeAttached();
+  await page.evaluate(() => {
+    document.documentElement.lang = 'es';
+    window.__closed = [];
+    const make = (id, cls, attrs, label) => {
+      const back = document.createElement('div'); back.className = 'modal-backdrop'; back.id = id;
+      const card = document.createElement('div'); card.setAttribute('role', 'dialog'); card.className = 'modal';
+      const act = document.createElement('button'); act.textContent = 'Eliminar todo'; act.addEventListener('click', () => window.__closed.push('ACTION'));
+      const way = document.createElement('button'); way.textContent = label; if (cls) way.className = cls; for (const k of attrs) way.setAttribute(k, '');
+      way.addEventListener('click', () => { window.__closed.push(id); back.remove(); });
+      card.append(act, way); back.append(card); document.body.append(back);
+    };
+    make('es-a', '', ['data-esc'], 'Cerrar');
+  });
+  await expect(page.locator('#es-a[data-trapped]')).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => window.__closed)).toEqual(['es-a']);
+  await page.evaluate(() => {
+    const back = document.createElement('div'); back.className = 'modal-backdrop'; back.id = 'es-b';
+    const card = document.createElement('div'); card.setAttribute('role', 'dialog'); card.className = 'modal';
+    const way = document.createElement('button'); way.className = 'confirm-cancel'; way.textContent = 'Cancelar';
+    way.addEventListener('click', () => { window.__closed.push('es-b'); back.remove(); });
+    const act = document.createElement('button'); act.textContent = 'Hecho'; act.addEventListener('click', () => window.__closed.push('ACTION'));
+    card.append(act, way); back.append(card); document.body.append(back);
+  });
+  await expect(page.locator('#es-b[data-trapped]')).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => window.__closed)).toEqual(['es-a', 'es-b']); // never the action button
+});

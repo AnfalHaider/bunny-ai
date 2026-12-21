@@ -29,6 +29,7 @@ export function openShortcuts(doc = document) {
   if (doc.getElementById('shortcuts-backdrop')) return;
   const make = (tag, props = {}, ...kids) => { const el = doc.createElement(tag); Object.assign(el, props); el.append(...kids); return el; };
   const close = make('button', { type: 'button', className: 'btn btn-primary', textContent: 'Close' });
+  close.setAttribute('data-esc', '');
   const body = make('div', { className: 'modal-body shortcuts' });
   for (const g of shortcutGroups()) {
     body.append(make('h4', { className: 'shortcuts-group', textContent: g.group }));

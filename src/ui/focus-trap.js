@@ -1,6 +1,6 @@
 // UX-AUDIT 5: every dialog keeps focus inside itself. One helper for every backdrop (the window's own and the ones built on the fly):
 // when a `.modal-backdrop` opens, focus moves into it, Tab stays inside, the page behind is `inert`, Esc closes it (when the dialog did not already handle Esc),
-// and when it closes focus goes back to what opened it.
+// and when it closes focus goes back to what opened it. A dialog with no Esc handler of its own marks its way out with data-esc (or is a confirm dialog).
 //
 // It watches the page instead of being called by each dialog, so a dialog added later is covered without anyone remembering to.
 
@@ -83,7 +83,10 @@ export function installFocusTrap(doc = document) {
       // (after the other Esc handlers had their turn: if the dialog is still open then, nobody closed it)
       win.setTimeout(() => {
         if (!isOpen(top)) return;
-        const way = [...top.querySelectorAll('button')].find((b) => /^(cancel|close|not now)$/i.test((b.textContent ?? '').trim()) || /^(close|cancel)/i.test(b.getAttribute('aria-label') ?? ''));
+        // the way out is found by what it is, not by the words on it (those change with the language): a button marked data-esc, or the confirm dialog's own Cancel;
+        // the English words are only the last resort for an older dialog that carries neither
+        const way = top.querySelector('button[data-esc], button.confirm-cancel')
+          ?? [...top.querySelectorAll('button')].find((b) => /^(cancel|close|not now)$/i.test((b.textContent ?? '').trim()) || /^(close|cancel)/i.test(b.getAttribute('aria-label') ?? ''));
         if (way) way.click();
       }, 0);
     }
