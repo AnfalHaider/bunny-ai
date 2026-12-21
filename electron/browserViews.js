@@ -42,6 +42,35 @@ export const isLanAddress = (url) => {
 };
 
 export const PARTITION = 'persist:bunny-browser';
+
+/** SIGN-IN-ONCE: how long a cookie that the site meant to end with the window is kept, like a browser's "continue where you left off". */
+export const SESSION_COOKIE_DAYS = 30;
+
+/**
+ * SIGN-IN-ONCE: cookies without an expiry ("session cookies") are dropped by Electron when the app closes, so a site that signs in with one asks for the
+ * password again after every restart. A browser that continues where it left off keeps them. Every session cookie the panel's partition receives is set
+ * again with an expiry, so it is written to disk like any other. Only the panel's own partition is given here (never Bunny's own session), and the
+ * person can end it all with "Clear browsing data". Returns the function that stops it (for tests).
+ * @param {{ cookies: { on: Function, set: Function, removeListener?: Function } }} ses  the panel's session
+ */
+export function keepSessionCookies(ses, { days = SESSION_COOKIE_DAYS, now = () => Date.now() } = {}) {
+  const onChanged = (_event, cookie, _cause, removed) => {
+    if (removed || !cookie?.session || !cookie.name) return; // a deleted cookie stays deleted; a cookie that already has an expiry is kept by Electron itself
+    const host = String(cookie.domain ?? '').replace(/^\./, '');
+    if (!host) return;
+    const details = {
+      url: `${cookie.secure ? 'https' : 'http'}://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}${cookie.path || '/'}`,
+      name: cookie.name, value: cookie.value, path: cookie.path || '/',
+      secure: Boolean(cookie.secure), httpOnly: Boolean(cookie.httpOnly),
+      ...(cookie.hostOnly ? {} : { domain: cookie.domain }),
+      ...(cookie.sameSite ? { sameSite: cookie.sameSite } : {}),
+      expirationDate: Math.floor(now() / 1000) + days * 86_400,
+    };
+    Promise.resolve(ses.cookies.set(details)).catch(() => { /* a cookie that cannot be kept ends with the window, as before */ });
+  };
+  ses.cookies.on('changed', onChanged);
+  return () => ses.cookies.removeListener?.('changed', onChanged);
+}
 const TAB = /^bunny-tab-\d+$/;
 const MAX_VIEWS = 12;
 const ISOLATED_WORLD = 1999; // the page cannot redefine the functions the model's actions use
@@ -120,7 +149,18 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       const entry = [...views.entries()].find(([, e]) => e.view.webContents === contents);
       if (entry) emit(entry[1], entry[0], { event: 'download-blocked', filename: String(item?.getFilename?.() ?? '').slice(0, 120) });
     });
+    if (ses.cookies?.on) keepSessionCookies(ses); // SIGN-IN-ONCE: this partition only
     partitionReady = true;
+  }
+
+  /** The panel's sign-ins and cookies, site storage and cache are all removed: this partition only, never Bunny's own session. */
+  async function clearBrowsingData() {
+    try {
+      const ses = session.fromPartition(PARTITION);
+      await ses.clearStorageData();
+      await ses.clearCache?.();
+      return { ok: true };
+    } catch (err) { return { ok: false, error: String(err?.message ?? err) }; }
   }
 
   const isView = (contents) => [...views.values()].some((e) => e.view.webContents === contents);
@@ -196,6 +236,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     const op = String(msg?.op ?? '');
     const win = getWindow(sender);
     if (!win) return { ok: false, error: 'No window.' };
+    if (op === 'clearData') return clearBrowsingData(); // SIGN-IN-ONCE: Settings, "Clear browsing data"
     if (op === 'closeAll') { for (const [tab, e] of [...views]) if (e.owner === sender) drop(tab); return { ok: true }; }
     if (op === 'hideAll') { for (const e of views.values()) if (e.owner === sender) { e.visible = false; e.view.setVisible(false); } return { ok: true }; }
     const tab = String(msg?.tab ?? '');

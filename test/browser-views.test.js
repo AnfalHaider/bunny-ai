@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { createBrowserViews, allowedUrl, isBunnyOwn, loadable, requestAllowed, senderAllowed, PARTITION } from '../electron/browserViews.js';
+import { createBrowserViews, keepSessionCookies, SESSION_COOKIE_DAYS, allowedUrl, isBunnyOwn, loadable, requestAllowed, senderAllowed, PARTITION } from '../electron/browserViews.js';
 
 const OWN_PORT = '45678';
 
@@ -51,6 +51,9 @@ function setup() {
           name, requestHandler: null, checkHandler: null, beforeRequest: null,
           setPermissionRequestHandler(fn) { this.requestHandler = fn; }, setPermissionCheckHandler(fn) { this.checkHandler = fn; },
           webRequest: { onBeforeRequest: (fn) => { ses.beforeRequest = fn; } },
+          setCalls: [], cleared: 0, cacheCleared: 0,
+          cookies: Object.assign(new EventEmitter(), { set: async (d) => { ses.setCalls.push(d); } }),
+          async clearStorageData() { this.cleared += 1; }, async clearCache() { this.cacheCleared += 1; },
         });
         sessions.set(name, ses);
       }
@@ -337,4 +340,62 @@ test('W6-24 (QA b): a refused address says why: Bunny itself, or not a web addre
   assert.deepEqual([open.ok, open.reason], [false, 'own']);
   const fine = views.handle(page, { op: 'navigate', tab: 'bunny-tab-1', url: 'https://example.com/' });
   assert.equal(fine.ok, true);
+});
+
+// SIGN-IN-ONCE: a site that signs in with a session cookie keeps the person signed in across restarts, in the panel's partition only.
+const changed = (ses, cookie, removed = false, cause = 'explicit') => ses.cookies.emit('changed', {}, cookie, cause, removed);
+const NOW = Date.parse('2026-12-21T10:00:00Z');
+
+test('SIGN-IN-ONCE: a session cookie in the panel\'s partition is set again with an expiry 30 days out; host and domain cookies keep their scope', () => {
+  const { views, page, session } = setup();
+  views.handle(page, { op: 'open', tab: 'bunny-tab-1' });
+  const ses = session.fromPartition(PARTITION);
+  changed(ses, { name: 'sid', value: 'abc', domain: 'example.com', hostOnly: true, path: '/', secure: true, httpOnly: true, session: true, sameSite: 'lax' });
+  changed(ses, { name: 'wide', value: '1', domain: '.example.com', hostOnly: false, path: '/app', secure: false, httpOnly: false, session: true });
+  assert.equal(ses.setCalls.length, 2);
+  const [a, b] = ses.setCalls;
+  assert.equal(a.url, 'https://example.com/'); assert.equal(a.name, 'sid'); assert.equal(a.value, 'abc'); assert.equal(a.secure, true); assert.equal(a.httpOnly, true); assert.equal(a.domain, undefined, 'a host-only cookie stays host-only'); assert.equal(a.sameSite, 'lax');
+  assert.equal(b.url, 'http://example.com/app'); assert.equal(b.domain, '.example.com', 'a domain cookie keeps its domain'); assert.equal(b.path, '/app');
+  const days = (a.expirationDate - Date.now() / 1000) / 86_400;
+  assert.ok(days > SESSION_COOKIE_DAYS - 0.01 && days <= SESSION_COOKIE_DAYS, `expires in ${days} days`);
+});
+
+test('SIGN-IN-ONCE: a cookie that already has an expiry, a deleted cookie and a cookie with no host are left alone (no loop, a sign-out stays a sign-out)', () => {
+  const calls = [];
+  const ses = { cookies: Object.assign(new EventEmitter(), { set: async (d) => { calls.push(d); } }) };
+  keepSessionCookies(ses, { now: () => NOW });
+  changed(ses, { name: 'a', value: '1', domain: 'x.com', path: '/', session: false, expirationDate: 1 });
+  changed(ses, { name: 'b', value: '', domain: 'x.com', path: '/', session: true }, true, 'explicit');
+  changed(ses, { name: 'c', value: '1', domain: '', path: '/', session: true });
+  assert.deepEqual(calls, []);
+  changed(ses, { name: 'd', value: '1', domain: 'x.com', path: '/', session: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].expirationDate, Math.floor(NOW / 1000) + SESSION_COOKIE_DAYS * 86_400);
+});
+
+test('SIGN-IN-ONCE: a failing cookie write ends with the window as before (no crash), and only the panel\'s own session is watched, never Bunny\'s', async () => {
+  const { views, page, session } = setup();
+  views.handle(page, { op: 'open', tab: 'bunny-tab-1' });
+  const panel = session.fromPartition(PARTITION); const own = session.fromPartition('persist:other');
+  panel.cookies.set = () => Promise.reject(new Error('disk full'));
+  changed(panel, { name: 'sid', value: 'abc', domain: 'example.com', path: '/', session: true });
+  await new Promise((r) => setImmediate(r));
+  changed(own, { name: 'sid', value: 'abc', domain: 'example.com', path: '/', session: true });
+  assert.equal(own.listenerCount?.call(own.cookies, 'changed'), 0, 'nothing listens on any other session');
+  assert.equal(panel.cookies.listenerCount('changed'), 1);
+});
+
+test('SIGN-IN-ONCE: "clearData" empties the panel\'s partition (storage and cache) and nothing else; only Bunny\'s window can ask', async () => {
+  const { views, page, session } = setup();
+  const other = session.fromPartition('persist:not-the-panel');
+  const ses = session.fromPartition(PARTITION);
+  assert.deepEqual(await views.handle(page, { op: 'clearData' }), { ok: true });
+  assert.equal(ses.cleared, 1); assert.equal(ses.cacheCleared, 1);
+  assert.equal(other.cleared, 0, 'no other session is touched');
+  ses.clearStorageData = async () => { throw new Error('locked'); };
+  const failed = await views.handle(page, { op: 'clearData' });
+  assert.equal(failed.ok, false); assert.match(failed.error, /locked/);
+  // a request that is not from a Bunny window gets nothing (main.js checks the sender; handle itself needs a window)
+  const none = createBrowserViews({ WebContentsView: class {}, session, getWindow: () => null, getOwnPort: () => OWN_PORT });
+  assert.equal((await none.handle(page, { op: 'clearData' })).ok, false);
 });

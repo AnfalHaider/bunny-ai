@@ -29,13 +29,16 @@ test('E7: the adapter line says which one Bunny picked and why; the list marks t
   await expect(page.locator('#remote-adapter-line')).toContainText('vEthernet (WSL) (172.22.48.1)');
 });
 
-test('E7: with one adapter the row is not shown; a chosen adapter that is gone says so', async ({ page }) => {
+test('E7: with one adapter the line still says which address a phone uses (no list to choose from); a chosen adapter that is gone says so', async ({ page }) => {
   let current = { ...base, adapters: [ADAPTERS[0]] };
   await page.addInitScript(() => { window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => ({}) }; });
   await page.route('**/api/remote', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: current }) : r.continue()));
   await page.goto('/src/ui/settings.html?embed=1&section=desktop');
   await expect(page.locator('#remote-on')).toBeVisible();
-  await expect(page.locator('#remote-adapter-row')).toBeHidden();
+  await expect(page.locator('#remote-adapter-row')).toBeVisible(); // SIGN-IN-ONCE: the address is always shown
+  await expect(page.locator('#remote-adapter-line')).toContainText('Will open on Wi-Fi (192.168.1.20)');
+  await expect(page.locator('#remote-adapter')).toBeHidden(); // nothing to choose between
+  await expect(page.locator('#remote-adapter-note')).toBeHidden();
   current = { ...base, adapters: [ADAPTERS[0]], adapterMissing: true, adapterChosen: true, networkAddress: null };
   await page.reload();
   await expect(page.locator('#remote-adapter-line')).toHaveText("The adapter you chose isn't available now. Choose another, or let Bunny pick.");
