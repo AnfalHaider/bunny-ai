@@ -147,3 +147,24 @@ for (const [name, message] of [['NotAllowedError', /Allow it in Windows privacy 
     await request.delete('/api/providers/groq').catch(() => {});
   });
 }
+
+test('voice input: the window losing focus while the mic is held stops the recording, lets the mic go and sends nothing', async ({ page, request }) => {
+  await request.post('/api/providers/groq/connect', { data: { apiKey: 'gsk_1234567890abcdef' } });
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [{ stop() { window.__micStopped = true; } }] });
+    window.MediaRecorder = class { static isTypeSupported() { return true; } constructor() { this.state = 'inactive'; this.mimeType = 'audio/webm'; } start() { this.state = 'recording'; } stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['invented clip'], { type: 'audio/webm' }) }); this.onstop?.(); } };
+  });
+  const sent = [];
+  await page.route('**/api/voice/transcribe', (r) => { sent.push(1); return r.fulfill({ json: { text: 'should not arrive' } }); });
+  await page.goto('/');
+  await page.locator('#voice').dispatchEvent('pointerdown');
+  await expect(page.locator('#composer')).toHaveClass(/is-talking/);
+  await page.waitForTimeout(600);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect(page.locator('#composer')).not.toHaveClass(/is-talking/);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__micStopped)).toBe(true);
+  expect(sent).toEqual([]);
+  await expect(page.locator('#input')).toHaveValue('');
+  await request.delete('/api/providers/groq').catch(() => {});
+});

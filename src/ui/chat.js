@@ -3881,12 +3881,14 @@ async function startVoiceInput() {
   mine.rec.onstop = () => finishVoiceInput(mine);
   mine.startedAt = Date.now();
   mine.rec.start();
-  mine.timer = setTimeout(stopVoiceInput, MAX_TALK_MS);
+  mine.timer = setTimeout(() => stopVoiceInput(), MAX_TALK_MS);
   setTalking(true);
 }
 
-function stopVoiceInput() {
+/** Stop recording. `discard` ends it WITHOUT sending: the person looked away (the window lost focus, was hidden, or the pointer was cancelled), so nothing they did not mean to say is sent. */
+function stopVoiceInput(discard = false) {
   if (!recorder) return;
+  if (discard === true) recorder.discard = true;
   recorder.held = false;
   if (recorder.rec && recorder.rec.state !== 'inactive') recorder.rec.stop();
 }
@@ -3896,6 +3898,7 @@ const toBase64 = (blob) => new Promise((resolve, reject) => { const f = new File
 async function finishVoiceInput(r) {
   releaseMic(r);
   setTalking(false);
+  if (r.discard) { r.chunks = []; if (recorder === r) recorder = null; return; } // looked away: the clip is dropped, not sent
   const long = Date.now() - r.startedAt;
   const clip = new Blob(r.chunks, { type: r.rec?.mimeType || 'audio/webm' });
   r.chunks = [];
@@ -3922,8 +3925,11 @@ function bindPushToTalk() {
   const mic = $('voice');
   if (!mic) return;
   mic.addEventListener('pointerdown', (e) => { e.preventDefault(); startVoiceInput(); });
-  mic.addEventListener('pointerup', stopVoiceInput);
-  mic.addEventListener('pointerleave', stopVoiceInput);
+  mic.addEventListener('pointerup', () => stopVoiceInput());
+  mic.addEventListener('pointerleave', () => stopVoiceInput());
+  mic.addEventListener('pointercancel', () => stopVoiceInput(true));
+  window.addEventListener('blur', () => stopVoiceInput(true)); // Alt+Tab while Space is held: keyup never arrives
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopVoiceInput(true); });
   mic.addEventListener('keydown', (e) => {
     if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); startVoiceInput(); }
   });
