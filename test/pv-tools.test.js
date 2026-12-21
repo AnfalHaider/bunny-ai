@@ -162,7 +162,7 @@ test('F7 and Ask mode: a tool loaded with find_tools shows the same permission c
   assert.ok(meta.seen[0].tools.some((d) => d.function.name === 'find_tools'), 'the tool list was deferred');
   assert.ok(meta.card, 'the permission card was shown');
   assert.deepEqual(meta.calls, [], 'a no stopped the tool');
-  assert.match(meta.text, /did not allow/);
+  assert.match(meta.text, /declined/);
   const direct = await viaMeta(t, { mode: 'ask', answer: false, count: 5, direct: true });
   assert.ok(!direct.seen[0].tools.some((d) => d.function.name === 'find_tools'), 'a small connector is not deferred');
   assert.ok(direct.card, 'the direct call asked too');

@@ -110,7 +110,10 @@ test('structure: the bar page has no remote content, a strict policy, and never 
   assert.doesNotMatch(html, /(src|href)\s*=\s*"https?:/i);
   assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|window\.open|location\s*=/);
   const main = await readFile(new URL('../electron/quick-ask.js', import.meta.url), 'utf8');
-  for (const needle of ['setWindowOpenHandler', "'will-navigate'", 'preventDefault', 'setPermissionRequestHandler', 'fromBar(event)']) assert.ok(main.includes(needle), needle);
+  for (const needle of ['setWindowOpenHandler', "'will-navigate'", 'preventDefault', 'fromBar(event)']) assert.ok(main.includes(needle), needle);
+  // the bar's own refuse-all handler is gone (voice-input): the shared default session has ONE handler, electron/media-permission.js, which refuses everything for the bar (a file page) except nothing it names
+  assert.ok(!main.includes('setPermissionRequestHandler'), 'a handler of its own on the shared session would break the main window\'s microphone');
+  assert.match(await readFile(new URL('../electron/media-permission.js', import.meta.url), 'utf8'), /setPermissionRequestHandler/);
 });
 
 /** A stand-in for the parts of Electron the controller touches. */

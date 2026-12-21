@@ -43,7 +43,7 @@ test('the icacls output is read for the folder\'s current label, and the setting
   assert.equal(confineApplies({ confineCommands: 'auto' }, 'manual'), false);
   assert.equal(confineApplies({ confineCommands: 'always' }, 'manual'), true);
   assert.equal(confineApplies({ confineCommands: 'off' }, 'auto'), false);
-  assert.ok(NOT_COVERED.some((t) => /Reading files/.test(t) && /data folder/.test(t) && /decrypted/.test(t)) && NOT_COVERED.some((t) => /network/.test(t)) && NOT_COVERED.some((t) => /Claude Code on Windows has none/.test(t)));
+  assert.ok(NOT_COVERED.some((t) => /Reading files/.test(t) && /data folder/.test(t) && /decrypted/.test(t)) && NOT_COVERED.some((t) => /network/.test(t))); // (no line about Claude Code: the engines are gone, engines-out-1)
 });
 
 test('F13-6: the not-covered list, the label card and the Settings help carry the sentence about other low-rights programs, word for word', async () => {
