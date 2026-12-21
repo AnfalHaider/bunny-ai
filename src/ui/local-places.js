@@ -34,6 +34,7 @@ export function mountPlaces({ getPlaces, post, bridge, say, models = () => [], o
 
   async function refresh() {
     try { view = await getPlaces(); } catch { view = null; }
+    if (!view?.download) view = null; // the stand-in answers { available: false }: no places view, the page shows its plain row
     paint(); schedule(); onLoaded();
   }
   function schedule() { clearTimeout(timer); if (view?.move) timer = setTimeout(refresh, 600); }
