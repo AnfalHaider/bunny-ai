@@ -12,7 +12,7 @@ import { checkArgs } from './toolArgs.js';
 import { buildChecklist, firstToolChoice, taskUpdate, finishCheck } from './checklist.js';
 import { askGate, answered } from './askGate.js';
 import { limitFor, limitGate, limitToolDefinitions } from './limits.js';
-import { decide, recordAllow, judgeModel } from './approvals.js';
+import { decide, recordAllow, judgeModel, approvalsFor, forgetChat } from './approvals.js';
 import { researchGate, sawSource, uncitedLinks } from './research.js';
 import { scopeFor, loadScoped } from './memoryScope.js';
 import { afterTool } from './afterTool.js';
@@ -22,7 +22,7 @@ export const hooks = {
   buildChecklist, firstToolChoice, taskUpdate, finishCheck,
   askGate, answered,
   limitFor, limitGate, limitToolDefinitions,
-  decide, recordAllow, judgeModel,
+  decide, recordAllow, judgeModel, approvalsFor, forgetChat,
   researchGate, sawSource, uncitedLinks,
   scopeFor, loadScoped,
   afterTool,

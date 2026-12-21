@@ -2040,6 +2040,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         return sendJson(res, 404, { code: 'permission.gone', message: 'That request is no longer waiting' });
       }
       const answer = await readBody(req);
+      pending.device = Boolean(req.bunnyRemote || req.bunnyDevice); // v0.1.20: whether the click came from a device is this request's own fact, never a field of the body
       // F9 (Security, QA): "for this chat" (and saving it as a rule) is never given by a device, whatever card it answers: refused, never quietly read as a plain Allow
       if ((answer.kind === true || answer.saveRule === true) && (req.bunnyRemote || req.bunnyDevice)) return sendJson(res, 403, { code: 'request.windowOnly', message: DEVICE_LINE });
       if (pending.choices && (answer.kind === true || answer.saveRule === true)) return sendJson(res, 400, { code: 'kind.notOffered', message: 'That card did not offer it.' });
@@ -2325,6 +2326,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           return sendJson(res, 200, { ...session, context: sessions.context(session) });
         }
         const session = await noteRemoteMode(req, await sessions.update(sessionSettingMatch[1], { [sessionSettingMatch[2]]: (await readBody(req)).value }));
+        if (session?.permissionMode === 'plan') harness.forgetChat(session.id); // Plan mode refuses before decide runs, so its own clearing is not enough
         return sendJson(res, 200, { ...session, context: sessions.context(session) });
       } catch (err) {
         return sendJson(res, 404, { code: 'session.failed', message: err.message });
@@ -2504,6 +2506,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           patch.folder = stored;
         }
         const session = await noteRemoteMode(req, await sessions.update(sessionMatch[1], patch));
+        if (session?.permissionMode === 'plan') harness.forgetChat(session.id);
         return sendJson(res, 200, { ...session, context: sessions.context(session) });
       } catch (err) {
         return sendJson(res, 404, { code: err.code ?? 'session.failed', message: err.message });
@@ -2533,6 +2536,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         } catch { kept = doomed.worktree.branch; /* the copy could not be removed: it is listed in Settings as a leftover, never deleted by itself */ }
       }
       await sessions.remove(sessionMatch[1]);
+      harness.forgetChat(sessionMatch[1]);
       readLogs.delete(sessionMatch[1]); longJobGo.delete(sessionMatch[1]); // RT4: what the model had read, and its limit choice, go with the chat
       await removeScreens(screensDir, screenIdsOf(doomed?.messages)).catch(() => {}); // LT-3
       return sendJson(res, 200, { ok: true, ...(kept ? { keptBranch: kept } : {}) });
@@ -2939,13 +2943,14 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const harnessCtx = {
         chatId: id, workMode, get permissionMode() { return permissionMode; }, get root() { return workspace?.root ?? null; }, project, typed: typedNow, model, providerId,
         vision: body.vision !== false, settings, readLog: readLogFor(id), offered: [], state: emptyState(),
+        incognito: Boolean(session.incognito), remote: Boolean(req.bunnyRemote), device: Boolean(req.bunnyDevice), scheduled: Boolean(typeof body.scheduledTask === 'string' && body.scheduledTask.slice(0, 80)), // who is asking: set before any Allow is recorded, so a phone's Allow is never a window click
       };
       {
         writeRule = harness.limitFor(harnessCtx);
         harnessCtx.state.limits = writeRule;
         if (writeRule && session.writeRuleShown !== writeRule.quote) { sessions.update(id, { writeRuleShown: writeRule.quote }).catch(() => {}); send('notice', { text: ruleChip(writeRule) }); }
         harnessCtx.state.checklist = harness.buildChecklist(harnessCtx);
-        const scoped = await harness.loadScoped(harnessCtx);
+        const scoped = settings.memoryEnabled !== false && !session.incognito && !req.bunnyRemote && !req.bunnyDevice ? await harness.loadScoped(harnessCtx) : ''; // the same gates as the global memory: off, incognito and a device get none
         if (scoped) history.unshift({ role: 'system', content: scoped });
       }
       let autoGo = 0; // RT4 (item 6): times a limit card was waived because task steps were open (capped at 3 per reply)
@@ -3038,15 +3043,15 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       };
       /** @returns {Promise<{ proceed: true } | { stop: string } | { card: string }>} */
       const autoCheck = async (summary, name, parsed, risk) => {
+        { const said = harness.decide(harnessCtx, name, parsed); if (said === 'allow' && goesToJudge(name, risk)) return { proceed: true }; if (said === 'ask' && judgeOn() && goesToJudge(name, risk)) return { card: "Bunny's check is not used with this model; asking you instead." }; }
         if (!judgeOn() || !goesToJudge(name, risk)) return { proceed: true };
-        { const said = harness.decide(harnessCtx, name, parsed); if (said === 'allow') return { proceed: true }; if (said === 'ask') return { card: 'Asked because of your settings.' }; }
         // LM-8: a small local model is a weak judge. With a local chat model and no checking model chosen, Smart asks instead of letting it decide.
         if (providerId === 'bunny-local' && !String(settings.autoJudgeModel ?? '')) {
           if (!judgeNoticeShown) { judgeNoticeShown = true; }
           return { card: "Asked because Smart can't check this with a local model. Choose a checking model in Settings to let Smart decide." };
         }
         replyJudge ??= createReplyJudge({ ask: askJudgeModel, model: judgeModelLabel() });
-        const out = await replyJudge.judge({ tool: name, args: parsed, folder: workspace?.root ?? folder?.folder ?? '', context: screenGuard.target(name, parsed) }, { userTurns: await typedTurns(), scheduled: Boolean(scheduledTask) });
+        const out = await replyJudge.judge({ tool: name, args: parsed, folder: workspace?.root ?? folder?.folder ?? '', context: screenGuard.target(name, parsed) }, { userTurns: await typedTurns(), scheduled: Boolean(scheduledTask), approvals: harness.approvalsFor(harnessCtx), rules: (folderRulesSet?.files ?? []).map((f) => `${f.name}:\n${f.text}`).join('\n\n') });
         const stats = replyJudge.stats;
         if (out.action === 'run') {
           judgeDownUntil = 0;
@@ -3415,7 +3420,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       };
       // Ask the person, and wait for the answer (or for them to leave).
       // `opts.choices` ([{ id, label, primary? }]) makes the card carry those buttons instead of Allow and Deny (F10, one install card): the answer is the chosen id, or false for "no", and only an id this card offered counts
-      const askPermission = (summary, detail, opts = {}) => askPermissionRaw(summary, detail, opts).then((ok) => { if (ok) { const cur = harnessCtx.state.approvals.current; harness.recordAllow(harnessCtx, cur?.name ?? '', cur?.args ?? {}, 'once'); } return ok; });
+      // v0.1.20: opts.approves = { name, args } is passed only by a card that approves the tool call itself. The click's origin and scope are the server's own record of the card (never the request body).
+      const askPermission = (summary, detail, opts = {}) => { const meta = {}; return askPermissionRaw(summary, detail, { ...opts, meta }).then((ok) => { if (ok && opts.approves && !meta.device) { const scope = opts.kind?.thisReplyOnly ? 'reply' : (ok && typeof ok === 'object' && ok.kind ? 'chat' : 'once'); harness.recordAllow({ ...harnessCtx, remote: false, device: false }, opts.approves.name, opts.approves.args, scope); } return ok; }); };
+      const priorAllow = (name, parsed) => harness.decide(harnessCtx, name, parsed) === 'allow';
       const askPermissionRaw = (summary, detail, opts = {}) => new Promise((resolveAnswer) => {
         // Nobody is there to answer once the reply has ended (a background chat): that is a no.
         if (res.writableEnded || res.destroyed) { resolveAnswer(false); return; }
@@ -3424,7 +3431,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         const pid = randomUUID();
         // W6-25: not denied by itself: it waits for the person, and the window is nudged after a while
         const timer = waitNudges({ kind: 'permission', title: summary });
-        pendingPermissions.set(pid, { sessionId: id, kind: opts.kind ?? null, choices: Array.isArray(opts.choices) ? opts.choices.map((c) => c.id) : null, display: opts.display ?? null, resolve: (allowed) => { timer.stop(); pendingPermissions.delete(pid); resolveAnswer(allowed); } });
+        const entry = { sessionId: id, kind: opts.kind ?? null, choices: Array.isArray(opts.choices) ? opts.choices.map((c) => c.id) : null, display: opts.display ?? null, device: false, resolve: (allowed) => { timer.stop(); pendingPermissions.delete(pid); if (opts.meta) opts.meta.device = entry.device; resolveAnswer(allowed); } };
+        pendingPermissions.set(pid, entry);
         res.once('close', () => pendingPermissions.get(pid)?.resolve(false));
         send('permission', { id: pid, title: summary, detail: cardText(detail), ...(Array.isArray(opts.choices) ? { choices: opts.choices.map((c) => ({ id: c.id, label: c.label, ...(c.primary ? { primary: true } : {}) })) } : {}), ...(opts.kind ? { kind: { button: opts.kind.button, ...(opts.kindRule ? { rule: opts.kindRule } : {}), ...(opts.kind.thisReplyOnly ? { replyOnly: true } : {}) } } : {}), ...(opts.reason ? { reason: opts.reason } : {}) });
       });
@@ -3436,11 +3444,16 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         const root = await realpath(workspace.root).catch(() => workspace.root);
         const has = () => (Array.isArray(settings.confineFolders) ? settings.confineFolders : []).some((e) => String(e?.folder).toLowerCase() === root.toLowerCase());
         if (!has()) {
+          const pre = await confiner.preflight?.(root).catch(() => null);
+          if (pre && pre.available === false) { // v0.1.20: Bunny cannot change this folder's label, so it does not offer the card it could not carry out
+            if (!(await askPermission("Couldn't confine this command", `${pre.line}\n\nRun it normally?`))) { confineDeclined.add(id); return { denied: true }; }
+            confineDeclined.add(id); return null;
+          }
           const cardText = `Bunny will run this chat's commands in a low-rights mode that can only write inside this folder:\n${root}\n\nTo do that it changes this folder's security label once, with this Windows command:\nicacls "${root}" /setintegritylevel (OI)(CI)L\n\nOnly this folder and what is inside it change. It is not a system or network setting. "Remove the label" on the Working folder card puts the label back exactly as it was.\n\nNot covered:\n${NOT_COVERED.map((t) => `- ${t}`).join('\n')}\n\nAllow: label the folder and confine commands. Deny: this chat's commands run normally.`;
           if (!(await askPermission('Confine commands to this folder?', cardText))) { confineDeclined.add(id); return null; }
           const done = await confiner.label(root);
           if (!done.ok) {
-            if (!(await askPermission("Couldn't confine this command", `${done.why}\n\nRun it normally?`))) return { denied: true };
+            if (!(await askPermission("Couldn't confine this command", `${done.why}\n\nRun it normally?`))) { confineDeclined.add(id); return { denied: true }; }
             confineDeclined.add(id); return null;
           }
           const list = (Array.isArray(settings.confineFolders) ? settings.confineFolders : []).filter((e) => String(e?.folder).toLowerCase() !== done.folder.toLowerCase());
@@ -3958,7 +3971,7 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
           if (tooLong) { send('tool', { tool: summary, status: 'denied', result: tooLong }); return tooLong; }
           const f9 = await f9Judge({ name, parsed, askRule: ruledProcess?.effect === 'ask', sendLike });
           if (f9.covered) kindNotes.set(summary, f9.covered);
-          const allowed = f9.covered ? true : await askPermission(summary, (ruledProcess?.effect === 'ask' ? `${detail}\n\nAsked because of your rule ${describeRule(ruledProcess)}.` : detail) + (askWhy ? `\n\n${askWhy}` : ''), f9.opts);
+          const allowed = f9.covered || priorAllow(name, parsed) ? true : await askPermission(summary, (ruledProcess?.effect === 'ask' ? `${detail}\n\nAsked because of your rule ${describeRule(ruledProcess)}.` : detail) + (askWhy ? `\n\n${askWhy}` : ''), { ...f9.opts, approves: { name, args: parsed } });
           if (allowed) await f9Give(allowed, f9.opts);
           if (!allowed) {
             await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '' });
@@ -4065,7 +4078,7 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
             }
             case 'remember': {
               // v0.1.20 (live test 03): a note saved while working in a folder or project went into the global memory and applied to every chat. There the person is asked where it belongs, and the answer says where it went.
-              const forcedScope = harness.scopeFor(harnessCtx); // v0.1.20 P0: piece G decides the scope without a card; null = ask as in fixes-0120
+              const forcedScope = harness.scopeFor(harnessCtx, parsed); // v0.1.20 P0: piece G decides the scope without a card; null = ask as in fixes-0120
               if ((workspace || project) && forcedScope !== 'global') {
                 const note = String(parsed.text ?? '').trim().slice(0, 400);
                 if (!note) { result = 'Nothing to save: the note was empty.'; break; }
@@ -4269,7 +4282,7 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
         if (verdict.effect === 'ask') {
           const allowed = await askPermission(summary, `${address || JSON.stringify(parsed ?? {}).slice(0, 600)}
 
-Asked because of your rule ${describeRule(verdict)}.`);
+Asked because of your rule ${describeRule(verdict)}.`, { approves: { name, args: parsed } });
           if (!allowed) { await stop('denied', 'The person did not allow this.'); return declinedText(summary); }
           if (address) approveSite(hostOf(address)); // the browser panel may load this page now (it blocks an ask host otherwise)
         }
@@ -4370,7 +4383,7 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         if (PC_TOOLS.includes(name)) return pc.runTool({ name, parsed, turn: pcTurn, who: pcWho, incognito: Boolean(session.incognito), gate: id, chat: id, send, logStep });
         if (pcTurn.tainted && !textOnly && !PC_TAINT_FREE.includes(name) && !(workspace?.has(name) && TOOL_RISK[name] === 'read') && !planRefuses(riskOf(name), name)) {
           const said = JSON.stringify(parsed ?? {}).slice(0, 300);
-          const okTainted = await askPermission(name, `This chat just read a file from this PC. Bunny asks before doing anything else.\n\n${said}`);
+          const okTainted = priorAllow(name, parsed) ? true : await askPermission(name, `This chat just read a file from this PC. Bunny asks before doing anything else.\n\n${said}`, { approves: { name, args: parsed }, ...(name === 'run_command' || name === 'start_process' ? { kind: { type: 'taint', button: 'Allow for the rest of this reply', thisReplyOnly: true } } : {}) });
           if (!okTainted) { send('tool', { tool: name, status: 'denied' }); return declinedText(name); }
         }
         if (!planRefuses(riskOf(name), name)) { const stopped = await pgGate(name, parsed); if (stopped) return stopped; }
@@ -4397,7 +4410,7 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
             expectHost = host;
             const f9 = await f9Judge({ name, parsed, host, sendLike: browserRisk === 'send' });
             if (f9.covered) kindNotes.set(summary, f9.covered);
-            const allowed = f9.covered ? true : await askPermission(summary, browserWhy, f9.opts);
+            const allowed = f9.covered || priorAllow(name, parsed) ? true : await askPermission(summary, browserWhy, { ...f9.opts, approves: { name, args: parsed } });
             if (allowed) await f9Give(allowed, f9.opts);
             if (!allowed) {
               await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '' });
@@ -4572,7 +4585,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           if (tooLong) { send('tool', { tool: summary, status: 'denied', result: tooLong }); return tooLong; }
           const f9 = await f9Judge({ name, parsed, entry, askRule: ruled?.effect === 'ask' });
           if (f9.covered) kindNotes.set(summary, f9.covered);
-          const allowed = f9.covered ? true : await askPermission(summary, (ruled?.effect === 'ask' ? `${detail}\n\nAsked because of your rule ${describeRule(ruled)}.` : detail) + (whyHere ? `\n\n${whyHere}` : ''), f9.opts);
+          const allowed = f9.covered || priorAllow(name, parsed) ? true : await askPermission(summary, (ruled?.effect === 'ask' ? `${detail}\n\nAsked because of your rule ${describeRule(ruled)}.` : detail) + (whyHere ? `\n\n${whyHere}` : ''), { ...f9.opts, approves: { name, args: parsed } });
           if (allowed) await f9Give(allowed, f9.opts);
           if (!allowed) {
             await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '' });

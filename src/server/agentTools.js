@@ -209,7 +209,7 @@ export function memoryToolDefinitions({ memory = true } = {}) {
   return [
     ...(memory ? [fn('remember', 'Save a lasting fact about the person or their work to Bunny AI\'s memory, so every future chat knows it '
       + '(for example their name, preferences, or a project rule). Only when they ask you to remember something or say something clearly lasting.',
-    { text: { type: 'string', description: 'One short sentence' } }, ['text'])] : []),
+    { text: { type: 'string', description: 'One short sentence' }, scope: { type: 'string', enum: ['folder', 'project', 'global'], description: 'Where it applies: this folder, this project, or every chat. In a folder or project chat leave it out unless the note is about the person themselves (global); the person is asked before a global note is kept.' } }, ['text'])] : []),
     fn('schedule_task', 'Set up a task Bunny AI runs on its own, again and again (for example "every morning, summarise my repos\' new issues"). '
       + 'Each run happens in a new chat with this model and the same tools while the app is open, in this folder if there is one.',
     { name: { type: 'string' }, prompt: { type: 'string', description: 'What to do each time, as a full instruction' },
