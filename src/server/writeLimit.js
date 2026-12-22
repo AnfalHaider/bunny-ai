@@ -5,6 +5,9 @@
  *       a limit is on a short name (PACKAG~1.JSO) is refused, as is a path that cannot be worked out (canon null or false);
  *   F2  only messages the person typed in the window count (origin 'person'): never a schedule, a paired device, a file, a page or a tool result. Pasted text in the person's own message does count (said in the help).
  * A limit is lifted only by the person's typed lifting words, or the chip's Lift; a model call never lifts or loosens it (set_limits only tightens, and only with words the person typed).
+ * v0.1.21 piece L6 (the owner's go, 2026-12-22: "Yes, fix it"): "anything else / nothing else / only that" protects everything EXCEPT the files the same message asks to change or create (a file only named to be read, or named
+ * with its own "don't", stays protected; "don't change anything", "read only" and "no edits" still protect everything). A noun like "the log" is resolved to a file only when exactly one file in the folder fits
+ * (limits.js does that); otherwise the model is told to ask. A question card the PERSON answers (Yes) lifts the limit for the files that question names, those only; a model's text, a file, a page or an automatic answer never does.
  * It is a guard rail, not a sandbox: a program Bunny runs can still change files in ways no command text shows. The chip says so.
  */
 import { namedOutputs, safeRelative } from './namedOutputs.js';
@@ -13,6 +16,17 @@ const NO_CHANGE = /\b(?:do\s*not|don'?t|dont|never|must\s*not|mustn'?t|may\s*not
 const NO_CODE = /\b(?:do\s*not|don'?t|dont|never)\s+(?:write|create|add|generate)\s+(?:any\s+)?(?:new\s+)?code\b/i;
 const NO_COMMANDS = /\b(?:do\s*not|don'?t|dont|never)\s+(?:run|execute)\s+(?:any\s+)?(?:commands?|scripts?|programs?)\b/i;
 const READ_ONLY = /\bread[\s-]?only\b/i;
+// L6: "anything else" and its kin. An object that holds one of these (and nothing broad besides) is an "except what I asked you to change" limit, not a "change nothing" limit.
+const ELSE_PHRASE = /\b(?:anything|everything|any\s*thing)\s+(?:else|other)\b|\bany\s+other\s+\w+|\bthe\s+rest\b|\bother\s+(?:files?|things?|stuff)\b/gi;
+const EXTRA_ELSE = /\b(?:(?:touch|change|edit|modify|alter|update)\s+nothing\s+else|only\s+(?:change|edit|touch|update|modify|write\s+to)\s+(?:that|those|it|them|this|these)\b|nothing\s+else\s+(?:should|must|may|is\s+to|needs?\s+to)\s+(?:be\s+)?(?:change[ds]?|touch(?:ed)?|edit(?:ed)?|modif(?:y|ied))|(?:everything|anything|the\s+rest)\s+else\s+(?:stays?|remains?)|leave\s+(?:everything|anything|the\s+rest)(?:\s+else)?\s+(?:alone|as\s+(?:it\s+is|is)))/i;
+const CLAUSE_SPLIT = /(?<=[.!?])\s+|\n+|;\s*|,\s*(?=(?:but|and|then)\s+(?:do\s*not|don'?t|dont|never|touch\s+nothing|change\s+nothing|only\b))|\s+(?:and|but|then)\s+(?=(?:do\s*not|don'?t|dont|never|touch\s+nothing|change\s+nothing|only\b))/i;
+const POSITIVE = /\b(?:update|edit|change|modify|fix|rewrite|revise|amend|correct|add|append|create|write|make|save|put|rename|delete|remove|replace|insert|record|log|mark|tick|adjust|tweak|patch|extend|fill|complete|tidy|reword)\b/i;
+const NEGATED = /\b(?:do\s*not|don'?t|dont|never|must\s*not|mustn'?t|may\s*not|no\s+need\s+to|nothing\s+else|anything\s+else|everything\s+else|read[\s-]?only)\b/i;
+const READ_ROLE = /\b(?:from|using|based\s+on|according\s+to|per|against|read|reading|see|check(?:ing)?|reference|refer(?:ring)?\s+to|compare[ds]?\s+(?:with|to)|as\s+in|like\s+in|copy(?:ing)?\s+from|taken\s+from|take\s+from)\b/i;
+const EXCEPT = /\b(?:but|except|apart\s+from|other\s+than|besides)\s+((?:[^.\n]|\.(?=\w)){0,120})/i;
+const EXCEPT_ELSE = /\b(?:else|other\s+\w+|the\s+rest)\s+(?:but|except|apart\s+from|other\s+than|besides)\s+((?:[^.\n]|\.(?=\w)){0,120})/i;
+const NOUN_AFTER = /\b(?:update|edit|change|modify|fix|rewrite|revise|amend|correct|add\b[^.\n]{0,40}?\b(?:to|in|into|on)|append\b[^.\n]{0,40}?\bto|put\b[^.\n]{0,40}?\b(?:in|into|on)|record\b[^.\n]{0,40}?\b(?:in|on)|log\b[^.\n]{0,40}?\b(?:in|to))\s+(?:the|my|our)\s+([a-z][a-z-]{1,20})\b(?!\.\w)/gi;
+const GENERIC_NOUN = new Set(['file', 'files', 'folder', 'folders', 'code', 'document', 'doc', 'docs', 'documents', 'text', 'line', 'lines', 'section', 'thing', 'things', 'rest', 'other', 'new', 'project', 'app', 'page', 'bug', 'issue', 'test', 'tests', 'function', 'class', 'list', 'item', 'items', 'entry', 'entries', 'note', 'notes', 'one', 'same', 'following', 'above', 'below', 'end', 'top', 'bottom', 'start', 'beginning', 'repo', 'repository', 'source', 'sources', 'work', 'job', 'task', 'step', 'steps', 'change', 'changes', 'result', 'results', 'output', 'report']);
 const LIFT = /\b(?:you\s+(?:can|may)\s+(?:now\s+)?(?:go\s+ahead\s+and\s+)?(?:change|edit|modify|fix|write|update)|go\s+ahead\s+and\s+(?:change|edit|modify|fix|update)|it'?s\s+(?:ok|okay|fine)\s+to\s+(?:change|edit|modify|fix|update)|you\s+are\s+allowed\s+to\s+(?:change|edit|modify|fix)|lift\s+(?:the|that)\s+(?:limit|rule|restriction))\b/i;
 const BROAD = /\b(?:any|all|the|my|our|this|that|these)?\s*(?:source(?:\s+code)?|code|files?|anything|everything|the\s+app|app|project|repo(?:sitory)?|folder|program|sources|codebase|implementation)\b/i;
 const FILE_TOKEN = /[\w@.\-\\/]*[\\/][\w@.\-\\/]*|[\w@\-]+\.(?:js|mjs|cjs|ts|tsx|jsx|json|md|py|php|css|html|yml|yaml|toml|env|cfg|ini|txt|csv|sql|rb|go|rs|java|cs)\b/gi;
@@ -27,22 +41,59 @@ const emptyOutputs = () => ({ folders: [], files: [] });
  * @returns {null | { broad: boolean, protect: string[], outputs: { folders: string[], files: string[] }, quote: string, noCode: boolean, noCommands: boolean }}
  */
 export function foldRule(rule, typed) {
-  let r = rule ? structuredClone(rule) : null;
+  let r = rule ? stripResolved(structuredClone(rule)) : null;
   for (const raw of Array.isArray(typed) ? typed : []) {
     const text = String(raw ?? '');
     if (LIFT.test(text) && !NO_CHANGE.test(text)) { r = null; continue; }
-    const m = NO_CHANGE.exec(text); const code = NO_CODE.exec(text); const ro = READ_ONLY.exec(text); const nc = NO_COMMANDS.exec(text);
-    if (!m && !code && !ro && !nc) { if (r) r.outputs = mergeOutputs(r.outputs, namedOutputs(text)); continue; }
-    const object = m ? m[2] : '';
-    const protect = [...object.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean);
-    const broad = Boolean(code || ro || (m && (BROAD.test(object) || !object.trim())));
+    const ms = [...text.matchAll(new RegExp(NO_CHANGE.source, 'gi'))]; const m = ms[0] ?? null;
+    const extra = EXTRA_ELSE.exec(text); const code = NO_CODE.exec(text); const ro = READ_ONLY.exec(text); const nc = NO_COMMANDS.exec(text);
+    if (!m && !extra && !code && !ro && !nc) { if (r) r.outputs = mergeOutputs(r.outputs, namedOutputs(text)); continue; }
+    // each "don't change X": is X "everything", or "anything else" (everything except what was asked to change), or named files?
+    const per = ms.map((x) => { const object = x[2]; const hasElse = new RegExp(ELSE_PHRASE.source, 'i').test(object); const rest = object.replace(ELSE_PHRASE, ' '); const ex = hasElse ? EXCEPT.exec(rest) : null; const head = ex ? rest.slice(0, ex.index) : rest; return { hasElse, strict: hasElse ? BROAD.test(head) : (BROAD.test(object) || !object.trim()), tokens: [...head.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean) }; });
+    const strict = Boolean(code || ro || per.some((x) => x.strict));
+    const elseHit = !strict && (per.some((x) => x.hasElse) || Boolean(extra));
+    const broad = strict || elseHit;
+    const protect = [...new Set(per.flatMap((x) => x.tokens))];
     const noCommands = Boolean(nc);
     if (!broad && !protect.length && !noCommands) continue; // "do not touch the colours": not something a write can be checked against
-    const quote = clean((m ?? code ?? ro ?? nc)[0], 100);
-    const next = { broad: Boolean(broad), protect: broad ? [] : protect.slice(0, 12), outputs: mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
+    const quote = clean((m ?? extra ?? code ?? ro ?? nc)[0], 100);
+    const asked = elseHit ? changeTargets(text, protect) : { files: [], nouns: [] };
+    const next = { broad, allowMode: elseHit, allow: asked.files, allowNouns: asked.nouns, lifted: [], protect: strict ? [] : protect.slice(0, 12), outputs: mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
     r = r ? tightenWith(r, next) : next; // a second limit only adds to the first
   }
   return r;
+}
+/** What a rule keeps on the session record has no `resolved` part (it is worked out again from the folder each reply). */
+export function stripResolved(rule) { if (rule && typeof rule === 'object') delete rule.resolved; return rule; }
+
+const isFile = (p) => /\.[a-z0-9]{1,5}$/i.test(String(p ?? ''));
+/** The files (and "the log"-style nouns) the message asks to change or create. A file only named to be read ("from ...", "using ..."), or named with its own "don't", is not one. */
+function changeTargets(text, protect = []) {
+  const files = []; const nouns = []; const hard = new Set(protect.map((f) => aliasFree(f).path));
+  for (const clause of String(text).split(CLAUSE_SPLIT)) {
+    if (!clause) continue;
+    if (NEGATED.test(clause)) { // "don't touch anything else except b.md": the exception is something to change
+      { const e = EXCEPT_ELSE.exec(clause); if (e) for (const t of e[1].matchAll(FILE_TOKEN)) { const f = safeRelative(t[0]); if (f && isFile(f)) files.push(f); } }
+      continue;
+    }
+    const v = POSITIVE.exec(clause); if (!v) continue;
+    let prevEnd = v.index + v[0].length; let prevRead = false;
+    for (const t of clause.matchAll(FILE_TOKEN)) {
+      if (t.index < v.index) continue;
+      const segment = clause.slice(prevEnd, t.index);
+      const read = READ_ROLE.test(segment) || (prevRead && /^\s*(?:,|and|&|or|plus|as\s+well\s+as)?\s*$/i.test(segment));
+      prevEnd = t.index + t[0].length; prevRead = read;
+      const f = safeRelative(t[0]);
+      if (!read && f && isFile(f)) files.push(f);
+    }
+    for (const n of clause.matchAll(NOUN_AFTER)) {
+      const before = clause.slice(0, n.index + n[0].length - n[1].length);
+      if (READ_ROLE.test(before.split(/\b(?:and|,)\b/i).at(-1) ?? '')) continue;
+      const noun = n[1].toLowerCase();
+      if (!GENERIC_NOUN.has(noun)) nouns.push(noun);
+    }
+  }
+  return { files: [...new Set(files)].filter((f) => !hard.has(aliasFree(f).path)).slice(0, 12), nouns: [...new Set(nouns)].slice(0, 6) };
 }
 export const parseWriteRule = (typed) => foldRule(null, typed);
 
@@ -52,7 +103,9 @@ function tightenWith(a, b) {
   let outputs;
   if (a.broad && b.broad) outputs = { folders: a.outputs.folders.filter((f) => b.outputs.folders.some((g) => within(f, g)) || b.outputs.files.length === 0 && b.outputs.folders.length === 0), files: a.outputs.files.filter((f) => b.outputs.files.includes(f) || b.outputs.folders.some((g) => within(f, g)) || (b.outputs.files.length === 0 && b.outputs.folders.length === 0)) };
   else outputs = a.broad ? a.outputs : b.broad ? b.outputs : mergeOutputs(a.outputs, b.outputs);
-  return { broad, protect: [...new Set([...a.protect, ...b.protect])].slice(0, 12), outputs, quote: a.quote, noCode: a.noCode || b.noCode, noCommands: a.noCommands || b.noCommands };
+  // L6: a "don't touch anything else" belongs to the message it was said in: a newer one of the same kind names its own files; a "read only" or "don't change anything" on either side leaves no file open
+  const pick = a.broad && b.broad ? (a.allowMode && b.allowMode ? b : null) : a.broad ? (a.allowMode ? a : null) : b.broad ? (b.allowMode ? b : null) : null;
+  return { broad, allowMode: Boolean(pick), allow: pick?.allow ?? [], allowNouns: pick?.allowNouns ?? [], lifted: [], protect: [...new Set([...a.protect, ...b.protect])].slice(0, 12), outputs, quote: a.quote, noCode: a.noCode || b.noCode, noCommands: a.noCommands || b.noCommands };
 }
 const within = (child, parent) => { const c = norm(child); const p = norm(parent); return c === p || c.startsWith(`${p}/`); };
 
@@ -65,7 +118,7 @@ export function applySetLimits(rule, args, typed) {
   const said = (Array.isArray(typed) ? typed : []).join('\n').toLowerCase();
   if (!quote || !said.includes(quote.toLowerCase())) return { error: 'set_limits needs "quote": the words the person typed that state the limit, copied exactly. Nothing was set.' };
   const list = (v) => (Array.isArray(v) ? v : []).map((p) => safeRelative(p)).filter(Boolean).slice(0, 12);
-  const next = { broad: false, protect: list(args?.read_only), outputs: emptyOutputs(), quote, noCode: args?.no_code === true, noCommands: args?.no_commands === true };
+  const next = { broad: false, allowMode: false, allow: [], allowNouns: [], lifted: [], protect: list(args?.read_only), outputs: emptyOutputs(), quote, noCode: args?.no_code === true, noCommands: args?.no_commands === true };
   const writeOnly = list(args?.write_only);
   if (writeOnly.length) { next.broad = true; for (const p of writeOnly) (/\.[a-z0-9]{1,5}$/i.test(p) ? next.outputs.files : next.outputs.folders).push(p); }
   if (!next.broad && !next.protect.length && !next.noCode && !next.noCommands) return { error: 'set_limits had nothing to set: give read_only, write_only, no_code or no_commands. Nothing was set.' };
@@ -100,15 +153,19 @@ export function writeRefusal(rule, canonRel, spelled = '') {
   if (p === '.bunny' || p.startsWith('.bunny/')) return null; // Bunny's own plan and notes (checked on the real path, so a junctioned .bunny is not this)
   const ext = (real.segs.at(-1) ?? '').split('.').slice(1).pop() ?? '';
   const listed = (list, q) => list.some((f) => { const n = aliasFree(f).path; return q === n || q.startsWith(`${n}/`); });
-  if (rule.protect.length && listed(rule.protect, p)) return `${said} ${hint}`;
-  if (rule.broad) {
-    const ok = rule.outputs.folders.some((f) => listed([f], p)) || rule.outputs.files.some((f) => aliasFree(f).path === p);
-    if (!ok) return `${said} Files may only be written in: ${allowedList(rule) || 'nowhere (no place to save was named)'}. ${hint}`;
+  const lifted = (rule.lifted ?? []).some((f) => aliasFree(f).path === p); // the person answered a question card about this file
+  if (!lifted && rule.protect.length && listed(rule.protect, p)) return `${said} ${hint}`;
+  if (rule.broad && !lifted) {
+    const ok = rule.outputs.folders.some((f) => listed([f], p)) || rule.outputs.files.some((f) => aliasFree(f).path === p) || allowFiles(rule).some((f) => aliasFree(f).path === p);
+    if (!ok) return `${said} Files may only be written in: ${allowedList(rule) || 'nowhere (no place to save was named)'}. Everything else in this folder is protected.${unclearText(rule)} ${hint}`;
   }
   if (rule.noCode && CODE_EXT.has(ext)) return `${said} The person said no code, so a .${ext} file is not written. ${hint}`;
   return null;
 }
-const allowedList = (rule) => [...rule.outputs.folders.map((f) => `${f}/`), ...rule.outputs.files].join(', ');
+const allowFiles = (rule) => [...(rule.allow ?? []), ...(rule.resolved?.files ?? [])];
+const allowedList = (rule) => [...new Set([...rule.outputs.folders.map((f) => `${f}/`), ...rule.outputs.files, ...allowFiles(rule), ...(rule.lifted ?? [])])].join(', ');
+/** "the log" that no single file fits: the model is told to ask, and what its answer can do. */
+const unclearText = (rule) => (rule.resolved?.unclear ?? []).map((u) => ` The person's words "the ${u.noun}" fit ${u.count === 0 ? 'no file here' : `${u.count} files`}, so which file is meant is not clear: do not guess. Ask the person with ask_user, naming the one file (for example "May I edit ${u.noun}.md?"); if they say yes, only that file is opened.`).join('');
 
 // ---- commands -------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -149,7 +206,8 @@ export async function commandRefusal(rule, command, canonOf) {
 export function ruleChip(rule) {
   if (!rule) return '';
   const where = allowedList(rule);
-  const what = rule.broad ? `Bunny writes files only in ${where || 'nowhere'}` : rule.protect.length ? `Bunny will not write ${rule.protect.join(', ')}` : 'Bunny runs no commands';
+  const unclear = (rule.resolved?.unclear ?? []).map((u) => `"the ${u.noun}" fits ${u.count === 0 ? 'no file' : `${u.count} files`}: Bunny will ask which`).join('; ');
+  const what = rule.broad && rule.allowMode ? `Bunny edits only ${where || 'the files you named'}${unclear ? ` (${unclear})` : ''}; every other file is protected` : rule.broad ? `Bunny writes files only in ${where || 'nowhere'}` : rule.protect.length ? `Bunny will not write ${rule.protect.join(', ')}` : 'Bunny runs no commands';
   const extra = `${rule.noCode ? '; no code files' : ''}${rule.noCommands && (rule.broad || rule.protect.length) ? '; no commands' : ''}`;
   return `Limit from your message ("${rule.quote}"): ${what}${extra} in this chat. Covered: Bunny's file tools and commands whose text shows a file being written. Not covered: what a program it runs does inside. Say "you can edit the code now" to lift it.`;
 }

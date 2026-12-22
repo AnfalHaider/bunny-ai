@@ -6,7 +6,10 @@
  * The rule is kept on the session record (typedLimits), so it survives compaction and a new run.
  */
 import { createHash } from 'node:crypto';
-import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip } from '../writeLimit.js';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip, stripResolved } from '../writeLimit.js';
+import { namedOutputs, safeRelative } from '../namedOutputs.js';
 
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
 const COMMAND_TOOLS = new Set(['run_command', 'start_process']);
@@ -30,7 +33,59 @@ export function limitFor(ctx) {
   const keep = keys.filter((k) => !k.startsWith('current:')); // the window's own message that is not on the record yet is read again next time
   if (ctx.state) ctx.state.limitsSeen = keep;
   if (rule || saved) ctx.save?.(rule, keep);
-  return rule;
+  return resolveFor(rule, ctx.root);
+}
+
+// ---- v0.1.21 piece L6 --------------------------------------------------------------------------------------------------------------------------------------------------
+
+const SKIP = new Set(['node_modules', '.git', '.bunny']);
+/** Files in the folder (relative, up to three levels deep), for "the log" -> log.md. */
+function filesIn(root) {
+  const out = [];
+  const walk = (dir, rel, depth) => {
+    let entries = []; try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (out.length >= 2000) return;
+      if (e.isDirectory()) { if (depth < 3 && !SKIP.has(e.name)) walk(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1); } else if (e.isFile()) out.push(rel ? `${rel}/${e.name}` : e.name);
+    }
+  };
+  if (root) walk(root, '', 0);
+  return out;
+}
+/** The rule with "the log" worked out: a noun is a file only when exactly one file in the folder fits; otherwise it is listed as unclear (the model is told to ask). Never saved. */
+export function resolveFor(rule, root) {
+  if (!rule?.allowMode || !rule.allowNouns?.length) return rule;
+  const names = filesIn(root); const files = []; const unclear = [];
+  for (const noun of rule.allowNouns) {
+    const forms = new Set([noun, noun.replace(/s$/, ''), `${noun}s`]);
+    const fit = names.filter((f) => (f.split('/').pop().toLowerCase().replace(/\.[^.]+$/, '').split(/[^a-z0-9]+/).filter(Boolean)).some((tok) => forms.has(tok)));
+    if (fit.length === 1) files.push(fit[0]); else unclear.push({ noun, count: fit.length });
+  }
+  return { ...rule, resolved: { files, unclear } };
+}
+
+const AFFIRM = /^\W*(?:yes|yep|yeah|y|ok|okay|sure|allow|go\s+ahead|do\s+it|fine|please\s+do|approve)\b/i;
+const REFUSE = /\b(?:no|not|don'?t|dont|never|skip|keep|protected|cancel|stop)\b/i;
+const FILE_NAMED = /[\w@\-]+(?:[\\/][\w@.\-]+)*\.[a-z0-9]{1,5}\b|[\w@.\-]+(?:[\\/][\w@.\-]+)+\.[a-z0-9]{1,5}\b/gi;
+/**
+ * A question card the PERSON answered (askGate.answered calls this): a clear "yes" lifts the limit for the files that question (and the choice or words the person picked) names, those only.
+ * Nothing else lifts: not a scheduled run, a device or a remote caller; not a question that names no file ("May I edit everything?"), not a folder; and the model's own text, a file or a page never reach here.
+ */
+export function liftFromAnswer(ctx, q, a) {
+  const rule = ctx.state?.limits;
+  if (!rule || !a || a.skipped) return;
+  if (ctx.scheduled || ctx.remote || ctx.device) return;
+  const labels = (Array.isArray(q?.choices) ? q.choices : []).map((c) => String(c?.label ?? c ?? ''));
+  const picked = (Array.isArray(a.choices) ? a.choices : []).map(String).filter((c) => labels.length === 0 || labels.includes(c));
+  const typed = String(a.text ?? '').trim().slice(0, 300);
+  const said = [picked.join(', '), typed].filter(Boolean).join(' | ');
+  if (!said || !AFFIRM.test(said) || REFUSE.test(said)) return;
+  const names = [...`${q?.question ?? ''}\n${picked.join('\n')}\n${typed}`.matchAll(FILE_NAMED)].map((m) => safeRelative(m[0])).filter(Boolean);
+  const files = [...new Set(names)].slice(0, 12);
+  if (!files.length) return;
+  const next = { ...rule, lifted: [...new Set([...(rule.lifted ?? []), ...files])].slice(0, 24) };
+  ctx.state.limits = next;
+  ctx.save?.(stripResolved({ ...next }), ctx.state.limitsSeen ?? []);
 }
 
 /** @returns {Promise<null | { error: string } | { done: string }>} */
@@ -38,8 +93,8 @@ export async function limitGate(ctx, name, args) {
   if (name === 'set_limits') {
     const out = applySetLimits(ctx.state?.limits ?? null, args, ctx.typed);
     if (out.error) return { error: out.error };
-    ctx.state.limits = out.rule;
-    ctx.save?.(out.rule, ctx.state?.limitsSeen ?? []);
+    ctx.state.limits = resolveFor(out.rule, ctx.root);
+    ctx.save?.(stripResolved({ ...out.rule }), ctx.state?.limitsSeen ?? []);
     return { done: `Limit set (it can only be lifted by the person): ${ruleChip(out.rule)}` };
   }
   const rule = ctx.state?.limits ?? null;
