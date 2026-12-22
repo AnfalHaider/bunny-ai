@@ -407,3 +407,20 @@ test('N-L6f: a link command is refused under any file limit, also "don\'t touch 
   for (const c of ['mklink /H new.txt config.json', 'ln config.json new.txt']) assert.match(await commandRefusal(ctx.state.limits, c, async (p) => p) ?? '', /link/i, c);
   assert.equal(await commandRefusal(ctx.state.limits, 'echo hi > notes.md', async (p) => p), null);
 });
+
+test('cap: at most 3 cards a reply; the rest are listed and the model is told to say which it left alone; a runs-later file says so on the card', async (t) => {
+  const dir = await folder(['board.md', 'a.md', 'b.md', 'c.md', 'd.md', 'run.ps1'], t);
+  const shown = [];
+  const ctx = ctxFor(dir, ["Update board.md, don't touch anything else"]);
+  ctx.ask = async (q) => { shown.push(q.question); return { choices: ['Keep protected'], from: 'window' }; };
+  for (const f of ['a.md', 'b.md', 'c.md']) await w(ctx, f);
+  const fourth = await w(ctx, 'd.md');
+  assert.equal(shown.length, 3);
+  assert.match(fourth, /already asked the person about 3 files/);
+  assert.match(fourth, /a\.md, b\.md, c\.md, d\.md/);
+  assert.match(fourth, /say at the end of your reply which files you left alone/);
+  const ctx2 = ctxFor(dir, ["Update board.md, don't touch anything else"]); const q2 = [];
+  ctx2.ask = async (q) => { q2.push(q.question); return { choices: ['Keep protected'], from: 'window' }; };
+  await w(ctx2, 'run.ps1');
+  assert.match(q2[0], /This file runs later/);
+});

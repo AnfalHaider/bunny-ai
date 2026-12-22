@@ -72,6 +72,8 @@ export function resolveFor(rule, root) {
  * one file per card, the real path, once per file per reply. Only the person's click on "Allow this file" in the app window lifts it, for that file only, until their next typed limit.
  * No card in Plan mode, a scheduled run, a device or a remote chat; none for a file the person protected by name or by kind; none for a path that cannot be worked out.
  */
+const MAX_CARDS = 3;
+const RUNS_LATER = /(?:^|\/)(?:package\.json|package-lock\.json|makefile|dockerfile|\.github\/workflows\/[^/]+|[^/]+\.(?:ps1|bat|cmd|sh|vbs|py|exe|dll|js|mjs|cjs))$/i;
 async function offerCard(ctx, rule, real, spelled, refusal) {
   if (!rule.allowMode || typeof ctx.ask !== 'function') return refusal;
   if (ctx.scheduled || ctx.remote || ctx.device || ctx.permissionMode === 'plan') return refusal;
@@ -81,16 +83,20 @@ async function offerCard(ctx, rule, real, spelled, refusal) {
   if (protectedByName(rule, a.path)) return refusal;
   const offered = (ctx.state.limitOffers ??= new Set());
   if (offered.has(a.path)) return refusal;
-  offered.add(a.path);
+  // at most 3 cards a reply: a model cannot flood the window, and a tired click is not the last guard. The rest are listed, and the model says at the end which it left alone
+  const left = (ctx.state.limitLeftAlone ??= new Set());
+  if (offered.size >= MAX_CARDS) { left.add(a.path); return `${refusal} Bunny has already asked the person about ${MAX_CARDS} files in this reply and will not ask again. Files left protected so far: ${[...left].slice(0, 12).join(', ')}. Do not look for another way: say at the end of your reply which files you left alone because of the limit, and ask the person which to open.`; }
+  offered.add(a.path); left.add(a.path); // listed as left alone unless the click opens it
   if (!/^[\x20-\x7e]{1,200}$/.test(a.path)) return refusal; // W6: a name with look-alike or non-ASCII characters never gets a card
   const shown = a.path; // the file the card shows is the file it opens: the same path, taken from the refused write
   const answer = await ctx.ask({
-    question: `You said not to touch anything else. Allow Bunny to change ${shown}? This lets Bunny change ${shown} for this reply. Everything else stays protected.`,
+    question: `You said not to touch anything else. Allow Bunny to change ${shown}? This lets Bunny change ${shown} for this reply. Everything else stays protected.${RUNS_LATER.test(a.path) ? ' This file runs later, so a change to it can do more than it shows.' : ''}`,
     choices: [{ label: 'Allow this file', reason: `Opens ${shown} only, for this reply.` }, { label: 'Keep protected', recommended: true }],
     multiple: false,
   }, { windowOnly: true }).catch(() => null);
   const picked = Array.isArray(answer?.choices) ? answer.choices.map(String) : [];
   if (!answer || answer.skipped || answer.from !== 'window' || picked.length !== 1 || picked[0] !== 'Allow this file') return refusal;
+  left.delete(a.path);
   const next = { ...rule, lifted: [...new Set([...(rule.lifted ?? []), a.path])].slice(0, 24) };
   ctx.state.limits = next;
   // not saved: the lift ends with this reply, and never survives a rewind or a restart
