@@ -174,3 +174,16 @@ test('the request guard stays ON: a run carries the launch token on every call a
   assert.ok(without.hardStop, 'no token: the guard refuses');
   for (const f of ['lib.mjs', 'cli.mjs']) assert.doesNotMatch(await readFile(join(here, '..', 'scripts', 'model-eval', f), 'utf8'), /localGuard\s*:\s*false/);
 });
+
+test('the model\'s work folder never holds the answer keys: expected.json and answers.md stay out, whatever the kind', async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), 'bunny-meval-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  for (const kind of Object.keys(KINDS).filter((k) => KINDS[k].needs === 'folder')) {
+    const w = await prepareWorkDir({ testsDir, kind, tempRoot: temp });
+    const all = await readdir(w.work, { recursive: true });
+    const keys = all.filter((f) => /(^|[\\/])(expected\.json|answers\.md)$/i.test(f));
+    assert.deepEqual(keys, [], `${kind} has answer keys in the work folder`);
+    assert.ok(all.length > 0, `${kind}: the inputs were still copied`);
+  }
+  assert.ok((await readdir(join((await prepareWorkDir({ testsDir, kind: '04', tempRoot: temp })).work))).includes('idea.md'), 'the idea is still there');
+});

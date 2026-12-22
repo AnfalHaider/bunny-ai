@@ -8,7 +8,7 @@
 import { cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { join, relative, sep } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { normModelId } from '../../src/providers/codeReady.js'; // the one id rule every Code-ready reader and this writer share
 
 /** The kinds a headless run can do (a folder and the model's own tools) and what the others need. */
@@ -56,7 +56,8 @@ export async function prepareWorkDir({ testsDir, kind, tempRoot }) {
   const work = join(tempRoot, `eval-${kind}`);
   await mkdir(work, { recursive: true });
   const source = join(base, 'inputs', ...(parsed.inputsSub ? parsed.inputsSub.split('/') : []));
-  await cp(source, work, { recursive: true });
+  // the answer keys (expected.json, answers.md) are never copied in: the model must not be able to read what it is scored against
+  await cp(source, work, { recursive: true, filter: (src) => !/^(expected\.json|answers\.md)$/i.test(basename(src)) });
   if (parsed.makesOut) await mkdir(join(work, 'out'), { recursive: true });
   return { work, ...parsed };
 }
