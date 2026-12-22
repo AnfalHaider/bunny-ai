@@ -75,9 +75,11 @@ export function foldRule(rule, typed) {
       const object = x[2].split(/,\s*(?:just|only|then|but|and|also|now|please|instead|so)\b|\s+(?:just|instead)\s+/i)[0];
       const hasElse = new RegExp(ELSE_PHRASE.source, 'i').test(object); const rest = object.replace(ELSE_PHRASE, ' ');
       const ex = hasElse ? EXCEPT.exec(rest) : null; const base = ex ? rest.slice(0, ex.index) : (hasElse ? rest : object);
-      const k = kinds(base);
+      // "the .env file", "the file config.json": "file" right next to a name belongs to that name. Any other "file(s)" ("any file", "all files") still reads as everything.
+      const named = base.replace(new RegExp(`(${FILE_TOKEN.source})\\s+files?\\b`, 'gi'), '$1').replace(new RegExp(`\\bfiles?\\s+(${FILE_TOKEN.source})`, 'gi'), '$1');
+      const k = kinds(named);
       const tokens = [...base.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean);
-      const residue = tokens.length || k.exts.length ? k.residue.replace(/\bfiles?\b/gi, ' ') : k.residue; // "the config.json file": "file" names what the name already names, not everything
+      const residue = k.residue;
       return { hasElse, strict: BROAD.test(residue) || (!hasElse && !object.trim()), tokens, exts: k.exts, tests: k.tests };
     });
     const strict = Boolean(code || ro || per.some((x) => x.strict));
