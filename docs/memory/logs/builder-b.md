@@ -1,3 +1,9 @@
+## 2026-12-22 — L2 hold fixes H1–H3 (branch claude/loop-0121-window @ 8e6d3d6d, waits for 0.1.22)
+
+Done: H1 (second holding gets 409), H2 (abort ends every waiting browser step; Delete never written back by sessions.js), H3 (held acting steps never run on return; next acting step refused after a held look). Real-window script e2e/live-browser-window.mjs ALL SEEN (items 1-5, 7); item 6 only by unit test (listener count). Full gate not run.
+Open: Stop from a paired device (stopChatWork) must also settle a waiting question card as skipped and close it in the window (the server's whenClosed handler resolves it, but the card was not checked to close in the window; no test yet for device and window Stop with a question card and with a held step). Permission and capability cards the same. At the L6 merge keep both whenClosed and windowOnly in askQuestion.
+Lesson: a read-then-save session helper can write a deleted chat back; guard save with a removed-ids set.
+
 # Builder B - session log
 
 Newest entry on top. Only this session writes this file.
