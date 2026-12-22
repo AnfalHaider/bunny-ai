@@ -214,6 +214,28 @@ test('question card: Send is visibly off until there is an answer, and says a cl
   await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
 });
 
+test('a waiting question is never lost: New chat and other chats refuse while it waits, say why, the chat is marked "Needs you", and the card still answers', async ({ page, request }) => {
+  const other = await (await request.post('/api/sessions', { data: { title: 'Another chat' } })).json();
+  await page.goto('/');
+  await page.locator('#input').fill('pick a colour for the shop');
+  await page.locator('#send').click();
+  const card = page.locator('.question-card:not(.is-answered)');
+  await expect(card.locator('h4')).toHaveText('Which colour?');
+  const url = page.url();
+  await page.locator('#new-chat').click();
+  await expect(page.locator('#status')).toContainText('waiting for your answer');
+  await expect(card).toBeVisible();
+  expect(page.url()).toBe(url);
+  await page.locator('#sessions .session-link', { hasText: 'Another chat' }).click();
+  await expect(page.locator('#status')).toContainText('waiting for your answer');
+  await expect(card).toBeVisible();
+  expect(other.id).toBeTruthy();
+  await expect(page.locator('#sessions .session-link[aria-current="page"] .status-tag')).toContainText('Needs you');
+  await card.getByRole('button', { name: 'Green' }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('.question-card.is-answered')).toContainText('You answered: Green');
+});
+
 test('a question can be answered in your own words', async ({ page }) => {
   await page.locator('#input').fill('pick a colour, any');
   await page.locator('#send').click();

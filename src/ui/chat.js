@@ -1078,7 +1078,8 @@ function renderSessionRow(s, depth) {
   }
   // Settings → Code → Label chats by status.
   const STATUS = { working: 'Working', 'needs-you': 'Needs you', ready: 'Ready', failed: 'Failed' };
-  if (state.settings?.statusLabels !== false && STATUS[s.replyStatus] && !(s.id === state.sessionId && s.replyStatus === 'ready')) {
+  if (s.id === state.sessionId && waitingCard()) a.append(element('span', { className: 'tag status-tag is-needs-you', textContent: 'Needs you' })); // 0.1.21: a chat with a card waiting is always marked
+  else if (state.settings?.statusLabels !== false && STATUS[s.replyStatus] && !(s.id === state.sessionId && s.replyStatus === 'ready')) {
     a.append(element('span', { className: `tag status-tag is-${s.replyStatus}`, textContent: STATUS[s.replyStatus] }));
   }
   if (s.id === state.sessionId && state.streaming) {
@@ -2054,6 +2055,23 @@ function alsoFailed(tries) {
   return others > 0 ? ` (${say('model.alsoFailed', { n: others, models: others === 1 ? 'model' : 'models' })})` : '';
 }
 
+/**
+ * 0.1.21: a card (question, permission, capability) in this chat that is still waiting for the person. Leaving the chat now (New chat, another chat) would end the reply and lose it, so those
+ * clicks are refused with the reason, and the card is shown again.
+ */
+function waitingCard() {
+  if (!state.streaming) return null;
+  return [...document.querySelectorAll('#messages .live-permission')].find((c) => c.querySelector('button:not(:disabled), textarea:not(:disabled), input:not(:disabled)')) ?? null;
+}
+function refuseLeaving() {
+  const card = waitingCard();
+  if (!card) return false;
+  flashStatus('Bunny is waiting for your answer in this chat. Answer it (or press Stop) before you leave.', 8000);
+  card.scrollIntoView({ block: 'center' });
+  (card.querySelector('textarea, input, button'))?.focus();
+  return true;
+}
+
 function flashStatus(text, ms = 3000) {
   $('status').textContent = text;
   setTimeout(() => { if (!state.streaming) $('status').textContent = ''; }, ms);
@@ -2365,6 +2383,7 @@ function showLiveQuestion(bodyEl, info) {
   $('send').disabled = false;
   msg.before(card);
   card.scrollIntoView({ block: 'end' });
+  renderSidebar(); // the chat is marked "Needs you" while this waits
   (info.choices?.length && !info.multiple ? card.querySelector('.question-choice') : text)?.focus();
 }
 
@@ -3024,7 +3043,7 @@ async function openChatInPlace(id, { push = true } = {}) {
  */
 function chatLinkClick(event, id) {
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  if (state.streaming) return;
+  if (state.streaming) { if (waitingCard()) { event.preventDefault(); refuseLeaving(); } return; }
   event.preventDefault();
   $('app')?.classList.remove('sidebar-open'); // the phone drawer closes on choosing a chat (design-pass2, 23)
   $('sidebar-toggle')?.setAttribute('aria-expanded', 'false');
@@ -3033,6 +3052,7 @@ function chatLinkClick(event, id) {
 
 /** Go to a chat from code (a notification, a card, the palette, a branch, an import): in this page, or the old way while a reply is streaming. */
 function goToChat(id) {
+  if (refuseLeaving()) return;
   if (state.streaming) { location.assign(`./index.html?s=${id}`); return; }
   openChatInPlace(id);
 }
@@ -3406,6 +3426,7 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
     if (effort) await sessionSetting(session.id, 'effort', effort);
     state.pendingMode = null;
     state.pendingEffort = null;
+    loadSessions().catch(() => {}); // 0.1.21: a running chat is listed from its first message, not only when its reply ends
   }
 
   state.messages.push({ id: `pending-u-${Date.now()}`, role: 'user', content: text, local: true, attachments: files });
@@ -4846,7 +4867,7 @@ async function runImport() {
 async function boot() {
   // ENGINES-OUT: one small dot on "Usage and data" while the programs or the sign-in of Claude Code or Codex are still on this PC (the group that deletes them is there)
   getJSON('/api/engines').then((r) => { const dot = $('usage-dot'); if (dot) dot.hidden = !r?.leftovers?.any; }).catch(() => {});
-  $('new-chat').addEventListener('click', () => startNewChat({ incognito: state.incognito }));
+  $('new-chat').addEventListener('click', () => { if (refuseLeaving()) return; startNewChat({ incognito: state.incognito }); });
   $('send').addEventListener('click', send);
   $('stop').addEventListener('click', () => { state.streaming?.abort(); cancelQueued(); });
   // CHAT-SWITCH: Back and Forward move between the chats this page opened in place. While a reply is coming in they act as they always did: the page is reloaded at the address.
