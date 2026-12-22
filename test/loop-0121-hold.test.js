@@ -8,11 +8,12 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 
 async function run(t, { steps, onAsk, tool = 'browser_screenshot', args = () => '{}', event = 'browser' }) {
   let calls = 0;
+  const seen = [];
   const server = createServer((req, res) => {
     let raw = ''; req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"gpt-4o"}]}'); return; }
-      calls += 1;
+      calls += 1; seen.push(raw);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta = calls <= steps ? { tool_calls: [{ index: 0, id: `c${calls}`, function: { name: tool, arguments: args(calls) } }] } : { content: 'All done.' };
       res.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
@@ -41,7 +42,7 @@ async function run(t, { steps, onAsk, tool = 'browser_screenshot', args = () => 
     text = buffer;
     if (process.env.DBG) console.log(buffer.slice(-300).replace(/\n/g,'|'));
   }
-  return { text, calls };
+  return { text, calls, seen };
 }
 
 test('a browser step the window holds is kept (200 holding), then answered later, and the reply goes on', async (t) => {
@@ -74,4 +75,48 @@ test('the waiting steps share one close hook per reply (no res.once close per ca
   const src = await readFile(new URL('../src/server/app.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /res\.once\('close', \(\) => pending(Permissions|Browser|Capabilities|Questions)/);
   assert.equal((src.match(/off = whenClosed\(/g) ?? []).length, 4); // permission, browser, capability, question
+});
+
+test('H1: a step can be held once; a second holding is refused (409), the 30 minutes do not restart', async (t) => {
+  const codes = [];
+  await run(t, { steps: 1, onAsk: async (base, sid, ask) => {
+    codes.push((await post(base, `/api/sessions/${sid}/browser/${ask.id}`, { holding: true })).status);
+    codes.push((await post(base, `/api/sessions/${sid}/browser/${ask.id}`, { holding: true })).status);
+    await post(base, `/api/sessions/${sid}/browser/${ask.id}`, { note: 'ok', image: PNG });
+  } });
+  assert.deepEqual(codes, [200, 409]);
+});
+
+test('H2: Stop ends a held step at once (the stream ends well before the hold would)', async (t) => {
+  const started = Date.now();
+  const stopped = [];
+  await run(t, { steps: 1, onAsk: async (base, sid, ask) => {
+    await post(base, `/api/sessions/${sid}/browser/${ask.id}`, { holding: true });
+    stopped.push((await post(base, `/api/sessions/${sid}/stop`, {})).body);
+  } });
+  assert.equal(stopped[0]?.stopped, true);
+  assert.ok(Date.now() - started < 20_000, 'the held step did not keep the reply waiting');
+});
+
+test('a held step nobody comes back for ends with a plain message to the model (short timer for the test)', async (t) => {
+  process.env.BUNNY_BROWSER_HOLD_MS = '400';
+  t.after(() => { delete process.env.BUNNY_BROWSER_HOLD_MS; });
+  const out = await run(t, { steps: 1, onAsk: async (base, sid, ask) => { await post(base, `/api/sessions/${sid}/browser/${ask.id}`, { holding: true }); await new Promise((r) => setTimeout(r, 1500)); } });
+  assert.match(out.text, /All done/);
+  assert.match(out.seen.at(-1), /did not come back to this chat within 30 minutes/);
+});
+
+test('deleting a chat while one of its browser steps is held ends the reply and the chat stays deleted', async (t) => {
+  let sid = null; let listed = null;
+  const out = await run(t, { steps: 1, onAsk: async (base, id, ask) => {
+    sid = id;
+    await post(base, `/api/sessions/${id}/browser/${ask.id}`, { holding: true });
+    const del = await fetch(`${base}/api/sessions/${id}`, { method: 'DELETE' });
+    assert.equal(del.status, 200);
+    await new Promise((r) => setTimeout(r, 1500));
+    listed = (await (await fetch(`${base}/api/sessions?archived=1`)).json()).some((s) => s.id === id);
+  } });
+  assert.ok(sid);
+  assert.equal(listed, false, 'the deleted chat came back');
+  assert.doesNotMatch(out.text, /All done/);
 });

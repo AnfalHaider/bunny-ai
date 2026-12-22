@@ -2257,7 +2257,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         pending.resolve({ error: err.code === 'request.tooLarge' ? `The picture from the browser panel is too large (over ${MAX_BROWSER_ANSWER / 1024 / 1024} MB) to send. Take a smaller capture.` : 'The browser panel sent an answer Bunny could not read.' });
         return sendJson(res, err.code === 'request.tooLarge' ? 413 : err.code === 'request.busy' ? 429 : 400, { code: err.code ?? 'request.invalid', message: err.message });
       }
-      if (answer && typeof answer === 'object' && answer.holding === true && Object.keys(answer).length === 1) { pending.hold?.(); return sendJson(res, 200, { ok: true, holding: true }); } // 0.1.21: the window keeps this step for the person's return
+      if (answer && typeof answer === 'object' && answer.holding === true && Object.keys(answer).length === 1) { if (pending.hold?.() === false) return sendJson(res, 409, { code: 'browser.alreadyHeld', message: 'That browser step is already held' }); return sendJson(res, 200, { ok: true, holding: true }); } // 0.1.21: the window keeps this step for the person's return
       pending.resolve(answer);
       return sendJson(res, 200, { ok: true });
     }
@@ -3443,9 +3443,11 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const closers = new Set();
       const whenClosed = (fn) => {
         closers.add(fn);
-        if (!closeHooked) { closeHooked = true; res.once('close', () => { const all = [...closers]; closers.clear(); for (const f of all) f(); }); }
+        if (!closeHooked) { closeHooked = true; res.once('close', () => endWaiting('closed')); }
         return () => closers.delete(fn);
       };
+      // the reply ends (the connection closed) or is stopped (the stop route, a delete): every card and browser step still waiting is answered at once, never left hanging
+      const endWaiting = (why) => { const all = [...closers]; closers.clear(); for (const f of all) f(why); };
       let closeHooked = false;
       // W6-25 (v0.1.10, QA 4c-5): a card left waiting is nudged after waitNudgeMs, then again every 5x that (15 minutes by default), at most 8 more times, so one left for an hour is not nudged only once.
       const waitNudges = (info) => {
@@ -3507,14 +3509,21 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       };
 
       // Ask the window to do a browser action, and wait for what happened.
+      // 0.1.21: an answer the window gave for a step it had HELD (the person was in another chat) marks the page as possibly changed: the next step that ACTS on the page is not run
+      // (a fresh read, capture, open or screenshot clears the mark). The model is told what to do.
+      const ACTING_BROWSER = new Set(['browser_click', 'browser_type', 'browser_key', 'browser_scroll', 'browser_select', 'browser_fill', 'browser_back', 'browser_forward']);
+      const HELD_TEXT = 'This step was held while the person was in another chat; the page may have changed. Take a fresh capture, then act.';
+      let heldRan = false;
       const askBrowser = (action, parsed) => new Promise((resolveAnswer) => {
         const rid = randomUUID();
         let timer = setTimeout(() => pendingBrowser.get(rid)?.resolve({ error: 'The browser panel did not answer in time.' }), 90_000);
         let off = () => {};
         // 0.1.21: the window says it is holding this step because the person is reading another chat: it waits up to 30 minutes for them to come back (then the model is told plainly)
-        const hold = () => { clearTimeout(timer); timer = setTimeout(() => pendingBrowser.get(rid)?.resolve({ error: 'The person did not come back to this chat within 30 minutes, so this browser step was not done. Carry on without it, or ask them to open this chat and try again.' }), 30 * 60_000); };
-        pendingBrowser.set(rid, { sessionId: id, hold, resolve: (answer) => { off(); clearTimeout(timer); pendingBrowser.delete(rid); resolveAnswer(answer); } });
-        off = whenClosed(() => pendingBrowser.get(rid)?.resolve({ error: 'The chat was closed.' }));
+        const HOLD_MS = Number(process.env.BUNNY_BROWSER_HOLD_MS) || 30 * 60_000; // debug runs shorten it
+        let holding = false;
+        const hold = () => { if (holding) return false; holding = true; clearTimeout(timer); timer = setTimeout(() => pendingBrowser.get(rid)?.resolve({ error: 'The person did not come back to this chat within 30 minutes, so this browser step was not done. Carry on without it, or ask them to open this chat and try again.' }), HOLD_MS); return true; };
+        pendingBrowser.set(rid, { sessionId: id, hold, resolve: (answer) => { off(); clearTimeout(timer); pendingBrowser.delete(rid); heldRan = answer?.held === true ? true : (ACTING_BROWSER.has(`browser_${action}`) ? heldRan : false); resolveAnswer(answer); } });
+        off = whenClosed((why) => pendingBrowser.get(rid)?.resolve({ error: why === 'stopped' ? 'The reply was stopped, so this browser step was not done.' : 'The chat was closed.' }));
         send('browser', { id: rid, action, args: parsed });
       });
       const screenGuard = createScreenGuard(); // LT-3: one per run
@@ -3523,6 +3532,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       let lastGoodUrl = null; // the last page of this run that was not a wall
       let lastShown = null; // the size of the last screenshot's picture, in the pixels the model reads positions from
       const runBrowserTool = async (name, parsed, expectHost = null) => {
+        if (heldRan && ACTING_BROWSER.has(name)) { heldRan = false; return { text: HELD_TEXT, attachments: [], images: [] }; } // 0.1.21 H3
         // W6-10: a saved copy of the page goes into the chat's folder, through the workspace (the person's rules and checkpoints apply)
         if (name === 'browser_capture') {
           if (!workspace) throw new Error('Choose a folder for this chat first.');
@@ -4828,6 +4838,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       const controller = new AbortController();
       let clientGone = false;
       replyAborts.set(id, controller); // W3: the stop route and chat delete reach this reply
+      controller.signal.addEventListener('abort', () => endWaiting('stopped'), { once: true }); // 0.1.21: Stop (or a delete) ends every waiting card and held browser step at once
       res.once('close', () => { if (replyAborts.get(id) === controller) replyAborts.delete(id); });
       replying.add(id); // REWIND: the chat is busy until this reply is over
       res.on('close', () => {

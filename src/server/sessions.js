@@ -51,7 +51,10 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     return id;
   }
 
+  // 0.1.21: a chat that was deleted is never written back by a step that read it just before (a reply ending after Delete, a late save): ids are random, so none is ever re-used
+  const removedIds = new Set();
   async function save(session) {
+    if (removedIds.has(session.id)) return;
     await ensureDir();
     const target = fileFor(session.id);
     // A temp name of its own: two saves must never share one half-written file.
@@ -340,6 +343,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
   }
 
   async function remove(id) {
+    removedIds.add(requireId(id));
     await rm(fileFor(requireId(id)), { force: true });
     await onRemoved?.(id); // its checkpoints (copies of the person's files) go with it
   }

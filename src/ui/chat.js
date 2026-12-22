@@ -2799,10 +2799,10 @@ async function runBrowserAction(info, chatId = state.sessionId) {
     updateBusy();
     return;
   }
-  // 0.1.21: a step kept while the person was away runs only if the panel still shows the page it was meant for; otherwise the model is told so, never a blind click on another page
-  const now = state.browser?.currentUrl?.() ?? '';
-  if (info.heldUrl !== undefined && !['open', 'navigate', 'new_tab'].includes(info.action) && info.heldUrl !== now) {
-    try { await sendJSON(`/api/sessions/${chatId}/browser/${info.id}`, 'POST', { error: `This step was not run: the browser panel moved from ${info.heldUrl || 'a blank page'} to ${now || 'a blank page'} while the person was in another chat. Look at the page again (browser_read) before you click or type.` }); } catch { /* the reply ended meanwhile */ }
+  // 0.1.21: a step kept while the person was away: one that only looks or says where it goes (open, read, capture, screenshot, inspect, compare) may run on return;
+  // one that ACTS on the page (click, type, key, scroll, select, fill, back, ...) never runs, even at the same address: a page can change without its address changing.
+  if (info.heldUrl !== undefined && !['open', 'navigate', 'new_tab', 'read', 'capture', 'screenshot', 'inspect', 'compare'].includes(info.action)) {
+    try { await sendJSON(`/api/sessions/${chatId}/browser/${info.id}`, 'POST', { error: 'This step was held while the person was in another chat; the page may have changed. Take a fresh capture, then act.' }); } catch { /* the reply ended meanwhile */ }
     return;
   }
   let answer;
@@ -2812,6 +2812,7 @@ async function runBrowserAction(info, chatId = state.sessionId) {
   } catch (err) {
     answer = { error: err.message };
   }
+  if (info.heldUrl !== undefined && answer && typeof answer === 'object') answer = { ...answer, held: true }; // the server then refuses the next step that acts on the page
   try {
     await sendJSON(`/api/sessions/${chatId}/browser/${info.id}`, 'POST', answer ?? { error: 'No answer' });
   } catch { /* the reply ended meanwhile */ }
