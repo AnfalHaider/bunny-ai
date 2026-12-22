@@ -2257,6 +2257,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         pending.resolve({ error: err.code === 'request.tooLarge' ? `The picture from the browser panel is too large (over ${MAX_BROWSER_ANSWER / 1024 / 1024} MB) to send. Take a smaller capture.` : 'The browser panel sent an answer Bunny could not read.' });
         return sendJson(res, err.code === 'request.tooLarge' ? 413 : err.code === 'request.busy' ? 429 : 400, { code: err.code ?? 'request.invalid', message: err.message });
       }
+      if (answer && typeof answer === 'object' && answer.holding === true && Object.keys(answer).length === 1) { pending.hold?.(); return sendJson(res, 200, { ok: true, holding: true }); } // 0.1.21: the window keeps this step for the person's return
       pending.resolve(answer);
       return sendJson(res, 200, { ok: true });
     }
@@ -3438,6 +3439,14 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const cardTooLong = (detail, counted = detail) => String(counted ?? '').length > CARD_LIMIT
         ? `This is too long to show in full on the confirmation card (more than ${CARD_LIMIT} characters), so it was not run. Use a shorter one, or put the work in a file.`
         : null;
+      // 0.1.21: ONE 'close' listener per reply for every card and browser step that waits (each one used to add its own: MaxListenersExceededWarning); a step takes its hook off when it is answered
+      const closers = new Set();
+      const whenClosed = (fn) => {
+        closers.add(fn);
+        if (!closeHooked) { closeHooked = true; res.once('close', () => { const all = [...closers]; closers.clear(); for (const f of all) f(); }); }
+        return () => closers.delete(fn);
+      };
+      let closeHooked = false;
       // W6-25 (v0.1.10, QA 4c-5): a card left waiting is nudged after waitNudgeMs, then again every 5x that (15 minutes by default), at most 8 more times, so one left for an hour is not nudged only once.
       const waitNudges = (info) => {
         let timer = null;
@@ -3459,9 +3468,10 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         const pid = randomUUID();
         // W6-25: not denied by itself: it waits for the person, and the window is nudged after a while
         const timer = waitNudges({ kind: 'permission', title: summary });
-        const entry = { sessionId: id, kind: opts.kind ?? null, choices: Array.isArray(opts.choices) ? opts.choices.map((c) => c.id) : null, display: opts.display ?? null, device: false, resolve: (allowed) => { timer.stop(); pendingPermissions.delete(pid); if (opts.meta) opts.meta.device = entry.device; resolveAnswer(allowed); } };
+        let off = () => {};
+        const entry = { sessionId: id, kind: opts.kind ?? null, choices: Array.isArray(opts.choices) ? opts.choices.map((c) => c.id) : null, display: opts.display ?? null, device: false, resolve: (allowed) => { off(); timer.stop(); pendingPermissions.delete(pid); if (opts.meta) opts.meta.device = entry.device; resolveAnswer(allowed); } };
         pendingPermissions.set(pid, entry);
-        res.once('close', () => pendingPermissions.get(pid)?.resolve(false));
+        off = whenClosed(() => pendingPermissions.get(pid)?.resolve(false));
         send('permission', { id: pid, title: summary, detail: cardText(detail), ...(Array.isArray(opts.choices) ? { choices: opts.choices.map((c) => ({ id: c.id, label: c.label, ...(c.primary ? { primary: true } : {}) })) } : {}), ...(opts.kind ? { kind: { button: opts.kind.button, ...(opts.kindRule ? { rule: opts.kindRule } : {}), ...(opts.kind.thisReplyOnly ? { replyOnly: true } : {}) } } : {}), ...(opts.reason ? { reason: opts.reason } : {}) });
       });
 
@@ -3499,9 +3509,12 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // Ask the window to do a browser action, and wait for what happened.
       const askBrowser = (action, parsed) => new Promise((resolveAnswer) => {
         const rid = randomUUID();
-        const timer = setTimeout(() => pendingBrowser.get(rid)?.resolve({ error: 'The browser panel did not answer in time.' }), 90_000);
-        pendingBrowser.set(rid, { sessionId: id, resolve: (answer) => { clearTimeout(timer); pendingBrowser.delete(rid); resolveAnswer(answer); } });
-        res.once('close', () => pendingBrowser.get(rid)?.resolve({ error: 'The chat was closed.' }));
+        let timer = setTimeout(() => pendingBrowser.get(rid)?.resolve({ error: 'The browser panel did not answer in time.' }), 90_000);
+        let off = () => {};
+        // 0.1.21: the window says it is holding this step because the person is reading another chat: it waits up to 30 minutes for them to come back (then the model is told plainly)
+        const hold = () => { clearTimeout(timer); timer = setTimeout(() => pendingBrowser.get(rid)?.resolve({ error: 'The person did not come back to this chat within 30 minutes, so this browser step was not done. Carry on without it, or ask them to open this chat and try again.' }), 30 * 60_000); };
+        pendingBrowser.set(rid, { sessionId: id, hold, resolve: (answer) => { off(); clearTimeout(timer); pendingBrowser.delete(rid); resolveAnswer(answer); } });
+        off = whenClosed(() => pendingBrowser.get(rid)?.resolve({ error: 'The chat was closed.' }));
         send('browser', { id: rid, action, args: parsed });
       });
       const screenGuard = createScreenGuard(); // LT-3: one per run
@@ -3573,8 +3586,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const askCapability = (capability, reason, title = CAPABILITIES[capability]) => new Promise((resolveAnswer) => {
         const cid = randomUUID();
         const timer = waitNudges({ kind: 'capability', title: CAPABILITIES[capability] }); // W6-25: waits, then nudges
-        pendingCapabilities.set(cid, { sessionId: id, capability, resolve: (a) => { timer.stop(); pendingCapabilities.delete(cid); resolveAnswer(a ?? {}); } });
-        res.once('close', () => pendingCapabilities.get(cid)?.resolve({ granted: false }));
+        let off = () => {};
+        pendingCapabilities.set(cid, { sessionId: id, capability, resolve: (a) => { off(); timer.stop(); pendingCapabilities.delete(cid); resolveAnswer(a ?? {}); } });
+        off = whenClosed(() => pendingCapabilities.get(cid)?.resolve({ granted: false }));
         send('capability', { id: cid, capability, title, reason: String(reason ?? '').slice(0, capability === 'switch_on_added' ? 1800 : capability === 'pc_search' ? 800 : 400), hasFolder: Boolean(folder?.ok) });
       });
       // A question card: choices to click, or a typed answer. Nobody there (the reply ended) is no answer.
@@ -3582,8 +3596,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (res.writableEnded || res.destroyed) { resolveAnswer({ skipped: true, gone: true }); return; }
         const qid = randomUUID();
         const timer = waitNudges({ kind: 'question', title: String(q.question ?? '').slice(0, 140) }); // W6-25: never skipped by itself; waits, then nudges
-        pendingQuestions.set(qid, { sessionId: id, resolve: (a) => { timer.stop(); pendingQuestions.delete(qid); resolveAnswer(a ?? {}); } });
-        res.once('close', () => pendingQuestions.get(qid)?.resolve({ skipped: true, gone: true }));
+        let off = () => {};
+        pendingQuestions.set(qid, { sessionId: id, resolve: (a) => { off(); timer.stop(); pendingQuestions.delete(qid); resolveAnswer(a ?? {}); } });
+        off = whenClosed(() => pendingQuestions.get(qid)?.resolve({ skipped: true, gone: true }));
         if (!(res.writableEnded || res.destroyed)) replyStatus.set(id, 'needs-you');
         send('question', { id: qid, ...q });
       });
