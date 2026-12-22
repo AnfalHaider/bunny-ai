@@ -25,6 +25,7 @@ function readGroup(span) {
 function dropEarlierSummaries(raw) {
   const starts = [...new Set([...raw.matchAll(GROUP), ...raw.matchAll(GLUED)].map((m) => m.index))].sort((a, b) => a - b);
   if (starts.length < 2) return raw;
+  if (/^[ \t]*(?:```|~~~)/m.test(raw.slice(starts[0]))) return raw; // a code block at or after the first group: leave the whole reply alone
   const spans = starts.map((s, i) => raw.slice(s, starts[i + 1]));
   const cut = spans.at(-1).search(/\n*[ \t]*Bunny's check:/); const tail = cut >= 0 ? spans.at(-1).slice(cut).trim() : '';
   if (cut >= 0) spans[spans.length - 1] = spans.at(-1).slice(0, cut);
