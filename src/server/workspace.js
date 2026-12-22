@@ -229,6 +229,19 @@ function missHint(text, old, neu) {
   const shown = lines.slice(best.at, best.at + Math.min(12, want.length + 2)).map((l, i) => `${best.at + i + 1}: ${l.length > 200 ? `${l.slice(0, 200)}...` : l}`);
   return ` The closest lines in the file are:\n${shown.join('\n')}\nCopy the text exactly as it is there, without the line numbers.`;
 }
+function findNear(text, old) {
+  const flat = (s) => s.replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D\u201F]/g, '"').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u00A0\u2007\u202F\u2009\u200A]/g, ' ');
+  const a = flat(text); const b = flat(old);
+  const found = []; for (let at = a.indexOf(b); at !== -1; at = a.indexOf(b, at + b.length)) found.push({ start: at, end: at + b.length });
+  if (found.length) return found.length === 1 ? found : [];
+  const want = b.split(/\r?\n/).map((l) => l.trimEnd()); const lines = []; let at = 0;
+  for (const l of a.split('\n')) { lines.push({ start: at, line: l.replace(/\r$/, '').trimEnd(), end: at + l.replace(/\r$/, '').length }); at += l.length + 1; }
+  const last = want.length - 1; const hits = [];
+  for (let i = 0; i + last < lines.length; i += 1) {
+    if (want.every((w, k) => (k === last && w === '') || lines[i + k].line === w)) hits.push({ start: lines[i].start, end: want[last] === '' ? lines[i + last].start : lines[i + last].end });
+  }
+  return hits.length === 1 && hits[0].end > hits[0].start ? hits : [];
+}
 function withEndsOf(neu, part) { const ends = part.match(/\r?\n/g) ?? ['\n']; let i = 0; return neu.replace(/\r?\n/g, () => ends[Math.min(i++, ends.length - 1)]); }
 
 export function describeToolCall(name, args = {}) {
@@ -822,6 +835,8 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     const parts = text.split(old); // one split serves the count and the new text (two splits of a 16 MB file doubled the work)
     const count = parts.length - 1;
     if (count === 0) {
+      const near = findNear(text, old);
+      if (near.length) return { text: text.slice(0, near[0].start) + withEndsOf(neu, text.slice(near[0].start, near[0].end)) + text.slice(near[0].end), count: 1, stripped };
       const hint = missHint(text, old, neu);
       throw Object.assign(new Error(`${label} was not found in ${path}${label === 'old_text' && hint ? `.${hint}` : ''}`), { hint });
     }
