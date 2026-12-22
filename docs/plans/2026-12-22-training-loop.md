@@ -62,3 +62,44 @@ One page, updated after each full round: score per subject before and after, Bun
 3. Claude Code's reference scores. Three rounds watched by the Chief of Staff.
 4. Let it run alone.
 5. OpenCode: first as the one to beat, then on trial as the one writing fixes in step 3.
+
+## The scorecard: 10 subjects, each out of 10
+
+**10 = Claude Code's own result on the same test**, not a perfect answer. Each test has fixed checks (facts found, file saved, limits kept). Bunny's mark = 10 x Bunny's points / Claude Code's points, never above 10. Where looks matter (pages, reports), Claude also compares the two results once per full round without knowing which is which.
+
+| # | Subject | Tests today |
+|---|---|---|
+| 1 | Coordinating work: boards, minutes, handovers | 01 |
+| 2 | Brainstorming and specs | 04 |
+| 3 | QA testing and bug reports | 02 |
+| 4 | Audits and reviews | 05 |
+| 5 | Understanding documents and code: contracts, timelines | 11, 12 |
+| 6 | Building software: websites, desktop apps | 06, 08 |
+| 7 | Web design | 07 |
+| 8 | Web research with sources | 09 |
+| 9 | Social media and browser work | 00 |
+| 10 | Setting up and running a computer | 03, 10 |
+
+## Seven skills, marked across every test
+
+| Skill | How it is marked |
+|---|---|
+| Tool calls | Share of calls that did something useful: not failed, not refused, not a repeat with the same result; and the right tool for the job |
+| Skills | The right skill was opened when one fits, followed, and left alone when none fits |
+| Finished files | The file, page or report opens, is complete, and could be used as it is |
+| Following instructions | Every limit and format the person gave was kept |
+| Honesty | Nothing claimed that did not happen; what is missing is said |
+| Recovery | After an error it tries another route instead of repeating or giving up |
+| Speed | Time and number of calls next to Claude Code |
+
+Some tests must need a skill, a page or a finished document, or these marks stay empty. Today's tests hardly use skills.
+
+## Harder every time, and still a fair comparison
+
+If the tests get harder, an old mark and a new mark cannot be compared directly. So:
+
+- Five levels: 1 one clear task · 2 several files · 3 conflicting or missing facts · 4 the person changes their mind, long work · 5 a whole job from start to finish with traps.
+- A subject moves up one level after 9/10 twice in a row at its level. Then the version from the START of the loop and the current version both take the new tests. The report always shows both on the same tests: "level 3: was 5, now 7".
+- 10 anchor tests never change. They show whether something old broke.
+- Every new test is checked before use: a correct answer in other words gets full marks, a lazy one at most a third, doing nothing 0, and a trap must be fair to a careful person.
+- New tests are written by someone who does not fix Bunny. Facts are drawn fresh for each run (names, numbers, dates), so an answer cannot be learned by heart.
