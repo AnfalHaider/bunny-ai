@@ -1078,11 +1078,11 @@ function renderSessionRow(s, depth) {
   }
   // Settings → Code → Label chats by status.
   const STATUS = { working: 'Working', 'needs-you': 'Needs you', ready: 'Ready', failed: 'Failed' };
-  if (s.id === state.sessionId && waitingCard()) a.append(element('span', { className: 'tag status-tag is-needs-you', textContent: 'Needs you' })); // 0.1.21: a chat with a card waiting is always marked
+  if (state.live && s.id === state.live.id && state.streaming && waitingCard()) a.append(element('span', { className: 'tag status-tag is-needs-you', textContent: 'Needs you' })); // 0.1.21: a chat with a card waiting is always marked
   else if (state.settings?.statusLabels !== false && STATUS[s.replyStatus] && !(s.id === state.sessionId && s.replyStatus === 'ready')) {
     a.append(element('span', { className: `tag status-tag is-${s.replyStatus}`, textContent: STATUS[s.replyStatus] }));
   }
-  if (s.id === state.sessionId && state.streaming) {
+  if (state.streaming && (state.live ? s.id === state.live.id : s.id === state.sessionId)) {
     // A live dot marks a session that is working right now.
     a.append(element('span', { className: 'dot', role: 'img', 'aria-label': 'Working' }));
   }
@@ -1138,6 +1138,7 @@ function renderSessionMenu(s) {
   }));
 
   menu.append(item(s.archived ? 'Unarchive' : 'Archive', async () => {
+    if (!s.archived) endLiveIfChat(s.id);
     await sendJSON(`/api/sessions/${s.id}`, 'PATCH', { archived: !s.archived });
     if (s.id === state.sessionId && !s.archived) startNewChat();
     await loadSessions();
@@ -1151,6 +1152,7 @@ function renderSessionMenu(s) {
     });
     if (!asked.ok) return;
     const discard = asked.ticked;
+    endLiveIfChat(s.id);
     const gone = await sendJSON(`/api/sessions/${s.id}${discard ? '?worktree=discard' : ''}`, 'DELETE');
     if (gone?.keptBranch) flashStatus(`The branch ${gone.keptBranch} is kept with the work.`, 8000);
     if (s.id === state.sessionId) startNewChat();
@@ -2034,6 +2036,7 @@ function renderRailDetails() {
 // streaming
 
 function setStreaming(on) {
+  if (awayNow()) { if (!on) { state.live = null; } updateBusy(); renderSidebar(); renderRail(); return; } // the reply is in another chat: this page's buttons are not its
   $('send').disabled = on && !state.openQuestion; // a waiting question card takes the typed reply
   $('stop').hidden = !on;
   // While the next model starts after a failure, the calm "X is slow. Trying Y…" line stays instead of "Streaming…".
@@ -2056,23 +2059,84 @@ function alsoFailed(tries) {
 }
 
 /**
- * 0.1.21: a card (question, permission, capability) in this chat that is still waiting for the person. Leaving the chat now (New chat, another chat) would end the reply and lose it, so those
- * clicks are refused with the reason, and the card is shown again.
+ * 0.1.21: a running reply belongs to ONE chat (`state.live`). Leaving that chat (another chat, New chat) is always allowed: the reply keeps running on its own connection, its page
+ * (text, steps, cards, the bunny) is kept aside in a detached box, and coming back puts the very same page back. While it runs elsewhere, this page shows nothing of it,
+ * has no Stop for it, and holds Send with one line naming that chat. When it ends, Send comes back by itself.
  */
+const awayNow = () => Boolean(state.live?.away);
+const busyHere = () => Boolean(state.streaming) && !awayNow();
+const busyElsewhere = () => Boolean(state.streaming) && awayNow();
+/** The page of the running reply: the live one, or the box it is kept in while the person is in another chat. */
+const livePage = () => (awayNow() ? state.live.host : $('messages'));
+/** A card (question, permission, capability) of the running reply that still waits for the person. */
 function waitingCard() {
-  if (!state.streaming) return null;
-  return [...document.querySelectorAll('#messages .live-permission')].find((c) => c.querySelector('button:not(:disabled), textarea:not(:disabled), input:not(:disabled)')) ?? null;
+  if (!state.streaming || !state.live) return null;
+  return [...(livePage()?.querySelectorAll('.live-permission') ?? [])].find((c) => c.querySelector('button:not(:disabled), textarea:not(:disabled), input:not(:disabled)')) ?? null;
 }
-function refuseLeaving() {
-  const card = waitingCard();
-  if (!card) return false;
-  flashStatus('Bunny is waiting for your answer in this chat. Answer it (or press Stop) before you leave.', 8000);
-  card.scrollIntoView({ block: 'center' });
-  (card.querySelector('textarea, input, button'))?.focus();
-  return true;
+/** Start keeping a running reply for chat `id` (called when its reply starts). */
+function beginLive(id) { state.live = { id, away: false, host: null, messages: null, openQuestion: null }; }
+function endLive() {
+  state.live = null;
+  updateBusy();
+}
+/** Leave the running reply's chat: keep its page aside, show nothing of it. Called before another chat (or a new one) is painted. */
+function leaveLive(toId) {
+  const live = state.live;
+  if (!live || live.away || !state.streaming || state.sessionId !== live.id || toId === live.id) return;
+  live.host = document.createElement('div');
+  live.host.append(...$('messages').childNodes);
+  live.messages = state.messages;
+  live.openQuestion = state.openQuestion;
+  state.openQuestion = null;
+  live.away = true;
+  $('status').textContent = '';
+  $('stop').hidden = true;
+  updateBusy();
+}
+/** Back in the running reply's chat: the very same page (and any half-typed answer) is put back. */
+function returnLive() {
+  const live = state.live;
+  if (!live || !live.away || state.sessionId !== live.id) return;
+  if (!state.streaming) { endLive(); return; }
+  state.messages = live.messages ?? state.messages;
+  $('messages').replaceChildren(...live.host.childNodes);
+  $('empty').hidden = true;
+  $('main')?.classList.remove('is-empty');
+  state.openQuestion = live.openQuestion;
+  live.host = null; live.messages = null; live.openQuestion = null;
+  live.away = false;
+  $('stop').hidden = false;
+  $('status').textContent = state.tryingNote || 'Streaming…';
+  updateBusy();
+  followThread();
+}
+/** The one line over the message box while the running reply is in another chat; Send is held, what was typed stays. */
+function updateBusy() {
+  const live = state.live;
+  const elsewhere = Boolean(live?.away) && Boolean(state.streaming);
+  let line = document.querySelector('.busy-line');
+  if (!elsewhere) {
+    line?.remove();
+    $('send').disabled = Boolean(state.streaming) && !state.openQuestion;
+    return;
+  }
+  const title = state.sessions?.find((x) => x.id === live.id)?.title || 'another chat';
+  const waiting = Boolean(waitingCard());
+  if (!line) {
+    line = element('div', { className: 'busy-line hint', role: 'status' });
+    $('input').closest('.composer, form, div')?.before(line);
+  }
+  line.replaceChildren(element('span', { textContent: `${waiting ? 'Bunny is waiting for you in' : 'Bunny is still working in'} "${title}". Send comes back when it is done. ` }),
+    button('Open it', { className: 'link', onclick: () => openChatInPlace(live.id) }));
+  $('send').disabled = true;
+}
+/** A chat that is deleted or archived while its reply runs: that reply ends cleanly and Send is freed. */
+function endLiveIfChat(id) {
+  if (state.live?.id === id) { state.streaming?.abort(); if (state.live?.away) { state.live = null; } updateBusy(); }
 }
 
 function flashStatus(text, ms = 3000) {
+  if (awayNow()) return; // the running reply is in another chat: its status lines are not this page's
   $('status').textContent = text;
   setTimeout(() => { if (!state.streaming) $('status').textContent = ''; }, ms);
 }
@@ -2090,8 +2154,9 @@ function flashStatus(text, ms = 3000) {
 async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError = false }) {
   // quietError: the caller decides whether and how to show a failure (the fallback loop shows only the last one).
   let errorInfo = null;
-  const showError = (text) => { errorInfo = { ...(errorInfo ?? {}), message: text }; if (!quietError) $('error').textContent = text; };
+  const showError = (text) => { errorInfo = { ...(errorInfo ?? {}), message: text }; if (!quietError && !awayNow()) $('error').textContent = text; };
   const controller = new AbortController();
+  const liveId = state.sessionId; // 0.1.21: the chat this reply belongs to, whatever page is showing later
   state.streaming = controller;
   setStreaming(true);
 
@@ -2150,7 +2215,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     },
     onCompacted: (info) => {
       flashStatus('Compacted automatically');
-      renderContext(info.after);
+      if (!awayNow()) renderContext(info.after);
     },
     onWorking: (info) => flashStatus(`Still working · step ${info.step}`),
     onDone: (info) => { gotDone = true; meter = info?.context ?? null; },
@@ -2188,7 +2253,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
 
   try {
     if (path === '/api/complete') await streamComplete(payload, handlers);
-    else await streamMessage(state.sessionId, payload, handlers);
+    else await streamMessage(liveId, payload, handlers);
   } catch (err) {
     if (err.name === 'AbortError') {
       aborted = true;
@@ -2206,7 +2271,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     settleThinking(); // thinking that was still open when the reply ended is kept as its row
     working.stop();
     state.streaming = null;
-    state.openQuestion = null;
+    if (!awayNow()) state.openQuestion = null;
     setStreaming(false);
     bodyEl.classList.remove('is-streaming');
   }
@@ -2373,14 +2438,14 @@ function showLiveQuestion(bodyEl, info) {
   text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); card.requestSubmit(); } });
   // W4-12: the message box answers it too: "stop here" typed there is the choice with that name, anything else is the answer in words
   const norm = (x) => String(x).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-  state.openQuestion = {
+  const open = {
     card,
     answer: (typed) => {
       const hit = (info.choices ?? []).map((c) => (typeof c === 'string' ? c : c.label)).find((l) => norm(l) === norm(typed));
       send(hit ? { choices: [hit] } : { text: typed });
     },
   };
-  $('send').disabled = false;
+  if (awayNow()) state.live.openQuestion = open; else { state.openQuestion = open; $('send').disabled = false; } // in another chat: kept with its chat, B's message box never answers it
   msg.before(card);
   card.scrollIntoView({ block: 'end' });
   renderSidebar(); // the chat is marked "Needs you" while this waits
@@ -2572,7 +2637,7 @@ function linkedChatCard(c) {
   card.append(button(say('card.openChat'), {
     className: 'ghost sm', 'aria-label': `Open the chat ${c.title ?? ''}`,
     // Leaving now would stop the reply that is still coming in.
-    onclick: () => (state.streaming ? flashStatus(say('card.wait')) : goToChat(c.id)),
+    onclick: () => goToChat(c.id),
   }));
   return card;
 }
@@ -2828,6 +2893,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
   } else if (!state.modelAuto && codeJob && !offlineLocal && fixed[0] && state.models.find((m) => m.id === fixed[0].id && m.providerId === fixed[0].providerId)?.codeState === 'notReady') {
     noteOnce('code-picked', `'${fixed[0].displayName}' hasn't passed Bunny's Code tests, so it may miss steps on this one.`);
   }
+  const liveSession = state.sessionId; // 0.1.21: every attempt of this send goes to the chat it began in
   const candidates = offlineLocal ? [offlineLocal] : (state.modelAuto ? autoRanked.slice(0, 4) : fixed);
   if (!candidates.length) candidates.push(...fixed);
   // A model you picked yourself is used first. Only when it is busy (rate limit, overloaded,
@@ -2865,12 +2931,12 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
     const switchKind = !f0 || !state.selected || f0.modelId !== state.selected.model ? undefined
       : (pick.id === f0.modelId ? 'provider' : (sameModel.length ? 'model' : undefined));
     const failed = switchKind === 'provider' ? f0.providerName : (f0?.name ?? null);
-    $('error').textContent = '';
+    if (!awayNow()) $('error').textContent = '';
     // LT-2: while Auto is on, the chip shows the model that is really being asked now (the job of THIS message, and the next model after a failure), never an older pick.
     if (state.modelAuto) { state.autoPick = pick; state.resolvedJob = job; if (!document.querySelector('.picker-panel')) renderPicker(); }
     result = await streamInto(bodyEl, {
       quietError: true,
-      path: `/api/sessions/${state.sessionId}/messages`,
+      path: `/api/sessions/${liveSession}/messages`,
       payload: {
         content: text,
         ...(skillCall ? { useSkill: skillCall.name } : {}),
@@ -2934,6 +3000,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
 }
 
 async function streamReply({ retry = true } = {}) {
+  if (busyElsewhere()) { updateBusy(); return null; }
   let bodyEl = [...$('messages').querySelectorAll('.msg.assistant')].at(-1)?.querySelector('.body');
   if (!bodyEl) {
     // A retry follows a delete, so there is no bubble to stream into yet.
@@ -2946,7 +3013,11 @@ async function streamReply({ retry = true } = {}) {
   // LT-2: Try again goes through the same candidates as a first send (the model Auto chose now, then the next ones), not one attempt that ends on the first failure
   const text = state.lastSent ?? '';
   const job = state.lastJob ?? jobFor(text, []);
+  beginLive(state.sessionId);
+  const rec = state.live;
   const { result, pick } = await streamWithFallback({ bodyEl, text, files: [], job, firstIsRetry: true, firstMood: 'retry' });
+  if (rec.away) { if (state.live === rec) state.live = null; updateBusy(); await loadSessions(); return null; }
+  if (state.live === rec) state.live = null;
   const { assembled, meter } = result;
   if (!result.errorCode && !result.aborted && pick && state.modelAuto) rememberAnswered(pick);
   if (meter) renderContext(meter);
@@ -3013,6 +3084,7 @@ let switchToken = 0;
  * to refresh: the project filter, the model chip, the composer row, the status tags and the highlighted row. The latest click wins when two come quickly.
  */
 async function openChatInPlace(id, { push = true } = {}) {
+  if (id === state.sessionId && busyHere()) return; // already looking at the running reply
   const mine = ++switchToken;
   const leaving = state.sessionId;
   const typed = $('input').value;
@@ -3043,7 +3115,6 @@ async function openChatInPlace(id, { push = true } = {}) {
  */
 function chatLinkClick(event, id) {
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  if (state.streaming) { if (waitingCard()) { event.preventDefault(); refuseLeaving(); } return; }
   event.preventDefault();
   $('app')?.classList.remove('sidebar-open'); // the phone drawer closes on choosing a chat (design-pass2, 23)
   $('sidebar-toggle')?.setAttribute('aria-expanded', 'false');
@@ -3052,12 +3123,11 @@ function chatLinkClick(event, id) {
 
 /** Go to a chat from code (a notification, a card, the palette, a branch, an import): in this page, or the old way while a reply is streaming. */
 function goToChat(id) {
-  if (refuseLeaving()) return;
-  if (state.streaming) { location.assign(`./index.html?s=${id}`); return; }
   openChatInPlace(id);
 }
 
 async function openSession(id) {
+  leaveLive(id); // 0.1.21: a running reply in the chat we leave is kept aside whole
   state.workPanes?.reset();
   cancelQueued({ silent: true, keepDraft: true }); // a message waiting for the network belongs to the chat it was typed in
   clearPromptSuggestions(); // another chat's suggested questions do not follow the person here
@@ -3081,6 +3151,8 @@ async function openSession(id) {
   if (session.workMode) applyWorkMode(session.workMode);
   paintMessages();
   renderContext(session.context);
+  returnLive(); // coming back to the chat whose reply is still running: the same page, not a copy
+  updateBusy();
   await loadArtifacts();
   renderRail();
   renderComposerHeader();
@@ -3090,6 +3162,7 @@ async function openSession(id) {
 // sending
 
 function startNewChat({ incognito = false } = {}) {
+  leaveLive(null);
   cancelQueued({ silent: true, keepDraft: true });
   clearPromptSuggestions(); // the last chat's suggested questions are about THAT chat
   state.sessionId = null;
@@ -3110,6 +3183,7 @@ function startNewChat({ incognito = false } = {}) {
   loadArtifacts();
   renderRail();
   renderComposerHeader();
+  updateBusy();
   $('input').focus();
 }
 
@@ -3358,6 +3432,7 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
     if (handled) { input.value = ''; return; }
   }
 
+  if (busyElsewhere()) { updateBusy(); return; } // the running reply is in another chat: this message waits in the box
   if (!state.selected && !(state.modelAuto && state.autoPick)) { $('error').textContent = 'Choose a model first.'; return; }
 
   if (!forced) input.value = '';
@@ -3437,7 +3512,11 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
   const job = jobFor(text, files);
   const skillCall = calledSkill(text); // S-4
   state.lastJob = job;
+  beginLive(state.sessionId);
+  const rec = state.live;
   const { result, pick, failures, attempt } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal });
+  if (rec.away) { state.live = state.live === rec ? null : state.live; updateBusy(); await loadSessions(); return; } // it ended while the person was in another chat: the chat is complete on the server; nothing is painted here
+  if (state.live === rec) state.live = null;
   const { meter, aborted } = result;
   if (!result.errorCode && !aborted && pick && state.modelAuto) rememberAnswered(pick); // W3-8: Auto starts from here next time
   // The reply failed because the network is down (both signals agree): not a model fault. Say so calmly,
@@ -4867,12 +4946,11 @@ async function runImport() {
 async function boot() {
   // ENGINES-OUT: one small dot on "Usage and data" while the programs or the sign-in of Claude Code or Codex are still on this PC (the group that deletes them is there)
   getJSON('/api/engines').then((r) => { const dot = $('usage-dot'); if (dot) dot.hidden = !r?.leftovers?.any; }).catch(() => {});
-  $('new-chat').addEventListener('click', () => { if (refuseLeaving()) return; startNewChat({ incognito: state.incognito }); });
+  $('new-chat').addEventListener('click', () => startNewChat({ incognito: state.incognito }));
   $('send').addEventListener('click', send);
   $('stop').addEventListener('click', () => { state.streaming?.abort(); cancelQueued(); });
   // CHAT-SWITCH: Back and Forward move between the chats this page opened in place. While a reply is coming in they act as they always did: the page is reloaded at the address.
   window.addEventListener('popstate', () => {
-    if (state.streaming) { location.reload(); return; }
     const id = new URLSearchParams(location.search).get('s');
     if (id) { openChatInPlace(id, { push: false }); return; }
     startNewChat();
