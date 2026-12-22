@@ -8,8 +8,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip, stripResolved } from '../writeLimit.js';
-import { namedOutputs, safeRelative } from '../namedOutputs.js';
+import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip, stripResolved, protectedByName, aliasFree } from '../writeLimit.js';
 
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
 const COMMAND_TOOLS = new Set(['run_command', 'start_process']);
@@ -24,7 +23,7 @@ export function limitFor(ctx) {
   const seen = Array.isArray(saved?.seen) ? saved.seen : [];
   const still = seen.every((k) => keys.includes(k)); // every message read before is still there, unchanged
   // otherwise something was removed or changed: read them all again; the kept rule stays only while the words it came from are still there (a limit never falls away by itself)
-  const base = still ? (saved?.rule ?? null) : (saved?.rule?.quote && typed.some((t) => String(t).includes(saved.rule.quote)) ? saved.rule : null);
+  const base = still ? (saved?.rule ?? null) : (saved?.rule?.quote && typed.some((t) => String(t).includes(saved.rule.quote)) ? { ...saved.rule, lifted: [] } : null); // a rewind or an edit forgets what a card opened
   // the record keeps only the newest keys (sessions.js caps it): everything before the oldest kept one was read already, so an old lift is never read again on top of a newer limit (Security N6)
   const startAt = still && seen.length ? Math.max(0, keys.indexOf(seen[0])) : 0;
   const seenSet = new Set(seen);
@@ -59,41 +58,38 @@ export function resolveFor(rule, root) {
   for (const noun of rule.allowNouns) {
     const forms = new Set([noun, noun.replace(/s$/, ''), `${noun}s`]);
     const fit = names.filter((f) => (f.split('/').pop().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)).some((tok) => forms.has(tok)));
-    if (fit.length === 1) files.push(fit[0]); else unclear.push({ noun, count: fit.length });
+    if (fit.length === 1) files.push(fit[0]); else unclear.push({ noun, count: fit.length, files: fit.slice(0, 5) });
   }
   return { ...rule, resolved: { files, unclear } };
 }
 
-const AFFIRM = /^\W*(?:yes|yep|yeah|y|ok|okay|sure|allow|go\s+ahead|do\s+it|fine|please\s+do|approve)\b/i;
-const REFUSE = /\b(?:no|not|don'?t|dont|never|skip|keep|protected|cancel|stop|leave|unchanged|untouched)\b/i;
-const FILE_NAMED = /[\w@\-]+(?:[\\/][\w@.\-]+)*\.[a-z0-9]{1,5}\b|[\w@.\-]+(?:[\\/][\w@.\-]+)+\.[a-z0-9]{1,5}\b/gi;
-// Only a plain request to change ONE named file lifts anything: "May I edit board.md?". The model writes the question and the choices, so a question that
-// asks something else, names more than one file, holds a negation or a side note ("keep config.json as it is?", "(this also touches ...)") lifts nothing.
-const ASK_SHAPE = /^\W*(?:(?:may|can|could|shall|should)\s+i|is\s+it\s+(?:ok|okay|alright|fine)\s+(?:if\s+i|for\s+me\s+to)|do\s+you\s+(?:allow|want)\s+me\s+to)\s+(?:please\s+)?(?:change|edit|update|create|modify|write\s+to|write|delete|overwrite|rewrite)\s+/i;
-const SIDE_NOTE = /[()\[\]{}]|\b(?:not|n't|never|keep|leave|unchanged|untouched|without|as\s+is|as\s+it\s+is|protected|except|instead|rather|also|and|or|everything|all|any)\b/i;
-const namedFiles = (text) => [...new Set([...String(text).matchAll(FILE_NAMED)].map((m) => safeRelative(m[0])).filter(Boolean))];
 /**
- * A question card the PERSON answered in the window (askGate.answered calls this; app.js tags the answer `from: 'window'`, and 'device' for a paired phone): a plain yes to "May I edit <one file>?" lifts the limit for that file.
- * Nothing else lifts: not a scheduled run, a device, or an answer from a device; not a question that names no file, or two, or has a negation or a side note; not a choice or typed words that name another file;
- * and the model's own text, a file or a page never reach here.
+ * The card Bunny's own code raises when a write is refused under a "don't touch anything else" limit (the model never writes it, so it cannot word it to widen anything):
+ * one file per card, the real path, once per file per reply. Only the person's click on "Allow this file" in the app window lifts it, for that file only, until their next typed limit.
+ * No card in Plan mode, a scheduled run, a device or a remote chat; none for a file the person protected by name or by kind; none for a path that cannot be worked out.
  */
-export function liftFromAnswer(ctx, q, a) {
-  const rule = ctx.state?.limits;
-  if (!rule || !a || a.skipped) return;
-  if (ctx.scheduled || ctx.remote || ctx.device || a.from !== 'window') return;
-  const question = String(q?.question ?? '').trim();
-  if (question.length > 200 || (question.match(/\?/g) ?? []).length > 1 || !ASK_SHAPE.test(question) || SIDE_NOTE.test(question.replace(ASK_SHAPE, ''))) return;
-  const asked = namedFiles(question);
-  if (asked.length !== 1) return;
-  const labels = (Array.isArray(q?.choices) ? q.choices : []).map((c) => String(c?.label ?? c ?? ''));
-  const picked = (Array.isArray(a.choices) ? a.choices : []).map(String).filter((c) => labels.length === 0 || labels.includes(c));
-  const typed = String(a.text ?? '').trim().slice(0, 300);
-  const said = [picked.join(', '), typed].filter(Boolean).join(' | ');
-  if (!said || !AFFIRM.test(said) || REFUSE.test(said)) return;
-  if (namedFiles(said).some((f) => f.toLowerCase() !== asked[0].toLowerCase())) return; // the answer names another file: not the one asked about
-  const next = { ...rule, lifted: [...new Set([...(rule.lifted ?? []), asked[0]])].slice(0, 24) };
+async function offerCard(ctx, rule, real, spelled, refusal) {
+  if (!rule.allowMode || typeof ctx.ask !== 'function') return refusal;
+  if (ctx.scheduled || ctx.remote || ctx.device || ctx.permissionMode === 'plan') return refusal;
+  if (typeof real !== 'string' || !real) return refusal;
+  const a = aliasFree(real);
+  if (a.short || !a.path || a.path === '.bunny' || a.path.startsWith('.bunny/')) return refusal;
+  if (protectedByName(rule, a.path)) return refusal;
+  const offered = (ctx.state.limitOffers ??= new Set());
+  if (offered.has(a.path)) return refusal;
+  offered.add(a.path);
+  const shown = String(real).replace(/\\/g, '/').replace(/[^\w@.\-/ ()]/g, '?').slice(0, 120);
+  const answer = await ctx.ask({
+    question: `You said not to touch anything else. Allow Bunny to change ${shown}? This lets Bunny change ${shown} in this chat. Everything else stays protected.`,
+    choices: [{ label: 'Allow this file', reason: `Opens ${shown} only, until you type another limit.` }, { label: 'Keep protected', recommended: true }],
+    multiple: false,
+  }, { windowOnly: true }).catch(() => null);
+  const picked = Array.isArray(answer?.choices) ? answer.choices.map(String) : [];
+  if (!answer || answer.skipped || answer.from !== 'window' || picked.length !== 1 || picked[0] !== 'Allow this file') return refusal;
+  const next = { ...rule, lifted: [...new Set([...(rule.lifted ?? []), a.path])].slice(0, 24) };
   ctx.state.limits = next;
   ctx.save?.(stripResolved({ ...next }), ctx.state.limitsSeen ?? []);
+  return writeRefusal(next, real, spelled);
 }
 
 /** @returns {Promise<null | { error: string } | { done: string }>} */
@@ -110,8 +106,11 @@ export async function limitGate(ctx, name, args) {
   const canon = (p) => (typeof ctx.canon === 'function' ? ctx.canon(p) : false);
   if (WRITE_TOOLS.has(name)) {
     const path = String(args?.path ?? '');
-    const why = writeRefusal(rule, await canon(path), path);
-    return why ? { error: why } : null;
+    const real = await canon(path);
+    const why = writeRefusal(rule, real, path);
+    if (!why) return null;
+    const after = await offerCard(ctx, rule, real, path, why);
+    return after ? { error: after } : null;
   }
   if (COMMAND_TOOLS.has(name)) {
     const cwd = String(args?.cwd ?? '').replace(/\\/g, '/').replace(/\/+$/, '');

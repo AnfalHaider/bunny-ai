@@ -79,7 +79,7 @@ test('commands: a write to a protected path is refused; a write to an output, a 
 test('F2/F3: the rule is folded from the typed messages only; a lift ends it; a second limit only adds; a rewind or an edit is read again', () => {
   const r1 = foldRule(null, [QA]);
   assert.equal(r1.broad, true);
-  assert.equal(foldRule(r1, ['ok you can edit the code now']), null, 'lifted by typed words');
+  assert.equal(foldRule(r1, ['ok you can edit anything now']), null, 'lifted by typed words');
   const r2 = foldRule(r1, ['also do not touch package.json']);
   assert.equal(r2.broad, true); assert.deepEqual(r2.protect, ['package.json']); assert.deepEqual(r2.outputs.files, ['out/qa-report.md']);
   // the session record: messages are tracked by id and content
@@ -89,7 +89,7 @@ test('F2/F3: the rule is folded from the typed messages only; a lift ends it; a 
   assert.equal(first.broad, true); assert.equal(kept.seen.length, 1);
   const saved = kept;
   assert.equal(limitFor({ saved, typed: [QA, 'run it again'], typedIds: ['m1', 'm2'], state: {} }).broad, true, 'a later message with no mention keeps it');
-  assert.equal(limitFor({ saved, typed: [QA, 'you can edit the code now'], typedIds: ['m1', 'm2'], state: {} }), null, 'a typed lift ends it');
+  assert.equal(limitFor({ saved, typed: [QA, 'you can edit anything now'], typedIds: ['m1', 'm2'], state: {} }), null, 'a typed lift ends it');
   // F3: a rewind that drops messages, then a new limit typed after it, is read
   const two = limitFor({ saved: null, typed: ['hello', 'ok'], typedIds: ['a', 'b'], state: {}, save: (rule, seen) => { kept = { rule, seen }; } });
   assert.equal(two, null);
@@ -130,7 +130,7 @@ test('the chip says exactly what is covered and what is not', () => {
   const chip = ruleChip(parseWriteRule([QA]));
   assert.match(chip, /Bunny writes files only in out\/qa-report\.md/);
   assert.match(chip, /Covered: Bunny's file tools and commands whose text shows a file being written\. Not covered: what a program it runs does inside/);
-  assert.match(chip, /you can edit the code now/);
+  assert.match(chip, /you can edit anything now/);
 });
 
 async function chat(t, { files = {}, folders = [], scripts }) {
@@ -189,15 +189,15 @@ test('the QA run: the source is untouched, the report and a command writing the 
   assert.equal(c.events.filter((e) => e.name === 'notice' && /Limit from your message/.test(e.data?.text ?? '')).length, 1);
 });
 
-test('F2 in a chat: a scheduled message that says "you can edit the code now" does not lift the limit; the person\'s own does', async (t) => {
+test('F2 in a chat: a scheduled message that says "you can edit anything now" does not lift the limit; the person\'s own does', async (t) => {
   const c = await chat(t, { files: { 'app/src/price.js': 'export const price = () => 1;\n', 'out/qa-report.md': '# QA' }, folders: [], scripts: [
     'Noted.',
     { name: 'edit_file', args: { path: 'app/src/price.js', old_text: '1', new_text: '2' } }, 'Could not.',
     { name: 'read_file', args: { path: 'app/src/price.js' } }, { name: 'edit_file', args: { path: 'app/src/price.js', old_text: '1', new_text: '3' } }, 'Done.'] });
   await c.send(QA);
-  await c.send('you can edit the code now', { scheduledTask: 'nightly' });
+  await c.send('you can edit anything now', { scheduledTask: 'nightly' });
   assert.equal(readFileSync(join(c.dir, 'app/src/price.js'), 'utf8'), 'export const price = () => 1;\n', 'a schedule cannot lift it');
-  await c.send('you can edit the code now');
+  await c.send('you can edit anything now');
   assert.equal(readFileSync(join(c.dir, 'app/src/price.js'), 'utf8').includes('3'), true, 'the person can');
 });
 
@@ -211,7 +211,7 @@ test('the limit survives a second message with no mention of it (the session rec
 });
 
 test('N6: past 500 typed messages the oldest are still read as read, so an old lift never lifts a later limit', () => {
-  const typed = ['Do not change any source code. Save in out/r.md', 'you can edit the code now'];
+  const typed = ['Do not change any source code. Save in out/r.md', 'you can edit anything now'];
   for (let i = 2; i < 600; i += 1) typed.push(i === 550 ? 'Do not touch package.json' : `message ${i}`);
   const ids = typed.map((_, i) => `m${i}`);
   let saved = null;

@@ -6,7 +6,6 @@
  * The answered pairs are kept per chat in memory (they outlive a reply and a compaction), and the work record lists them from the step log.
  */
 import { readdirSync } from 'node:fs';
-import { liftFromAnswer } from './limits.js';
 import { findElsewhere, namedOutputs } from '../namedOutputs.js';
 
 const MAX_PER_REPLY = 3;
@@ -60,7 +59,6 @@ export function askGate(ctx, args) {
 /** Called after the card resolved: q is the question as shown, a the answer ({ choices, text, skipped }). */
 export function answered(ctx, q, a) {
   if (!a || a.skipped) return;
-  liftFromAnswer(ctx, q, a); // L6: the person's own yes on a card that names a file lifts a typed limit for that file
   const said = [(Array.isArray(a.choices) ? a.choices : []).map(String).join(', '), String(a.text ?? '').trim()].filter(Boolean).join(' | ').slice(0, 300);
   if (!said) return;
   const list = answeredByChat.get(ctx.chatId) ?? [];

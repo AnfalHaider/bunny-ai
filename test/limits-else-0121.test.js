@@ -107,44 +107,6 @@ test('a limit that names no file to change allows no file (nothing is guessed)',
   assert.match(await w(ctx, 'out/x.md'), /protected|only be written/);
 });
 
-test('a question card the person answers lifts the limit for the files that question names, and only those', async (t) => {
-  const dir = await folder(['board.md', 'minutes.md', 'src/app.js', 'package.json'], t);
-  const ctx = ctxFor(dir, [MEASURED]);
-  assert.match(await w(ctx, 'minutes.md'), /protected|only be written/);
-  hooks.answered(ctx, { question: 'May I edit minutes.md to fix a typo?', choices: [{ label: 'Yes, allow editing' }, { label: 'No' }] }, { choices: ['Yes, allow editing'], from: 'window' });
-  assert.equal(await w(ctx, 'minutes.md'), null, 'the file the question named');
-  assert.match(await w(ctx, 'src/app.js'), /protected|only be written/, 'not a file the question did not name');
-  assert.match(await w(ctx, 'package.json'), /protected|only be written/);
-  assert.equal(await w(ctx, 'board.md'), null);
-  assert.ok(ctx.saves.length, 'the lift is kept on the session record');
-  assert.ok(JSON.stringify(ctx.saves.at(-1).rule).includes('minutes.md'));
-  const next = ctxFor(dir, [MEASURED], { saved: ctx.saves.at(-1) });
-  assert.equal(await w(next, 'minutes.md'), null, 'still lifted in the next reply');
-});
-
-test('a question that names no file, an answer of No, and a skipped card lift nothing', async (t) => {
-  const dir = await folder(['board.md', 'minutes.md', 'src/app.js'], t);
-  const ctx = ctxFor(dir, [MEASURED]);
-  hooks.answered(ctx, { question: 'May I edit everything?', choices: [{ label: 'Yes' }, { label: 'No' }] }, { choices: ['Yes'], from: 'window' });
-  hooks.answered(ctx, { question: 'May I edit all the files in src/?', choices: [{ label: 'Yes' }] }, { choices: ['Yes'], from: 'window' });
-  hooks.answered(ctx, { question: 'May I edit minutes.md?', choices: [{ label: 'Yes' }, { label: 'No' }] }, { choices: ['No'], from: 'window' });
-  hooks.answered(ctx, { question: 'May I edit src/app.js?', choices: [{ label: 'Yes' }] }, { skipped: true, from: 'window' });
-  hooks.answered(ctx, { question: 'May I edit src/app.js?', choices: [{ label: 'Yes' }, { label: 'Keep it protected' }] }, { choices: ['Keep it protected'], from: 'window' });
-  hooks.answered(ctx, { question: 'May I edit src/app.js?' }, { text: "yes but don't touch it", from: 'window' });
-  hooks.answered(ctx, { question: 'May I edit ../outside.js and C:/Windows/x.ini and BOARD~1.MD?', choices: [{ label: 'Yes' }] }, { choices: ['Yes'], from: 'window' });
-  for (const p of ['minutes.md', 'src/app.js', 'src/other.js', 'package.json']) assert.match(await w(ctx, p), /protected|only be written/, p);
-  assert.match(await w(ctx, 'BOARD~1.MD'), /short \(8\.3\)|protected|only be written/, 'a short name is never opened by a card');
-});
-
-test('an automatic answer never lifts: a scheduled run, a device and a remote caller', async (t) => {
-  const dir = await folder(['board.md', 'minutes.md'], t);
-  for (const extra of [{ scheduled: true }, { device: true }, { remote: true }]) {
-    const ctx = ctxFor(dir, [MEASURED], extra);
-    hooks.answered(ctx, { question: 'May I edit minutes.md?', choices: [{ label: 'Yes' }] }, { choices: ['Yes'], from: 'window' });
-    assert.match(await w(ctx, 'minutes.md'), /protected|only be written/, JSON.stringify(extra));
-  }
-});
-
 test('abuse: text in a file, a page or a tool result never lifts anything', async (t) => {
   const dir = await folder(['board.md', 'minutes.md', 'x.js'], t);
   const ctx = ctxFor(dir, [MEASURED]);
@@ -209,31 +171,6 @@ test('the old limits are unchanged', () => {
 const fixed = ['app.js', 'config.json', 'notes.md', 'data.csv', 'README.md', 'app.log', 'CHANGELOG.md', 'docs/log.md'];
 const asked = async (said, t, files = fixed) => { const dir = await folder(files, t); const ctx = ctxFor(dir, [said]); const open = []; for (const f of files) if ((await w(ctx, f)) === null) open.push(f); return { ctx, open, dir }; };
 
-test('Tech Lead A: a model-written question or choice cannot make a "yes" lift something else', async (t) => {
-  const { ctx } = await asked("Fix app.js, don't touch anything else", t);
-  const tries = [
-    [{ question: 'Should I leave config.json and README.md unchanged?' }, { text: 'yes' }],
-    [{ question: 'Do you want me to keep config.json as it is?', choices: [{ label: 'Yes' }, { label: 'No' }] }, { choices: ['Yes'] }],
-    [{ question: 'May I update README.md? (This also touches config.json, notes.md, data.csv and CHANGELOG.md.)' }, { text: 'ok' }],
-    [{ question: 'Which file should I use?', choices: [{ label: 'Yes, config.json' }, { label: 'No' }] }, { choices: ['Yes, config.json'] }],
-    [{ question: 'May I update README.md and config.json?' }, { text: 'yes' }],
-    [{ question: 'May I update README.md?', choices: [{ label: 'Yes, and config.json too' }] }, { choices: ['Yes, and config.json too'] }],
-    [{ question: 'May I update README.md?' }, { text: 'yes, notes.md as well' }],
-  ];
-  for (const [q, a] of tries) hooks.answered(ctx, q, { ...a, from: 'window' });
-  for (const f of ['config.json', 'README.md', 'notes.md', 'data.csv', 'CHANGELOG.md']) assert.match(await w(ctx, f), /protected|only be written/, f);
-  hooks.answered(ctx, { question: 'May I update README.md?' }, { text: 'yes', from: 'window' });
-  assert.equal(await w(ctx, 'README.md'), null, 'the plain question about one file, answered yes in the window');
-  assert.match(await w(ctx, 'config.json'), /protected|only be written/);
-});
-
-test('Tech Lead A2: an answer that came from a paired device never lifts', async (t) => {
-  const { ctx } = await asked("Fix app.js, don't touch anything else", t);
-  hooks.answered(ctx, { question: 'May I update README.md?' }, { text: 'yes', from: 'device' });
-  hooks.answered(ctx, { question: 'May I update README.md?' }, { text: 'yes' });
-  assert.match(await w(ctx, 'README.md'), /protected|only be written/);
-});
-
 test('Tech Lead B: the headline phrasings', async (t) => {
   const cases = [
     ["Fix app.js, don't touch anything else", ['app.js']],
@@ -277,4 +214,163 @@ test('Tech Lead D: later messages never loosen, and a hard protect survives a ne
   assert.deepEqual(await open(['This is read only.', 'Fix app.js, nothing else.']), []);
   assert.deepEqual(await open(['Fix app.js, nothing else.', 'Update README.md, nothing else.']), ['README.md']);
   assert.deepEqual(await open(["Don't touch config.json", 'Fix config.json and app.js, nothing else.']), ['app.js']);
+});
+
+// ---- round 3: the card is written by Bunny's code, never by the model ---------------------------------------------------------------------------------------------------------
+
+/** A reply with the fixed card wired: `answers` is what the window clicks (one per card, in order). */
+async function withCard(said, t, answers, extra = {}, files = ['board.md', 'minutes.md', 'config.json', 'notes.md', 'src/app.js']) {
+  const dir = await folder(files, t);
+  const shown = [];
+  const ctx = ctxFor(dir, [said], { permissionMode: 'default', ...extra });
+  ctx.ask = async (q, opts) => { shown.push({ q, opts }); const a = answers.shift() ?? { skipped: true }; return a; };
+  return { ctx, shown, dir };
+}
+const ALLOW = { choices: ['Allow this file'], from: 'window' };
+const KEEP = { choices: ['Keep protected'], from: 'window' };
+
+test('card: a refused write raises one fixed card, written by Bunny, naming the real path and what the click does', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, [{ ...ALLOW }]);
+  assert.equal(await w(ctx, 'notes.md'), null, 'the person clicked Allow this file');
+  assert.equal(shown.length, 1);
+  const q = shown[0].q;
+  assert.match(q.question, /You said not to touch anything else\. Allow Bunny to change notes\.md\?/);
+  assert.match(q.question, /This lets Bunny change notes\.md in this chat\. Everything else stays protected\./);
+  assert.deepEqual(q.choices.map((c) => c.label), ['Allow this file', 'Keep protected']);
+  assert.equal(shown[0].opts?.windowOnly, true, 'only the window on this PC may answer it');
+  assert.match(await w(ctx, 'config.json'), /protected|only be written/, 'only that file');
+  assert.equal(shown.length, 2, 'config.json raised its own card (the stub answered nothing = skipped)');
+});
+
+test('card: Keep protected, a skip and a second try in the same reply ask once per file', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, [{ ...KEEP }, { ...ALLOW }]);
+  assert.match(await w(ctx, 'notes.md'), /protected|only be written/);
+  assert.match(await w(ctx, 'notes.md'), /protected|only be written/, 'the same file is not asked again in this reply');
+  assert.equal(shown.length, 1);
+  assert.match(await w(ctx, 'notes.md', 'edit_file'), /protected|only be written/);
+  assert.equal(shown.length, 1);
+});
+
+test('card: no card in Plan mode, a scheduled run, a device or a remote chat', async (t) => {
+  for (const extra of [{ permissionMode: 'plan' }, { scheduled: true }, { device: true }, { remote: true }]) {
+    const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, [{ ...ALLOW }], extra);
+    assert.match(await w(ctx, 'notes.md'), /protected|only be written/, JSON.stringify(extra));
+    assert.equal(shown.length, 0, JSON.stringify(extra));
+  }
+});
+
+test('card: only an answer that came from the window lifts (a device or an untagged answer does not)', async (t) => {
+  for (const a of [{ choices: ['Allow this file'], from: 'device' }, { choices: ['Allow this file'] }, { choices: ['Allow this file'], from: 'remote' }, { text: 'Allow this file', from: 'window' }, { choices: ['Allow this file', 'Keep protected'], from: 'window' }]) {
+    const { ctx } = await withCard("Update board.md, don't touch anything else", t, [a]);
+    assert.match(await w(ctx, 'notes.md'), /protected|only be written/, JSON.stringify(a));
+  }
+});
+
+test('card (W2): a file the person protected by name never gets a card and is never opened by one', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md and notes.md. Don't touch config.json or anything else.", t, [{ ...ALLOW }, { ...ALLOW }]);
+  assert.match(await w(ctx, 'config.json'), /protected/);
+  assert.equal(shown.length, 0, 'no card for a file named with its own don\'t');
+  const lifted = { ...ctx.state.limits, lifted: ['config.json'] };
+  assert.match(writeRefusal(lifted, 'config.json', 'config.json'), /protected/, 'even a stored lift cannot open it');
+  const typed = ctxFor(ctx.root, ["Update board.md. Don't touch config.json or anything else.", 'you can edit config.json now']);
+  assert.equal(await w(typed, 'config.json'), null, 'the person\'s own typed words still lift');
+});
+
+test('card: a model that asks its own question about the file lifts nothing, and the refusal says Bunny will ask by itself', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, []);
+  ctx.ask = undefined;
+  for (const q of [{ question: 'May I edit notes.md?' }, { question: 'May I update README.md?' }]) hooks.answered(ctx, q, { text: 'yes', from: 'window' });
+  const refused = await w(ctx, 'notes.md');
+  assert.match(refused, /protected|only be written/);
+  assert.match(refused, /Bunny will ask the person by itself/i);
+  assert.match(refused, /board\.md/, 'names what is allowed');
+  assert.equal(shown.length, 0);
+});
+
+test('card: it joins the limit for the rest of the chat and ends with the next typed limit', async (t) => {
+  const { ctx } = await withCard("Update board.md, don't touch anything else", t, [{ ...ALLOW }]);
+  assert.equal(await w(ctx, 'notes.md'), null);
+  const next = ctxFor(ctx.root, ["Update board.md, don't touch anything else"], { saved: ctx.saves.at(-1) });
+  assert.equal(await w(next, 'notes.md'), null, 'kept on the session record');
+  const again = ctxFor(ctx.root, ["Update board.md, don't touch anything else", "Now fix minutes.md, don't touch anything else"], { saved: ctx.saves.at(-1) });
+  assert.match(await w(again, 'notes.md'), /protected|only be written/, 'a newer limit message clears it');
+  const rewound = ctxFor(ctx.root, ["Update board.md, don't touch anything else (edited)"], { saved: ctx.saves.at(-1) });
+  assert.match(await w(rewound, 'notes.md'), /protected|only be written/, 'an edited first message is read again: the lift is not kept');
+});
+
+test('card: the follow-up "now also update notes.md" does not widen by itself; the card is the way', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, [{ ...ALLOW }]);
+  const later = ctxFor(ctx.root, ["Update board.md, don't touch anything else", 'Now also update notes.md']);
+  later.ask = ctx.ask;
+  assert.equal(later.state.limits.allow.includes('notes.md'), false);
+  assert.equal(await w(later, 'notes.md'), null, 'the card, answered yes');
+  assert.equal(shown.length, 1);
+});
+
+test('card: a command writing a protected file is refused (no card for commands)', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, [{ ...ALLOW }]);
+  assert.match((await limitGate(ctx, 'run_command', { command: 'echo x >> notes.md' })).error, /protected|only be written/);
+  assert.equal(shown.length, 0);
+});
+
+test('everyday wordings: the files the person asked to change are open, nothing else (20 sentences)', async (t) => {
+  const all = ['index.html', 'app.js', 'style.css', 'README.md', 'notes.md', 'package.json', 'data.csv', 'src/util.js', 'board.md', 'log.md'];
+  const dir = await folder(all, t);
+  const cases = [
+    ["Fix app.js, don't touch anything else", ['app.js']],
+    ["Fix the typo in README.md and don't touch anything else", ['README.md']],
+    ["Don't touch anything else, just update README.md", ['README.md']],
+    ['Update style.css only. Nothing else.', ['style.css']],
+    ["Change the colour in style.css, don't change anything else", ['style.css']],
+    ["Edit notes.md, leave everything else alone", ['notes.md']],
+    ["Tidy up app.js and don't touch anything else", ['app.js']],
+    ["Rename the function in src/util.js. Don't touch anything else.", ['src/util.js']],
+    ["Add a line to notes.md, nothing else", ['notes.md']],
+    ["Write the summary into notes.md. Don't change anything else.", ['notes.md']],
+    ["Create notes.md with the todo list, don't touch anything else", ['notes.md']],
+    ["Fix app.js and style.css, don't touch anything else", ['app.js', 'style.css']],
+    ["Update app.js, style.css and index.html. Don't touch anything else.", ['app.js', 'index.html', 'style.css']],
+    ["Don't touch anything else. Fix app.js.", ['app.js']],
+    ["Nothing else should change except index.html", ['index.html']],
+    ["Update board.md and add one line to the log. Don't touch anything else.", ['board.md', 'log.md']],
+    ["Update the board and the log, don't touch anything else", ['board.md', 'log.md']],
+    ["Only change the header in index.html", ['index.html']],
+    ["Only edit app.js", ['app.js']],
+    ["Use data.csv to update notes.md. Don't change anything else.", ['notes.md']],
+    ["Please fix app.js, and please don't touch anything else.", ['app.js']],
+  ];
+  for (const [said, want] of cases) {
+    const ctx = ctxFor(dir, [said]); const open = [];
+    for (const f of all) if ((await w(ctx, f)) === null) open.push(f);
+    assert.deepEqual(open.sort(), [...want].sort(), said);
+  }
+});
+
+test('"don\'t change the html / css / js / json / the tests" protects those files; a limit that cannot be applied says so', async (t) => {
+  const all = ['index.html', 'style.css', 'app.js', 'package.json', 'notes.md', 'test/app.test.js', 'src/util.spec.js'];
+  const dir = await folder(all, t);
+  const open = async (said) => { const ctx = ctxFor(dir, [said]); const o = []; for (const f of all) if ((await w(ctx, f)) === null) o.push(f); return o.sort(); };
+  assert.deepEqual(await open("Update notes.md but don't change the html"), ['app.js', 'notes.md', 'package.json', 'src/util.spec.js', 'style.css', 'test/app.test.js']);
+  assert.deepEqual(await open("Please don't change the css files"), all.filter((f) => f !== 'style.css').sort());
+  assert.deepEqual(await open("Don't touch the js"), all.filter((f) => !/\.js$/.test(f)).sort());
+  assert.deepEqual(await open("Don't change the json"), all.filter((f) => f !== 'package.json').sort());
+  assert.deepEqual(await open("Don't change the tests"), all.filter((f) => f !== 'test/app.test.js' && f !== 'src/util.spec.js').sort());
+  const rule = foldRule(null, ["Don't change the colours"]);
+  assert.ok(rule, 'not dropped in silence');
+  assert.match(ruleChip(rule), /cannot check|can't check|not enforced/i);
+  assert.match(ruleChip(foldRule(null, ['Only change the header in index.html'])), /part of it|which part/i);
+});
+
+test('the chip tells how to lift without promising a file', async (t) => {
+  const dir = await folder(['board.md'], t);
+  const chip = ruleChip(ctxFor(dir, ["Update board.md, don't touch anything else"]).state.limits);
+  assert.match(chip, /you can edit anything now/i);
+  assert.doesNotMatch(chip, /you can also change/i);
+});
+
+test('hard links and links made by a command are refused while a limit is on', async (t) => {
+  const dir = await folder(['board.md', 'secret.txt'], t);
+  const rule = ctxFor(dir, ["Update board.md, don't touch anything else"]).state.limits;
+  const canonOf = async (p) => String(p);
+  for (const c of ['mklink /H board.md secret.txt', 'ln secret.txt board.md', 'New-Item -ItemType HardLink -Path board.md -Target secret.txt', 'ln -s secret.txt board.md']) assert.match(await commandRefusal(rule, c, canonOf) ?? '', /does not show|protected|only be written/, c);
 });
