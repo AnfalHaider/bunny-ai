@@ -2100,7 +2100,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
         if (opened.has(i)) setFolded(pre, false);
         else { const code = pre.querySelector('code'); if (code) code.scrollTop = code.scrollHeight; }
       });
-      bodyEl.scrollIntoView({ block: 'end' });
+      followThread();
     });
   };
   bodyEl.textContent = '';
@@ -2128,7 +2128,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
       segment += delta;
       working.alive();
       paintLive();
-      bodyEl.scrollIntoView({ block: 'end' });
+      followThread();
     },
     onCompacted: (info) => {
       flashStatus('Compacted automatically');
@@ -2256,6 +2256,28 @@ function showLiveTool(bodyEl, info) {
     loadArtifacts().then(() => (currentView() === 'browser' ? null : showArtifact(info.artifact.id))).catch(() => {});
   }
   msg.scrollIntoView({ block: 'end' });
+}
+
+/**
+ * 0.1.21: the thread follows new content (text, steps, cards, the working bunny) while the reader is at the bottom, and never drags a reader who scrolled up back down.
+ * `following` is true while the reader is within 80 px of the bottom; any change inside the thread scrolls it to the bottom when `following`; sending a message makes it true again.
+ */
+let following = true;
+const followThread = () => {
+  const thread = document.querySelector('.thread');
+  if (!thread || !following) return;
+  thread.scrollTop = thread.scrollHeight;
+};
+{
+  const thread = document.querySelector('.thread');
+  const inner = document.getElementById('messages');
+  if (thread && inner) {
+    thread.addEventListener('scroll', () => { following = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80; }, { passive: true });
+    let queued = false;
+    new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; followThread(); }); }).observe(inner, { childList: true, subtree: true, characterData: true });
+    // the working bunny sits beside the thread's messages (after the reply): watch what follows the thread's content too
+    new ResizeObserver(() => followThread()).observe(inner);
+  }
 }
 
 /**
@@ -3299,6 +3321,7 @@ function askAboutPcFile(row) {
 }
 
 async function send(forcedText = null) { // forcedText (a string): send exactly that, leaving the message box and its draft and files alone (the Continue button of a short answer)
+  following = true; // sending a message: follow the new reply (0.1.21)
   document.querySelectorAll('.local-error-card').forEach((n) => n.remove()); // a local model's error card goes when the next message is sent
   const forced = typeof forcedText === 'string';
   const input = $('input');
