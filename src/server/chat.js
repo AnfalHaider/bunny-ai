@@ -113,6 +113,7 @@ export async function* streamChat({
   const failedCalls = new Set(); // RT4 (item 4): calls that already failed in this reply
   let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
   const seenCalls = new Set();
+  const recentSteps = []; // the last 10 calls with their answers
   for (let round = 0; ; round += 1) {
     // W6-2: out of steps is not the end of the job. The caller may grant more (up to its own cap) and the work goes on.
     if (round >= roundLimit()) {
@@ -295,6 +296,12 @@ export async function* streamChat({
       if (isToolFailure(result)) {
         if (failedCalls.has(callSig)) result = `${result}\n\nThe same call has failed twice. Do something different, or say plainly why you cannot.`;
         failedCalls.add(callSig);
+      }
+      if (!/^(read_process|list_processes|process_input)$|wait/.test(call.function.name)) {
+        const step = `${callSig}\n${result}`;
+        if (recentSteps.filter((k) => k === step).length >= 2) result = `${result}\n\nYou already did this call and got the same answer. Try something else, or finish.`;
+        recentSteps.push(step);
+        if (recentSteps.length > 10) recentSteps.shift();
       }
       conversation.push({ role: 'tool', tool_call_id: call.id, content: call.function.name === 'read_file' && /^\d+: /.test(result) ? fitNumbered(result) : clip(result, RESULT_LIMIT) });
     }
