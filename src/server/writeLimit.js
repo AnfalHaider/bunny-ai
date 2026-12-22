@@ -228,7 +228,8 @@ export function commandWrites(command) {
   }
   if (/\bsed\s+(?:-[a-z]*i|--in-place)\b|\bperl\s+-[a-z]*i\b|\bgit\s+(?:checkout\s+--|(?:restore|apply|reset\s+--hard|clean|stash|merge|rebase|pull|cherry-pick|revert|am|mv|rm)\b)|\bnpm\s+(?:install|i|ci|uninstall|update|pkg)\b|\byarn\s+(?:add|install|remove)\b|\bpnpm\s+(?:add|install|remove)\b|\bpip\d?\s+install\b|\b(?:eslint|prettier|black|gofmt|rustfmt)\b[^\n;|]*\s(?:--fix|--write|-w)\b|\bcomposer\s+(?:install|update|require)\b|\bmklink\b|(?:^|[;&|]\s*)ln\s|-ItemType\s+(?:HardLink|SymbolicLink|Junction)\b|\b(?:\[?System\.IO\.File\]?::(?:Write|Append|Delete|Move|Copy|Create)|Set-ItemProperty)\b/i.test(text)) unknown = true;
   if (/\b(?:python\d?|node|ruby|perl|php|powershell|pwsh|bash|sh|cmd)\b[^\n]*\s(?:-c|-e|-command|\/c)\b/i.test(text)) unknown = true; // a program given as text: what it writes is not in the command
-  return { targets: [...new Set(targets)].slice(0, 20), unknown };
+  const link = /\bmklink\b|(?:^|[;&|]\s*)ln\s|-ItemType\s+(?:HardLink|SymbolicLink|Junction)\b/i.test(text);
+  return { targets: [...new Set(targets)].slice(0, 20), unknown, link };
 }
 
 /** The refusal for a command under a limit, or null. `canonOf` resolves a target path to what workspace.canon would return (async). */
@@ -237,6 +238,8 @@ export async function commandRefusal(rule, command, canonOf) {
   const said = `ERROR: the person said "${rule.quote}" (rule from their message, kept for this chat).`;
   if (rule.noCommands) return `${said} The person said no commands, so nothing was run. Next step: tell the person what you would have run, or ask them to lift the limit.`;
   const w = commandWrites(command);
+  // a link makes a second name for a file: writing the new name would change the protected one, so no link under any file limit
+  if (w.link && (rule.broad || rule.noCode || rule.protect.length || (rule.protectExt ?? []).length || rule.protectTests)) return `${said} A link command was not run: a link makes a second name for a file, and writing to it would change the protected file. Next step: do not make links; ask the person to lift the limit if one is needed.`;
   for (const t of w.targets) {
     const refused = writeRefusal(rule, await canonOf(t), t);
     if (refused) return `${refused.replace(/^ERROR: /, 'ERROR: this command writes ' + t + ': ')}`;

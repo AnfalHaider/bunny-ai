@@ -400,3 +400,10 @@ test('T1: a name protected AFTER a "don\'t touch anything else" stays protected,
   const dir = await folder(['b.md', 'a.md'], t);
   assert.equal(await w(ctxFor(dir, ["Don't touch anything else except b.md"]), 'b.md'), null, 'the exception is still writable');
 });
+
+test('N-L6f: a link command is refused under any file limit, also "don\'t touch config.json"', async (t) => {
+  const dir = await folder(['config.json', 'notes.md'], t);
+  const ctx = ctxFor(dir, ["Don't touch config.json"]);
+  for (const c of ['mklink /H new.txt config.json', 'ln config.json new.txt']) assert.match(await commandRefusal(ctx.state.limits, c, async (p) => p) ?? '', /link/i, c);
+  assert.equal(await commandRefusal(ctx.state.limits, 'echo hi > notes.md', async (p) => p), null);
+});
