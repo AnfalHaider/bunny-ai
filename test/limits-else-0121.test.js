@@ -504,6 +504,6 @@ test('the Chief\'s file-word sentences: with and without "nothing else", two nam
 });
 
 test('Tech Lead: "any file", "all files" next to a named file still means everything (fail closed)', () => {
-  for (const said of ["Fix app.js and don't touch config.json or any file at all", "Fix app.js, don't touch config.json, or any file", "Don't touch config.json, any file in src, or the html files", "Fix app.js but don't touch the html files or any files"]) assert.equal(foldRule(null, [said]).broad, true, said);
+  for (const said of ["Fix app.js and don't touch config.json or any file at all", "Fix app.js, don't touch config.json, or any file", "Don't touch config.json, any file in src, or the html files", "Fix app.js but don't touch the html files or any files", "Don't touch app.js or any files", "Don't change config.json or the files in src"]) assert.equal(foldRule(null, [said]).broad, true, said);
   for (const [said, protect] of [["Fix app.js, don't touch the config.json file", ['config.json']], ["Fix app.js, don't touch the .env file, nothing else", ['.env']], ["Don't touch the config.json and .env files", ['config.json', '.env']], ["Don't touch the file config.json", ['config.json']]]) { const r = foldRule(null, [said]); assert.deepEqual(r.protect, protect, said); assert.equal(r.broad, said.includes('nothing else')); }
 });
