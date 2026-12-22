@@ -2,6 +2,14 @@
 
 Newest entry on top. Only this session writes this file.
 
+## 2026-12-22 - learning loop for 0.1.21: round 1 done, owner's go on the limit rule
+
+**Owner's go (HIGH, typed in this chat, 2026-12-22):** "Yes, fix it", answering the question exactly as asked: "when you name files to change and add "don't touch anything else", should Bunny be allowed to edit just those files? **Yes**, or **leave it as it is**?" Scope: the typed write limit (src/server/harness/limits.js, src/server/writeLimit.js) lets Bunny edit only the files named in that same message and keeps everything else protected. Build: Builder C, branch claude/loop-0121-limits from a6a84978. Needs Tech Lead's review and Security's sign-off before it merges. This is not a release word.
+
+- **Round 1 (0.1.20 from source, a free NVIDIA model):** about 44% (31 of 71) before rescoring. Main causes: no simple way to add a line to a file, so it rereads the log in a loop; repeated closing summary; instructions ignored in setup; "don't touch anything else" read as "change nothing".
+- **Went wrong:** the lab refused Bunny's confine card, so commands in two tests ran unconfined. All were read: harmless, and none mentioned the key file. No real-model run until the lab fails closed.
+- **Lesson:** refusing a confine card in Bunny means "run normally"; a test harness must prove confinement, never assume it from a refusal.
+
 ## 2026-12-22 - v0.1.20 built and pushed to main (harness parity with Claude Code)
 
 **Owner's words (typed in this chat, about 02:05):** "ok, run all the tests, i am going to sleep now, do it all yourself, then build 0.1.20 completely with all fixes, then push and release it, you have my permission to release 0.1.20". Record: docs/releases/2026-12-22-v0-1-20.md (main a1f71efd).
