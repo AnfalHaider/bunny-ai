@@ -2,6 +2,15 @@
 
 Newest entry on top. Only this session writes this file.
 
+## 2026-12-22 - 0.1.21 stopped by the owner; cleanup first
+
+**Owner's words (typed in this chat, 2026-12-22):** "can we stop the tests, and everything for now, clear the folders then run the new tests when we are ready, we will relase the next build when we have completed the improvements." This withdraws the earlier "Release 0.1.21": nothing was pushed to main or published, and the next release needs a new word.
+
+- **Where 0.1.21 stands:** claude/release-0121-final 077bca99 (code 1bdfafd5 + notes). Tech Lead and Security PASS at 3925cd57. Gate not run; QA, Design, Librarian and Chief of Staff have not signed.
+- **Scores:** no complete comparison. 7 tests valid on an earlier build (26/56 -> 33/56); the final build had finished only 3 tests at the last check before it was stopped.
+- **Next:** archive local-only work, the owner clears the folders, then a new folder with the lab, tests and the training loop (docs/plans/2026-12-22-training-loop.md).
+- **For the new lab:** a lost connection must be VOID and rerun; it was scored as 0.
+
 ## 2026-12-22 - v0.1.21: owner's decision to ship, and the release word
 
 **Owner's words (typed in this chat, 2026-12-22):** "we are reaching weekly limit which resets at 9 am wednesday, my though is the with all the fixes we have reached so far. we build and push 0.1.21 then refine the training mechanism in detail latter."
