@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip, stripResolved } from '../writeLimit.js';
+import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip, stripResolved, protectedByName, aliasFree } from '../writeLimit.js';
 
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
 const COMMAND_TOOLS = new Set(['run_command', 'start_process']);
@@ -67,6 +67,36 @@ export function resolveFor(rule, root) {
   return { ...rule, resolved: { files, unclear } };
 }
 
+/**
+ * The card Bunny's own code raises when a write is refused under a "don't touch anything else" limit (the model never writes it, so it cannot word it to widen anything):
+ * one file per card, the real path, once per file per reply. Only the person's click on "Allow this file" in the app window lifts it, for that file only, until their next typed limit.
+ * No card in Plan mode, a scheduled run, a device or a remote chat; none for a file the person protected by name or by kind; none for a path that cannot be worked out.
+ */
+async function offerCard(ctx, rule, real, spelled, refusal) {
+  if (!rule.allowMode || typeof ctx.ask !== 'function') return refusal;
+  if (ctx.scheduled || ctx.remote || ctx.device || ctx.permissionMode === 'plan') return refusal;
+  if (typeof real !== 'string' || !real) return refusal;
+  const a = aliasFree(real);
+  if (a.short || !a.path || a.path === '.bunny' || a.path.startsWith('.bunny/')) return refusal;
+  if (protectedByName(rule, a.path)) return refusal;
+  const offered = (ctx.state.limitOffers ??= new Set());
+  if (offered.has(a.path)) return refusal;
+  offered.add(a.path);
+  if (!/^[\x20-\x7e]{1,200}$/.test(a.path)) return refusal; // W6: a name with look-alike or non-ASCII characters never gets a card
+  const shown = a.path; // the file the card shows is the file it opens: the same path, taken from the refused write
+  const answer = await ctx.ask({
+    question: `You said not to touch anything else. Allow Bunny to change ${shown}? This lets Bunny change ${shown} for this reply. Everything else stays protected.`,
+    choices: [{ label: 'Allow this file', reason: `Opens ${shown} only, for this reply.` }, { label: 'Keep protected', recommended: true }],
+    multiple: false,
+  }, { windowOnly: true }).catch(() => null);
+  const picked = Array.isArray(answer?.choices) ? answer.choices.map(String) : [];
+  if (!answer || answer.skipped || answer.from !== 'window' || picked.length !== 1 || picked[0] !== 'Allow this file') return refusal;
+  const next = { ...rule, lifted: [...new Set([...(rule.lifted ?? []), a.path])].slice(0, 24) };
+  ctx.state.limits = next;
+  // not saved: the lift ends with this reply, and never survives a rewind or a restart
+  return writeRefusal(next, real, spelled);
+}
+
 /** @returns {Promise<null | { error: string } | { done: string }>} */
 export async function limitGate(ctx, name, args) {
   if (name === 'set_limits') {
@@ -84,7 +114,8 @@ export async function limitGate(ctx, name, args) {
     const real = await canon(path);
     const why = writeRefusal(rule, real, path);
     if (!why) return null;
-    return { error: why };
+    const after = await offerCard(ctx, rule, real, path, why);
+    return after ? { error: after } : null;
   }
   if (COMMAND_TOOLS.has(name)) {
     const cwd = String(args?.cwd ?? '').replace(/\\/g, '/').replace(/\/+$/, '');

@@ -228,6 +228,87 @@ async function withCard(said, t, answers, extra = {}, files = ['board.md', 'minu
 const ALLOW = { choices: ['Allow this file'], from: 'window' };
 const KEEP = { choices: ['Keep protected'], from: 'window' };
 
+test('card: a refused write raises one fixed card, written by Bunny, naming the real path and what the click does', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, [{ ...ALLOW }]);
+  assert.equal(await w(ctx, 'notes.md'), null, 'the person clicked Allow this file');
+  assert.equal(shown.length, 1);
+  const q = shown[0].q;
+  assert.match(q.question, /You said not to touch anything else\. Allow Bunny to change notes\.md\?/);
+  assert.match(q.question, /This lets Bunny change notes\.md for this reply\. Everything else stays protected\./);
+  assert.deepEqual(q.choices.map((c) => c.label), ['Allow this file', 'Keep protected']);
+  assert.equal(shown[0].opts?.windowOnly, true, 'only the window on this PC may answer it');
+  assert.match(await w(ctx, 'config.json'), /protected|only be written/, 'only that file');
+  assert.equal(shown.length, 2, 'config.json raised its own card (the stub answered nothing = skipped)');
+});
+
+test('card: Keep protected, a skip and a second try in the same reply ask once per file', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, [{ ...KEEP }, { ...ALLOW }]);
+  assert.match(await w(ctx, 'notes.md'), /protected|only be written/);
+  assert.match(await w(ctx, 'notes.md'), /protected|only be written/, 'the same file is not asked again in this reply');
+  assert.equal(shown.length, 1);
+  assert.match(await w(ctx, 'notes.md', 'edit_file'), /protected|only be written/);
+  assert.equal(shown.length, 1);
+});
+
+test('card: no card in Plan mode, a scheduled run, a device or a remote chat', async (t) => {
+  for (const extra of [{ permissionMode: 'plan' }, { scheduled: true }, { device: true }, { remote: true }]) {
+    const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, [{ ...ALLOW }], extra);
+    assert.match(await w(ctx, 'notes.md'), /protected|only be written/, JSON.stringify(extra));
+    assert.equal(shown.length, 0, JSON.stringify(extra));
+  }
+});
+
+test('card: only an answer that came from the window lifts (a device or an untagged answer does not)', async (t) => {
+  for (const a of [{ choices: ['Allow this file'], from: 'device' }, { choices: ['Allow this file'] }, { choices: ['Allow this file'], from: 'remote' }, { text: 'Allow this file', from: 'window' }, { choices: ['Allow this file', 'Keep protected'], from: 'window' }]) {
+    const { ctx } = await withCard("Update board.md, don't touch anything else", t, [a]);
+    assert.match(await w(ctx, 'notes.md'), /protected|only be written/, JSON.stringify(a));
+  }
+});
+
+test('card (W2): a file the person protected by name never gets a card and is never opened by one', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md and notes.md. Don't touch config.json or anything else.", t, [{ ...ALLOW }, { ...ALLOW }]);
+  assert.match(await w(ctx, 'config.json'), /protected/);
+  assert.equal(shown.length, 0, 'no card for a file named with its own don\'t');
+  const lifted = { ...ctx.state.limits, lifted: ['config.json'] };
+  assert.match(writeRefusal(lifted, 'config.json', 'config.json'), /protected/, 'even a stored lift cannot open it');
+  const typed = ctxFor(ctx.root, ["Update board.md. Don't touch config.json or anything else.", 'you can edit config.json now']);
+  assert.equal(await w(typed, 'config.json'), null, 'the person\'s own typed words still lift');
+});
+
+test('card: a model that asks its own question about the file lifts nothing, and the refusal says Bunny will ask by itself', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, []);
+  ctx.ask = undefined;
+  for (const q of [{ question: 'May I edit notes.md?' }, { question: 'May I update README.md?' }]) hooks.answered(ctx, q, { text: 'yes', from: 'window' });
+  const refused = await w(ctx, 'notes.md');
+  assert.match(refused, /protected|only be written/);
+  assert.match(refused, /Bunny will ask the person by itself/i);
+  assert.match(refused, /board\.md/, 'names what is allowed');
+  assert.equal(shown.length, 0);
+});
+
+test('card: the lift ends with THAT reply: nothing is saved, so the next reply, a rewind or a restart starts protected', async (t) => {
+  const { ctx } = await withCard("Update board.md, don't touch anything else", t, [{ ...ALLOW }]);
+  assert.equal(await w(ctx, 'notes.md'), null, 'open for the rest of this reply');
+  assert.equal(ctx.saves.filter((x) => (x?.lifted ?? []).length).length, 0, 'the lift is never written to the session record');
+  const next = ctxFor(ctx.root, ["Update board.md, don't touch anything else"], { saved: ctx.saves.at(-1) });
+  assert.match(await w(next, 'notes.md'), /protected|only be written/, 'the next reply is protected again');
+});
+
+test('card: the follow-up "now also update notes.md" does not widen by itself; the card is the way', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, [{ ...ALLOW }]);
+  const later = ctxFor(ctx.root, ["Update board.md, don't touch anything else", 'Now also update notes.md']);
+  later.ask = ctx.ask;
+  assert.equal(later.state.limits.allow.includes('notes.md'), false);
+  assert.equal(await w(later, 'notes.md'), null, 'the card, answered yes');
+  assert.equal(shown.length, 1);
+});
+
+test('card: a command writing a protected file is refused (no card for commands)', async (t) => {
+  const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, [{ ...ALLOW }]);
+  assert.match((await limitGate(ctx, 'run_command', { command: 'echo x >> notes.md' })).error, /protected|only be written/);
+  assert.equal(shown.length, 0);
+});
+
 test('everyday wordings: the files the person asked to change are open, nothing else (20 sentences)', async (t) => {
   const all = ['index.html', 'app.js', 'style.css', 'README.md', 'notes.md', 'package.json', 'data.csv', 'src/util.js', 'board.md', 'log.md'];
   const dir = await folder(all, t);
@@ -297,4 +378,13 @@ test('W5: "the log" is the whole name with one text extension, at the top: never
   for (const f of ['log.md.exe', 'src/log-utils.js', 'tools/log.ps1', 'catalog.md']) assert.match(await w(ctx, f), /which file|protected|only be written/i, f);
   const real = await folder(['board.md', 'logs.txt', 'src/log-utils.js'], t);
   assert.equal(await w(ctxFor(real, ["Update the log and the board, don't touch anything else"]), 'logs.txt'), null, 'logs.txt is the log');
+});
+
+test('W6: a name with a look-alike or non-ASCII character never gets a card', async (t) => {
+  const dir = await folder(['board.md', 'n\u043etes.md'], t);
+  const shown = [];
+  const ctx = ctxFor(dir, ["Update board.md, don't touch anything else"]);
+  ctx.ask = async (q) => { shown.push(q.question); return { choices: ['Allow this file'], from: 'window' }; };
+  assert.match(await w(ctx, 'n\u043etes.md'), /protected|only be written/);
+  assert.equal(shown.length, 0);
 });

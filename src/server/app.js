@@ -2213,7 +2213,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (!pending || pending.sessionId !== questionMatch[1]) {
         return sendJson(res, 404, { code: 'question.gone', message: 'That question is no longer waiting' });
       }
-      pending.resolve(await readBody(req));
+      if (pending.windowOnly && (req.bunnyRemote || req.bunnyDevice)) return sendJson(res, 403, { code: 'question.windowOnly', message: 'This question can only be answered in the Bunny window on this PC' }); // L6: the limit card: a paired device sees it waiting but cannot answer it
+      { const body = await readBody(req); pending.resolve({ ...(body && typeof body === 'object' ? body : {}), from: req.bunnyRemote || req.bunnyDevice ? 'device' : 'window' }); } // L6: where the answer came from (a typed limit is lifted only by the window)
       return sendJson(res, 200, { ok: true });
     }
 
@@ -2952,6 +2953,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         vision: body.vision !== false, settings, readLog: readLogFor(id), offered: [], state: emptyState(),
         saved: session.typedLimits ?? null, save: (rule, seen) => { sessions.update(id, { typedLimits: { rule, seen } }).catch(() => {}); }, // the limit is kept on the session record (survives compaction)
         canon: async (p) => (workspace ? workspace.canon(p).catch(() => false) : false),
+        ask: (q, o) => askQuestion(q, o), // L6: the fixed card Bunny's own code raises when a typed limit refuses a write (window only)
         incognito: Boolean(session.incognito), remote: Boolean(req.bunnyRemote), device: Boolean(req.bunnyDevice), scheduled: Boolean(typeof body.scheduledTask === 'string' && body.scheduledTask.slice(0, 80)), // who is asking: set before any Allow is recorded, so a phone's Allow is never a window click
       };
       {
@@ -3577,11 +3579,11 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         send('capability', { id: cid, capability, title, reason: String(reason ?? '').slice(0, capability === 'switch_on_added' ? 1800 : capability === 'pc_search' ? 800 : 400), hasFolder: Boolean(folder?.ok) });
       });
       // A question card: choices to click, or a typed answer. Nobody there (the reply ended) is no answer.
-      const askQuestion = (q) => new Promise((resolveAnswer) => {
+      const askQuestion = (q, opts = {}) => new Promise((resolveAnswer) => {
         if (res.writableEnded || res.destroyed) { resolveAnswer({ skipped: true, gone: true }); return; }
         const qid = randomUUID();
         const timer = waitNudges({ kind: 'question', title: String(q.question ?? '').slice(0, 140) }); // W6-25: never skipped by itself; waits, then nudges
-        pendingQuestions.set(qid, { sessionId: id, resolve: (a) => { timer.stop(); pendingQuestions.delete(qid); resolveAnswer(a ?? {}); } });
+        pendingQuestions.set(qid, { sessionId: id, windowOnly: opts.windowOnly === true, resolve: (a) => { timer.stop(); pendingQuestions.delete(qid); resolveAnswer(a ?? {}); } });
         res.once('close', () => pendingQuestions.get(qid)?.resolve({ skipped: true, gone: true }));
         if (!(res.writableEnded || res.destroyed)) replyStatus.set(id, 'needs-you');
         send('question', { id: qid, ...q });

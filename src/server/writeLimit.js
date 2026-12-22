@@ -182,7 +182,7 @@ export function writeRefusal(rule, canonRel, spelled = '') {
   const lifted = (rule.lifted ?? []).some((f) => aliasFree(f).path === p); // the person clicked Allow on Bunny's own card about this file
   if (rule.broad && !lifted) {
     const ok = rule.outputs.folders.some((f) => listed([f], p)) || rule.outputs.files.some((f) => aliasFree(f).path === p) || allowFiles(rule).some((f) => aliasFree(f).path === p);
-    if (!ok) return `${said} Files may only be written in: ${allowedList(rule) || 'nowhere (no place to save was named)'}. Everything else in this folder is protected.${unclearText(rule)} ${hint}`;
+    if (!ok) return `${said} Files may only be written in: ${allowedList(rule) || 'nowhere (no place to save was named)'}. Everything else in this folder is protected.${rule.allowMode ? ' Bunny will ask the person by itself (a card in the window) when you try to write a file this limit protects; do not ask your own question about it: an answer to it opens nothing.' : ''}${unclearText(rule)} ${hint}`;
   }
   if (rule.noCode && CODE_EXT.has(ext)) return `${said} The person said no code, so a .${ext} file is not written. ${hint}`;
   return null;
@@ -195,7 +195,7 @@ export function protectedByName(rule, p, ext = '') {
 const allowFiles = (rule) => [...(rule.allow ?? []), ...(rule.resolved?.files ?? [])];
 const allowedList = (rule) => [...new Set([...rule.outputs.folders.map((f) => `${f}/`), ...rule.outputs.files, ...allowFiles(rule), ...(rule.lifted ?? [])])].join(', ');
 /** "the log" that no single file fits: the model is told to ask, and what its answer can do. */
-const unclearText = (rule) => (rule.resolved?.unclear ?? []).map((u) => ` The person's words "the ${u.noun}" fit ${u.count === 0 ? 'no file here' : `${u.count} files (${(u.files ?? []).join(', ')})`}, so which file is meant is not clear: do not guess. Do not write to any of them: ask the person which file they mean in your reply.`).join('');
+const unclearText = (rule) => (rule.resolved?.unclear ?? []).map((u) => ` The person's words "the ${u.noun}" fit ${u.count === 0 ? 'no file here' : `${u.count} files (${(u.files ?? []).join(', ')})`}, so which file is meant is not clear: do not guess. Write to the one you mean and Bunny will ask the person by itself, or tell them in your reply which file you mean.`).join('');
 
 // ---- commands -------------------------------------------------------------------------------------------------------------------------------------------------------------
 
