@@ -17,12 +17,13 @@ export const FAILS_FOR_SMALL_PROFILE = 3;
 const PC_TOOL_NAMES = new Set(['search_pc', 'read_pc_file']);
 const ARTIFACT_TOOL_NAMES = new Set(['create_artifact', 'update_artifact']);
 // the small profile keeps these, in this order of importance, and nothing else (the list is by job: look, read, change, run, plan, ask)
-const SMALL_PROFILE_ORDER = ['read_file', 'list_files', 'write_file', 'edit_file', 'search_files', 'find_files', 'run_command', 'update_tasks', 'ask_user', 'request_capability',
+const SMALL_PROFILE_ORDER = ['read_file', 'list_files', 'write_file', 'edit_file', 'append_file', 'search_files', 'find_files', 'run_command', 'update_tasks', 'ask_user', 'request_capability',
   'web_search', 'read_url', 'find_tools', 'remember', 'check_environment'];
 
 const USE_THIS = {
   write_file: ' Use write_file to make a new file or replace a whole file; to change part of a file that exists, use edit_file.',
   edit_file: ' Use edit_file to change part of a file that exists (old text, new text); to write a new file, use write_file.',
+  append_file: ' Use append_file to add a line or more to a file that exists (end, start, or after a heading); edit_file to change text already there.',
   find_files: ' Use find_files to find files by NAME or pattern; to find text INSIDE files, use search_files.',
   search_files: ' Use search_files to find text INSIDE files; to find files by name, use find_files.',
   read_file: ' Use read_file for any file in the chosen folder (not read_pc_file).',

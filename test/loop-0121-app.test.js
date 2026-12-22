@@ -125,11 +125,13 @@ test('L1 item 4: the second identical read returns the text plus "unchanged sinc
   ]] });
   await writeFile(join(c.dir, 'notes.md'), 'some notes here');
   const seen = await c.send('Read notes.md then write out/a.md.');
-  const texts = toolTexts([seen.at(-1)]).filter((x) => /some notes here/.test(x));
-  assert.equal(texts.length, 2);
-  assert.doesNotMatch(texts[0], /Unchanged since you read it/);
-  assert.match(texts[1], /some notes here/);
-  assert.match(texts[1], /Unchanged since you read it\. Next step: Write out\/a\.md/);
+  const all = toolTexts([seen.at(-1)]).filter((x) => /notes\.md|some notes here/.test(x));
+  assert.equal(all.length, 2);
+  assert.match(all[0], /some notes here/);
+  assert.doesNotMatch(all[0], /unchanged since you read it/i);
+  assert.doesNotMatch(all[1], /some notes here/, 'L5: the second identical read is not sent again');
+  assert.match(all[1], /notes\.md is unchanged since you read it/);
+  assert.match(all[1], /Write out\/a\.md/);
 });
 
 test('L4: computer use asked for to look at pictures in the folder: no card, the model is told read_file and the path', async (t) => {

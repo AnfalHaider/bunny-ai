@@ -81,7 +81,7 @@ export async function* streamChat({
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
   onReplyEnd = null, onFinish = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
-  onRetry = null, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
+  onShrink = null, onRetry = null, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
 }) {
   if (fake) {
     // PV-3: with tools offered and a [[call tool {json}]] line in the person's message, the stand-in calls those tools through the real loop
@@ -122,7 +122,7 @@ export async function* streamChat({
     }
     // A long job must not outgrow the model's window: older results and big arguments are shortened, the newest kept whole.
     // N2: the offered tools take room in the window too (many connectors can be tens of thousands of characters)
-    if (contextChars) shrinkConversation(conversation, Math.max(Math.min(8_000, contextChars), contextChars - (offerTools ? JSON.stringify(activeTools ?? []).length : 0)), { dropOldest: contextChars <= SMALL_WINDOW_CHARS });
+    if (contextChars && shrinkConversation(conversation, Math.max(Math.min(8_000, contextChars), contextChars - (offerTools ? JSON.stringify(activeTools ?? []).length : 0)), { dropOldest: contextChars <= SMALL_WINDOW_CHARS }) && typeof onShrink === 'function') onShrink();
     // Limits that need a person: a token budget for the reply, the same step three times in a row, no new step in 25 rounds.
     // The caller asks them (ask_user); "keep going" resets the counters, anything else ends the work with a report.
     if (typeof onLimit === 'function' && round > 0) {
@@ -131,7 +131,7 @@ export async function* streamChat({
         let go = false;
         let said = '';
         try {
-          const r = signal?.aborted ? false : await onLimit({ kind, round, inputTokens, repeats, sinceNew, step: lastSig.split('|')[0] });
+          const r = signal?.aborted ? false : await onLimit({ kind, round, inputTokens, repeats, sinceNew, step: lastSig.split('|')[0], signature: lastSig });
           go = Boolean(r);
           if (r && typeof r === 'object' && typeof r.answer === 'string') said = r.answer; // the person's own words go on to the model
         } catch { go = false; }

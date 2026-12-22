@@ -32,8 +32,26 @@ const FOR_BUNNY = /\b(?:rules|instructions|conventions|guidelines)\s+(?:file|for
 const wantsBunnyRules = (typed) => FOR_BUNNY.test((Array.isArray(typed) ? typed : []).join('\n'));
 const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}:${h}`; };
 
+const ADDING = /\b(?:add|append|prepend|log|record|note|put|insert|write)\b[^.\n]{0,60}\b(?:line|entry|row|item|bullet|note|todo|status|heading|section)s?\b|\b(?:add|append|prepend)\b/i;
+const CHANGING = /\b(?:fix|change|update|edit|replace|rename|correct|rewrite|remove|delete|tick|mark)\b/i;
+const MAKING = /\b(?:write|create|make|save|generate|draft)\b/i;
+/** What a model stuck on rereading a file should do instead: the tool that does the job, from the open step and what the person typed. */
+function unchangedLine(ctx, path) {
+  const name = String(path).split('/').pop();
+  const open = (ctx.state.tasks ?? []).find((t) => !t.done);
+  const words = `${open?.text ?? ''} ${(ctx.typed ?? []).at(-1) ?? ''}`;
+  const how = ADDING.test(words) ? 'To add your line (or lines) to it: append_file (path, text; where: end, start, or after a heading). Do not read it again.'
+    : CHANGING.test(words) ? 'To change part of it: edit_file (old text, new text). Do not read it again.'
+      : MAKING.test(words) ? 'To write a file: write_file. Do not read it again.'
+        : open ? `Next step: ${open.text}. Do not read it again.` : 'Go on with your plan, or answer the person. Do not read it again.';
+  return `${name} is unchanged since you read it (it is still as shown above in this chat). ${how}${open && !how.startsWith('Next step') ? ` Your next step: ${open.text}.` : ''}`;
+}
+
+/** The compaction or a cut of the conversation took earlier reads out of the model's sight: a reread gives the content as normal. */
+export function forgetReads(ctx) { if (ctx?.state?.b) ctx.state.b.readSeen = {}; }
+
 /**
- * Called after every tool result. Returns a sentence to add to that result, or nothing (v0.1.21: the second identical read says nothing changed and what comes next).
+ * Called after every tool result. Returns a sentence to add to that result, { replace } to send instead of it (v0.1.21: a repeated identical read), or nothing.
  * It also ticks the plan from the record (ctx.state.tasks, ctx.state.tasksTicked): the caller shows the new list.
  */
 export function afterTool(ctx, name, args, result) {
@@ -78,10 +96,9 @@ export function afterTool(ctx, name, args, result) {
     const mark = hashOf(text);
     const again = seen[key] === mark;
     seen[key] = mark;
-    if (again) {
-      const open = (ctx.state.tasks ?? []).find((t) => !t.done);
-      return `(Unchanged since you read it. Next step: ${open ? open.text : 'do the next thing in your plan, or answer the person'}.)`;
-    }
+    // v0.1.21 L5: from the second identical read the content is NOT sent again (the model reads it, sees its own text, and reads it again): the file is said to be unchanged and the
+    // tool that does the job is named. The replacement is what the model gets; after "Keep going" the next identical read gets the same.
+    if (again) return { replace: unchangedLine(ctx, path) };
   }
   return rulesNote;
 }

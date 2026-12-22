@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip } from '../writeLimit.js';
 
-const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
+const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'append_file', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
 const COMMAND_TOOLS = new Set(['run_command', 'start_process']);
 
 /** @returns {null | object} */

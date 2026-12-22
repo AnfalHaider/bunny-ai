@@ -133,7 +133,7 @@ export function endsInBackground(command) {
 
 export const TOOL_RISK = {
   list_files: 'read', read_file: 'read', search_files: 'read', find_files: 'read', check_environment: 'read',
-  write_file: 'edit', edit_file: 'edit', multi_edit: 'edit', download_file: 'edit',
+  write_file: 'edit', edit_file: 'edit', multi_edit: 'edit', append_file: 'edit', download_file: 'edit',
   make_word: 'edit', make_excel: 'edit', make_powerpoint: 'edit', // OFFICE-MAKE: they write one file, so they are edit tools like write_file
   run_command: 'run',
 };
@@ -180,6 +180,11 @@ export function workspaceToolDefinitions(risks = ['read', 'edit', 'run']) {
       { path: { type: 'string' },
         edits: { type: 'array', description: 'The replacements, applied in order (at most 50)',
           items: { type: 'object', properties: { old_text: { type: 'string' }, new_text: { type: 'string' }, replace_all: { type: 'boolean' } }, required: ['old_text', 'new_text'] } } }, ['path', 'edits']),
+    fn('append_file', 'Add text to a file that already exists, without sending the whole file and without matching any old text: at the end (the default), at the start, or right after a given line or heading (newest-on-top logs: where "after", after the heading). '
+      + 'Use it to add a line to a log, a list, a notes file. The file keeps its own line endings and its final newline. It asks the person the same way edit_file does, and one Undo takes it back. A file that is not there is refused: make it with write_file.',
+    { path: { type: 'string' }, text: { type: 'string', description: 'What to add: one line or several' },
+      where: { type: 'string', enum: ['end', 'start', 'after'], description: 'Default end. after: put it right after the line named in "after"' },
+      after: { type: 'string', description: 'For where "after": the exact line or heading to put it after (one line of the file)' } }, ['path', 'text']),
     fn('run_command', 'Run a command yourself and get its output (2 minute limit by default; pass timeout_seconds, up to 600, for a long build or install). It runs in Windows PowerShell 5.1: '
       + 'set variables with $env:NAME = "value", and separate commands with ; (&& and || are translated for you; a trailing & is not allowed: use start_process for anything that keeps running). '
       + 'Each call starts fresh in the workspace folder: cd does not carry over, so pass cwd to run somewhere else.',
@@ -642,6 +647,42 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return `Wrote ${show(abs)} (${body.split('\n').length} lines)${settled.note ?? ''}`;
   }
 
+  /** v0.1.21 L5: add text to a file that exists: at the end, at the start, or after a line or heading. Same path as edit_file: the write limit, the checkpoint, one Undo. */
+  async function append_file({ path, text, where = 'end', after } = {}) {
+    const added = String(text ?? '').replace(/\r?\n$/, '');
+    if (!added) throw new Error('append_file needs the text to add');
+    const mode = String(where || 'end').toLowerCase();
+    if (!['end', 'start', 'after'].includes(mode)) throw new Error('append_file where must be "end", "start" or "after"');
+    const abs = await insideEdit(path, { mustExist: false });
+    const info = await stat(abs).catch(() => null);
+    if (!info?.isFile()) throw new Error(`${show(abs)} does not exist (or is not a file), so there is nothing to add to. Make it with write_file.`);
+    const current = await readFile(abs, 'utf8');
+    const eol = (current.match(/\r\n/g) ?? []).length * 2 > (current.match(/\n/g) ?? []).length ? '\r\n' : '\n';
+    const block = added.split(/\r?\n/).join(eol);
+    const endsNl = current.endsWith('\n');
+    let next;
+    let where_ = 'at the end';
+    if (mode === 'end') next = !current ? `${block}${eol}` : endsNl ? `${current}${block}${eol}` : `${current}${eol}${block}`;
+    else if (mode === 'start') { next = `${block}${eol}${current}`; where_ = 'at the start'; }
+    else {
+      const key = String(after ?? '').trim();
+      if (!key) throw new Error('append_file with where "after" needs "after": the line or heading to put it after');
+      const lines = current.split(/\r?\n/);
+      let hits = lines.map((l, i) => (l.trim() === key ? i : -1)).filter((i) => i >= 0);
+      if (!hits.length) hits = lines.map((l, i) => (l.includes(key) ? i : -1)).filter((i) => i >= 0);
+      if (!hits.length) throw new Error(`The line "${key.slice(0, 80)}" was not found in ${show(abs)}. Read the file and give a line exactly as it is, or add at the end.`);
+      if (hits.length > 1) throw new Error(`The line "${key.slice(0, 80)}" is in more than one line of ${show(abs)} (lines ${hits.slice(0, 5).map((i) => i + 1).join(', ')}). Give a line that is only there once, or add at the end.`);
+      lines.splice(hits[0] + 1, 0, ...added.split(/\r?\n/));
+      next = lines.join(eol);
+      where_ = `after "${key.slice(0, 60)}"`;
+    }
+    await beforeWrite?.(abs);
+    await writeFile(abs, next, 'utf8');
+    await noteSeen(abs);
+    const n = added.split(/\r?\n/).length;
+    return `Added ${n} line${n === 1 ? '' : 's'} to ${show(abs)} (${where_}). It now has ${next.split(/\r?\n/).length - (/\n$/.test(next) ? 1 : 0)} lines.`;
+  }
+
   /** OFFICE-MAKE: one new Word, Excel or PowerPoint file. Same write path as write_file: the path is inside the folder (never .git, no .., no absolute path), the checkpoint is taken before the write, one writeFile. */
   async function makeOffice(name, args = {}) {
     let spec;
@@ -891,7 +932,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return { args };
   }
 
-  const tools = { list_files, read_file, search_files, find_files, check_environment, write_file, make_word, make_excel, make_powerpoint, download_file, edit_file, multi_edit, run_command };
+  const tools = { list_files, read_file, search_files, find_files, check_environment, write_file, append_file, make_word, make_excel, make_powerpoint, download_file, edit_file, multi_edit, run_command };
   return {
     root,
     has: (name) => Object.hasOwn(tools, name),

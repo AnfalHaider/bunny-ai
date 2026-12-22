@@ -118,6 +118,21 @@ import { workRecord } from './workRecord.js'; // RT4 (item 5)
 import { namedOutputs, missingOutputs } from './namedOutputs.js';
 import { dropRepeatedParagraphs } from './repeatedText.js';
 import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
+import { forgetReads } from './harness/afterTool.js';
+
+/** The repeated step in plain words for the card: "reading log.md, which has not changed", not "read_file". */
+function plainStep(signature, fallback) {
+  const [tool, ...rest] = String(signature ?? '').split('|');
+  let a = {};
+  try { a = JSON.parse(rest.join('|') || '{}'); } catch { /* cut off */ }
+  const p = String(a.path ?? a.file ?? a.file_path ?? '').slice(0, 80);
+  if (tool === 'read_file' && p) return `reading ${p}, which has not changed since I last read it`;
+  if ((tool === 'write_file' || tool === 'edit_file' || tool === 'append_file') && p) return `changing ${p} the same way`;
+  if (tool === 'run_command' && a.command) return `running "${String(a.command).replace(/\s+/g, ' ').slice(0, 60)}"`;
+  if (tool === 'list_files') return `listing ${p || 'the folder'}`;
+  if (tool === 'search_files' && a.query) return `searching for "${String(a.query).slice(0, 40)}"`;
+  return String(fallback ?? tool).slice(0, 60);
+}
 import { writeRefusal, ruleChip } from './writeLimit.js';
 import { hooks as harness, emptyState } from './harness/index.js'; // v0.1.20 P0: the harness seam (one hook per file, owned by one piece)
 import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, INVENTORY_RULES, STAY_ON_TASK_RULES, SAVE_WHERE_ASKED_RULE, WALL_ROUTE_RULE, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
@@ -3970,7 +3985,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         const root = workspace?.root ?? null;
         let made;
         if (name === 'run_command' || name === 'start_process') made = commandKind(parsed.command, { cwd: root });
-        else if (root && (['write_file', 'edit_file', 'multi_edit'].includes(name) || OFFICE_TOOLS.includes(name))) made = editKind(resolve(root, String(parsed.path ?? '')), root);
+        else if (root && (['write_file', 'edit_file', 'multi_edit', 'append_file'].includes(name) || OFFICE_TOOLS.includes(name))) made = editKind(resolve(root, String(parsed.path ?? '')), root);
         else if (COMPUTER_TOOLS.includes(name)) made = computerKind();
         else if (name.startsWith('browser_') && ['browser_click', 'browser_type', 'browser_capture'].includes(name)) made = browserKind(host, { name, parsed });
         else if (entry) made = connectorKind({ serverId: entry.server.id, serverName: entry.server.name, toolName: entry.tool.name });
@@ -4326,7 +4341,7 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
           result = toolErrorText(err.message);
         }
         result = clip(String(result), 30_000);
-        if (status === 'done' && !agentScope.getStore() && (['write_file', 'edit_file', 'multi_edit'].includes(name) || OFFICE_TOOLS.includes(name))) { savedAFile = true; editSeq = ++stepNo; } // RT3: something is saved in the folder
+        if (status === 'done' && !agentScope.getStore() && (['write_file', 'edit_file', 'multi_edit', 'append_file'].includes(name) || OFFICE_TOOLS.includes(name))) { savedAFile = true; editSeq = ++stepNo; } // RT3: something is saved in the folder
         await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status, content: '', result: clip(shown ?? result, 1200), fullResult: result, attachments, ...(confined?.wrap ? { confined: true } : {}), ...(artifact ? { artifact } : {}), ...(linked ? { linked } : {}), ...(asked ? { question: asked } : {}) });
         send('tool', { tool: summary, status, result: clip(shown ?? result, 600), attachments, ...(artifact ? { artifact } : {}), ...(linked ? { linked } : {}), ...(confined?.wrap ? { confined: true } : {}) });
         return images.length ? { content: result, images } : result;
@@ -4606,7 +4621,7 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
           }
         }
         const detail = officeSpec ? officeOutline(officeSpec) : name === 'install_plugin' || name === 'install_skill' ? '' /* the one card reads the source itself, at the pinned commit; reading it here too went to HEAD (QA) */ : name === 'write_file' ? parsed.content : name === 'download_file' ? `Fetch ${parsed.url}
-Save as ${parsed.path}` : name === 'edit_file' ? `- ${parsed.old_text}\n+ ${parsed.new_text}` : name === 'multi_edit' ? (Array.isArray(parsed.edits) ? parsed.edits : []).map((e, i) => `${i + 1}. - ${e?.old_text}\n   + ${e?.new_text}`).join('\n') : name === 'run_command' ? parsed.command
+Save as ${parsed.path}` : name === 'append_file' ? `Add to ${parsed.path} (${parsed.where === 'start' ? 'at the start' : parsed.where === 'after' ? `after "${String(parsed.after ?? '').slice(0, 60)}"` : 'at the end'}):\n${String(parsed.text ?? '').replace(/\r?\n$/, '').split(/\r?\n/).map((l) => `+ ${l}`).join('\n')}` : name === 'edit_file' ? `- ${parsed.old_text}\n+ ${parsed.new_text}` : name === 'multi_edit' ? (Array.isArray(parsed.edits) ? parsed.edits : []).map((e, i) => `${i + 1}. - ${e?.old_text}\n   + ${e?.new_text}`).join('\n') : name === 'run_command' ? parsed.command
           : toolPlan ? toolPlan.cardText
           : localConnector ? `This runs on your computer:
 ${[parsed.command, ...(Array.isArray(parsed.args) ? parsed.args : [])].map((a) => (/\s|"/.test(String(a)) ? JSON.stringify(String(a)) : String(a))).join(' ')}${parsed.env && Object.keys(parsed.env).length ? `
@@ -4752,7 +4767,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         result = fitResult(name, wholeResult);
         // A command that exits non-zero, cannot start or runs out of time is a failed step, not a "done" one (Q2-29).
         if (isWorkspace && name === 'run_command' && status === 'done' && /^\[(exit code [1-9]\d*|could not start|stopped after)/.test(result)) status = 'failed';
-        if (status === 'done' && isWorkspace && !agentScope.getStore() && ['write_file', 'edit_file', 'multi_edit'].includes(name)) { savedAFile = true; editSeq = ++stepNo; } // RT3, RT4 (item 1)
+        if (status === 'done' && isWorkspace && !agentScope.getStore() && ['write_file', 'edit_file', 'multi_edit', 'append_file'].includes(name)) { savedAFile = true; editSeq = ++stepNo; } // RT3, RT4 (item 1)
         if (isWorkspace && !agentScope.getStore() && name === 'run_command' && isCheckCommand(parsed.command)) { checkSeq = ++stepNo; lastCheckFailed = status !== 'done'; } // RT4 (item 1): a run of the project's own check
         if (status === 'failed' && !agentScope.getStore() && failedSteps + 1 >= MAX_FAILED_STEPS) { result += `\n\n[Bunny: ${failedSteps + 1} steps have failed in this reply. Stop trying new things: save what the person asked for, partial if need be, with a "What is missing and why" section listing what you tried, and tell them.]`; }
         const command = name === 'run_command' ? clip(String(parsed.command ?? ''), 1200) : '';
@@ -4774,6 +4789,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         try { hint = harness.afterTool(harnessCtx, call.name, args, out); } catch { /* a hook never stops the reply */ }
         // v0.1.21: steps Bunny's own record shows done are ticked, and the person sees the list change
         if (harnessCtx.state.tasksTicked) { harnessCtx.state.tasksTicked = false; currentTasks = cleanTasks(harnessCtx.state.tasks); send('tasks', { tasks: currentTasks }); }
+        if (hint && typeof hint === 'object' && typeof hint.replace === 'string' && typeof out === 'string') return hint.replace; // L5: a repeated identical read is not sent again
         return typeof hint === 'string' && hint && typeof out === 'string' ? `${out}\n\n${hint}` : out;
       }); // PG-1: the website rules at every hop of every fetch this call makes
       // Effort: how long a reply may be, how many tool steps it may take, and (where the
@@ -4935,7 +4951,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             },
             onThinkingRefused: () => send('tool', { tool: 'Thinking setting not used', status: 'done', result: 'This model does not take that setting, so it answered at its default. Choose Default under Thinking in the model\'s Details.' }),
             // The reply asks, in a card that waits, before it spends past its token budget or goes round in circles.
-            onLimit: async ({ kind, inputTokens, step }) => {
+            onShrink: () => forgetReads(harnessCtx), // L5: earlier reads left the model's sight: a reread gives the content as normal
+            onLimit: async ({ kind, inputTokens, step, signature }) => {
               if (scheduledTask || textOnly) return false; // nobody is there to answer (a scheduled task, or the quick bar: a repeated look-up must not wait for a card)
               // RT4 (item 6): a long job is not stopped by a card while its task list has open steps, or after the person said not to ask again for this job.
               // The step and time caps from Settings still end it; a step repeated three times still asks.
@@ -4945,7 +4962,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               if (kind === 'stalled' && autoGo < stallWaivers && currentTasks.some((t) => !t.done)) { autoGo += 1; return true; }
               const minutes = Math.max(1, Math.round((Date.now() - replyStartedAt) / 60_000));
               const question = kind === 'tokens' ? `This job has been running for ${minutes} minute${minutes === 1 ? '' : 's'} and has made ${stepsTaken.length} step${stepsTaken.length === 1 ? '' : 's'}, using about ${Math.round(inputTokens / 100_000) / 10}M tokens. Keep going?`
-                : kind === 'repeat' ? `I have run the same step (${String(step).slice(0, 60)}) three times in a row. Keep trying, or stop here?`
+                : kind === 'repeat' ? `I have run the same step (${plainStep(signature, step)}) three times in a row. Keep trying, or stop here?`
                   : 'I have made no new progress in 25 steps. Keep going, or stop here?';
               const q = cleanQuestion({ question, choices: [{ label: 'Keep going', recommended: kind === 'tokens' }, ...(kind === 'repeat' ? [] : [{ label: "Keep going, and don't ask again for this job" }]), { label: 'Stop here', recommended: kind !== 'tokens' }] });
               const answer = await askQuestion(q);

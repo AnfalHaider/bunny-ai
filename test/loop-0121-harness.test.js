@@ -98,7 +98,7 @@ test('4: the second identical read says nothing changed and what comes next', (t
   const ctx = mk(root, 'x');
   ctx.state.tasks = steps('Read notes.md', 'Write out/a.md');
   assert.equal(afterTool(ctx, 'read_file', { path: 'notes.md' }, 'same text'), undefined, 'the first read adds nothing');
-  const note = afterTool(ctx, 'read_file', { path: 'notes.md' }, 'same text');
+  const note = afterTool(ctx, 'read_file', { path: 'notes.md' }, 'same text').replace; // L5: the content is not sent again
   assert.match(note, /unchanged since you read it/i);
   assert.match(note, /Write out\/a\.md/, 'the next open step is named');
   assert.equal(afterTool(ctx, 'read_file', { path: 'notes.md' }, 'changed text'), undefined, 'a changed file is a new read');
