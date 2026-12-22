@@ -2,6 +2,15 @@
 
 Newest entry on top. Only this session writes this file.
 
+## 2026-12-22 - learning loop: owner's go on the "Allow this file" card; round 2 version passed
+
+**Owner's go (HIGH, typed in this chat, 2026-12-22):** "Yes, show the card", answering the question exactly as asked: "When your limit blocks a file, may Bunny show you an "Allow this file" card: yes, show the card, or no, keep refusing?" Scope as described to the owner: Bunny's own fixed text, one file, for that one reply, only a click in the app window on this PC, never for a file protected by name. Branch claude/loop-0121-limits-r4. Security PASS at 1193558a (5c3b4b16); Tech Lead's review and the look in the window are still open. This is not a release word.
+
+- **Round 1 final score:** 28 of 72 (39%) with the corrected keys. This replaces "about 44%" in the entry below.
+- **Lab:** commands are now proven confined before any real-model run, and a test stops and is void if one runs unconfined. I read the code and ran the first version of the proof myself (6 of 6); the 9-check version passed at the start of the current run.
+- **Round 2 version:** claude/loop-0121-harness e212779c, Tech Lead PASS for measuring only, not a sign-off. It runs from a fixed copy once the 37 remaining tests have a 0.1.20 score.
+- **Lesson:** a go covers what the question said. The card was a new way to loosen a limit, so it needed its own question.
+
 ## 2026-12-22 - learning loop for 0.1.21: round 1 done, owner's go on the limit rule
 
 **Owner's go (HIGH, typed in this chat, 2026-12-22):** "Yes, fix it", answering the question exactly as asked: "when you name files to change and add "don't touch anything else", should Bunny be allowed to edit just those files? **Yes**, or **leave it as it is**?" Scope: the typed write limit (src/server/harness/limits.js, src/server/writeLimit.js) lets Bunny edit only the files named in that same message and keeps everything else protected. Build: Builder C, branch claude/loop-0121-limits from a6a84978. Needs Tech Lead's review and Security's sign-off before it merges. This is not a release word.
