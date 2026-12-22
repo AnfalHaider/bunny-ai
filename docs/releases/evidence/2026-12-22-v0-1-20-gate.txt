@@ -1,0 +1,33 @@
+Full gate, node scripts/gate.mjs, run by the Chief of Staff on claude/integration-0120 @ d7854663 (clean worktree, npm ci), 2026-12-22.
+npm audit --audit-level=high on 29f7a60c (same lock): exit 0, 7 moderate, 0 high.
+
+== PASS  conflict markers  (0s)
+== PASS  request guard stays on  (0s)
+== PASS  help pictures listed  (0s)
+   help pictures: 25 listed, each shown and described the same way
+== PASS  css matches its build  (0s)
+== PASS  unit tests  (691s)
+   ℹ tests 232
+   ℹ pass 232
+   ℹ fail 0
+   ℹ skipped 0
+== PASS  end-to-end tests  (670s)
+   totals: 755 passed, 0 failed, 0 flaky, 3 skipped, 0 did not run
+== PASS  window-only walk in the real window  (38s)
+   PASS  R8 connectors
+   PASS  R9 schedules
+   PASS  G0 control: a window-only write over plain HTTP is refused (the request guard is on)
+== PASS  file dialogs in the real window (Attach, Save as)  (7s)
+   PASS  D1 Attach opens the chooser with a real window and the chosen file appears in the composer
+   PASS  D2 Save as for a made file opens the dialog with a real window and the file lands at the chosen path
+== PASS  memory check  (0s)
+== PASS  dependency audit (high+, owner exceptions)  (2s)
+   0 high finding(s) excused by the committed exceptions file, 0 not
+   exception not counted: entry 1 (GHSA-fc5q-39xc-vjpf): expired on 2026-12-17
+   exception not counted: entry 2 (GHSA-g3hv-75wg-m249): expired on 2026-12-17
+   exception not counted: entry 3 (GHSA-g3hv-75wg-m249): expired on 2026-12-17
+== PASS  dependency audit of what ships (moderate+)  (1s)
+   found 0 vulnerabilities
+== PASS  secret scan  (1300 tracked files)
+== PASS  git hooks wired
+GATE PASSED: 13/13 checks passed
