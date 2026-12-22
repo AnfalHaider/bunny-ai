@@ -154,7 +154,7 @@ export async function* streamChat({
     let first;
     try {
       first = yield* streamRound({
-        baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools,
+        baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
       }, round > 0 || typeof onRetry === 'function' ? { onRetry, retryWaits, sleep } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
     } catch (err) {
       // Two kinds of refusal can come back on the first request, each answered once: PV-1 (the tools) and W4-13b (the thinking field). Either, or both in turn.
@@ -185,7 +185,7 @@ export async function* streamChat({
         } else throw refused;
         try {
           first = yield* streamRound({
-            baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools,
+            baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
           });
           refused = null;
         } catch (next) { refused = next; }
@@ -199,7 +199,7 @@ export async function* streamChat({
     // nothing to show. Once, ask again with more room before giving up.
     if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length' && !signal?.aborted) {
       const roomier = { ...body, max_tokens: Math.min(32_000, (body.max_tokens || 4096) * 4) };
-      ({ text, toolCalls, finish, shown } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools }));
+      ({ text, toolCalls, finish, shown } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }));
       if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length') {
         throw new ConnectError('chat.tooLong', 'The model used up its whole reply limit before answering. Raise the effort or Max tokens in Settings, or pick another model.');
       }
@@ -535,7 +535,7 @@ async function* streamRound(args, retry = null) {
   }
 }
 
-async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, firstByteMs = DEFAULT_STALL_MS, gapMs = DEFAULT_GAP_MS, onThinking = null, hideMarkup = false }) {
+async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, firstByteMs = DEFAULT_STALL_MS, gapMs = DEFAULT_GAP_MS, onThinking = null, hideMarkup = false, bareNames = null }) {
   // The provider can accept the request and then never send a byte. Without a
   // watchdog the chat spins forever, so silence longer than stallMs is an
   // error, not a wait. The person's own stop signal still cuts in first.
@@ -635,6 +635,7 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
             if (!planJsonOk) { /* the person asked for JSON: nothing is held back */ } else { const ps = planStart(text); if (ps >= 0 && (at < 0 || ps < at)) at = ps; }
             let end = at >= 0 ? at : text.length;
             if (at < 0) { const lt = text.lastIndexOf('<'); if (lt >= text.length - 14 && MARKERS.some((m) => m.startsWith(text.slice(lt)))) end = lt; }
+            if (at < 0 && shown === 0 && bareNames && couldBeBare(text, bareNames)) end = 0; // held back until it is clear; if it was not a call the text is shown at the end of the round (the existing code after the round does that)
             if (at < 0 && planJsonOk) { const lb = text.lastIndexOf('['); if (lb >= 0 && lb >= shown - 1 && !inFence(text, lb) && PLAN_JSON_PREFIX.test(text.slice(lb))) end = Math.min(end, lb); }
             if (end > shown) { yield text.slice(shown, end); shown = end; }
           }
@@ -706,6 +707,16 @@ export function stripToolMarkup(text) {
     .replace(/<function=[\w.-]+>[\s\S]*?(<\/function>|$)/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+const toolNames = (list) => new Set((list ?? []).map((d) => d.function?.name).filter(Boolean));
+/** The reply so far could still turn out to be only a tool name and one JSON object. */
+function couldBeBare(text, names) {
+  const t = text.trimStart();
+  if (!t) return true;
+  for (const n of names) if (n.startsWith(t)) return true;
+  const m = /^([A-Za-z_][\w.-]*)\s*(\{|$)/.exec(t);
+  return Boolean(m && names.has(m[1]));
 }
 
 /** Turn the gathered fragments into complete tool calls. */
