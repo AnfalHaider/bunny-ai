@@ -2073,6 +2073,8 @@ function waitingCard() {
   if (!state.streaming || !state.live) return null;
   return [...(livePage()?.querySelectorAll('.live-permission') ?? [])].find((c) => c.querySelector('button:not(:disabled), textarea:not(:disabled), input:not(:disabled)')) ?? null;
 }
+/** The chat a reply's card belongs to (never the chat the page happens to show). */
+const chatOf = (bodyEl) => bodyEl?.closest?.('.msg')?.dataset?.chat || state.sessionId;
 /** Start keeping a running reply for chat `id` (called when its reply starts). */
 function beginLive(id) { state.live = { id, away: false, host: null, messages: null, openQuestion: null }; }
 function endLive() {
@@ -2088,6 +2090,7 @@ function leaveLive(toId) {
   live.messages = state.messages;
   live.openQuestion = state.openQuestion;
   state.openQuestion = null;
+  live.newChat = state.pendingNewChat ?? null; state.pendingNewChat = null; // a new-chat request of this reply stays with this reply
   live.away = true;
   $('status').textContent = '';
   $('stop').hidden = true;
@@ -2103,8 +2106,13 @@ function returnLive() {
   $('empty').hidden = true;
   $('main')?.classList.remove('is-empty');
   state.openQuestion = live.openQuestion;
-  live.host = null; live.messages = null; live.openQuestion = null;
+  const held = live.held ?? [];
+  const tasks = live.tasks;
+  if (live.newChat) { state.pendingNewChat = live.newChat; live.newChat = null; }
+  live.host = null; live.messages = null; live.openQuestion = null; live.held = null; live.tasks = null;
   live.away = false;
+  if (tasks) renderTasksPane(tasks);
+  for (const info of held) runBrowserAction(info, live.id); // the steps kept while the person was away, now in this chat's own panel
   $('stop').hidden = false;
   $('status').textContent = state.tryingNote || 'Streaming…';
   updateBusy();
@@ -2121,12 +2129,13 @@ function updateBusy() {
     return;
   }
   const title = state.sessions?.find((x) => x.id === live.id)?.title || 'another chat';
-  const waiting = Boolean(waitingCard());
+  const held = (live.held?.length ?? 0) > 0;
+  const waiting = Boolean(waitingCard()) || held;
   if (!line) {
     line = element('div', { className: 'busy-line hint', role: 'status' });
     $('input').closest('.composer, form, div')?.before(line);
   }
-  line.replaceChildren(element('span', { textContent: `${waiting ? 'Bunny is waiting for you in' : 'Bunny is still working in'} "${title}". Send comes back when it is done. ` }),
+  line.replaceChildren(element('span', { textContent: `${waiting ? 'Bunny is waiting for you in' : 'Bunny is still working in'} "${title}". ${held ? 'Open it so it can carry on in the browser (it waits 30 minutes, then carries on without). ' : ''}Send comes back when it is done. ` }),
     button('Open it', { className: 'link', onclick: () => openChatInPlace(live.id) }));
   $('send').disabled = true;
 }
@@ -2157,6 +2166,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
   const showError = (text) => { errorInfo = { ...(errorInfo ?? {}), message: text }; if (!quietError && !awayNow()) $('error').textContent = text; };
   const controller = new AbortController();
   const liveId = state.sessionId; // 0.1.21: the chat this reply belongs to, whatever page is showing later
+  if (bodyEl.closest('.msg')) bodyEl.closest('.msg').dataset.chat = liveId ?? '';
   state.streaming = controller;
   setStreaming(true);
 
@@ -2232,15 +2242,15 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
       else working.set('thinking');
       working.el.parentNode?.append(working.el);
     },
-    onPermission: (info) => { settleThinking(); working.set('asking'); showLivePermission(bodyEl, info); },
-    onBrowser: (info) => runBrowserAction(info),
-    onCapability: (info) => { settleThinking(); working.set('asking'); showLiveCapability(bodyEl, info); },
+    onPermission: (info) => { settleThinking(); working.set('asking'); showLivePermission(bodyEl, info); updateBusy(); },
+    onBrowser: (info) => runBrowserAction(info, liveId),
+    onCapability: (info) => { settleThinking(); working.set('asking'); showLiveCapability(bodyEl, info); updateBusy(); },
     onNotice: (info) => showLiveNotice(bodyEl, info),
     onTasks: (info) => showLiveTasks(bodyEl, info.tasks ?? []),
     onThinking: (info) => { working.alive(); working.addThinking(info.text ?? ''); },
-    onQuestion: (info) => { settleThinking(); flushNote(); working.set('asking'); showLiveQuestion(bodyEl, info); },
+    onQuestion: (info) => { settleThinking(); flushNote(); working.set('asking'); showLiveQuestion(bodyEl, info); updateBusy(); },
     onWaiting: (info) => notifyWaiting(info), // W6-25
-    onNewChat: (info) => { state.pendingNewChat = info; },
+    onNewChat: (info) => { if (awayNow()) state.live.newChat = info; else state.pendingNewChat = info; }, // 0.1.21: it belongs to THIS reply's chat, never to the next reply anywhere
   };
   function flushNote() {
     const note = stripToolMarkup(segment);
@@ -2387,7 +2397,7 @@ function showLiveQuestion(bodyEl, info) {
     actions.replaceChildren(element('span', { className: 'hint', textContent: 'Sending…' }));
     for (const el of card.querySelectorAll('button, textarea, input')) el.disabled = true;
     try {
-      await sendJSON(`/api/sessions/${state.sessionId}/question/${info.id}`, 'POST', answer);
+      await sendJSON(`/api/sessions/${chatOf(bodyEl)}/question/${info.id}`, 'POST', answer);
       const said = answer.skipped ? 'Skipped' : info.secret ? '(hidden)' : [...(answer.choices ?? []), answer.text].filter(Boolean).join(', ');
       card.replaceChildren(element('p', { className: 'capability-eyebrow', textContent: 'Bunny asked' }),
         element('h4', { textContent: info.question }),
@@ -2521,13 +2531,14 @@ function taskList(tasks) {
 function showLiveTasks(bodyEl, tasks) {
   const msg = bodyEl.closest('.msg');
   if (!msg) return;
+  if (state.live) state.live.tasks = tasks; // 0.1.21: kept with the reply: B's Tasks pane is not A's, and A's plan is painted again on return
   let live = msg.parentNode.querySelector('.live-tasks');
   if (!live) {
     live = element('div', { className: 'msg assistant live-tasks' });
     msg.before(live);
   }
   live.replaceChildren(taskList(tasks));
-  renderTasksPane(tasks);
+  if (!awayNow()) renderTasksPane(tasks);
 }
 /** The Tasks pane shows the latest plan in this chat. */
 function renderTasksPane(tasks) {
@@ -2758,7 +2769,7 @@ function showLiveCapability(bodyEl, info) {
         applyWorkMode('code', { save: true });
       }
       actions.replaceChildren(element('span', { className: 'hint', textContent: granted ? say('cap.given') : say('cap.notNow') }));
-      await sendJSON(`/api/sessions/${state.sessionId}/capability/${info.id}`, 'POST', { granted });
+      await sendJSON(`/api/sessions/${chatOf(bodyEl)}/capability/${info.id}`, 'POST', { granted });
       if (granted && info.capability === 'leave_plan_mode') { // the server moved this chat to Ask: show it
         if (state.session) state.session.permissionMode = 'ask';
         const picker = $('permission-mode');
@@ -2779,7 +2790,14 @@ function showLiveCapability(bodyEl, info) {
 }
 
 /** The model asked to do something in the browser panel: show the panel, do it, answer. */
-async function runBrowserAction(info) {
+async function runBrowserAction(info, chatId = state.sessionId) {
+  // 0.1.21: the person is reading ANOTHER chat: this step is kept for their return (never run in that chat's panel). The server is told to wait for it (up to 30 minutes).
+  if (awayNow() && state.live.id === chatId) {
+    (state.live.held ??= []).push(info);
+    sendJSON(`/api/sessions/${chatId}/browser/${info.id}`, 'POST', { holding: true }).catch(() => {});
+    updateBusy();
+    return;
+  }
   let answer;
   try {
     if (currentView() !== 'browser') openView('browser');
@@ -2788,7 +2806,7 @@ async function runBrowserAction(info) {
     answer = { error: err.message };
   }
   try {
-    await sendJSON(`/api/sessions/${state.sessionId}/browser/${info.id}`, 'POST', answer ?? { error: 'No answer' });
+    await sendJSON(`/api/sessions/${chatId}/browser/${info.id}`, 'POST', answer ?? { error: 'No answer' });
   } catch { /* the reply ended meanwhile */ }
 }
 
@@ -2803,7 +2821,7 @@ function showLivePermission(bodyEl, info) {
   const answer = async (allowed, forSession = false, choice = null) => {
     actions.replaceChildren(element('span', { className: 'hint', textContent: choice ? (info.choices.find((c) => c.id === choice)?.label ?? 'Answered') : allowed ? (forSession ? 'Allowed for this chat' : 'Allowed') : 'Denied' }));
     try {
-      await sendJSON(`/api/sessions/${state.sessionId}/permission/${info.id}`, 'POST', choice ? { allowed, choice } : forSession ? { allowed, forSession: true } : { allowed });
+      await sendJSON(`/api/sessions/${chatOf(bodyEl)}/permission/${info.id}`, 'POST', choice ? { allowed, choice } : forSession ? { allowed, forSession: true } : { allowed });
     } catch (err) {
       actions.replaceChildren(element('span', { className: 'err', textContent: err.message }));
     }
@@ -2813,7 +2831,7 @@ function showLivePermission(bodyEl, info) {
   const answerKind = async () => {
     const saveRule = Boolean(tick?.checked);
     actions.replaceChildren(element('span', { className: 'hint', textContent: info.kind.replyOnly ? 'Allowed for this task' : 'Allowed for this chat' }));
-    try { await sendJSON(`/api/sessions/${state.sessionId}/permission/${info.id}`, 'POST', saveRule ? { allowed: true, kind: true, saveRule: true } : { allowed: true, kind: true }); } catch (err) { actions.replaceChildren(element('span', { className: 'err', textContent: err.message })); }
+    try { await sendJSON(`/api/sessions/${chatOf(bodyEl)}/permission/${info.id}`, 'POST', saveRule ? { allowed: true, kind: true, saveRule: true } : { allowed: true, kind: true }); } catch (err) { actions.replaceChildren(element('span', { className: 'err', textContent: err.message })); }
   };
   if (info.choices) actions.append(...info.choices.map((c) => button(c.label, { className: c.primary ? 'primary' : 'ghost', onclick: () => answer(c.id !== 'no', false, c.id) })));
   else actions.append(
@@ -2933,7 +2951,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
     const failed = switchKind === 'provider' ? f0.providerName : (f0?.name ?? null);
     if (!awayNow()) $('error').textContent = '';
     // LT-2: while Auto is on, the chip shows the model that is really being asked now (the job of THIS message, and the next model after a failure), never an older pick.
-    if (state.modelAuto) { state.autoPick = pick; state.resolvedJob = job; if (!document.querySelector('.picker-panel')) renderPicker(); }
+    if (state.modelAuto && !awayNow()) { state.autoPick = pick; state.resolvedJob = job; if (!document.querySelector('.picker-panel')) renderPicker(); } // away: the chip is the other chat's
     result = await streamInto(bodyEl, {
       quietError: true,
       path: `/api/sessions/${liveSession}/messages`,
@@ -3137,6 +3155,7 @@ async function openSession(id) {
   state.incognito = false;
   renderMode();
   const session = await getJSON(`/api/sessions/${id}?seen=1`);
+  if (state.sessionId !== id) return; // 0.1.21: another chat was opened while this one was loading: this one is stale
   state.session = session;
   state.messages = session.messages;
   if (session.providerId && session.model) {
@@ -3516,7 +3535,7 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
   beginLive(state.sessionId);
   const rec = state.live;
   const { result, pick, failures, attempt } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal });
-  if (rec.away) { state.live = state.live === rec ? null : state.live; updateBusy(); await loadSessions(); return; } // it ended while the person was in another chat: the chat is complete on the server; nothing is painted here
+  if (rec.away) { const asked = rec.newChat; state.live = state.live === rec ? null : state.live; updateBusy(); await loadSessions(); if (asked?.title) flashStatus(`Bunny suggested a new chat: ${asked.title}. Open the chat it came from to start it.`, 10000); return; } // it ended while the person was in another chat: the chat is complete on the server; nothing is painted here
   if (state.live === rec) state.live = null;
   const { meter, aborted } = result;
   if (!result.errorCode && !aborted && pick && state.modelAuto) rememberAnswered(pick); // W3-8: Auto starts from here next time

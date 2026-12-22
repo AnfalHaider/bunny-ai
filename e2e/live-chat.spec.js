@@ -21,6 +21,13 @@ test.beforeAll(async () => {
       const tools = body.messages.filter((m) => m.role === 'tool');
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       if (/slow story/.test(asked)) { res.write(frame({ content: 'Chapter one of the carrot story. ' })); await gate; res.end(`${frame({ content: 'Chapter two. The end of the story.' })}data: [DONE]\n\n`); return; }
+      if (/plan it slowly/.test(asked)) {
+        if (tools.length === 0) { res.end(`${call('update_tasks', { tasks: [{ text: 'Alpha step' }, { text: 'Beta step' }] })}data: [DONE]\n\n`); return; }
+        res.write(frame({ content: 'Working on it. ' })); await gate; res.end(`${frame({ content: 'Planned.' })}data: [DONE]\n\n`); return;
+      }
+      if (/late question/.test(asked) && tools.length === 0) { res.write(frame({ content: 'Thinking. ' })); await gate; res.end(`${call('ask_user', { question: 'Which size?', choices: [{ label: 'Small' }, { label: 'Large' }] })}data: [DONE]\n\n`); return; }
+      if (/late question/.test(asked)) { res.end(`${frame({ content: `Sized: ${tools.at(-1)?.content}` })}data: [DONE]\n\n`); return; }
+      if (/failing story/.test(asked)) { await gate; res.destroy(); return; }
       if (/pick a colour/.test(asked)) {
         const told = tools.at(-1)?.content;
         res.end(`${told ? frame({ content: `Painting it. (${told})` }) : call('ask_user', { question: 'Which colour?', choices: [{ label: 'Blue' }, { label: 'Green' }] })}data: [DONE]\n\n`); return;
@@ -147,4 +154,66 @@ test('a chat deleted while its reply runs ends cleanly and frees Send', async ({
   await expect(page.locator('#send')).toBeEnabled({ timeout: 20_000 });
   await expect(page.locator('.busy-line')).toHaveCount(0);
   expect(b.id).toBeTruthy();
+});
+
+test('A\'s plan does not paint B\'s Tasks pane, and comes back with A', async ({ page, request }) => {
+  await other(request, 'Chat B');
+  await page.goto('/');
+  await say(page, 'plan it slowly');
+  await expect(page.locator('.live-tasks')).toContainText('Alpha step');
+  await row(page, 'Chat B').click();
+  await expect(page.locator('#tasks-content')).not.toContainText('Alpha step');
+  await expect(page.locator('#messages')).not.toContainText('Alpha step');
+  await page.locator('.busy-line').getByRole('button', { name: 'Open it' }).click();
+  await expect(page.locator('#tasks-content')).toContainText('Alpha step');
+  release();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+});
+
+test('A -> B -> A quickly while A runs: A\'s live page is back, B\'s messages never show under A', async ({ page, request }) => {
+  const b = await other(request, 'Chat B');
+  await request.post(`/api/sessions/${b.id}/messages`, { data: { content: 'seed', providerId: 'x', model: 'y' } }).catch(() => {});
+  await page.goto('/');
+  await say(page, 'tell me a slow story');
+  await expect(page.locator('.msg.assistant .body').last()).toContainText('Chapter one');
+  const aId = new URL(page.url()).searchParams.get('s');
+  await row(page, 'Chat B').click();
+  await page.locator(`#sessions .session-link[href$="?s=${aId}"]`).click();
+  await expect(page.locator('#messages')).toContainText('Chapter one');
+  await expect(page.locator('#stop')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('s')).toBe(aId);
+  release();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('#messages')).toContainText('The end of the story');
+});
+
+test('A fails while the person is in B: B stays clean and Send frees; A shows the failure on return', async ({ page, request }) => {
+  await other(request, 'Chat B');
+  await page.goto('/');
+  await say(page, 'tell me a failing story');
+  const aId = await expect.poll(() => new URL(page.url()).searchParams.get('s')).not.toBeNull().then(() => new URL(page.url()).searchParams.get('s'));
+  await row(page, 'Chat B').click();
+  await expect(page.locator('.busy-line')).toBeVisible();
+  release();
+  await expect(page.locator('#send')).toBeEnabled({ timeout: 20_000 });
+  await expect(page.locator('#error')).toHaveText('');
+  await expect(page.locator('#messages')).not.toContainText('failing story');
+  await page.locator(`#sessions .session-link[href$="?s=${aId}"]`).click();
+  await expect(page.locator('#messages')).toContainText('failing story');
+  await expect(page.locator('#messages')).toContainText(/stopped|failed|could not|did not|error/i);
+});
+
+test('the line says "waiting for you" once a card arrives while the person is in B', async ({ page, request }) => {
+  await other(request, 'Chat B');
+  await page.goto('/');
+  await say(page, 'a late question please');
+  await expect(page.locator('.msg.assistant .body').last()).toContainText('Thinking');
+  await row(page, 'Chat B').click();
+  await expect(page.locator('.busy-line')).toContainText('still working');
+  release();
+  await expect(page.locator('.busy-line')).toContainText('Bunny is waiting for you in');
+  await page.locator('.busy-line').getByRole('button', { name: 'Open it' }).click();
+  await page.locator('.question-card:not(.is-answered)').getByRole('button', { name: 'Large' }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('.msg.assistant .body').last()).toContainText('Sized');
 });
