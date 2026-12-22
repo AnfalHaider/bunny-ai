@@ -49,6 +49,7 @@ export function afterTool(ctx, name, args, result) {
   if (WRITE_TOOLS.has(name) && path && RULES_FILE.test(path) && wantsBunnyRules(ctx.typed)) rulesNote = `(Note: Bunny loads a folder's rules from AGENTS.md at the top of the folder, so ${path} is not read by itself. If these are rules for Bunny to follow, put them in AGENTS.md too (edit the existing one, keep what is there).)`;
   if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
   if (READ_TOOLS.has(name) && path) b.readFiles.push(path);
+  { const w = /^Words read from the picture \(([^,)]+)/.exec(text); if (READ_TOOLS.has(name) && w) (b.wordsOnly ??= []).push(w[1].trim()); } // a picture read as words only: this model cannot see pictures
   if (name === 'run_command' || name === 'start_process') {
     if (!/^\[could not start/.test(text)) {
       b.ran += 1;

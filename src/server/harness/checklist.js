@@ -204,6 +204,7 @@ const READ_VERB = /\b(?:read|open|look at|review|go through|inspect|examine|stud
 const RUN_STEP = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:run|execute|re-?run)\b/i;
 const TESTS_STEP = /\b(?:tests?|test suite|checks?)\b/i;
 const RUN_FILLER = new Set(['run', 'execute', 'rerun', 'the', 'script', 'command', 'again', 'once', 'more', 'then', 'also', 'please', 'with', 'and', 'for', 'our', 'your']);
+const LOOKS = /\b(?:describe|layout|design|colou?rs?|looks?|appearance|visual|style|font|spacing|icons?)\b/i;
 const CLAUSE = /\b(?:that|which|where|with|containing|including|listing|showing|giving|so that)\s+\S/i;
 const AGAIN = /\b(?:again|re-?run|once more|second time)\b/i;
 const stem = (p) => String(p).replace(/\\/g, '/').split('/').pop().replace(/\.[^.]*$/, '').toLowerCase();
@@ -235,10 +236,13 @@ function evidenceDone(ctx, b, step) {
     if (CLAUSE.test(text)) return false; // "write X that gives ...": the file existing is not proof that it does; the end check asks once (softWrites)
     return paths.every((p) => b.written.some((w) => sameFile(w, p)) && onDisk(p));
   }
-  if (READ_VERB.test(text)) {
-    if (paths.length) return paths.every((p) => b.readFiles.some((r) => sameFile(r, p)));
+  if (READ_VERB.test(text) || (LOOKS.test(text) && paths.length)) {
+    // a step about how something LOOKS is not done from the words recognised in a picture alone
+    const sawOnlyWords = (r) => LOOKS.test(text) && (b.wordsOnly ?? []).some((w) => sameFile(w, r));
+    const seen = (b.readFiles ?? []).filter((r) => !sawOnlyWords(r));
+    if (paths.length) return paths.every((p) => seen.some((r) => sameFile(r, p)));
     const lower = text.toLowerCase();
-    return b.readFiles.some((r) => stem(r).length >= 3 && new RegExp(`\\b${stem(r).replace(/[^a-z0-9]/g, '.')}`).test(lower));
+    return seen.some((r) => stem(r).length >= 3 && new RegExp(`\\b${stem(r).replace(/[^a-z0-9]/g, '.')}`).test(lower));
   }
   if (/screenshot/i.test(text)) return b.shots > 0;
   if (/\b(?:remember|save a note|note down|keep a note|save .{0,20}\bnote)\b/i.test(text)) return (b.noted ?? 0) > 0;
@@ -373,6 +377,8 @@ function checkGaps(ctx) {
 export function finishCheck(ctx) {
   const r = checkGaps(ctx);
   if (r.nudge) return r;
+  // L4: pictures read as words only (the model cannot see pictures): one fixed line, once, naming the files
+  { const b0 = bucket(ctx); const names = [...new Set(b0.wordsOnly ?? [])]; if (names.length && !b0.wordsShown) { b0.wordsShown = true; r.note = `${r.note ? `${r.note}\n` : ''}Bunny read only the words in ${names.join(', ')}; this model cannot see pictures.`; } }
   const line = typeof research.sourcesLine === 'function' ? research.sourcesLine(ctx) : '';
   if (!line) return r;
   const b = bucket(ctx);

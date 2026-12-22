@@ -2943,6 +2943,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const namedOut = namedOutputs([...(((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text').map((m) => m.content)), content].join('\n'));
       let outputsNudged = false;
       let unreadNudged = false; // v0.1.21 L4
+      const capabilityShortcuts = new Set(); // L4: a capability answered with a tool already on is answered so once per reply; the second ask shows the card
       // v0.1.20 P0: the context every harness hook gets, built once per reply (fields that change during the reply are getters)
       // v0.1.20 piece C (Security F2): only what the person typed in the window counts: not a schedule, a paired device, a file or a tool result
       const typedMsgs = ((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text' && (m.origin === 'person' || m.origin === undefined));
@@ -3634,7 +3635,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const grantCapability = async (capability, reason, args_ = {}) => {
         if (!CAPABILITIES[capability]) return `There is no such capability. Choose one of: ${Object.keys(CAPABILITIES).join(', ')}.`;
         // v0.1.21 L4: a tool already on can do the job (a picture or document in the folder is read_file; a web page is read_url): no card, the model is told which tool and path
-        { const have = alreadyHave({ capability, reason, typed: harnessCtx.typed, root: workspace?.root, offered: toolDefinitions.map((d) => d.function?.name) }); if (have) return have; }
+        { const have = alreadyHave({ capability, reason, typed: harnessCtx.typed, root: workspace?.root, offered: toolDefinitions.map((d) => d.function?.name), seen: capabilityShortcuts }); if (have) return have; }
         if (capability === 'code_mode' && workspace) return `Code mode is already on in ${workspace.root}.`;
         if (capability === 'leave_plan_mode' && permissionMode !== 'plan') return 'This chat is not in Plan mode.';
         if (capability === 'leave_plan_mode' && !workspace) return 'No folder is chosen, so there is nothing to run commands in yet. Call request_capability with code_mode instead.';

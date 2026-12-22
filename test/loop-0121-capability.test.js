@@ -93,3 +93,53 @@ test('5: a picture read that returns only recognised words says so, so the model
   assert.doesNotMatch(r, /^ERROR/);
   assert.equal(picturesWordsResult('shot.png, 40x30', '', { vision: false }), null, 'no words: the existing message stands');
 });
+
+// ---- Tech Lead's L4 corrections ----
+import { finishCheck } from '../src/server/harness/checklist.js';
+test('L4 fix 1: a real need (an action, an app, how something renders) is never withheld', (t) => {
+  const root = folder(t, ['chat-1.png', 'notes.txt', 'report.pdf', 'a.png']);
+  const cases = [
+    ['open chat-1.png in Paint and crop it', 'computer_use'],
+    ['take a screenshot of the app and save it here', 'computer_use'],
+    ['fill in the settings form, the values are in notes.txt', 'computer_use'],
+    ['build a tool that resizes every png', 'custom_tools'],
+    ['print report.pdf', 'computer_use'],
+    ['see if example.com looks right in Edge', 'computer_use'],
+  ];
+  for (const [need, capability] of cases) assert.equal(alreadyHave({ capability, reason: need, typed: [need], root, offered: OFFERED }), null, need);
+  assert.ok(alreadyHave({ capability: 'computer_use', reason: 'read report.pdf', typed: ['Summarise report.pdf'], root, offered: OFFERED }), 'a pure read is still answered');
+});
+
+test('L4 fix 1: at most once per capability per reply: a second request gets the card', (t) => {
+  const root = folder(t, ['a.png']);
+  const seen = new Set();
+  const ask = { capability: 'computer_use', reason: 'look at a.png', typed: ['look at a.png'], root, offered: OFFERED, seen };
+  assert.ok(alreadyHave(ask));
+  assert.equal(alreadyHave(ask), null);
+  assert.ok(alreadyHave({ ...ask, capability: 'custom_tools' }), 'another capability has its own turn');
+});
+
+test('L4 fix 2: only a request for a file\'s CONTENT is refused; real decisions about the file are asked', (t) => {
+  const root = folder(t, ['chat-1.png', 'report.pdf']);
+  const ctx = { chatId: 'c-l4c', root, typed: ['x'], state: { b: { readFiles: [], tried: [] } } };
+  for (const q of ['Should I copy chat-1.png into out/?', 'Do you want me to share report.pdf with Dana?', 'Shall I delete chat-1.png afterwards?']) {
+    assert.equal(askGate({ ...ctx, state: { b: { readFiles: [], tried: [] } } }, { question: q }), null, q);
+  }
+  for (const q of ['Can you type out what chat-1.png says?', 'Please paste the text of report.pdf', 'Could you transcribe chat-1.png?', 'Tell me what chat-1.png says', 'Can you describe what is in chat-1.png?']) {
+    assert.match(askGate({ ...ctx, state: { b: { readFiles: [], tried: [] } } }, { question: q })?.error ?? '', /read_file/, q);
+  }
+});
+
+test('L4 fix 3: a words-only picture read keeps its tick, the reply gets one fixed line listing the files once, and a "how it looks" step is not ticked from words', (t) => {
+  const root = folder(t, ['chat-1.png', 'chat-2.png']);
+  const words = (n) => `Words read from the picture (${n}, 40x30): this is text recognised in it by Bunny, not a description of the picture. Cite these words as read.\nhello`;
+  const ctx = { chatId: 'c-l4d', root, workMode: 'code', permissionMode: 'smart', typed: ['Read the chat screenshots and describe the layout'], state: { checklist: [], tasks: [{ text: 'Read chat-1.png', done: false, state: 'doing' }, { text: 'Describe the layout of chat-2.png', done: false, state: 'todo' }], asked: [], sources: [] } };
+  afterTool(ctx, 'read_file', { path: 'chat-1.png' }, words('chat-1.png'));
+  afterTool(ctx, 'read_file', { path: 'chat-2.png' }, words('chat-2.png'));
+  assert.deepEqual(ctx.state.tasks.map((s) => s.done), [true, false], 'read ticks; how it looks does not tick from words');
+  const fin = finishCheck(ctx);
+  assert.match(fin.note, /Bunny read only the words in chat-1\.png, chat-2\.png; this model cannot see pictures/);
+  assert.doesNotMatch(String(finishCheck(ctx).note ?? ''), /read only the words/, 'once');
+  const none = { ...ctx, chatId: 'c-l4e', state: { checklist: [], tasks: [], asked: [], sources: [] } };
+  assert.doesNotMatch(String(finishCheck(none).note ?? ''), /read only the words/, 'no picture read, no line');
+});
