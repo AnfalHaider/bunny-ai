@@ -195,7 +195,7 @@ export async function* streamChat({
         text = stripToolMarkup(text);
         for (const c of written) c.unoffered = !offered.has(c.function.name);
       } else if (shown < String(text ?? '').length) {
-        yield text.slice(shown); // it only looked like a call: show what was held back
+        yield stripPlanJson(text.slice(shown)); // it only looked like a call: show what was held back (a plan written as JSON is not shown)
       }
     }
 
@@ -411,7 +411,31 @@ async function errorDetail(res) {
 }
 
 const MARKERS = ['<tool_call', '<function='];
-const MARKUP_START = /<tool_call|<function=/;
+// v0.1.21: a small model sometimes writes its plan as plain JSON ([{"text": "...", "state": "..."}]) instead of calling update_tasks: that is held back like markup, never shown
+const PLAN_JSON = /\[\s*\{\s*"(?:text|state|done|step|task)"/;
+const MARKUP_START = new RegExp(`<tool_call|<function=|${PLAN_JSON.source}`);
+const PLAN_JSON_PREFIX = /^\[\s*(?:\{\s*(?:"[a-z]*)?)?$/; // the start of one, cut by a frame boundary
+const PLAN_KEYS = new Set(['text', 'state', 'done', 'step', 'task', 'title', 'status', 'id']);
+/** Cut out every JSON array of plan-shaped objects (only keys like text/state/done): what a model wrote instead of calling update_tasks. Anything else that looks like JSON stays. */
+export function stripPlanJson(text) {
+  const raw = String(text ?? '');
+  let out = ''; let at = 0;
+  for (let i = raw.indexOf('['); i >= 0; i = raw.indexOf('[', at)) {
+    if (!PLAN_JSON.test(raw.slice(i, i + 40))) { out += raw.slice(at, i + 1); at = i + 1; continue; }
+    // find the matching ] (strings respected)
+    let depth = 0; let inStr = false; let end = -1;
+    for (let k = i; k < raw.length; k += 1) {
+      const ch = raw[k];
+      if (inStr) { if (ch === '\\') k += 1; else if (ch === '"') inStr = false; continue; }
+      if (ch === '"') inStr = true; else if (ch === '[') depth += 1; else if (ch === ']') { depth -= 1; if (depth === 0) { end = k; break; } }
+    }
+    let plan = false;
+    if (end > 0) { try { const v = JSON.parse(raw.slice(i, end + 1)); plan = Array.isArray(v) && v.length > 0 && v.every((o) => o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every((key) => PLAN_KEYS.has(key))); } catch { /* not JSON */ } }
+    if (!plan) { out += raw.slice(at, i + 1); at = i + 1; continue; }
+    out += raw.slice(at, i); at = end + 1;
+  }
+  return (out + raw.slice(at)).replace(/\n{3,}/g, '\n\n').trim();
+}
 
 /**
  * A2: how many characters of conversation a model can take, from its real context window (tokens) where the provider says; about 3 characters a token, 60% of it,
@@ -569,6 +593,7 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
             const at = text.search(MARKUP_START);
             let end = at >= 0 ? at : text.length;
             if (at < 0) { const lt = text.lastIndexOf('<'); if (lt >= text.length - 14 && MARKERS.some((m) => m.startsWith(text.slice(lt)))) end = lt; }
+            if (at < 0) { const lb = text.lastIndexOf('['); if (lb >= 0 && lb >= shown - 1 && PLAN_JSON_PREFIX.test(text.slice(lb))) end = Math.min(end, lb); }
             if (end > shown) { yield text.slice(shown, end); shown = end; }
           }
         }

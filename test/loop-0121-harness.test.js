@@ -135,3 +135,43 @@ test('8: "a rules file" goes to AGENTS.md (the existing one when there is one), 
   write(root, 'AGENTS.md', 'old');
   assert.match(checkArgs('write_file', { path: 'rules.md', content: 'x' }, def, ctx).error, /edit the existing AGENTS\.md/i);
 });
+
+// ---- item 5 ----
+import { createServer } from 'node:http';
+import { stripPlanJson, streamChat } from '../src/server/chat.js';
+import { dropRepeatedParagraphs } from '../src/server/repeatedText.js';
+
+test('5: a plan written as JSON text is cut out of what is shown; other JSON and code stay', () => {
+  assert.equal(stripPlanJson('Here is the plan: [{"text":"Read a","state":"doing"},{"text":"Write b","state":"todo"}] Going on.'), 'Here is the plan:  Going on.');
+  const keep = 'The list is [1, 2, 3] and {"a": 1} and [{"name": "x", "value": 2}].';
+  assert.equal(stripPlanJson(keep), keep);
+  assert.equal(stripPlanJson('Done.\n\n[{"text":"a with ] bracket","done":true}]\n\nBye.'), 'Done.\n\nBye.');
+});
+
+test('5: a plan JSON streamed in small pieces is never shown, and the text around it is', async (t) => {
+  const pieces = ['Plan: [', '{"te', 'xt":"Read a","sta', 'te":"doing"}]', ' then I work.'];
+  const server = createServer((req, res) => {
+    req.on('data', () => {});
+    req.on('end', () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(pieces.map((c) => `data: ${JSON.stringify({ choices: [{ delta: { content: c } }] })}\n\n`).join('') + 'data: [DONE]\n\n'); });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const tools = [{ type: 'function', function: { name: 'update_tasks', description: 'plan', parameters: { type: 'object', properties: {} } } }];
+  let shown = '';
+  for await (const d of streamChat({ baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: 'm', messages: [{ role: 'user', content: 'go' }], tools, runTool: async () => 'ok' })) shown += d;
+  assert.doesNotMatch(shown, /"text"|"state"|\[\{/);
+  assert.match(shown, /^Plan:/);
+  assert.match(shown, /then I work\.$/);
+});
+
+test('5: a Changed/Checked/Left summary written two or three times in one reply is shown once, the last', () => {
+  const one = 'Changed: out/spec.md.\n\nChecked: read it back.\n\nLeft: nothing.';
+  const text = `Started.\n\n${one}\n\nOne more thing to check.\n\nChanged: out/spec.md and notes.md.\n\nChecked: read both back.\n\nLeft: the index.`;
+  const out = dropRepeatedParagraphs(text);
+  assert.equal((out.match(/Changed:/g) ?? []).length, 1);
+  assert.match(out, /Changed: out\/spec\.md and notes\.md\./);
+  assert.match(out, /Left: the index\./);
+  assert.match(out, /Started\./);
+  assert.match(out, /One more thing to check\./);
+  assert.equal(dropRepeatedParagraphs(one), one, 'one summary is left alone');
+});
