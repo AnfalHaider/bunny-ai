@@ -489,3 +489,16 @@ test('"don\'t touch the config.json file" / "the .env file" protects that file o
   }
   assert.equal(foldRule(null, ["Don't touch any files"]).broad, true, 'still everything');
 });
+
+test('the Chief\'s file-word sentences: with and without "nothing else", two names, "the file config.json", and "the files" alone', async (t) => {
+  for (const said of ["Fix app.js, don't touch the .env file, nothing else", "Fix app.js, don't touch the .env file", "Fix app.js, don't touch the config.json file, nothing else"]) {
+    const dir = await folder(['app.js', '.env', 'config.json', 'notes.md'], t);
+    const ctx = ctxFor(dir, [said]);
+    assert.equal(await w(ctx, 'app.js'), null, said + ': app.js stays writable');
+    assert.match(await w(ctx, said.includes('.env') ? '.env' : 'config.json'), /protected/i, said);
+  }
+  const both = foldRule(null, ["Don't touch the config.json and .env files"]); assert.deepEqual(both.protect, ['config.json', '.env']); assert.equal(both.broad, false);
+  const named = foldRule(null, ["Don't touch the file config.json"]); assert.deepEqual(named.protect, ['config.json']); assert.equal(named.broad, false);
+  const none = foldRule(null, ["Don't touch the files"]); assert.equal(none.broad, true, 'no name: still everything');
+  assert.equal(foldRule(null, ["Don't touch the file"]).broad, true);
+});
