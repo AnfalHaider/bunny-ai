@@ -2311,11 +2311,15 @@ function showLiveQuestion(bodyEl, info) {
     }
   }
   if (info.choices?.length) card.append(choiceBox);
-  card.append(text);
-  actions.append(
-    button('Send', { type: 'submit', className: 'primary' }),
-    button('Skip', { className: 'ghost', onclick: () => send({ skipped: true }) }),
-  );
+  if (info.fixed) { // Bunny's own card (a limit asks to open one file): two buttons only. Typing would be ignored, so there is no box; Escape or closing the card keeps it protected
+    card.addEventListener('keydown', (e) => { if (e.key === 'Escape') send({ skipped: true }); });
+  } else {
+    card.append(text);
+    actions.append(
+      button('Send', { type: 'submit', className: 'primary' }),
+      button('Skip', { className: 'ghost', onclick: () => send({ skipped: true }) }),
+    );
+  }
   card.append(actions);
   card.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -2331,7 +2335,7 @@ function showLiveQuestion(bodyEl, info) {
     card,
     answer: (typed) => {
       const hit = (info.choices ?? []).map((c) => (typeof c === 'string' ? c : c.label)).find((l) => norm(l) === norm(typed));
-      send(hit ? { choices: [hit] } : { text: typed });
+      send(hit ? { choices: [hit] } : info.fixed ? { skipped: true } : { text: typed });
     },
   };
   $('send').disabled = false;

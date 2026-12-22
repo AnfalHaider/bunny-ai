@@ -109,7 +109,9 @@ test('11: parseWriteRule: broad, named files, lifted, not a rule', () => {
   const named = parseWriteRule(['please do not touch package.json or src/price.js']);
   assert.equal(named.broad, false); assert.deepEqual(named.protect, ['package.json', 'src/price.js']);
   assert.equal(parseWriteRule(['Do not change any source code. Save in out', 'ok, you can edit the code now']), null, 'a later message lifts it');
-  assert.equal(parseWriteRule(['Fix the bug in price.js', 'do not edit the colours']), null, 'nothing a write can be checked against');
+  const colours = parseWriteRule(['Fix the bug in price.js', 'do not edit the colours']); // L6: a limit no write can be checked against is kept and said (the chip), not dropped in silence
+  assert.equal(colours.broad, false); assert.deepEqual(colours.protect, []); assert.equal(colours.unapplied.length, 1);
+  assert.equal(writeRefusal(colours, 'src/price.js', 'src/price.js'), null, 'it refuses nothing');
   assert.equal(parseWriteRule(['Fix the failing tests and save the notes in out']), null);
   assert.equal(parseWriteRule([]), null);
 });

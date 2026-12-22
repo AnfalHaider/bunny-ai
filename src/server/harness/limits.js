@@ -6,7 +6,10 @@
  * The rule is kept on the session record (typedLimits), so it survives compaction and a new run.
  */
 import { createHash } from 'node:crypto';
-import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip } from '../writeLimit.js';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { EXCLUDED_FILE_PATTERNS, EXCLUDED_FOLDER_NAMES } from '../pcExclusions.js';
+import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip, stripResolved, protectedByName, aliasFree } from '../writeLimit.js';
 
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'append_file', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
 const COMMAND_TOOLS = new Set(['run_command', 'start_process']);
@@ -21,7 +24,7 @@ export function limitFor(ctx) {
   const seen = Array.isArray(saved?.seen) ? saved.seen : [];
   const still = seen.every((k) => keys.includes(k)); // every message read before is still there, unchanged
   // otherwise something was removed or changed: read them all again; the kept rule stays only while the words it came from are still there (a limit never falls away by itself)
-  const base = still ? (saved?.rule ?? null) : (saved?.rule?.quote && typed.some((t) => String(t).includes(saved.rule.quote)) ? saved.rule : null);
+  const base = still ? (saved?.rule ?? null) : (saved?.rule?.quote && typed.some((t) => String(t).includes(saved.rule.quote)) ? { ...saved.rule, lifted: [] } : null); // a rewind or an edit forgets what a card opened
   // the record keeps only the newest keys (sessions.js caps it): everything before the oldest kept one was read already, so an old lift is never read again on top of a newer limit (Security N6)
   const startAt = still && seen.length ? Math.max(0, keys.indexOf(seen[0])) : 0;
   const seenSet = new Set(seen);
@@ -30,7 +33,80 @@ export function limitFor(ctx) {
   const keep = keys.filter((k) => !k.startsWith('current:')); // the window's own message that is not on the record yet is read again next time
   if (ctx.state) ctx.state.limitsSeen = keep;
   if (rule || saved) ctx.save?.(rule, keep);
-  return rule;
+  return resolveFor(rule, ctx.root);
+}
+
+// ---- v0.1.21 piece L6 --------------------------------------------------------------------------------------------------------------------------------------------------
+
+const TEXT_EXT = new Set(['md', 'markdown', 'txt', 'text', 'csv', 'tsv', 'log', 'rst', 'adoc', 'json', 'rtf']);
+const SKIP = new Set(['node_modules', '.git', '.bunny']);
+/** Files in the folder (relative, up to three levels deep), for "the log" -> log.md. */
+function filesIn(root) {
+  const out = [];
+  const walk = (dir, rel, depth) => {
+    let entries = []; try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (out.length >= 2000) return;
+      if (e.isDirectory()) { if (depth < 3 && !SKIP.has(e.name)) walk(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1); } else if (e.isFile()) out.push(rel ? `${rel}/${e.name}` : e.name);
+    }
+  };
+  if (root) walk(root, '', 0);
+  return out;
+}
+/** The rule with "the log" worked out: a noun is a file only when exactly one file in the folder fits; otherwise it is listed as unclear (the model is told to ask). Never saved. */
+export function resolveFor(rule, root) {
+  if (!rule?.allowMode || !rule.allowNouns?.length) return rule;
+  const names = filesIn(root); const files = []; const unclear = [];
+  for (const noun of rule.allowNouns) {
+    // W5: a noun is a file only by its WHOLE name (log -> log.md, logs.txt) with ONE document/text extension, in the top folder; a script, an executable or a name that only contains the word (log-utils.js, log.md.exe) is never "the log"
+    const forms = new Set([noun, noun.replace(/s$/, ''), `${noun}s`]);
+    const fits = (f) => { const base = f.split('/').pop().toLowerCase(); const dot = base.lastIndexOf('.'); return dot > 0 && TEXT_EXT.has(base.slice(dot + 1)) && forms.has(base.slice(0, dot)); };
+    const top = names.filter((f) => !f.includes('/') && fits(f));
+    if (top.length === 1) files.push(top[0]);
+    else { const deeper = top.length ? top : names.filter(fits); unclear.push({ noun, count: deeper.length, files: deeper.slice(0, 5) }); } // none at the top, or more than one: ask (deeper ones are named, never opened)
+  }
+  return { ...rule, resolved: { files, unclear } };
+}
+
+/**
+ * The card Bunny's own code raises when a write is refused under a "don't touch anything else" limit (the model never writes it, so it cannot word it to widen anything):
+ * one file per card, the real path, once per file per reply. Only the person's click on "Allow this file" in the app window lifts it, for that file only, until their next typed limit.
+ * No card in Plan mode, a scheduled run, a device or a remote chat; none for a file the person protected by name or by kind; none for a path that cannot be worked out.
+ */
+const MAX_CARDS = 3;
+const SECRET_FILE = EXCLUDED_FILE_PATTERNS.map((p) => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i'));
+/** A secrets file by the list Bunny already uses to keep files out of the PC search: while a typed limit is on, it never gets a card. (Used only for that: it is not a general write block.) */
+export function isSecretPath(p) { const parts = String(p).split(/[\\/]+/).filter(Boolean); const name = parts.at(-1) ?? ''; return SECRET_FILE.some((r) => r.test(name)) || parts.slice(0, -1).some((x) => EXCLUDED_FOLDER_NAMES.includes(x.toLowerCase())); }
+const RUNS_LATER = /(?:^|\/)(?:package\.json|agents\.md|claude\.md|\.npmrc|\.envrc|\.gitattributes|\.bootstrap\/[^/]+|\.claude\/[^/]+|package-lock\.json|makefile|dockerfile|\.github\/workflows\/[^/]+|[^/]+\.(?:ps1|bat|cmd|sh|vbs|py|exe|dll|js|mjs|cjs))$/i;
+async function offerCard(ctx, rule, real, spelled, refusal) {
+  if (!rule.allowMode || typeof ctx.ask !== 'function') return refusal;
+  if (ctx.scheduled || ctx.remote || ctx.device || ctx.permissionMode === 'plan') return refusal;
+  if (typeof real !== 'string' || !real) return refusal;
+  const a = aliasFree(real);
+  if (a.short || !a.path || a.path === '.bunny' || a.path.startsWith('.bunny/')) return refusal;
+  const hard = (ctx.state.limitHardLeft ??= new Set());
+  if (!/^[\x20-\x7e]{1,200}$/.test(a.path)) { hard.add(a.path); return refusal; } // W6: a name with look-alike or non-ASCII characters never gets a card
+  if (protectedByName(rule, a.path)) { hard.add(a.path); return refusal; }
+  if (isSecretPath(a.path)) { hard.add(a.path); return `${refusal} This looks like a secrets file, so Bunny never offers to open it while a limit is on: only the person typing "you can edit anything now" does.`; }
+  const offered = (ctx.state.limitOffers ??= new Set());
+  if (offered.has(a.path)) return refusal;
+  // at most 3 cards a reply: a model cannot flood the window, and a tired click is not the last guard. The rest are listed, and Bunny's own code says so at the end of the reply
+  const left = (ctx.state.limitLeftAlone ??= new Set());
+  if (offered.size >= MAX_CARDS) { left.add(a.path); return `${refusal} Bunny has already asked the person about ${MAX_CARDS} files in this reply and will not ask again. Files left protected so far: ${[...left].slice(0, 12).join(', ')}. Do not look for another way. Bunny itself tells the person at the end of the reply which files were left alone.`; }
+  offered.add(a.path); left.add(a.path); // listed as left alone unless the click opens it
+  const shown = a.path; // the file the card shows is the file it opens: the same path, taken from the refused write
+  const answer = await ctx.ask({
+    question: `You said not to touch anything else. Allow Bunny to change ${shown}? This lets Bunny change ${shown} for this reply. Everything else stays protected.${RUNS_LATER.test(a.path) ? ' This file runs later, so a change to it can do more than it shows.' : ''}`,
+    choices: [{ label: 'Allow this file', reason: `Opens ${shown} only, for this reply.` }, { label: 'Keep protected', recommended: true }],
+    multiple: false,
+  }, { windowOnly: true }).catch(() => null);
+  const picked = Array.isArray(answer?.choices) ? answer.choices.map(String) : [];
+  if (!answer || answer.skipped || answer.from !== 'window' || picked.length !== 1 || picked[0] !== 'Allow this file') return refusal;
+  left.delete(a.path);
+  const next = { ...rule, lifted: [...new Set([...(rule.lifted ?? []), a.path])].slice(0, 24) };
+  ctx.state.limits = next;
+  // not saved: the lift ends with this reply, and never survives a rewind or a restart
+  return writeRefusal(next, real, spelled);
 }
 
 /** @returns {Promise<null | { error: string } | { done: string }>} */
@@ -38,8 +114,8 @@ export async function limitGate(ctx, name, args) {
   if (name === 'set_limits') {
     const out = applySetLimits(ctx.state?.limits ?? null, args, ctx.typed);
     if (out.error) return { error: out.error };
-    ctx.state.limits = out.rule;
-    ctx.save?.(out.rule, ctx.state?.limitsSeen ?? []);
+    ctx.state.limits = resolveFor(out.rule, ctx.root);
+    ctx.save?.(stripResolved({ ...out.rule }), ctx.state?.limitsSeen ?? []);
     return { done: `Limit set (it can only be lifted by the person): ${ruleChip(out.rule)}` };
   }
   const rule = ctx.state?.limits ?? null;
@@ -47,8 +123,11 @@ export async function limitGate(ctx, name, args) {
   const canon = (p) => (typeof ctx.canon === 'function' ? ctx.canon(p) : false);
   if (WRITE_TOOLS.has(name)) {
     const path = String(args?.path ?? '');
-    const why = writeRefusal(rule, await canon(path), path);
-    return why ? { error: why } : null;
+    const real = await canon(path);
+    const why = writeRefusal(rule, real, path);
+    if (!why) return null;
+    const after = await offerCard(ctx, rule, real, path, why);
+    return after ? { error: after } : null;
   }
   if (COMMAND_TOOLS.has(name)) {
     const cwd = String(args?.cwd ?? '').replace(/\\/g, '/').replace(/\/+$/, '');

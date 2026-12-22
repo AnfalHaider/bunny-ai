@@ -133,7 +133,7 @@ function plainStep(signature, fallback) {
   if (tool === 'search_files' && a.query) return `searching for "${String(a.query).slice(0, 40)}"`;
   return String(fallback ?? tool).slice(0, 60);
 }
-import { writeRefusal, ruleChip } from './writeLimit.js';
+import { writeRefusal, ruleChip, leftAloneNote } from './writeLimit.js';
 import { hooks as harness, emptyState } from './harness/index.js'; // v0.1.20 P0: the harness seam (one hook per file, owned by one piece)
 import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, INVENTORY_RULES, STAY_ON_TASK_RULES, SAVE_WHERE_ASKED_RULE, WALL_ROUTE_RULE, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
@@ -2229,7 +2229,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (!pending || pending.sessionId !== questionMatch[1]) {
         return sendJson(res, 404, { code: 'question.gone', message: 'That question is no longer waiting' });
       }
-      pending.resolve(await readBody(req));
+      if (pending.windowOnly && (req.bunnyRemote || req.bunnyDevice)) return sendJson(res, 403, { code: 'question.windowOnly', message: 'This question can only be answered in the Bunny window on this PC' }); // L6: the limit card: a paired device sees it waiting but cannot answer it
+      { const body = await readBody(req); pending.resolve({ ...(body && typeof body === 'object' ? body : {}), from: req.bunnyRemote || req.bunnyDevice ? 'device' : 'window' }); } // L6: where the answer came from (a typed limit is lifted only by the window)
       return sendJson(res, 200, { ok: true });
     }
 
@@ -2971,6 +2972,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         vision: body.vision !== false, settings, readLog: readLogFor(id), offered: [], state: emptyState(),
         saved: session.typedLimits ?? null, save: (rule, seen) => { sessions.update(id, { typedLimits: { rule, seen } }).catch(() => {}); }, // the limit is kept on the session record (survives compaction)
         canon: async (p) => (workspace ? workspace.canon(p).catch(() => false) : false),
+        ask: (q, o) => askQuestion(q, o), // L6: the fixed card Bunny's own code raises when a typed limit refuses a write (window only)
         incognito: Boolean(session.incognito), remote: Boolean(req.bunnyRemote), device: Boolean(req.bunnyDevice), scheduled: Boolean(typeof body.scheduledTask === 'string' && body.scheduledTask.slice(0, 80)), // who is asking: set before any Allow is recorded, so a phone's Allow is never a window click
       };
       {
@@ -3599,14 +3601,14 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         send('capability', { id: cid, capability, title, reason: String(reason ?? '').slice(0, capability === 'switch_on_added' ? 1800 : capability === 'pc_search' ? 800 : 400), hasFolder: Boolean(folder?.ok) });
       });
       // A question card: choices to click, or a typed answer. Nobody there (the reply ended) is no answer.
-      const askQuestion = (q) => new Promise((resolveAnswer) => {
+      const askQuestion = (q, opts = {}) => new Promise((resolveAnswer) => {
         if (res.writableEnded || res.destroyed) { resolveAnswer({ skipped: true, gone: true }); return; }
         const qid = randomUUID();
         const timer = waitNudges({ kind: 'question', title: String(q.question ?? '').slice(0, 140) }); // W6-25: never skipped by itself; waits, then nudges
-        pendingQuestions.set(qid, { sessionId: id, resolve: (a) => { timer.stop(); pendingQuestions.delete(qid); resolveAnswer(a ?? {}); } });
+        pendingQuestions.set(qid, { sessionId: id, windowOnly: opts.windowOnly === true, resolve: (a) => { timer.stop(); pendingQuestions.delete(qid); resolveAnswer(a ?? {}); } });
         res.once('close', () => pendingQuestions.get(qid)?.resolve({ skipped: true, gone: true }));
         if (!(res.writableEnded || res.destroyed)) replyStatus.set(id, 'needs-you');
-        send('question', { id: qid, ...q });
+        send('question', { id: qid, ...q, ...(opts.windowOnly === true ? { fixed: true } : {}) }); // fixed: Bunny's own card (two buttons, no typing)
       });
       let runAskRefusals = 0;
       // v0.1.20 piece E: process_input. Only in a Code chat's window, never in a scheduled run or from a device. It always asks, in every mode: it is not offered to the ledger, a rule, the judge or the taint card.
@@ -5091,6 +5093,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // A fallback model has answered: the failed attempts' "could not finish" notes are not left behind.
             if (body.retry === true) await sessions.dropTrailingErrors(id).catch(() => {});
             closeThinking();
+            { const hardLeft = [...(harnessCtx.state?.limitHardLeft ?? [])].slice(0, 12); const left = [...(harnessCtx.state?.limitLeftAlone ?? [])].filter((f) => !hardLeft.includes(f)).slice(0, 12); const note = leftAloneNote(writeRule?.quote, left, hardLeft); if (note) assembled += `${assembled ? '\n\n' : ''}${note}`; } // L6: written by Bunny's own code at the end of the reply and kept in the chat (a notice vanishes when the reply ends), so a blocked file is never silent; names and quote shown as code
             const savedSession = await sessions.append(id, { role: 'assistant', content: assembled, ...(lowRoom && ranShort ? { shortAnswer: String(provider?.name ?? providerId).slice(0, 60) } : {}), ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) });
             session = await sessions.get(id);
             await judgeSummary();
