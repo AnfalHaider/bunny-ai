@@ -475,7 +475,8 @@ test('"ask for one of them by name" is true: after "now update notes.md" the per
 test('N-L6i: names and the quoted words in Bunny\'s left-alone line are shown as code: no link, no backtick, no control characters', () => {
   const note = leftAloneNote('don\'t touch `anything` [x](http://example.test) else', ['[click](http://example.test).md', 'we`ird.md'], ['evil\u202e.md', 'a\nb.md']);
   assert.doesNotMatch(note.replace(/`[^`]*`/g, ''), /\]\(|http/, 'outside the code spans there is no link');
-  for (const f of ['`[click](http://example.test).md`', "`we'ird.md`", '`evil?.md`', '`a?b.md`']) assert.ok(note.includes(f), f + ' in ' + note);
+  for (const f of ['`[click](http://example.test).md`', "`we'ird.md`", '2 files with an unusual name']) assert.ok(note.includes(f), f + ' in ' + note);
+  assert.doesNotMatch(note, /evil|a\?b/, 'a name with a control or look-alike character is counted, never printed');
   assert.ok(note.includes("`don't touch 'anything' [x](http://example.test) else`"), note);
   assert.doesNotMatch(note, /[\u0000-\u001f\u202e]/);
   assert.equal(asCode('a`b'), "`a'b`");

@@ -269,8 +269,12 @@ export function ruleChip(rule) {
 export const asCode = (t, max = 120) => `\`${String(t ?? '').replace(/[^\x20-\x7e]/g, '?').replace(/`/g, "'").slice(0, max)}\``;
 /** Bunny's own closing line when a limit left files alone (written by code, not by the model). */
 export function leftAloneNote(quote, left, hardLeft) {
+  const names = (list) => { // a name with a look-alike, control or other non-ASCII character is never printed: it is counted
+    const plain = list.filter((f) => /^[\x20-\x7e]+$/.test(f)); const odd = list.length - plain.length;
+    return [...plain.map((f) => asCode(f)), ...(odd ? [`${odd} ${odd > 1 ? 'files' : 'file'} with an unusual name`] : [])].join(', ');
+  };
   const said = [];
-  if (left.length) said.push(`Bunny did not change ${left.map((f) => asCode(f)).join(', ')}. Say "you can edit anything now" to lift the limit, or ask for one of them by name and Bunny will ask you.`);
-  if (hardLeft.length) said.push(`Bunny did not change ${hardLeft.map((f) => asCode(f)).join(', ')} and will not offer to: ${left.length ? 'those are' : 'they are'} protected by name, or hold secrets, or have a name Bunny cannot show safely. Only "you can edit anything now" opens ${hardLeft.length > 1 ? 'them' : 'it'}.`);
+  if (left.length) said.push(`Bunny did not change ${names(left)}. Say "you can edit anything now" to lift the limit, or ask for one of them by name and Bunny will ask you.`);
+  if (hardLeft.length) said.push(`Bunny did not change ${names(hardLeft)} and will not offer to: ${left.length ? 'those are' : 'they are'} protected by name, or hold secrets, or have a name Bunny cannot show safely. Only "you can edit anything now" opens ${hardLeft.length > 1 ? 'them' : 'it'}.`);
   return said.length ? `Because of your limit (${asCode(quote ?? "don't touch anything else", 100)}), ${said.join(' ')}` : '';
 }
