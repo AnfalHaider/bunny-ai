@@ -195,6 +195,17 @@ export function workspaceToolDefinitions(risks = ['read', 'edit', 'run']) {
 }
 
 /** A short, human line for the transcript: "Read src/app.js". */
+
+function findAnyLineEnd(text, old) {
+  if (!text.includes('\r\n') && !old.includes('\r\n')) return [];
+  const want = old.replaceAll('\r\n', '\n'); const view = text.replaceAll('\r\n', '\n');
+  const cuts = []; for (let i = text.indexOf('\r\n'); i !== -1; i = text.indexOf('\r\n', i + 2)) cuts.push(i - cuts.length);
+  const real = (p) => { let lo = 0, hi = cuts.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (cuts[mid] < p) lo = mid + 1; else hi = mid; } return p + lo; };
+  const found = []; for (let at = view.indexOf(want); at !== -1; at = view.indexOf(want, at + want.length)) found.push({ start: real(at), end: real(at + want.length) });
+  return found;
+}
+function withEndsOf(neu, part) { const ends = part.match(/\r?\n/g) ?? ['\n']; let i = 0; return neu.replace(/\r?\n/g, () => ends[Math.min(i++, ends.length - 1)]); }
+
 export function describeToolCall(name, args = {}) {
   switch (name) {
     case 'list_files': return `List ${args.path || '.'}`;
@@ -764,9 +775,9 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     let old = String(old_text ?? '');
     let neu = String(new_text ?? '');
     let stripped = false;
-    if (old && !text.includes(old)) {
+    if (old && !text.includes(old) && !findAnyLineEnd(text, old).length) {
       const bare = stripLineNumbers(old, { single: !replace_all });
-      if (bare !== null && bare && text.includes(bare)) { old = bare; stripped = true; const bareNew = stripLineNumbers(neu, { single: !replace_all }); if (bareNew !== null) neu = bareNew; }
+      if (bare !== null && bare && (text.includes(bare) || findAnyLineEnd(text, bare).length)) { old = bare; stripped = true; const bareNew = stripLineNumbers(neu, { single: !replace_all }); if (bareNew !== null) neu = bareNew; }
     }
     return { old, neu, stripped };
   }
@@ -774,6 +785,15 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   function replaceIn(text, { old_text, new_text, replace_all = false }, path, label = 'old_text', tidied = false) {
     if (!String(old_text ?? '')) throw new Error(`${label === 'old_text' ? 'edit_file' : label} needs old_text`);
     const { old, neu, stripped } = tidied ? { old: String(old_text), neu: String(new_text ?? ''), stripped: false } : resolveEdit(text, old_text, new_text, replace_all);
+    const ranges = text.includes(old) ? [] : findAnyLineEnd(text, old);
+    if (ranges.length) {
+      if (ranges.length > 1 && !replace_all) throw new Error(`${label} appears ${ranges.length} times in ${path}; include more surrounding lines, or set replace_all`);
+      const grown = text.length + ranges.reduce((sum, r) => sum + withEndsOf(neu, text.slice(r.start, r.end)).length - (r.end - r.start), 0);
+      if (grown > MAX_EDIT_BYTES) throw new Error(`That edit would make ${path} about ${Math.round(grown / 1e6)} MB, past the ${MAX_EDIT_BYTES / 1e6} MB limit. Nothing was changed.`);
+      let out = ''; let from = 0;
+      for (const { start, end } of ranges) { out += text.slice(from, start) + withEndsOf(neu, text.slice(start, end)); from = end; }
+      return { text: out + text.slice(from), count: ranges.length, stripped };
+    }
     const parts = text.split(old); // one split serves the count and the new text (two splits of a 16 MB file doubled the work)
     const count = parts.length - 1;
     if (count === 0) throw new Error(`${label} was not found in ${path}`);
