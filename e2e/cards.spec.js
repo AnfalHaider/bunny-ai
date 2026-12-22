@@ -50,7 +50,7 @@ test.beforeAll(async () => {
       const body = JSON.parse(raw);
       const busyAsk = /are you busy/.test(JSON.stringify(body.messages));
       // The first model asked "are you busy" is rate limited; the next one answers.
-      if (busyAsk && !busyModels.size) {
+      if (busyAsk && (!busyModels.size || busyModels.has(body.model))) { // v0.1.20 F: busy for good, not once: a busy first round is asked again before the next model is tried
         busyModels.add(body.model);
         res.writeHead(429, { 'content-type': 'application/json' });
         res.end('{"error":{"message":"Rate limit exceeded"}}');
@@ -153,9 +153,10 @@ test('a helper gets a card that links to its own nested chat', async ({ page }) 
 });
 
 test('when the picked model is busy, another answers and the reply says so', async ({ page }) => {
+  test.setTimeout(60_000); // v0.1.20 F: a busy first round is asked again 3 times (1 + 3 + 8 s) before the next model is tried
   await send(page, 'are you busy?');
   const reply = page.locator('.msg.assistant .body').last();
-  await expect(reply).toContainText('not busy:');
+  await expect(reply).toContainText('not busy:', { timeout: 45_000 });
   const answeredBy = (await reply.textContent()).match(/not busy: (\S+)/)[1];
   const meta = await page.locator('.msg.assistant .auto-meta').last().textContent();
   const busy = meta.match(/because (.+?) was busy/)?.[1]; // the model's display name (0.1.19: the note no longer shows ids)

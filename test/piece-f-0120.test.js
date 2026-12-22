@@ -142,3 +142,18 @@ test('F: a provider that answers 400 to the forced tool_choice is asked again wi
   assert.ok(seen[0].tool_choice && !seen[1].tool_choice && seen[1].tools, 'tools stay, only the forcing goes');
   assert.deepEqual(notices, [], 'no notice about tools: the tools were not refused');
 });
+
+test("F (Design's model line): secondary-text colour, no 'unknown provider', the Auto line names the provider, the three Code notices word for word", () => {
+  const ui = fs.readFileSync(new URL('../src/ui/chat.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../src/ui/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.auto-meta, \.model-meta \{ color: var\(--text-dim\); \}/);
+  assert.doesNotMatch(css, /\.auto-meta \{ color: var\(--text-faint\)/);
+  assert.match(css, /\.switch-note \{ color: var\(--warn-text\); \}/, 'the amber note stays');
+  assert.doesNotMatch(ui, /unknown provider/);
+  assert.match(ui, /Auto · \$\{job\} → \$\{shownModel\}\$\{shownProvider \?/);
+  for (const text of [
+    "Bunny's Auto can't find a model tested for Code jobs, so it uses the best it has and may miss steps. Pick one yourself if you prefer.",
+    "Auto left out models that haven't passed Code tests yet.",
+    "hasn't passed Bunny's Code tests, so it may miss steps on this one.",
+  ]) assert.ok(ui.includes(text), text);
+});

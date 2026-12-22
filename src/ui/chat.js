@@ -1663,15 +1663,18 @@ ${m.result ?? ''}`.trim())) ? 'Copied' : 'Copy failed'); });
     // the model's name as the person knows it (the model list's display name), not its id
     const nameOf = (id, providerId) => (id ? (state.models?.find((x) => x.id === id && (!providerId || x.providerId === providerId)) ?? state.models?.find((x) => x.id === id))?.displayName ?? id : id);
     const shownModel = nameOf(m.model, m.providerId);
+    const answeringRow = state.models?.find((x) => x.id === m.model && x.providerId === m.providerId) ?? state.models?.find((x) => x.id === m.model);
+    const shownProvider = answeringRow?.providerName ?? (m.providerId && state.providers?.find((p) => p.id === m.providerId)?.name) ?? null;
     const shownFrom = nameOf(m.fellBackFrom);
     wrap.append(element('div', { className: 'msg-meta auto-meta',
       textContent: m.auto
-        ? `Auto · ${job} → ${shownModel}${m.fellBackFrom ? ` (${shownFrom} ${reasonPhrase(m.fellBackReason)}${alsoFailed(m.fellBackTries)})` : ''}`
+        ? `Auto · ${job} → ${shownModel}${shownProvider ? ` (${shownProvider}${answeringRow?.freeKind ? ', free' : ''})` : ''}${m.fellBackFrom ? ` (${shownFrom} ${reasonPhrase(m.fellBackReason)}${alsoFailed(m.fellBackTries)})` : ''}`
         : `${say('model.answeredInstead', { model: shownModel, from: shownFrom, reason: reasonPhrase(m.fellBackReason) })}${alsoFailed(m.fellBackTries)}` }));
   } else if (m.role === 'assistant' && m.model && m.local !== true) {
     // v0.1.20 F: a model you picked is named on its reply too, so there is never a doubt which one answered
     const row = state.models?.find((x) => x.id === m.model && x.providerId === m.providerId) ?? state.models?.find((x) => x.id === m.model);
-    const label = `${row?.displayName ?? m.model} (${row?.providerName ?? m.providerId ?? 'unknown provider'}${row?.freeKind ? ', free' : ''})`;
+    const provider = row?.providerName ?? (m.providerId && state.providers?.find((p) => p.id === m.providerId)?.name) ?? null; // no provider known: just the model's name
+    const label = provider ? `${row?.displayName ?? m.model} (${provider}${row?.freeKind ? ', free' : ''})` : (row?.displayName ?? m.model);
     wrap.append(element('div', { className: 'msg-meta model-meta', textContent: label }));
   }
   if (m.role === 'assistant' && m.thinking && !skipThinking) wrap.append(thinkingBlock(m.thinking, { ms: m.thinkingMs }));
@@ -2773,10 +2776,10 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
   if (state.modelAuto && codeJob && !offlineLocal) { // v0.1.20 F: Auto in a Code job keeps to models that passed the Code live tests
     const only = codeReadyOnly(autoRanked);
     autoRanked = only.models;
-    if (only.none) noteOnce('code-auto', "Every model Auto can use is marked as weak at Code jobs, so it uses the best it has; it may miss steps. Pick one yourself if you prefer.");
-    else if (only.dropped) noteOnce('code-auto', 'Auto left out models that are not trusted with Code jobs yet.');
+    if (only.none) noteOnce('code-auto', "Bunny's Auto can't find a model tested for Code jobs, so it uses the best it has and may miss steps. Pick one yourself if you prefer.");
+    else if (only.dropped) noteOnce('code-auto', "Auto left out models that haven't passed Code tests yet.");
   } else if (!state.modelAuto && codeJob && !offlineLocal && fixed[0] && state.models.find((m) => m.id === fixed[0].id && m.providerId === fixed[0].providerId)?.codeState === 'notReady') {
-    noteOnce('code-picked', `${fixed[0].displayName} is marked as weak at Code jobs, so it may miss steps on this one.`);
+    noteOnce('code-picked', `'${fixed[0].displayName}' hasn't passed Bunny's Code tests, so it may miss steps on this one.`);
   }
   const candidates = offlineLocal ? [offlineLocal] : (state.modelAuto ? autoRanked.slice(0, 4) : fixed);
   if (!candidates.length) candidates.push(...fixed);
