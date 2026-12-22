@@ -58,32 +58,40 @@ export function resolveFor(rule, root) {
   const names = filesIn(root); const files = []; const unclear = [];
   for (const noun of rule.allowNouns) {
     const forms = new Set([noun, noun.replace(/s$/, ''), `${noun}s`]);
-    const fit = names.filter((f) => (f.split('/').pop().toLowerCase().replace(/\.[^.]+$/, '').split(/[^a-z0-9]+/).filter(Boolean)).some((tok) => forms.has(tok)));
+    const fit = names.filter((f) => (f.split('/').pop().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)).some((tok) => forms.has(tok)));
     if (fit.length === 1) files.push(fit[0]); else unclear.push({ noun, count: fit.length });
   }
   return { ...rule, resolved: { files, unclear } };
 }
 
 const AFFIRM = /^\W*(?:yes|yep|yeah|y|ok|okay|sure|allow|go\s+ahead|do\s+it|fine|please\s+do|approve)\b/i;
-const REFUSE = /\b(?:no|not|don'?t|dont|never|skip|keep|protected|cancel|stop)\b/i;
+const REFUSE = /\b(?:no|not|don'?t|dont|never|skip|keep|protected|cancel|stop|leave|unchanged|untouched)\b/i;
 const FILE_NAMED = /[\w@\-]+(?:[\\/][\w@.\-]+)*\.[a-z0-9]{1,5}\b|[\w@.\-]+(?:[\\/][\w@.\-]+)+\.[a-z0-9]{1,5}\b/gi;
+// Only a plain request to change ONE named file lifts anything: "May I edit board.md?". The model writes the question and the choices, so a question that
+// asks something else, names more than one file, holds a negation or a side note ("keep config.json as it is?", "(this also touches ...)") lifts nothing.
+const ASK_SHAPE = /^\W*(?:(?:may|can|could|shall|should)\s+i|is\s+it\s+(?:ok|okay|alright|fine)\s+(?:if\s+i|for\s+me\s+to)|do\s+you\s+(?:allow|want)\s+me\s+to)\s+(?:please\s+)?(?:change|edit|update|create|modify|write\s+to|write|delete|overwrite|rewrite)\s+/i;
+const SIDE_NOTE = /[()\[\]{}]|\b(?:not|n't|never|keep|leave|unchanged|untouched|without|as\s+is|as\s+it\s+is|protected|except|instead|rather|also|and|or|everything|all|any)\b/i;
+const namedFiles = (text) => [...new Set([...String(text).matchAll(FILE_NAMED)].map((m) => safeRelative(m[0])).filter(Boolean))];
 /**
- * A question card the PERSON answered (askGate.answered calls this): a clear "yes" lifts the limit for the files that question (and the choice or words the person picked) names, those only.
- * Nothing else lifts: not a scheduled run, a device or a remote caller; not a question that names no file ("May I edit everything?"), not a folder; and the model's own text, a file or a page never reach here.
+ * A question card the PERSON answered in the window (askGate.answered calls this; app.js tags the answer `from: 'window'`, and 'device' for a paired phone): a plain yes to "May I edit <one file>?" lifts the limit for that file.
+ * Nothing else lifts: not a scheduled run, a device, or an answer from a device; not a question that names no file, or two, or has a negation or a side note; not a choice or typed words that name another file;
+ * and the model's own text, a file or a page never reach here.
  */
 export function liftFromAnswer(ctx, q, a) {
   const rule = ctx.state?.limits;
   if (!rule || !a || a.skipped) return;
-  if (ctx.scheduled || ctx.remote || ctx.device) return;
+  if (ctx.scheduled || ctx.remote || ctx.device || a.from !== 'window') return;
+  const question = String(q?.question ?? '').trim();
+  if (question.length > 200 || (question.match(/\?/g) ?? []).length > 1 || !ASK_SHAPE.test(question) || SIDE_NOTE.test(question.replace(ASK_SHAPE, ''))) return;
+  const asked = namedFiles(question);
+  if (asked.length !== 1) return;
   const labels = (Array.isArray(q?.choices) ? q.choices : []).map((c) => String(c?.label ?? c ?? ''));
   const picked = (Array.isArray(a.choices) ? a.choices : []).map(String).filter((c) => labels.length === 0 || labels.includes(c));
   const typed = String(a.text ?? '').trim().slice(0, 300);
   const said = [picked.join(', '), typed].filter(Boolean).join(' | ');
   if (!said || !AFFIRM.test(said) || REFUSE.test(said)) return;
-  const names = [...`${q?.question ?? ''}\n${picked.join('\n')}\n${typed}`.matchAll(FILE_NAMED)].map((m) => safeRelative(m[0])).filter(Boolean);
-  const files = [...new Set(names)].slice(0, 12);
-  if (!files.length) return;
-  const next = { ...rule, lifted: [...new Set([...(rule.lifted ?? []), ...files])].slice(0, 24) };
+  if (namedFiles(said).some((f) => f.toLowerCase() !== asked[0].toLowerCase())) return; // the answer names another file: not the one asked about
+  const next = { ...rule, lifted: [...new Set([...(rule.lifted ?? []), asked[0]])].slice(0, 24) };
   ctx.state.limits = next;
   ctx.save?.(stripResolved({ ...next }), ctx.state.limitsSeen ?? []);
 }

@@ -17,9 +17,9 @@ const NO_CODE = /\b(?:do\s*not|don'?t|dont|never)\s+(?:write|create|add|generate
 const NO_COMMANDS = /\b(?:do\s*not|don'?t|dont|never)\s+(?:run|execute)\s+(?:any\s+)?(?:commands?|scripts?|programs?)\b/i;
 const READ_ONLY = /\bread[\s-]?only\b/i;
 // L6: "anything else" and its kin. An object that holds one of these (and nothing broad besides) is an "except what I asked you to change" limit, not a "change nothing" limit.
-const ELSE_PHRASE = /\b(?:anything|everything|any\s*thing)\s+(?:else|other)\b|\bany\s+other\s+\w+|\bthe\s+rest\b|\bother\s+(?:files?|things?|stuff)\b/gi;
-const EXTRA_ELSE = /\b(?:(?:touch|change|edit|modify|alter|update)\s+nothing\s+else|only\s+(?:change|edit|touch|update|modify|write\s+to)\s+(?:that|those|it|them|this|these)\b|nothing\s+else\s+(?:should|must|may|is\s+to|needs?\s+to)\s+(?:be\s+)?(?:change[ds]?|touch(?:ed)?|edit(?:ed)?|modif(?:y|ied))|(?:everything|anything|the\s+rest)\s+else\s+(?:stays?|remains?)|leave\s+(?:everything|anything|the\s+rest)(?:\s+else)?\s+(?:alone|as\s+(?:it\s+is|is)))/i;
-const CLAUSE_SPLIT = /(?<=[.!?])\s+|\n+|;\s*|,\s*(?=(?:but|and|then)\s+(?:do\s*not|don'?t|dont|never|touch\s+nothing|change\s+nothing|only\b))|\s+(?:and|but|then)\s+(?=(?:do\s*not|don'?t|dont|never|touch\s+nothing|change\s+nothing|only\b))/i;
+const ELSE_PHRASE = /\b(?:anything|everything|any\s*thing)\s+(?:else|other)\b|\bany\s+other\s+\w+|\b(?:all\s+)?(?:the\s+)?rest(?:\s+of\s+(?:the\s+)?(?:files?|folder|project|code|repo\w*|things|stuff|work))?\b|\b(?:all\s+)?(?:the\s+)?other\s+(?:files?|things?|stuff|code)\b/gi;
+const EXTRA_ELSE = /\b(?:nothing\s+else|(?:touch|change|edit|modify|alter|update)\s+nothing\s+else|(?:only|just)\s+(?:(?:change|edit|touch|update|modify|write\s+to)\s+)?(?:that|those|it|them|this|these)\b|nothing\s+else\s+(?:should|must|may|is\s+to|needs?\s+to)\s+(?:be\s+)?(?:change[ds]?|touch(?:ed)?|edit(?:ed)?|modif(?:y|ied))|(?:everything|anything|the\s+rest)\s+else\s+(?:stays?|remains?)|leave\s+(?:everything|anything|the\s+rest(?:\s+of\s+(?:the\s+)?(?:files?|folder|project|code))?|the\s+other\s+files?)(?:\s+else)?\s+(?:alone|untouched|as\s+(?:it\s+is|is)))/i;
+const CLAUSE_SPLIT = /(?<=[.!?])\s+|\n+|;\s*|,\s*(?=(?:but\s+|and\s+|then\s+)?(?:do\s*not|don'?t|dont|never|nothing\s+else|touch\s+nothing|change\s+nothing|leave\b|only\b|just\b|instead\b))|\s+(?:and|but|then)\s+(?=(?:do\s*not|don'?t|dont|never|nothing\s+else|touch\s+nothing|change\s+nothing|leave\b|only\b))/i;
 const POSITIVE = /\b(?:update|edit|change|modify|fix|rewrite|revise|amend|correct|add|append|create|write|make|save|put|rename|delete|remove|replace|insert|record|log|mark|tick|adjust|tweak|patch|extend|fill|complete|tidy|reword)\b/i;
 const NEGATED = /\b(?:do\s*not|don'?t|dont|never|must\s*not|mustn'?t|may\s*not|no\s+need\s+to|nothing\s+else|anything\s+else|everything\s+else|read[\s-]?only)\b/i;
 const READ_ROLE = /\b(?:from|using|based\s+on|according\s+to|per|against|read|reading|see|check(?:ing)?|reference|refer(?:ring)?\s+to|compare[ds]?\s+(?:with|to)|as\s+in|like\s+in|copy(?:ing)?\s+from|taken\s+from|take\s+from)\b/i;
@@ -49,16 +49,19 @@ export function foldRule(rule, typed) {
     const extra = EXTRA_ELSE.exec(text); const code = NO_CODE.exec(text); const ro = READ_ONLY.exec(text); const nc = NO_COMMANDS.exec(text);
     if (!m && !extra && !code && !ro && !nc) { if (r) r.outputs = mergeOutputs(r.outputs, namedOutputs(text)); continue; }
     // each "don't change X": is X "everything", or "anything else" (everything except what was asked to change), or named files?
-    const per = ms.map((x) => { const object = x[2]; const hasElse = new RegExp(ELSE_PHRASE.source, 'i').test(object); const rest = object.replace(ELSE_PHRASE, ' '); const ex = hasElse ? EXCEPT.exec(rest) : null; const head = ex ? rest.slice(0, ex.index) : rest; return { hasElse, strict: hasElse ? BROAD.test(head) : (BROAD.test(object) || !object.trim()), tokens: [...head.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean) }; });
+    const per = ms.map((x) => { const object = x[2].split(/,\s*(?:just|only|then|but|and|also|now|please|instead|so)\b|\s+(?:just|instead)\s+/i)[0]; const hasElse = new RegExp(ELSE_PHRASE.source, 'i').test(object); const rest = object.replace(ELSE_PHRASE, ' '); const ex = hasElse ? EXCEPT.exec(rest) : null; const head = ex ? rest.slice(0, ex.index) : rest; return { hasElse, strict: hasElse ? BROAD.test(head.replace(FILE_TOKEN, ' ')) : (BROAD.test(object.replace(FILE_TOKEN, ' ')) || !object.trim()), tokens: [...head.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean) }; });
     const strict = Boolean(code || ro || per.some((x) => x.strict));
-    const elseHit = !strict && (per.some((x) => x.hasElse) || Boolean(extra));
+    const explicitElse = per.some((x) => x.hasElse);
+    const asked = !strict && (explicitElse || extra) ? changeTargets(text, [...new Set(per.flatMap((x) => x.tokens))]) : { files: [], nouns: [] };
+    // "nothing else" / "only that" alone (no "don't") is a limit only when the message names something to change: "I need nothing else" is not one
+    const elseHit = !strict && (explicitElse || (Boolean(extra) && (asked.files.length > 0 || asked.nouns.length > 0)));
     const broad = strict || elseHit;
     const protect = [...new Set(per.flatMap((x) => x.tokens))];
     const noCommands = Boolean(nc);
     if (!broad && !protect.length && !noCommands) continue; // "do not touch the colours": not something a write can be checked against
+    if (!m && !code && !ro && !nc && !elseHit) continue; // a bare "nothing else" with nothing named
     const quote = clean((m ?? extra ?? code ?? ro ?? nc)[0], 100);
-    const asked = elseHit ? changeTargets(text, protect) : { files: [], nouns: [] };
-    const next = { broad, allowMode: elseHit, allow: asked.files, allowNouns: asked.nouns, lifted: [], protect: strict ? [] : protect.slice(0, 12), outputs: mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
+    const next = { broad, allowMode: elseHit, allow: elseHit ? asked.files : [], allowNouns: elseHit ? asked.nouns : [], lifted: [], protect: strict ? [] : protect.slice(0, 12), outputs: mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
     r = r ? tightenWith(r, next) : next; // a second limit only adds to the first
   }
   return r;

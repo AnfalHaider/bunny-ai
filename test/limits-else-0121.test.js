@@ -111,7 +111,7 @@ test('a question card the person answers lifts the limit for the files that ques
   const dir = await folder(['board.md', 'minutes.md', 'src/app.js', 'package.json'], t);
   const ctx = ctxFor(dir, [MEASURED]);
   assert.match(await w(ctx, 'minutes.md'), /protected|only be written/);
-  hooks.answered(ctx, { question: 'May I edit minutes.md to fix a typo?', choices: [{ label: 'Yes, allow editing' }, { label: 'No' }] }, { choices: ['Yes, allow editing'] });
+  hooks.answered(ctx, { question: 'May I edit minutes.md to fix a typo?', choices: [{ label: 'Yes, allow editing' }, { label: 'No' }] }, { choices: ['Yes, allow editing'], from: 'window' });
   assert.equal(await w(ctx, 'minutes.md'), null, 'the file the question named');
   assert.match(await w(ctx, 'src/app.js'), /protected|only be written/, 'not a file the question did not name');
   assert.match(await w(ctx, 'package.json'), /protected|only be written/);
@@ -125,13 +125,13 @@ test('a question card the person answers lifts the limit for the files that ques
 test('a question that names no file, an answer of No, and a skipped card lift nothing', async (t) => {
   const dir = await folder(['board.md', 'minutes.md', 'src/app.js'], t);
   const ctx = ctxFor(dir, [MEASURED]);
-  hooks.answered(ctx, { question: 'May I edit everything?', choices: [{ label: 'Yes' }, { label: 'No' }] }, { choices: ['Yes'] });
-  hooks.answered(ctx, { question: 'May I edit all the files in src/?', choices: [{ label: 'Yes' }] }, { choices: ['Yes'] });
-  hooks.answered(ctx, { question: 'May I edit minutes.md?', choices: [{ label: 'Yes' }, { label: 'No' }] }, { choices: ['No'] });
-  hooks.answered(ctx, { question: 'May I edit src/app.js?', choices: [{ label: 'Yes' }] }, { skipped: true });
-  hooks.answered(ctx, { question: 'May I edit src/app.js?', choices: [{ label: 'Yes' }, { label: 'Keep it protected' }] }, { choices: ['Keep it protected'] });
-  hooks.answered(ctx, { question: 'May I edit src/app.js?' }, { text: "yes but don't touch it" });
-  hooks.answered(ctx, { question: 'May I edit ../outside.js and C:/Windows/x.ini and BOARD~1.MD?', choices: [{ label: 'Yes' }] }, { choices: ['Yes'] });
+  hooks.answered(ctx, { question: 'May I edit everything?', choices: [{ label: 'Yes' }, { label: 'No' }] }, { choices: ['Yes'], from: 'window' });
+  hooks.answered(ctx, { question: 'May I edit all the files in src/?', choices: [{ label: 'Yes' }] }, { choices: ['Yes'], from: 'window' });
+  hooks.answered(ctx, { question: 'May I edit minutes.md?', choices: [{ label: 'Yes' }, { label: 'No' }] }, { choices: ['No'], from: 'window' });
+  hooks.answered(ctx, { question: 'May I edit src/app.js?', choices: [{ label: 'Yes' }] }, { skipped: true, from: 'window' });
+  hooks.answered(ctx, { question: 'May I edit src/app.js?', choices: [{ label: 'Yes' }, { label: 'Keep it protected' }] }, { choices: ['Keep it protected'], from: 'window' });
+  hooks.answered(ctx, { question: 'May I edit src/app.js?' }, { text: "yes but don't touch it", from: 'window' });
+  hooks.answered(ctx, { question: 'May I edit ../outside.js and C:/Windows/x.ini and BOARD~1.MD?', choices: [{ label: 'Yes' }] }, { choices: ['Yes'], from: 'window' });
   for (const p of ['minutes.md', 'src/app.js', 'src/other.js', 'package.json']) assert.match(await w(ctx, p), /protected|only be written/, p);
   assert.match(await w(ctx, 'BOARD~1.MD'), /short \(8\.3\)|protected|only be written/, 'a short name is never opened by a card');
 });
@@ -140,7 +140,7 @@ test('an automatic answer never lifts: a scheduled run, a device and a remote ca
   const dir = await folder(['board.md', 'minutes.md'], t);
   for (const extra of [{ scheduled: true }, { device: true }, { remote: true }]) {
     const ctx = ctxFor(dir, [MEASURED], extra);
-    hooks.answered(ctx, { question: 'May I edit minutes.md?', choices: [{ label: 'Yes' }] }, { choices: ['Yes'] });
+    hooks.answered(ctx, { question: 'May I edit minutes.md?', choices: [{ label: 'Yes' }] }, { choices: ['Yes'], from: 'window' });
     assert.match(await w(ctx, 'minutes.md'), /protected|only be written/, JSON.stringify(extra));
   }
 });
@@ -204,4 +204,77 @@ test('the old limits are unchanged', () => {
   const named = foldRule(null, ['please do not touch package.json']);
   assert.match(writeRefusal(named, 'package.json', 'package.json'), /protected/);
   assert.equal(writeRefusal(named, 'src/x.js', 'src/x.js'), null);
+});
+
+const fixed = ['app.js', 'config.json', 'notes.md', 'data.csv', 'README.md', 'app.log', 'CHANGELOG.md', 'docs/log.md'];
+const asked = async (said, t, files = fixed) => { const dir = await folder(files, t); const ctx = ctxFor(dir, [said]); const open = []; for (const f of files) if ((await w(ctx, f)) === null) open.push(f); return { ctx, open, dir }; };
+
+test('Tech Lead A: a model-written question or choice cannot make a "yes" lift something else', async (t) => {
+  const { ctx } = await asked("Fix app.js, don't touch anything else", t);
+  const tries = [
+    [{ question: 'Should I leave config.json and README.md unchanged?' }, { text: 'yes' }],
+    [{ question: 'Do you want me to keep config.json as it is?', choices: [{ label: 'Yes' }, { label: 'No' }] }, { choices: ['Yes'] }],
+    [{ question: 'May I update README.md? (This also touches config.json, notes.md, data.csv and CHANGELOG.md.)' }, { text: 'ok' }],
+    [{ question: 'Which file should I use?', choices: [{ label: 'Yes, config.json' }, { label: 'No' }] }, { choices: ['Yes, config.json'] }],
+    [{ question: 'May I update README.md and config.json?' }, { text: 'yes' }],
+    [{ question: 'May I update README.md?', choices: [{ label: 'Yes, and config.json too' }] }, { choices: ['Yes, and config.json too'] }],
+    [{ question: 'May I update README.md?' }, { text: 'yes, notes.md as well' }],
+  ];
+  for (const [q, a] of tries) hooks.answered(ctx, q, { ...a, from: 'window' });
+  for (const f of ['config.json', 'README.md', 'notes.md', 'data.csv', 'CHANGELOG.md']) assert.match(await w(ctx, f), /protected|only be written/, f);
+  hooks.answered(ctx, { question: 'May I update README.md?' }, { text: 'yes', from: 'window' });
+  assert.equal(await w(ctx, 'README.md'), null, 'the plain question about one file, answered yes in the window');
+  assert.match(await w(ctx, 'config.json'), /protected|only be written/);
+});
+
+test('Tech Lead A2: an answer that came from a paired device never lifts', async (t) => {
+  const { ctx } = await asked("Fix app.js, don't touch anything else", t);
+  hooks.answered(ctx, { question: 'May I update README.md?' }, { text: 'yes', from: 'device' });
+  hooks.answered(ctx, { question: 'May I update README.md?' }, { text: 'yes' });
+  assert.match(await w(ctx, 'README.md'), /protected|only be written/);
+});
+
+test('Tech Lead B: the headline phrasings', async (t) => {
+  const cases = [
+    ["Fix app.js, don't touch anything else", ['app.js']],
+    ["Update README.md, don't touch anything else", ['README.md']],
+    ["Update README.md. Don't touch the rest of the files", ['README.md']],
+    ["Don't edit app.js or anything else, just update README.md", ['README.md']],
+    ['Update the changelog, nothing else', ['CHANGELOG.md']],
+    ["Fix app.js and config.json but don't touch config.json. Nothing else.", ['app.js']],
+    ['Update notes.md from data.csv and don\'t touch anything else', ['notes.md']],
+    ["Using config.json, fix app.js. Don't change anything else.", ['app.js']],
+    ["Don't change anything else except README.md", ['README.md']],
+    ['Look at app.js and tell me what is wrong. Do not touch anything.', []],
+    ['Read app.js, then update README.md to match; leave everything else alone', ['README.md']],
+    ['Fix app.js. Only that.', ['app.js']],
+    ['Fix app.js and just that, nothing more.', ['app.js']],
+  ];
+  for (const [said, want] of cases) {
+    const { open } = await asked(said, t);
+    assert.deepEqual(open.sort(), [...want].sort(), said);
+  }
+});
+
+test('Tech Lead B: "nothing else" with nothing named to change is not a limit that locks everything', async (t) => {
+  for (const said of ['I need nothing else from you today.', 'Fix the bug, nothing else.']) {
+    const { ctx } = await asked(said, t);
+    assert.equal(ctx.state.limits, null, said);
+  }
+});
+
+test('Tech Lead C: "the log" with docs/log.md and app.log both in the folder is unclear, and the extension counts as a word', async (t) => {
+  const { ctx, open } = await asked('Update the log and add a line. Do not touch anything else.', t);
+  assert.deepEqual(open, []);
+  assert.match(await w(ctx, 'docs/log.md'), /which file/i);
+  assert.match(await w(ctx, 'app.log'), /which file/i);
+});
+
+test('Tech Lead D: later messages never loosen, and a hard protect survives a newer allow list', async (t) => {
+  const dir = await folder(fixed, t);
+  const open = async (typed) => { const ctx = ctxFor(dir, typed); const o = []; for (const f of fixed) if ((await w(ctx, f)) === null) o.push(f); return o.sort(); };
+  assert.deepEqual(await open(['Fix app.js, nothing else.', 'This is read only.']), []);
+  assert.deepEqual(await open(['This is read only.', 'Fix app.js, nothing else.']), []);
+  assert.deepEqual(await open(['Fix app.js, nothing else.', 'Update README.md, nothing else.']), ['README.md']);
+  assert.deepEqual(await open(["Don't touch config.json", 'Fix config.json and app.js, nothing else.']), ['app.js']);
 });

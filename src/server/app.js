@@ -2213,7 +2213,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (!pending || pending.sessionId !== questionMatch[1]) {
         return sendJson(res, 404, { code: 'question.gone', message: 'That question is no longer waiting' });
       }
-      pending.resolve(await readBody(req));
+      { const body = await readBody(req); pending.resolve({ ...(body && typeof body === 'object' ? body : {}), from: req.bunnyRemote || req.bunnyDevice ? 'device' : 'window' }); } // L6: where the answer came from (a typed limit is lifted only by the window)
       return sendJson(res, 200, { ok: true });
     }
 
