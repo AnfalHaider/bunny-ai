@@ -73,7 +73,7 @@ export function processToolDefinitions(risks) {
       + '(separate commands with ;  — && and || are translated for you). Pass cwd to run in a subfolder; cd in an earlier call does not carry over. '
       + 'Waits a few seconds and returns its first output and id. Use run_command instead for commands that finish.',
     { command: { type: 'string' }, cwd: { type: 'string', description: 'Folder inside the workspace to run in, e.g. "web". Default: the workspace folder' },
-      wait_seconds: { type: 'integer', description: '1 to 30, default 5' } }, ['command']),
+      wait_seconds: { type: 'integer', description: '1 to 30, default 5' }, interactive: { type: 'boolean', description: 'true only for a program that asks questions you may need to answer (a login, a pairing code): then you can answer with process_input. Default false.' } }, ['command']),
     fn('read_process', 'Read what a started program printed since you last looked, and whether it is still running.',
       { id: { type: 'string' }, wait_seconds: { type: 'integer', description: 'Wait up to this long for output, 0 to 30. Default 0' } }, ['id']),
     fn('stop_process', 'Stop a program you started.', { id: { type: 'string' } }, ['id']),
@@ -209,7 +209,7 @@ export function memoryToolDefinitions({ memory = true } = {}) {
   return [
     ...(memory ? [fn('remember', 'Save a lasting fact about the person or their work to Bunny AI\'s memory, so every future chat knows it '
       + '(for example their name, preferences, or a project rule). Only when they ask you to remember something or say something clearly lasting.',
-    { text: { type: 'string', description: 'One short sentence' } }, ['text'])] : []),
+    { text: { type: 'string', description: 'One short sentence' }, scope: { type: 'string', enum: ['folder', 'project', 'global'], description: 'Where it applies: this folder, this project, or every chat. In a folder or project chat leave it out unless the note is about the person themselves (global); the person is asked before a global note is kept.' } }, ['text'])] : []),
     fn('schedule_task', 'Set up a task Bunny AI runs on its own, again and again (for example "every morning, summarise my repos\' new issues"). '
       + 'Each run happens in a new chat with this model and the same tools while the app is open, in this folder if there is one.',
     { name: { type: 'string' }, prompt: { type: 'string', description: 'What to do each time, as a full instruction' },
@@ -266,8 +266,8 @@ Object.assign(AGENT_TOOL_RISK, PLAN_TOOL_RISK);
 
 export function planToolDefinition() {
   return fn('update_tasks', 'Show the person your plan as a checklist under your reply, and keep it current: call it at the start of a job with several steps, '
-    + 'then again as each step is done. Send the whole list each time.',
-  { tasks: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['todo', 'doing', 'done'], description: 'todo, doing (the one step you are on now) or done. Exactly one step is doing while work is open.' }, done: { type: 'boolean' } }, required: ['text'] } } }, ['tasks']);
+    + 'then again as each step is done. Send the whole list each time. A step shown stays: change its state, add steps; to remove or reword one give a "reason". A step is done only after work was done for it.',
+  { reason: { type: 'string', description: 'Only when you remove or reword a step the person already sees: why.' }, tasks: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['todo', 'doing', 'done'], description: 'todo, doing (the one step you are on now) or done. Exactly one step is doing while work is open.' }, done: { type: 'boolean' } }, required: ['text'] } } }, ['tasks']);
 }
 
 /** The list as stored: short steps, each todo, doing or done. From three steps, exactly one open step is "doing". */
@@ -302,7 +302,7 @@ export const ASK_TOOL_RISK = { ask_user: 'own' };
 Object.assign(AGENT_TOOL_RISK, ASK_TOOL_RISK);
 
 export function askToolDefinition() {
-  return fn('ask_user', 'Ask the person a question and wait for the answer, in this same reply. Use it when something is unclear, '
+  return fn('ask_user', 'Ask the person a question and wait for the answer, in this same reply. Read the files they named first, ask one question at a time (three at most), and never ask what they already answered. Use it when something is unclear, '
     + 'when there are real choices to make, or before doing something they may not want. '
     + 'Offer choices tailored to what you are working on together (their project, files and goal, not generic options): '
     + 'each with a one-line reason. Always mark exactly one choice recommended: the one you would pick for them, given what you know. '

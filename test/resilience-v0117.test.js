@@ -48,13 +48,13 @@ test('A1: after the first step, a round that gets 429, then 500, then answers is
   assert.deepEqual(notices.map((n) => [n.attempt, n.of, n.status]), [[1, 3, 429], [2, 3, 500]], 'the person is told each time');
 });
 
-test('A1: a provider that always fails is asked 3 more times, then the error is raised; the first round is not retried here', async (t) => {
+test('A1: a provider that always fails is asked 3 more times, then the error is raised; the first round is asked again too (v0.1.20 F)', async (t) => {
   const p = await provider(t, [{ tool: true }, 503]);
   await assert.rejects(run({ baseUrl: p.baseUrl }), /answered 503/);
   assert.equal(p.seen.length, 1 + 1 + 3, 'the step, the failed round, and 3 retries');
   const q = await provider(t, [503]);
-  await assert.rejects(run({ baseUrl: q.baseUrl }), /answered 503/);
-  assert.equal(q.seen.length, 1, 'the first round has its own answers (fallback model): no retry here');
+  await assert.rejects(run({ baseUrl: q.baseUrl, onRetry: () => {} }), /answered 503/);
+  assert.equal(q.seen.length, 1 + 3, 'v0.1.20 F: the first round is asked 3 more times too before the caller moves to the next model');
 });
 
 test('A1: errors that will not change are not retried: 401, 400 and a missing model', async (t) => {

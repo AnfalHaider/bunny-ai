@@ -40,7 +40,7 @@ import { installFocusTrap } from './focus-trap.js';
 import { openShortcuts } from './shortcuts.js';
 import { askConfirm } from './confirm.js';
 import { buildFirstRun } from './first-run.js';
-import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered } from './model-abilities.js';
+import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered, codeReadyOnly } from './model-abilities.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1663,11 +1663,19 @@ ${m.result ?? ''}`.trim())) ? 'Copied' : 'Copy failed'); });
     // the model's name as the person knows it (the model list's display name), not its id
     const nameOf = (id, providerId) => (id ? (state.models?.find((x) => x.id === id && (!providerId || x.providerId === providerId)) ?? state.models?.find((x) => x.id === id))?.displayName ?? id : id);
     const shownModel = nameOf(m.model, m.providerId);
+    const answeringRow = state.models?.find((x) => x.id === m.model && x.providerId === m.providerId) ?? state.models?.find((x) => x.id === m.model);
+    const shownProvider = answeringRow?.providerName ?? (m.providerId && state.providers?.find((p) => p.id === m.providerId)?.name) ?? null;
     const shownFrom = nameOf(m.fellBackFrom);
     wrap.append(element('div', { className: 'msg-meta auto-meta',
       textContent: m.auto
-        ? `Auto · ${job} → ${shownModel}${m.fellBackFrom ? ` (${shownFrom} ${reasonPhrase(m.fellBackReason)}${alsoFailed(m.fellBackTries)})` : ''}`
+        ? `Auto · ${job} → ${shownModel}${shownProvider ? ` (${shownProvider}${answeringRow?.freeKind ? ', free' : ''})` : ''}${m.fellBackFrom ? ` (${shownFrom} ${reasonPhrase(m.fellBackReason)}${alsoFailed(m.fellBackTries)})` : ''}`
         : `${say('model.answeredInstead', { model: shownModel, from: shownFrom, reason: reasonPhrase(m.fellBackReason) })}${alsoFailed(m.fellBackTries)}` }));
+  } else if (m.role === 'assistant' && m.model && m.local !== true) {
+    // v0.1.20 F: a model you picked is named on its reply too, so there is never a doubt which one answered
+    const row = state.models?.find((x) => x.id === m.model && x.providerId === m.providerId) ?? state.models?.find((x) => x.id === m.model);
+    const provider = row?.providerName ?? (m.providerId && state.providers?.find((p) => p.id === m.providerId)?.name) ?? null; // no provider known: just the model's name
+    const label = provider ? `${row?.displayName ?? m.model} (${provider}${row?.freeKind ? ', free' : ''})` : (row?.displayName ?? m.model);
+    wrap.append(element('div', { className: 'msg-meta model-meta', textContent: label }));
   }
   if (m.role === 'assistant' && m.thinking && !skipThinking) wrap.append(thinkingBlock(m.thinking, { ms: m.thinkingMs }));
   const body = element('div', { className: 'body' });
@@ -2264,7 +2272,9 @@ function showLiveQuestion(bodyEl, info) {
   );
   const picked = new Set();
   const choiceBox = element('div', { className: 'question-choices', role: info.multiple ? 'group' : 'radiogroup' });
-  const text = element('textarea', { className: 'question-text', rows: 2, placeholder: info.placeholder || (info.choices?.length ? 'Or type your own answer…' : 'Type your answer…'), 'aria-label': 'Your answer' });
+  const text = info.secret // v0.1.20: a secret the person types for a program: masked, never shown again, never kept
+    ? element('input', { type: 'password', className: 'question-text', autocomplete: 'off', placeholder: info.placeholder || 'Type it here', 'aria-label': 'Your answer (hidden)' })
+    : element('textarea', { className: 'question-text', rows: 2, placeholder: info.placeholder || (info.choices?.length ? 'Or type your own answer…' : 'Type your answer…'), 'aria-label': 'Your answer' });
   const actions = element('div', { className: 'permission-actions' });
   const send = async (answer) => {
     state.openQuestion = null;
@@ -2273,7 +2283,7 @@ function showLiveQuestion(bodyEl, info) {
     for (const el of card.querySelectorAll('button, textarea, input')) el.disabled = true;
     try {
       await sendJSON(`/api/sessions/${state.sessionId}/question/${info.id}`, 'POST', answer);
-      const said = answer.skipped ? 'Skipped' : [...(answer.choices ?? []), answer.text].filter(Boolean).join(', ');
+      const said = answer.skipped ? 'Skipped' : info.secret ? '(hidden)' : [...(answer.choices ?? []), answer.text].filter(Boolean).join(', ');
       card.replaceChildren(element('p', { className: 'capability-eyebrow', textContent: 'Bunny asked' }),
         element('h4', { textContent: info.question }),
         element('p', { className: 'question-answer', textContent: answer.skipped ? 'You skipped this question.' : `You answered: ${said}` }));
@@ -2675,7 +2685,7 @@ function showLivePermission(bodyEl, info) {
   const msg = bodyEl.closest('.msg');
   if (!msg) return;
   const card = element('div', { className: 'permission-prompt live-permission' });
-  card.append(element('h4', { textContent: info.choices ? info.title : `Allow: ${info.title}?` }));
+  card.append(element('h4', { textContent: info.choices ? info.title : `Allow: ${String(info.title).replace(/[?\s]+$/, '')}?` }));
   if (info.detail) card.append(element('pre', { className: 'code' }, element('code', { textContent: info.detail })));
   const actions = element('div', { className: 'permission-actions' });
   const answer = async (allowed, forSession = false, choice = null) => {
@@ -2747,12 +2757,31 @@ function retryPick() {
  * A failure of the model itself (busy, no credits, refused, empty, cut off mid-work, unreachable) goes to the next one; what was already done is saved, and the server hands the steps (and the last pictures)
  * to the next model. LT-2: the same loop serves a first send and "Try again", so neither ends on the first model's failure.
  */
+/** A line said once per chat (the model notices of v0.1.20 F). */
+function noteOnce(kind, text) {
+  state.notedOnce ??= new Set();
+  const key = `${state.sessionId ?? 'new'}:${kind}`;
+  if (state.notedOnce.has(key)) return;
+  state.notedOnce.add(key);
+  flashStatus(text, 9000);
+}
+
 async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = null, offlineLocal = null, firstIsRetry = false, firstMood = 'waiting' }) {
   // W6-19: a picture job on a model chosen by hand that cannot see is said out loud, once, before it starts
   const eyes = noEyesWarning({ job, modelAuto: Boolean(state.modelAuto), modelName: state.selected?.model, canSee: state.selected ? canSee(state.selected.providerId, state.selected.model) : true });
   if (eyes) state.tryingNote = eyes; // the status line while the reply starts (cleared when it ends)
   const fixed = state.selected ? [{ providerId: state.selected.providerId, providerName: state.selected.providerName, id: state.selected.model, displayName: state.selected.model }] : [];
-  const candidates = offlineLocal ? [offlineLocal] : (state.modelAuto ? preferLastAnswered(rankModels(state.models, job), lastAnswered()).slice(0, 4) : fixed);
+  const codeJob = job === 'code' || state.workMode === 'code';
+  let autoRanked = state.modelAuto ? preferLastAnswered(rankModels(state.models, job), lastAnswered()) : [];
+  if (state.modelAuto && codeJob && !offlineLocal) { // v0.1.20 F: Auto in a Code job keeps to models that passed the Code live tests
+    const only = codeReadyOnly(autoRanked);
+    autoRanked = only.models;
+    if (only.none) noteOnce('code-auto', "Bunny's Auto can't find a model tested for Code jobs, so it uses the best it has and may miss steps. Pick one yourself if you prefer.");
+    else if (only.dropped) noteOnce('code-auto', "Auto left out models that haven't passed Code tests yet.");
+  } else if (!state.modelAuto && codeJob && !offlineLocal && fixed[0] && state.models.find((m) => m.id === fixed[0].id && m.providerId === fixed[0].providerId)?.codeState === 'notReady') {
+    noteOnce('code-picked', `'${fixed[0].displayName}' hasn't passed Bunny's Code tests, so it may miss steps on this one.`);
+  }
+  const candidates = offlineLocal ? [offlineLocal] : (state.modelAuto ? autoRanked.slice(0, 4) : fixed);
   if (!candidates.length) candidates.push(...fixed);
   // A model you picked yourself is used first. Only when it is busy (rate limit, overloaded,
   // not answering) does the reply go to the best other model for the job, and you are told.
@@ -2997,6 +3026,8 @@ async function openSession(id) {
       providerName: state.providers.find((p) => p.id === session.providerId)?.name ?? session.providerId,
       model: session.model,
     };
+    const lastAnswer = [...(session.messages ?? [])].reverse().find((x) => x.role === 'assistant' && x.model);
+    if (lastAnswer) state.modelAuto = lastAnswer.auto === true; // v0.1.20 F: a pick stays the pick when the chat is opened again
     renderPicker();
   } else renderPicker(); // a chat with no model of its own yet (a new or failed one) repaints too
   if (session.workMode) applyWorkMode(session.workMode);
@@ -4466,7 +4497,7 @@ function applyProfile(settings) {
 // Settings (in its frame) says when the name or photo changed, so the sidebar updates at once.
 window.addEventListener('message', async (e) => {
   if (e.origin !== location.origin) return;
-  if (e.data?.type === 'bunny:open-section' && typeof e.data.section === 'string') { showSettingsSection(e.data.section); return; }
+  if (e.data?.type === 'bunny:open-section' && typeof e.data.section === 'string') { showSettingsSection(e.data.section, { view: e.data.view }); return; }
   if (e.data?.type === 'bunny:shortcuts') { openShortcuts(document); return; }
   if (e.data?.type === 'bunny:escape') { if (e.source === $('settings-frame')?.contentWindow) closeSettings(); return; } // Esc pressed inside the Settings frame
   // SEARCH-PC: Settings asks which model is in use, to name it in the one-time dialog (the model that will get file text)
@@ -4552,8 +4583,9 @@ function showSettingsSection(section, extra = {}) {
   const frame = $('settings-frame');
   const base = SETTINGS_PAGES[section] ?? './settings.html';
   const query = (SETTINGS_PAGES[section] ? '?embed=1' : `?embed=1&section=${encodeURIComponent(section)}`) + (typeof extra.activity === 'string' && /^[a-f0-9]{16}$/.test(extra.activity) ? `&activity=${extra.activity}` : '');
-  if (frame) frame.src = base + query;
-  setSettingsPage('section', document.querySelector(`#settings-nav-list [data-section="${section}"]`)?.textContent?.trim() ?? '');
+  const view = extra.view === 'memory' && section === 'automation' ? 'memory' : ''; // "Manage" under Memory and instructions opens the Memory part of that page, titled Memory
+  if (frame) frame.src = base + query + (view ? '#memory' : '');
+  setSettingsPage('section', view ? 'Memory' : (document.querySelector(`#settings-nav-list [data-section="${section}"]`)?.textContent?.trim() ?? ''));
   document.querySelectorAll('#settings-nav-list [data-section]').forEach((b) => {
     const on = b.dataset.section === section;
     b.classList.toggle('is-active', on);

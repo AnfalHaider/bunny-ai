@@ -313,7 +313,19 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
   async function control(sender, tab, action, args) {
     const entry = own(sender, tab);
     if (!entry) return null; // not a view: the caller falls back to the frame
-    return controlView(entry.view.webContents, tab, action, args, ISOLATED_WORLD);
+    const width = action === 'screenshot' ? Number(args?.width) : 0;
+    if (!width) return controlView(entry.view.webContents, tab, action, args, ISOLATED_WORLD);
+    // v0.1.20 piece E: the page at a phone, tablet or desktop width: the view's own size is emulated, photographed and put back (never left emulated, even on an error)
+    if (![390, 768, 1280].includes(width)) return { error: 'width must be 390, 768 or 1280.' };
+    const contents = entry.view.webContents;
+    const bounds = typeof entry.view.getBounds === 'function' ? entry.view.getBounds() : { width, height: 800 };
+    const height = Math.max(400, Number(bounds.height) || 800);
+    try {
+      contents.enableDeviceEmulation?.({ screenPosition: width < 700 ? 'mobile' : 'desktop', screenSize: { width, height }, viewPosition: { x: 0, y: 0 }, viewSize: { width, height }, deviceScaleFactor: 0, scale: 1 });
+      await new Promise((r) => setTimeout(r, 400)); // the page lays out again
+      const out = await controlView(contents, tab, action, { ...args, width: undefined }, ISOLATED_WORLD);
+      return out?.note ? { ...out, note: `${out.note} (page width ${width}px)` } : out;
+    } finally { try { contents.disableDeviceEmulation?.(); } catch { /* the view is gone */ } }
   }
 
   /**

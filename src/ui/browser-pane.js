@@ -12,12 +12,13 @@ import { sendJSON } from './api.js';
 
 const $ = (id) => document.getElementById(id);
 
-function normaliseUrl(raw) {
+function normaliseUrl(raw, { search = true } = {}) {
   const text = String(raw ?? '').trim();
   if (!text) return '';
   if (/^(https?:|about:|blob:|data:)/i.test(text)) return text;
   if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(text)) return `http://${text}`;
   if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(text)) return `https://${text}`;
+  if (!search) return ''; // a call from the assistant: a file path or a bare word is not a web search (v0.1.20)
   return `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
 }
 
@@ -356,7 +357,7 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
   async function act(action, args = {}) {
     const bridge = desktop();
     if (action === 'open') {
-      const url = normaliseUrl(args.url);
+      const url = normaliseUrl(args.url, { search: false });
       if (!/^https?:/i.test(url)) return { error: 'Only http and https pages can be opened.' };
       const tab = current() ?? newTab();
       const ready = loaded(tab);

@@ -108,6 +108,19 @@
   <p class="note page-links"><a href="./index.html">← Back to chat</a> · <a href="./settings.html">Settings</a></p>
 </main>
 
+<script>
+  // opened from Settings > Memory and instructions > Manage: the page is the Memory page (the other parts are one click away)
+  if (location.hash === '#memory') {
+    document.title = 'Memory \u2014 Bunny AI';
+    document.addEventListener('DOMContentLoaded', () => {
+      document.querySelector('h1').textContent = 'Memory';
+      document.querySelector('p.sub').textContent = 'What Bunny knows about you. Everything here is stored on this machine.';
+      document.querySelectorAll('.auto-section:not(#memory)').forEach((s) => { s.hidden = true; });
+      const more = document.createElement('p'); more.className = 'sub';
+      const a = document.createElement('a'); a.href = './automation.html'; a.textContent = 'Tools, schedules, hooks and skills'; more.append(a); document.querySelector('main').append(more);
+    });
+  }
+</script>
 <script type="module">
   import { getJSON, sendJSON, applyAppearance } from './api.js';
   import { applyEmbed } from './embed.js';

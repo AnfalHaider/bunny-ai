@@ -50,6 +50,17 @@ export function keysToSendKeys(keys) {
 }
 
 /** A live computer-use session: tracks the last screenshot and state. `run` is the PowerShell runner (a test passes a stub). */
+export const PANEL_PAGE_ERROR = 'ERROR: use browser_screenshot for the page. The browser panel shows a page from this reply, and a picture of the whole screen is not how it is checked. Next step: browser_screenshot (width 390 for a phone, 1280 for a desktop).';
+
+/**
+ * v0.1.20 piece E: while the browser panel shows a page from this reply, computer_screenshot (the whole desktop) is refused: it is for other programs, never for checking a page.
+ * The server calls mark(chatId) after a browser_open / browser_read, clear(chatId) when the reply ends, and refusal(chatId) before a computer_screenshot.
+ */
+export function createPanelGuard() {
+  const shown = new Set();
+  return { mark: (id) => { shown.add(id); }, clear: (id) => { shown.delete(id); }, refusal: (id) => (shown.has(id) ? PANEL_PAGE_ERROR : null) };
+}
+
 export function createComputerStore({ run = null } = {}) {
   const runPowerShellOut = run ?? realPowerShellOut;
   const runPowerShell = (script, env) => runPowerShellOut(script, env).then(() => undefined);
@@ -219,7 +230,8 @@ Write-Output ("SIZE " + $s.Width + " " + $s.Height + " " + $w + " " + $h)
     return { fullPath: full, data: data.toString('base64'), width, height, shownWidth, shownHeight, scale: shownWidth / width };
   }
 
-  return { getSession, screenshot, click, type: typeText, key, wait, reset, capture, scroll };
+  const panelGuard = createPanelGuard();
+  return { getSession, screenshot, click, type: typeText, key, wait, reset, capture, scroll, panelGuard };
 }
 
 const DPI_AWARE = `Add-Type -TypeDefinition @"

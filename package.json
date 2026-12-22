@@ -1,7 +1,7 @@
 {
   "name": "bunny-ai",
   "private": true,
-  "version": "0.1.19",
+  "version": "0.1.20",
   "type": "module",
   "description": "Provider-agnostic AI workspace: your own keys, your own machine.",
   "author": "Anfal Haider",
@@ -81,6 +81,7 @@
   "overrides": {
     "image-size": "2.0.3",
     "cross-spawn": "7.1.2",
-    "tar": "8.1.9"
+    "tar": "8.1.9",
+    "plist": "5.2.2"
   }
 }

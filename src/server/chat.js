@@ -61,7 +61,7 @@ export async function* streamChat({
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
   onReplyEnd = null, onFinish = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
-  onRetry = null, retryWaits = RETRY_WAITS, sleep = abortableSleep,
+  onRetry = null, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
 }) {
   if (fake) {
     // PV-3: with tools offered and a [[call tool {json}]] line in the person's message, the stand-in calls those tools through the real loop
@@ -127,19 +127,23 @@ export async function* streamChat({
     // supports and refuse the request when the balance cannot cover it.
     if (maxTokens) body.max_tokens = maxTokens;
     if (offerTools) body.tools = activeTools;
+    if (offerTools && firstToolChoice && round === 0 && (activeTools ?? []).some((d) => d.function?.name === firstToolChoice)) body.tool_choice = { type: 'function', function: { name: firstToolChoice } };
     if (extraBody) Object.assign(body, extraBody);
 
     let first;
     try {
       first = yield* streamRound({
         baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools,
-      }, round > 0 ? { onRetry, retryWaits, sleep } : null);
+      }, round > 0 || typeof onRetry === 'function' ? { onRetry, retryWaits, sleep } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
     } catch (err) {
       // Two kinds of refusal can come back on the first request, each answered once: PV-1 (the tools) and W4-13b (the thinking field). Either, or both in turn.
       let refused = err;
       for (let again = 0; again < 3 && refused; again += 1) {
         if (signal?.aborted) throw refused;
-        if (offerTools && refusesTools(refused)) {
+        if (body.tool_choice && refusesToolChoice(refused)) {
+          // v0.1.20 F: a model that will not take a forced tool_choice (a 400) is asked again without it, silently, once
+          delete body.tool_choice;
+        } else if (offerTools && refusesTools(refused)) {
           // PV-1: a model or provider that refuses tools would fail every message while any tool is on. Ask again with less, and stay with that.
           // WEB-ACCESS: first without the connectors' tools (one odd schema is enough to be refused) but with Bunny's own (web search, reading pages); only then with none.
           if (Array.isArray(coreTools) && coreTools.length && activeTools !== coreTools) {
@@ -219,9 +223,12 @@ export async function* streamChat({
       }
       // W6-3: a reply that stops to ask permission for work already asked for is turned into "carry on".
       if (offerTools && String(text ?? '').trim() && !signal?.aborted && typeof onReplyEnd === 'function') {
-        const nudge = onReplyEnd({ text, round });
+        const ended = onReplyEnd({ text, round }); // v0.1.20 P0: a string (a nudge) as before, or { nudge, note }: the nudge goes back to the model, the note is added to the visible reply
+        const nudge = typeof ended === 'string' ? ended : ended?.nudge ?? null;
+        const note = typeof ended === 'object' && ended ? String(ended.note ?? '').trim() : '';
+        if (note && !nudge) yield `\n\n${note}`; // the note is shown once, at the true end of the reply (a nudge sends the model round again, and the note comes with the next end)
         if (nudge) {
-          conversation.push({ role: 'assistant', content: text }, { role: 'user', content: nudge });
+          conversation.push({ role: 'assistant', content: text }, { role: 'user', content: `${nudge} (Your earlier words are already on the person's screen: do not write them or your summary again. Write only what is new, and put the one closing summary last.)` });
           continue;
         }
       }
@@ -421,6 +428,10 @@ export function contextCharsFor(contextTokens, workspace = false, { real = false
  * One round of streaming.
  * @returns {AsyncGenerator<string, {text: string, toolCalls: object[]}>}
  */
+/** v0.1.20 F: a 400 or 422 (or any error naming tool_choice) on a request that forced a tool. */
+function refusesToolChoice(err) {
+  return /tool_choice/i.test(String(err?.message ?? '')) || (err?.code === 'chat.http' && (err.status === 400 || err.status === 422));
+}
 /** A1: waits between tries of one round (milliseconds), growing; a provider's Retry-After replaces the wait when it asks for longer (up to MAX_RETRY_WAIT_MS). */
 export const RETRY_WAITS = [1_000, 3_000, 8_000];
 const MAX_RETRY_WAIT_MS = 60_000;
