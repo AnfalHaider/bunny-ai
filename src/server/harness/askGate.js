@@ -11,6 +11,9 @@ import { findElsewhere, namedOutputs } from '../namedOutputs.js';
 const MAX_PER_REPLY = 3;
 const KEEP = 60;
 const answeredByChat = new Map(); // chat id -> [{ q, a }]
+const unsureByChat = new Map(); // chat id -> [question] the person was not sure about (or skipped)
+const UNSURE = /\b(?:not sure|unsure|don'?t know|no idea|you decide|up to you|skip|whatever)\b/i;
+const near = (a, b) => { const A = sig(a); const B = new Set(sig(b)); if (A.length < 3 || B.size < 3) return false; return A.filter((w) => B.has(w)).length / Math.min(A.length, B.size) >= 0.5; };
 const FILE_WORD = /(?:^|[\s"'`(])([\w][\w./\\-]*\.(?:md|txt|json|csv|html|yaml|yml|toml|xml|docx|pdf|xlsx|pptx))\b/gi;
 const BRIEF = /^(?:idea\.md|spec[\w.-]*|board\.md|readme(?:\.[a-z]+)?|brief\.md|requirements\.md|plan\.md)$/i;
 const STOP = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'would', 'you', 'your', 'are', 'was', 'any', 'one', 'what', 'which', 'how', 'should', 'could', 'like', 'want', 'does', 'did', 'have', 'has', 'can', 'will', 'not', 'but', 'use', 'about', 'there', 'their', 'them', 'they']);
@@ -49,6 +52,8 @@ export function askGate(ctx, args) {
   }
   // 2. never twice
   for (const prior of answeredByChat.get(ctx.chatId) ?? []) if (same(question, prior.q)) return { error: `The person already answered: "${prior.a}". Use it.` };
+  // 2b. the person was not sure about this: asking again in other words only repeats the question
+  for (const prior of unsureByChat.get(ctx.chatId) ?? []) if (near(question, prior)) return { error: 'ERROR: the person already said they are not sure about this, so do not ask it again in other words. Next step: move to another topic, or decide it yourself and say what you assumed.' };
   // 3. one question per call, three per reply
   if ((question.match(/\?/g) ?? []).length > 1) return { error: 'ERROR: ask one question per call. Next step: ask the single most important one now; decide the rest yourself and say what you assumed.' };
   if (b.asks.count >= MAX_PER_REPLY) return { error: 'You have asked enough in this reply. Decide the rest yourself and say what you assumed.' };
@@ -58,7 +63,15 @@ export function askGate(ctx, args) {
 
 /** Called after the card resolved: q is the question as shown, a the answer ({ choices, text, skipped }). */
 export function answered(ctx, q, a) {
-  if (!a || a.skipped) return;
+  if (!a) return;
+  const quick = [(Array.isArray(a.choices) ? a.choices : []).map(String).join(' '), String(a.text ?? '')].join(' ');
+  if (a.skipped || UNSURE.test(quick)) {
+    const unsure = unsureByChat.get(ctx.chatId) ?? [];
+    unsure.push(String(q?.question ?? '').slice(0, 300));
+    unsureByChat.set(ctx.chatId, unsure.slice(-KEEP));
+    if (unsureByChat.size > 200) unsureByChat.delete(unsureByChat.keys().next().value);
+    return;
+  }
   const said = [(Array.isArray(a.choices) ? a.choices : []).map(String).join(', '), String(a.text ?? '').trim()].filter(Boolean).join(' | ').slice(0, 300);
   if (!said) return;
   const list = answeredByChat.get(ctx.chatId) ?? [];
@@ -70,4 +83,4 @@ export function answered(ctx, q, a) {
 
 /** For the work record: the question/answer pairs this chat already has (from memory). */
 export const answeredFor = (chatId) => answeredByChat.get(chatId) ?? [];
-export const forgetAnswers = (chatId) => { answeredByChat.delete(chatId); };
+export const forgetAnswers = (chatId) => { answeredByChat.delete(chatId); unsureByChat.delete(chatId); };

@@ -109,7 +109,10 @@ test('a shown step stays: deleting, rewording or reopening one needs a reason; a
   afterTool(c, 'write_file', { path: 'a.js' }, 'wrote');
   assert.ok(apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing'], ['Update the readme', 'todo'])).args, 'a step may be added');
   const reworded = apply(c, plan(['Add a big button', 'done'], ['Run the tests', 'doing'], ['Update the readme', 'todo']));
-  assert.match(reworded.error, /removed, reworded or reopened.*Add a button/);
+  assert.equal(reworded.error, undefined, 'v0.1.21: a shortened or reworded step is the same step'); // it used to be refused
+  assert.equal(reworded.args.tasks[0].text, 'Add a button', 'and our wording is kept');
+  const gone = apply(c, plan(['Draw a logo', 'done'], ['Run the tests', 'doing'], ['Update the readme', 'todo']));
+  assert.match(gone.error, /removed, reworded or reopened.*Add a button/, 'a step that is really gone is still refused');
   const removed = apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing']));
   assert.match(removed.error, /Update the readme/);
   assert.ok(apply(c, { ...plan(['Add a button', 'done'], ['Run the tests', 'doing']), reason: 'the readme is out of scope' }).args, 'with a reason');
@@ -262,7 +265,7 @@ test('a list of deliverables after one verb is one item each (live test 06 and 0
 test('a step added already done in a LATER update needs a tool since the previous update; in the first update it is accepted', () => {
   const c = ctxFor({ typed: ['Add a button, run the tests and bump the version to 2.0.0.'] });
   assert.ok(apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing'])).args, 'first update: carried or earlier work');
-  assert.match(apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing'], ['Bump the version to 2.0.0', 'done'])).error, /"Bump the version to 2\.0\.0" has no work behind it/);
+  assert.match(apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing'], ['Bump the version to 2.0.0', 'done'])).error, /"bump the version to 2\.0\.0" has no work behind it/i);
   afterTool(c, 'edit_file', { path: 'package.json' }, 'edited');
   assert.ok(apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing'], ['Bump the version to 2.0.0', 'done'])).args, 'a tool ran since the last update');
 });

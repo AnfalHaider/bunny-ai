@@ -14,7 +14,10 @@ const VERBS = 'add|write|run|check|save|list|make|build|create|fix|bump|produce|
 const VERB_AT_START = new RegExp(`^(?:${VERBS})\\b`, 'i');
 const SPLIT = new RegExp(`,\\s*(?:and\\s+)?(?:then\\s+)?(?=(?:${VERBS})\\b)|\\s+and\\s+(?=(?:${VERBS})\\b)|;\\s*|\\s+(?:and then|and also|then|also|after that|finally)\\s+(?=(?:${VERBS})\\b)`, 'i');
 const NEGATIVE = /^(?:do not|don'?t|never|no |without|please do not|you (?:must|should) not|anything that|if )/i;
-const NO_TOOLS = /\b(?:do not|don'?t|without)\s+(?:use|using)\s+any\s+tools?\b|\bno tools\b|\bdo not read any files\b/i;
+const NO_TOOLS = /\b(?:do not|don'?t|without)\s+(?:use|using|call|calling)\s+(?:any\s+|the\s+)?tools?\b|\bno tools\b|\bwithout\s+(?:any\s+)?tools\b|\bdo not read any files\b/i;
+/** Did the person ask for an answer with no tools? ("do not use any tools", "answer without tools") */
+export const asksNoTools = (text) => NO_TOOLS.test(String(text ?? ''));
+const WHOLE_CLAUSE = /^(?:anything|whatever|everything|any\s+\w+|each\s+\w+|every\s+\w+)\s+(?:that|which|where)\b/i;
 const INVENTORY = /\b(?:all|every|each)\s+(?:the\s+|of\s+the\s+|of\s+your\s+|your\s+|its\s+)?([a-z][\w-]*(?:\s+[a-z][\w-]*){0,2})/i;
 const INVENTORY_NOT = new Set(['it', 'them', 'this', 'that', 'time', 'way', 'other', 'one', 'of', 'the', 'my', 'your', 'our', 'its', 'at', 'in', 'on', 'for', 'and', 'or', 'to', 'with', 'by', 'from', 'day', 'once', 'over', 'around', 'along', 'these', 'those', 'step', 'steps', 'cell', 'cells', 'row', 'rows', 'column', 'columns', 'line', 'lines']);
 const QUANT_AFTER_PREP = /\b(?:for|on|of|at|to|in|per|from|with|by|about|after|before)\s+(?:all|every|each)\b/i;
@@ -25,7 +28,7 @@ const STOP = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'into
 const words = (text) => [...new Set(String(text ?? '').toLowerCase().match(/[a-z0-9][a-z0-9_.-]{2,}/g) ?? [])].filter((w) => !STOP.has(w));
 const overlap = (a, b) => { const A = words(a); const B = new Set(words(b)); return A.length ? A.filter((w) => B.has(w)).length / A.length : 0; };
 const clip = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
-const bucket = (ctx) => (ctx.state.b ??= { tools: 0, written: [], readFiles: [], ran: 0, shots: 0, doingAt: {}, wroteAt: {}, refused: {}, forced: false, nudged: false });
+const bucket = (ctx) => (ctx.state.b ??= { tools: 0, written: [], readFiles: [], ran: 0, shots: 0, doingAt: {}, wroteAt: {}, refused: {}, forced: false, nudged: false, noted: 0, evDone: new Set(), readSeen: {} });
 const norm = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /**
@@ -78,6 +81,8 @@ export function extractChecklist(typed) {
     const marker = /^(?:\d+[.)]|[-*•])\s+(.+)$/.exec(line);
     if (marker) { addFrom(marker[1]); continue; }
     for (const sentence of line.split(/(?<=[.!?])\s+(?=[A-Z0-9])/)) {
+      // v0.1.21: "Anything that needs the owner's approval, list separately and do not act on" is one instruction: splitting it left the fragment "list separately"
+      if (WHOLE_CLAUSE.test(sentence.trim()) && sentence.includes(',')) { push({ kind: 'step', text: clip(sentence.trim().replace(/[.!?]+$/, '')) }); continue; }
       for (let part of sentence.split(SPLIT)) {
         part = part.trim().replace(/^(?:and|then|also|please|now|first|next|finally)\s+/i, '').replace(/[.!?]+$/, '').trim();
         if (part.length < 6 || NEGATIVE.test(part) || !VERB_AT_START.test(part)) continue;
@@ -94,6 +99,7 @@ export function extractChecklist(typed) {
 
 /** @returns {object[]} checklist items for this reply (built once) */
 export function buildChecklist(ctx) {
+  if (asksNoTools(String((ctx.typed ?? []).at(-1) ?? ''))) { ctx.state.noTools = true; return []; } // v0.1.21: the caller sends no tools and carries no open steps for this message
   if (ctx.workMode !== 'code') return [];
   return extractChecklist(ctx.typed);
 }
@@ -111,12 +117,36 @@ export function firstToolChoice(ctx) {
 const covers = (step, item) => item.path ? norm(step.text).includes(norm(item.path.replace(/\/$/, '').split('/').pop())) : item.kind === 'inventory' ? overlap(item.text.replace(/^List every /, ''), step.text) >= 0.5 && /\b(list|inventory|find|collect|every|all)\b/i.test(step.text) : overlap(item.text, step.text) >= 0.5;
 const looksListed = (text, wroteSince) => /:\s*\S/.test(text) || (String(text).match(/,/g) ?? []).length >= 2 || wroteSince;
 
+/** The step of the list we already showed that a step in the model's list is: same words, one the prefix of the other, mostly the same words, else the same place in a list of the same length. */
+function findPrev(prev, step, index, count, used) {
+  const n = norm(step.text);
+  const free = (j) => !used.has(j);
+  let j = prev.findIndex((p, k) => free(k) && norm(p.text) === n);
+  if (j >= 0) return j;
+  j = prev.findIndex((p, k) => { if (!free(k)) return false; const q = norm(p.text); const [short, long] = q.length <= n.length ? [q, n] : [n, q]; return short.length >= 8 && long.startsWith(short); });
+  if (j >= 0) return j;
+  j = prev.findIndex((p, k) => free(k) && Math.max(overlap(p.text, step.text), overlap(step.text, p.text)) >= 0.6);
+  if (j >= 0) return j;
+  // same place in a list of the same length, and at least a word or two in common (a wholly different text is a different step)
+  return prev.length === count && free(index) && Math.max(overlap(prev[index].text, step.text), overlap(step.text, prev[index].text)) >= 0.2 ? index : -1;
+}
+
 /** @returns {{ args: object } | { error: string }} */
 export function taskUpdate(ctx, args) {
   if (!Array.isArray(args?.tasks)) return { args };
   const b = bucket(ctx);
-  const next = cleanTasks(args?.tasks);
   const prev = ctx.state.tasks ?? [];
+  if (!prev.length) b.ranAtPlan ??= b.ran;
+  // v0.1.21: a step the model shortened or reworded is the same step: it keeps our wording; a step Bunny ticked from evidence stays ticked
+  const used = new Set();
+  const given = cleanTasks(args?.tasks);
+  const next = given.map((n, i) => {
+    const j = prev.length ? findPrev(prev, n, i, given.length, used) : -1;
+    if (j < 0) return n;
+    used.add(j);
+    const p = prev[j];
+    return { ...n, text: p.text, ...(b.evDone?.has(norm(p.text)) ? { done: true, state: 'done' } : {}) };
+  });
   const reason = clip(args?.reason, 200);
   const hasReason = reason.length >= 4;
   const items = plannable(ctx.state.checklist ?? []);
@@ -160,6 +190,51 @@ export function taskUpdate(ctx, args) {
   return { args: { ...args, tasks: merged } };
 }
 
+const PATH_IN = /(?:^|[\s"'`(])((?:[\w.-]+\/)*[\w.-]+\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,6})(?=$|[\s"'`),.;:])/gi;
+const WRITE_VERB = /\b(?:write|save|create|make|put|produce|generate|draft|add|update|fix|edit|change|record|build|rewrite|append)\b/i;
+const READ_VERB = /\b(?:read|open|look at|review|go through|inspect|examine|study|check out)\b/i;
+const RUN_VERB = /\b(?:run|execute|re-?run)\b|\btests?\b/i;
+const AGAIN = /\b(?:again|re-?run|once more|second time)\b/i;
+const stem = (p) => String(p).replace(/\\/g, '/').split('/').pop().replace(/\.[^.]*$/, '').toLowerCase();
+const sameFile = (a, b) => { const x = String(a).replace(/\\/g, '/').toLowerCase(); const y = String(b).replace(/\\/g, '/').toLowerCase(); return x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`); };
+
+/** Does Bunny's own record show this step is done? (a file it names was written and is on disk, or read; a command ran; a note was saved; the person was asked) */
+function evidenceDone(ctx, b, step) {
+  const text = String(step.text ?? '');
+  const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
+  const onDisk = (p) => { if (!ctx.root) return true; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
+  if (paths.length && WRITE_VERB.test(text)) return paths.every((p) => b.written.some((w) => sameFile(w, p)) && onDisk(p));
+  if (READ_VERB.test(text)) {
+    if (paths.length) return paths.every((p) => b.readFiles.some((r) => sameFile(r, p)));
+    const lower = text.toLowerCase();
+    return b.readFiles.some((r) => stem(r).length >= 3 && new RegExp(`\\b${stem(r).replace(/[^a-z0-9]/g, '.')}`).test(lower));
+  }
+  if (/screenshot/i.test(text)) return b.shots > 0;
+  if (/\b(?:remember|save a note|note down|keep a note|save .{0,20}\bnote)\b/i.test(text)) return (b.noted ?? 0) > 0;
+  if (/^\s*ask\b|\bask (?:the person|me|them|the user)\b/i.test(text)) return (ctx.state.asked ?? []).length > 0;
+  if (RUN_VERB.test(text) && !paths.length) return b.ran >= (b.ranAtPlan ?? 0) + (AGAIN.test(text) ? 2 : 1);
+  return false;
+}
+
+/**
+ * v0.1.21: tick the steps Bunny's own record shows done, so a model that never calls update_tasks still has a true checklist, and nothing is nudged or noted that is already done.
+ * @returns {boolean} true when a step changed (ctx.state.tasksTicked is set for the caller to show the list)
+ */
+export function tickFromEvidence(ctx) {
+  const tasks = ctx.state.tasks ?? [];
+  if (!tasks.length) return false;
+  const b = bucket(ctx);
+  b.evDone ??= new Set();
+  let changed = false;
+  const next = tasks.map((t) => {
+    if (t.done || !evidenceDone(ctx, b, t)) return t;
+    b.evDone.add(norm(t.text)); changed = true;
+    return { ...t, done: true, state: 'done' };
+  });
+  if (changed) { ctx.state.tasks = cleanTasks(next); ctx.state.tasksTicked = true; }
+  return changed;
+}
+
 const walkFor = (root, base, depth = 0) => {
   const hits = [];
   let entries = [];
@@ -182,6 +257,7 @@ const filesUnder = (dir, depth = 0) => {
 
 /** What is still missing, in plain words: named outputs on disk at the literal path, then the items the plan did not carry through. */
 export function gaps(ctx) {
+  tickFromEvidence(ctx); // nothing is reported missing that Bunny's own record shows done
   const out = [];
   const b = bucket(ctx);
   const root = ctx.root;

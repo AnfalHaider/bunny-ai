@@ -2987,6 +2987,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       res.once('close', () => { previews.closeFor(id).catch(() => {}); panelGuard.clear(id); }); // v0.1.20 piece E: the preview and the panel mark end with the reply
       harnessCtx.state.tasks = currentTasks.map((t) => ({ ...t })); // the list carried from the earlier reply: piece B compares steps against it
       harnessCtx.state.checklist = harness.buildChecklist(harnessCtx);
+      // v0.1.21: "do not use any tools" for this message: no tools are sent, no earlier open steps are carried, nothing is nudged
+      const noToolsAsked = harnessCtx.state.noTools === true;
+      if (noToolsAsked) { currentTasks = []; taskText = ''; taskNote = ''; harnessCtx.state.tasks = []; }
 
       // Plan mode may only look. Otherwise every tool is offered and the
       // permission mode decides which ones wait for the person's OK.
@@ -4396,7 +4399,7 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         // v0.1.20 P0: the harness's own checks, before any card, log line, judge or gate: the arguments, the typed limits, the research rules
         harnessCtx.state.approvals.current = { name, args: parsed };
         {
-          const checked = harness.checkArgs(name, parsed, toolDefinitions.find((d) => d.function?.name === name));
+          const checked = harness.checkArgs(name, parsed, toolDefinitions.find((d) => d.function?.name === name), harnessCtx);
           const gate = checked?.error ? null : await harness.limitGate(harnessCtx, name, checked?.args ?? parsed);
           if (gate?.done) { await logStep({ role: 'assistant', kind: 'tool_call', tool: name, status: 'done', content: '', result: gate.done }); send('tool', { tool: name, status: 'done', result: gate.done }); return gate.done; }
           const refused = checked?.error ? checked.error : (gate?.error ?? harness.researchGate(harnessCtx, name, checked?.args ?? parsed)?.error);
@@ -4754,8 +4757,11 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       const runTool = (call) => hopJudge.run(makeHop(), async () => {
         const out = await runToolBody(call);
         let args = {}; try { args = JSON.parse(call.arguments || '{}'); } catch { /* cut off: nothing to record */ }
-        try { harness.afterTool(harnessCtx, call.name, args, out); } catch { /* a hook never stops the reply */ }
-        return out;
+        let hint = null;
+        try { hint = harness.afterTool(harnessCtx, call.name, args, out); } catch { /* a hook never stops the reply */ }
+        // v0.1.21: steps Bunny's own record shows done are ticked, and the person sees the list change
+        if (harnessCtx.state.tasksTicked) { harnessCtx.state.tasksTicked = false; currentTasks = cleanTasks(harnessCtx.state.tasks); send('tasks', { tasks: currentTasks }); }
+        return typeof hint === 'string' && hint && typeof out === 'string' ? `${out}\n\n${hint}` : out;
       }); // PG-1: the website rules at every hop of every fetch this call makes
       // Effort: how long a reply may be, how many tool steps it may take, and (where the
       // provider understands it) how hard the model reasons.
@@ -4867,6 +4873,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         send('notice', { text: `Search this PC is on, for finding files only. File names and folders it finds go to the model${cloud ? ` (to ${String(provider?.name ?? providerId ?? 'the provider').replace(/[^\w .-]/g, ' ').slice(0, 40)}, a cloud model)` : ''}. Turn it off in Settings › Capabilities.` });
         await saveSettings({ pcSearchNoticeShown: true });
       };
+      if (noToolsAsked) toolDefinitions.splice(0, toolDefinitions.length); // v0.1.21: asked for an answer with no tools: nothing is sent, however many places added tools above
       const fullTools = req.bunnyRemote ? toolDefinitions.filter((d) => !remoteToolBlocked(d.function.name)) : toolDefinitions; // the live list: a tool added mid-reply (Code mode granted) is offered in the next round
       const coreOnly = fullTools.filter((d) => !toolIndex.has(d.function.name) && d.function.name !== 'find_tools');
       const quickTools = [...appToolDefinitions(['read']).filter((d) => QUICK_ASK_TOOLS.includes(d.function.name))]; // Quick ask: look-ups only
@@ -4946,7 +4953,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             onReplyEnd: ({ text }) => {
               // Only while the plan still has open steps: an offer after a finished job ("want me to also...?") is not a permission question.
               const open = currentTasks.filter((t) => !t.done).length;
-              if (textOnly || permissionMode === 'plan' || permissionNudges >= 3) return null; // A4: the open-steps nudge runs in every chat, with the same cap of 3
+              if (textOnly || noToolsAsked || permissionMode === 'plan' || permissionNudges >= 3) return null; // A4: the open-steps nudge runs in every chat, with the same cap of 3
               // RT4 (item 2): the trigger is structural: the task list has open steps and the reply asked no question with a card. The wording of the reply
               // (statesDoneOrBlocked, a closing "?") can only hold the nudge back, never cause one, so a reply in any language is read the same way.
               if (open && !askedThisReply && workspace && asksPermissionToContinue(text)) {
