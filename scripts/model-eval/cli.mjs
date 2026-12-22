@@ -48,11 +48,13 @@ const dataDir = join(tempRoot, 'profile'); await mkdir(dataDir, { recursive: tru
 // A weak model's commands must not run loose on this PC: every command runs confined to the invented work folder (Windows low-rights mode); where that is not possible the run stops.
 if (process.platform !== 'win32') { console.error('model-eval runs commands only where they can be confined to the work folder (Windows). Nothing was called.'); process.exit(2); }
 await writeFile(join(dataDir, 'settings.json'), JSON.stringify({ autoJudgeEnabled: false, confineCommands: 'always' }));
-const app = await createApp({ dataDir, secretStore: memorySecretStore(), localGuard: false });
+const { makeToken } = await import('../../src/server/requestGuard.js');
+const token = makeToken(); // the request guard stays ON: this run is a client of the app like Bunny's own window, with the launch token on every call
+const app = await createApp({ dataDir, secretStore: memorySecretStore(), apiToken: token });
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${app.server.address().port}`;
 const baseUrl = args.baseUrl ?? 'https://openrouter.ai/api/v1';
-const connected = await fetch(`${base}/api/providers/openai/connect`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ apiKey: key, baseUrl }) });
+const connected = await fetch(`${base}/api/providers/openai/connect`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bunny-token': token }, body: JSON.stringify({ apiKey: key, baseUrl }) });
 if (!connected.ok) { console.error(`could not connect the endpoint: ${connected.status}`); process.exit(2); }
 
 const testsDir = join(root, 'docs', 'live-tests');
@@ -61,7 +63,7 @@ const results = [];
 for (const kind of kinds) {
   if (KINDS[kind].needs !== 'folder') { results.push({ kind, name: KINDS[kind].dir, skipped: true, needs: KINDS[kind].needs }); continue; }
   console.error(`kind ${kind} ${KINDS[kind].dir} ...`);
-  const r = await runKind({ base, providerId: 'openai', model: args.model, kind, testsDir, tempRoot, timeoutMs: args.timeoutMin * 60_000 });
+  const r = await runKind({ base, providerId: 'openai', model: args.model, kind, testsDir, tempRoot, timeoutMs: args.timeoutMin * 60_000, token });
   console.error(`  score ${r.score}/2${r.run.hardStop ? ` (hard stop: ${r.run.hardStop})` : ''}`);
   results.push(r);
 }

@@ -113,13 +113,14 @@ export function runCheckScript(testsDir, kind, work) {
   });
 }
 
-const j = { 'content-type': 'application/json' };
+const jsonHeaders = { 'content-type': 'application/json' };
 
 /**
  * One chat: send the prompt, answer what Bunny asks the way the test sheet says (a question gets the first choice or "your choice", counted as help; a card is allowed and counted),
  * and read the reply to its end. Never throws: a failure is a hard stop in the record.
  */
-export async function converse({ base, folder, prompt, providerId, model, timeoutMs = 900_000, mode = 'auto' }) {
+export async function converse({ base, folder, prompt, providerId, model, timeoutMs = 900_000, mode = 'auto', token = null }) {
+  const j = token ? { 'content-type': 'application/json', 'x-bunny-token': token } : jsonHeaders; // the request guard stays on: every call carries the launch token, as Bunny's own window does
   const out = { reply: '', steps: 0, toolErrors: 0, questions: 0, cards: 0, hardStop: null, minutes: 0, tools: [] };
   const began = Date.now();
   const controller = new AbortController();
@@ -176,10 +177,10 @@ export function scoreKind({ run, deliverables, script, keys }) {
 }
 
 /** Run one kind end to end. `base` is a running Bunny server; nothing else is touched. */
-export async function runKind({ base, providerId, model, kind, testsDir, tempRoot, timeoutMs, converseFn = converse }) {
+export async function runKind({ base, providerId, model, kind, testsDir, tempRoot, timeoutMs, token = null, converseFn = converse }) {
   const prep = await prepareWorkDir({ testsDir, kind, tempRoot });
   const before = new Set(await listFiles(prep.work));
-  const run = await converseFn({ base, folder: prep.work, prompt: prep.text, providerId, model, timeoutMs });
+  const run = await converseFn({ base, folder: prep.work, prompt: prep.text, providerId, model, timeoutMs, token });
   const wanted = deliverablesOf(prep.text);
   const deliverables = [];
   for (const f of wanted.files) { const st = await stat(join(prep.work, f)).catch(() => null); deliverables.push({ name: f, ok: Boolean(st && st.size > 0) }); }

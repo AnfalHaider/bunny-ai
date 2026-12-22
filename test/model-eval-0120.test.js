@@ -153,3 +153,24 @@ test('commands are confined: the invented profile turns confinement on, a "could
   const cli = await readFile(join(here, '..', 'scripts', 'model-eval', 'cli.mjs'), 'utf8');
   assert.match(cli, /confineCommands: 'always'/);
 });
+
+test('the request guard stays ON: a run carries the launch token on every call and works; without it the same app refuses', async (t) => {
+  const token = 'a'.repeat(64);
+  const upstream = createServer((req, res) => {
+    if (req.url.endsWith('/models')) { res.writeHead(200, j); res.end('{"data":[{"id":"gpt-4o"}]}'); return; }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Hello.' } }] })}\n\ndata: [DONE]\n\n`);
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r)); t.after(() => { upstream.closeAllConnections?.(); upstream.close(); });
+  const { base } = await startApp(t, { fake: false, localGuard: true, apiToken: token });
+  const guarded = await fetch(`${base}/api/sessions`, { method: 'POST', headers: j, body: '{}' });
+  assert.equal(guarded.status, 403, 'the app really has its guard on');
+  await fetch(`${base}/api/providers/openai/connect`, { method: 'POST', headers: { ...j, 'x-bunny-token': token }, body: JSON.stringify({ apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${upstream.address().port}/v1` }) });
+  const { converse } = await import('../scripts/model-eval/lib.mjs');
+  const temp = await mkdtemp(join(tmpdir(), 'bunny-meval-')); t.after(() => rm(temp, { recursive: true, force: true }));
+  const withToken = await converse({ base, folder: temp, prompt: 'hi', providerId: 'openai', model: 'gpt-4o', timeoutMs: 30_000, token });
+  assert.equal(withToken.hardStop, null); assert.match(withToken.reply, /Hello/);
+  const without = await converse({ base, folder: temp, prompt: 'hi', providerId: 'openai', model: 'gpt-4o', timeoutMs: 30_000 });
+  assert.ok(without.hardStop, 'no token: the guard refuses');
+  for (const f of ['lib.mjs', 'cli.mjs']) assert.doesNotMatch(await readFile(join(here, '..', 'scripts', 'model-eval', f), 'utf8'), /localGuard\s*:\s*false/);
+});
