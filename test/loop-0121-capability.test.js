@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { finishCheck } from '../src/server/harness/checklist.js';
 import { alreadyHave, stillCan, unreadClaim, picturesWordsResult } from '../src/server/capabilityHelp.js';
 import { askGate } from '../src/server/harness/askGate.js';
 import { afterTool } from '../src/server/harness/afterTool.js';
@@ -95,7 +96,7 @@ test('5: a picture read that returns only recognised words says so, so the model
 });
 
 // ---- Tech Lead's L4 corrections ----
-import { finishCheck } from '../src/server/harness/checklist.js';
+
 test('L4 fix 1: a real need (an action, an app, how something renders) is never withheld', (t) => {
   const root = folder(t, ['chat-1.png', 'notes.txt', 'report.pdf', 'a.png']);
   const cases = [
@@ -142,4 +143,33 @@ test('L4 fix 3: a words-only picture read keeps its tick, the reply gets one fix
   assert.doesNotMatch(String(finishCheck(ctx).note ?? ''), /read only the words/, 'once');
   const none = { ...ctx, chatId: 'c-l4e', state: { checklist: [], tasks: [], asked: [], sources: [] } };
   assert.doesNotMatch(String(finishCheck(none).note ?? ''), /read only the words/, 'no picture read, no line');
+});
+
+// ---- Tech Lead's second round ----
+test('L4: "my screen" is about the screen; "look at the screenshots in the folder" is not', (t) => {
+  const root = folder(t, ['chat-1.png', 'chat-2.png']);
+  const base = { capability: 'computer_use', root, offered: OFFERED };
+  assert.equal(alreadyHave({ ...base, reason: 'see what is on my screen', typed: ['compare chat-1.png with what\'s on my screen'] }), null);
+  assert.ok(alreadyHave({ ...base, reason: 'read the screenshots', typed: ['look at the screenshots in the folder'] }));
+});
+
+test('L4: a question about "report.pdf" asking for its content is caught past the dot', (t) => {
+  const root = folder(t, ['report.pdf']);
+  const ctx = { chatId: 'c-dot', root, typed: ['x'], state: { b: { readFiles: [], tried: [] } } };
+  assert.match(askGate(ctx, { question: 'What does report.pdf say? Please tell me.' })?.error ?? '', /read_file/);
+});
+
+test('L4: the words-only line is for a person who asked about pictures, not for a typo fix where the model opened one itself', () => {
+  const words = 'Words read from the picture (chat-1.png, 40x30): this is text recognised in it by Bunny, not a description of the picture. Cite these words as read.\nhello';
+  const mk = (typed, tasks = [], id = 'c-w') => ({ chatId: id, root: null, workMode: 'code', permissionMode: 'smart', typed, state: { checklist: [], tasks, asked: [], sources: [] } });
+  const a = mk(['Fix the typo in notes.txt'], [], 'c-w1');
+  afterTool(a, 'read_file', { path: 'chat-1.png' }, words);
+  assert.doesNotMatch(String(finishCheck(a, 'Fixed the typo.').note ?? ''), /read only the words/);
+  assert.match(String(finishCheck(a, 'I looked at chat-1.png too.').note ?? ''), /read only the words in chat-1\.png/, 'the reply names the picture');
+  const b = mk(['What do the screenshots say?'], [], 'c-w2');
+  afterTool(b, 'read_file', { path: 'chat-1.png' }, words);
+  assert.match(String(finishCheck(b, 'They say hello.').note ?? ''), /read only the words/);
+  const c = mk(['Check chat-1.png'], [], 'c-w3');
+  afterTool(c, 'read_file', { path: 'chat-1.png' }, words);
+  assert.match(String(finishCheck(c, 'ok').note ?? ''), /read only the words/, 'the person named it');
 });

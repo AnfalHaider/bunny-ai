@@ -374,11 +374,22 @@ function checkGaps(ctx) {
 }
 
 /** The end check, then (piece G) the line saying which addresses were really read, once, with the note. */
-export function finishCheck(ctx) {
+/** The words-only line is for a person who asked about pictures (named one, or said picture/screenshot/image), a how-it-looks step left unticked, or a reply that names the picture: not for "Fix the typo in notes.txt" when the model happened to open one. */
+function wordsLineWanted(ctx, names, replyText) {
+  const typed = (ctx.typed ?? []).join('\n');
+  const lower = typed.toLowerCase();
+  if (/\b(?:screenshots?|pictures?|images?|photos?|pngs?|jpe?gs?|diagrams?|scans?)\b/i.test(typed)) return true;
+  if (names.some((n) => lower.includes(String(n).toLowerCase()))) return true;
+  if ((ctx.state.tasks ?? []).some((t) => !t.done && LOOKS.test(String(t.text ?? '')))) return true;
+  const reply = String(replyText ?? '').toLowerCase();
+  return names.some((n) => reply.includes(String(n).toLowerCase()));
+}
+
+export function finishCheck(ctx, replyText = '') {
   const r = checkGaps(ctx);
   if (r.nudge) return r;
   // L4: pictures read as words only (the model cannot see pictures): one fixed line, once, naming the files
-  { const b0 = bucket(ctx); const names = [...new Set(b0.wordsOnly ?? [])]; if (names.length && !b0.wordsShown) { b0.wordsShown = true; r.note = `${r.note ? `${r.note}\n` : ''}Bunny read only the words in ${names.join(', ')}; this model cannot see pictures.`; } }
+  { const b0 = bucket(ctx); const names = [...new Set(b0.wordsOnly ?? [])]; if (names.length && !b0.wordsShown && wordsLineWanted(ctx, names, replyText)) { b0.wordsShown = true; r.note = `${r.note ? `${r.note}\n` : ''}Bunny read only the words in ${names.join(', ')}; this model cannot see pictures.`; } }
   const line = typeof research.sourcesLine === 'function' ? research.sourcesLine(ctx) : '';
   if (!line) return r;
   const b = bucket(ctx);

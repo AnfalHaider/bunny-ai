@@ -156,3 +156,23 @@ test('whole reply: the same read again and again gets "unchanged" and the tool, 
   assert.match(q.question, /reading log\.md/);
   assert.doesNotMatch(q.question, /\(read_file\)/);
 });
+
+// ---- Tech Lead's T1 / T2: tidy first, and its note reaches the model ----
+test('T1: when a write was settled, the model hears it in the tool result', async (t) => {
+  const c = await chat(t, [{ name: 'read_file', args: { path: 'other.txt' } }, { name: 'write_file', args: { path: 'keys.yml', content: '1: Not found\n2: Denied\n3: Timed out\n' } }, 'Done.']);
+  await writeFile(join(c.dir, 'other.txt'), 'something here\nand more\n');
+  await c.send('Make a YAML map keys.yml of error names.');
+  assert.equal(await rd(c.dir, 'keys.yml'), '1: Not found\n2: Denied\n3: Timed out\n');
+  const result = toolMsgs(c.seen.at(-1)).at(-1);
+  assert.match(result, /this text has line numbers like a read; if they came from one, write it again without them/);
+});
+
+test('T2: the card, the checks and "Allow for this task" see the settled text, not the numbered text', async (t) => {
+  const c = await chat(t, [{ name: 'read_file', args: { path: 'notes.txt' } }, { name: 'write_file', args: { path: 'notes.txt', content: '1: alpha beta\n2: gamma delta\n' } }, 'Done.'], { mode: 'ask' });
+  await writeFile(join(c.dir, 'notes.txt'), 'alpha beta\ngamma delta\n');
+  await c.send('Rewrite notes.txt the same.');
+  const card = c.cards.find((x) => /^Write notes\.txt/.test(x.title ?? ''));
+  assert.ok(card, `the write card was shown: ${JSON.stringify(c.cards).slice(0, 300)}`);
+  assert.doesNotMatch(card.detail, /1: alpha/, 'the card shows what will be saved: no numbers');
+  assert.equal(await rd(c.dir, 'notes.txt'), 'alpha beta\ngamma delta\n');
+});

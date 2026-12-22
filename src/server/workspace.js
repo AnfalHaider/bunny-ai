@@ -617,12 +617,13 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   }
 
   /** The content to save: numbers taken off only when it is a copy of something a read in this chat returned (most lines equal, number and text); else as typed, with a note when it looks like a read. */
-  function settleContent(content) {
+  function settleContent(content, path) {
     const body = String(content);
     if (!readRecord.size) return { body };
     const run = parseRun(body);
     if (!run) return { body };
-    const rec = readRecord.match(run);
+    const here = path == null ? null : resolve(root, String(path)).toLowerCase();
+    const rec = here === null ? null : readRecord.match(run, (p) => resolve(root, String(p)).toLowerCase() === here);
     if (!rec) return { body, note: LOOKS_NUMBERED };
     return { body: run.lines.join('\n') + (rec.endsNl ? '\n' : ''), note: NUMBERS_LEFT_OUT };
   }
@@ -638,7 +639,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
       }
     }
     // v0.1.21 L3: settled once, before the card (tidy); a call that was tidied is saved exactly as shown
-    const settled = ctx?.tidied === true ? { body: String(content) } : settleContent(content);
+    const settled = ctx?.tidied === true ? { body: String(content) } : settleContent(content, path);
     const body = settled.body;
     await beforeWrite?.(abs);
     await mkdir(dirname(abs), { recursive: true });
@@ -908,7 +909,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
    */
   async function tidy(name, args = {}) {
     try {
-      if (name === 'write_file') { const s = settleContent(args.content ?? ''); return { args: { ...args, content: s.body }, ...(s.note ? { note: s.note } : {}) }; }
+      if (name === 'write_file') { const s = settleContent(args.content ?? '', args.path); return { args: { ...args, content: s.body }, ...(s.note ? { note: s.note } : {}) }; }
       if (name === 'edit_file') {
         const abs = await insideEdit(args.path);
         const text = await readFile(abs, 'utf8');

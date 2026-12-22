@@ -48,12 +48,22 @@ export function createReadRecord(max = 8) {
       records.push({ path, first, map, endsNl });
       if (records.length > max) records.shift();
     },
-    /** The read the run is a copy of: at least half of its lines equal what that read showed at the same line numbers. */
-    match(run) {
+    /**
+     * The read the run is a copy of: a read of the SAME file (samePath(read's path)), where, counting only the lines that have 3 or more
+     * characters that are not spaces, at least two thirds equal what that read showed at the same line numbers.
+     * (A file changed to a YAML map keeps every line matching but is another file; "1: {" and "3: }" prove nothing.)
+     */
+    match(run, samePath = () => true) {
       let best = null;
       for (const rec of records) {
-        const same = run.lines.filter((l, i) => rec.map.get(run.first + i) === l).length;
-        if (same * 2 >= run.lines.length && same > 0 && (!best || same > best.same)) best = { rec, same };
+        if (!samePath(rec.path)) continue;
+        let counted = 0; let same = 0;
+        run.lines.forEach((l, i) => {
+          if (l.replace(/\s/g, '').length < 3) return;
+          counted += 1;
+          if (rec.map.get(run.first + i) === l) same += 1;
+        });
+        if (counted > 0 && same * 3 >= counted * 2 && (!best || same > best.same)) best = { rec, same };
       }
       return best?.rec ?? null;
     },

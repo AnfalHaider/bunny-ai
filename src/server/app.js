@@ -4417,6 +4417,13 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
           return `Your call to ${name} could not be read: its arguments were not complete JSON, probably cut off because they were too long. `
             + 'Try again with shorter content (for an artifact, make it smaller, or create it and then add to it with update_artifact).';
         }
+        // v0.1.21 L3-b: what a write or an edit will save is settled once, FIRST: the checks, the limits, the card and an "Allow for this task" rule all see the settled text, and the run saves exactly it.
+        // (The later merge with claude/loop-0121-window: `tidied` must be true for the three write tools AND run_command; keep it passed to workspace.run for all four.)
+        let tidiedNote = '';
+        if (workspace && workspace.has(name) && ['write_file', 'edit_file', 'multi_edit'].includes(name)) {
+          const t = await workspace.tidy(name, parsed);
+          parsed = t.args; tidiedNote = t.note ?? '';
+        }
         // v0.1.20 P0: the harness's own checks, before any card, log line, judge or gate: the arguments, the typed limits, the research rules
         harnessCtx.state.approvals.current = { name, args: parsed };
         {
@@ -4426,12 +4433,6 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
           const refused = checked?.error ? checked.error : (gate?.error ?? harness.researchGate(harnessCtx, name, checked?.args ?? parsed)?.error);
           if (refused) { await logStep({ role: 'assistant', kind: 'tool_call', tool: name, status: 'denied', content: '', result: refused }); send('tool', { tool: name, status: 'denied', result: refused }); return refused; }
           if (checked?.args) parsed = checked.args;
-        }
-        // v0.1.21 L3-b: what a write or an edit will save is settled once, here, before any card: the card shows it and the run saves exactly it
-        let tidiedNote = '';
-        if (workspace && workspace.has(name) && ['write_file', 'edit_file', 'multi_edit'].includes(name)) {
-          const t = await workspace.tidy(name, parsed);
-          parsed = t.args; tidiedNote = t.note ?? '';
         }
         if (textOnly && name === 'read_url' && !quickAllowed.has(quickKey(parsed.url))) {
           send('tool', { tool: 'read_url', status: 'failed', result: 'A quick answer opens only addresses you typed or that its own search found.' });
@@ -5030,7 +5031,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               }
               // v0.1.20 P0: the harness's end-of-reply checks (the checklist, links nobody read): a nudge goes back to the model once, a note is added to the visible reply
               {
-                const fin = harness.finishCheck(harnessCtx) ?? {};
+                const fin = harness.finishCheck(harnessCtx, text) ?? {};
                 const unread = harness.uncitedLinks(harnessCtx, text) ?? [];
                 const nudge = fin.nudge ?? (unread.length ? `These links in your reply were never opened in this chat: ${unread.slice(0, 5).join(', ')}. Open them or take them out.` : null);
                 if (nudge && permissionNudges < 3) { permissionNudges += 1; return { nudge, ...(fin.note ? { note: fin.note } : {}) }; }

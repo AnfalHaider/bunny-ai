@@ -13,7 +13,7 @@ const NAME_RE = new RegExp(`[\\w][\\w.-]*\\.(?:${PICTURE_EXT}|${DOC_EXT})\\b`, '
 const PICTURE_ONLY = new RegExp(`\\.(?:${PICTURE_EXT})$`, 'i');
 const PICTURE_WORDS = /\b(?:screenshots?|pictures?|images?|photos?|pngs?|jpe?gs?)\b/i;
 // Withheld only when the need is PURELY to read or look at content. An action, an app, or how something renders is a real need for the capability.
-const ON_SCREEN = /\b(?:click|double-click|type into|keyboard|mouse|on[- ]screen|the screen|the desktop|open (?:the |an? )?\w+ app)\b/i;
+const ON_SCREEN = /\b(?:click|double-click|type into|keyboard|mouse|on[- ]screen|(?:the|my|your|this) screen|the desktop|open (?:the |an? )?\w+ app)\b/i;
 const ACTION = /\b(?:crop|resize|rotate|edit|annotate|draw|print|save|export|fill(?:ed)?(?: in)?|submit|upload|send|install|launch|automate|record|take a screenshot|screenshot of|screen capture|build (?:me )?an? tool|make (?:me )?an? tool|write an? tool|create an? tool|paint|edge|chrome|firefox|safari|word|excel|powerpoint|photoshop|notepad|app|form|renders?|rendered|looks? (?:right|correct|ok|okay|fine|good|wrong|broken)|layout|display(?:s|ed)?|every|each)\b/i;
 const READ_NEED = /\b(?:read|look(?:ing)? at|view|see|check|summari[sz]e|go through|what(?:'s| is| does)|contents?|says?|text|words|timeline|compare|extract|list|transcribe)\b/i;
 const REPLACEABLE = new Set(['computer_use', 'custom_tools', 'new_tool']);
@@ -71,7 +71,7 @@ export function stillCan(toolNames) {
 
 const CANT = /\b(?:can(?:no|')t|cannot|could(?:n't| not)|unable to|not able to|isn't able to|no way to)\b[^.\n]{0,50}\b(?:read|open|view|see|access|look at|process|extract)\b|\b(?:cannot|can't) be (?:read|opened|viewed|accessed)\b/i;
 // asking for a file's CONTENT ("type out", "paste the text", "transcribe", "tell me what X says", "describe what is in X"): not "copy X into out/" or "share X with Dana", which are decisions
-const ASKS_CONTENT = /\b(?:type (?:it |them |this |that )?out|type (?:in )?(?:what|the (?:text|words|contents?))|paste (?:in |here )?(?:the |its |their )?(?:text|words|contents?|it|them)|re-?type|transcribe|tell me what\b|what (?:does|do|is)\b[^.?]{0,40}\b(?:say|says|in it|inside)\b|describe (?:what(?:'s| is) in|the contents? of|what it says)|copy (?:out )?the (?:text|words|contents?)|send me the (?:text|words|contents?)|write out (?:what|the (?:text|words|contents?)))/i;
+const ASKS_CONTENT = /\b(?:type (?:it |them |this |that )?out|type (?:in )?(?:what|the (?:text|words|contents?))|paste (?:in |here )?(?:the |its |their )?(?:text|words|contents?|it|them)|re-?type|transcribe|tell me what\b|what (?:does|do|is)\b[^?\n]{0,40}\b(?:say|says|in it|inside)\b|describe (?:what(?:'s| is) in|the contents? of|what it says)|copy (?:out )?the (?:text|words|contents?)|send me the (?:text|words|contents?)|write out (?:what|the (?:text|words|contents?)))/i;
 const TYPE_OUT = ASKS_CONTENT;
 /** @returns {string|null} a nudge, once: the reply says a file cannot be read (or asks the person to type it out) but read_file was never tried on it */
 export function unreadClaim({ text, typed, root, tried }) {

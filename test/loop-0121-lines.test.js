@@ -70,19 +70,39 @@ test('multi_edit strips the numbers the same way', async (t) => {
   assert.equal(await readFile(join(dir, 'a.js'), 'utf8'), 'A\nB\nC\n');
 });
 
-test('write_file: a whole file copied back from a read (any path) is saved without its numbers and keeps the file\'s final newline', async (t) => {
-  const { w, dir } = await ws(t, { 'a.js': 'a\nb\nc\n', 'n.js': 'x\ny' }, { readLog: new Map() });
+test('write_file: a whole file copied back to the SAME path it was read from is saved without its numbers and keeps the final newline', async (t) => {
+  const { w, dir } = await ws(t, { 'a.js': 'alpha one\nbeta two\ngamma three\n', 'n.js': 'xxx one\nyyy two' }, { readLog: new Map() });
   const copy = await w.run('read_file', { path: 'a.js' });
-  const r = await w.run('write_file', { path: 'b.js', content: copy });
-  assert.equal(await readFile(join(dir, 'b.js'), 'utf8'), 'a\nb\nc\n');
+  const r = await w.run('write_file', { path: 'a.js', content: copy });
+  assert.equal(await readFile(join(dir, 'a.js'), 'utf8'), 'alpha one\nbeta two\ngamma three\n');
   assert.match(r, /line numbers/i);
-  await w.run('write_file', { path: 'n2.js', content: await w.run('read_file', { path: 'n.js' }) });
-  assert.equal(await readFile(join(dir, 'n2.js'), 'utf8'), 'x\ny', 'no final newline in the original, none added');
-  // most lines match: a copy with one line changed is still a copy
-  const five = await ws(t, { 'f.txt': 'l1\nl2\nl3\nl4\nl5\n' }, { readLog: new Map() });
+  await w.run('write_file', { path: 'n.js', content: await w.run('read_file', { path: 'n.js' }) });
+  assert.equal(await readFile(join(dir, 'n.js'), 'utf8'), 'xxx one\nyyy two', 'no final newline in the original, none added');
+  // two thirds of the lines equal: a copy with one line changed is still a copy
+  const five = await ws(t, { 'f.txt': 'line one\nline two\nline three\nline four\nline five\n' }, { readLog: new Map() });
   const read5 = await five.w.run('read_file', { path: 'f.txt' });
-  await five.w.run('write_file', { path: 'g.txt', content: read5.replace('3: l3', '3: changed') });
-  assert.equal(await readFile(join(five.dir, 'g.txt'), 'utf8'), 'l1\nl2\nchanged\nl4\nl5\n');
+  await five.w.run('write_file', { path: 'f.txt', content: read5.replace('3: line three', '3: changed') });
+  assert.equal(await readFile(join(five.dir, 'f.txt'), 'utf8'), 'line one\nline two\nchanged\nline four\nline five\n');
+});
+
+test('write_file copy rule (Tech Lead): another path, a YAML map made from a read, brace lines, and a same-path copy with half its lines changed are all saved as typed', async (t) => {
+  const { w, dir } = await ws(t, { 'errors.txt': 'Not found\nDenied\nTimed out\n', 'c.js': 'function f() {\n  return 1;\n}\n', 'h.txt': 'aaa one\nbbb two\nccc three\nddd four\n' }, { readLog: new Map() });
+  const read = await w.run('read_file', { path: 'errors.txt' });
+  // the person asked for a YAML map; "1: Not found" are its keys
+  const yaml = read; // every line matches the read, but the destination is another file
+  await w.run('write_file', { path: 'errors.yml', content: yaml });
+  assert.equal(await readFile(join(dir, 'errors.yml'), 'utf8'), yaml, 'another path: as typed');
+  const rb = await w.run('read_file', { path: 'c.js' });
+  await w.run('write_file', { path: 'braces.txt', content: '1: {\n3: }\n' });
+  assert.equal(await readFile(join(dir, 'braces.txt'), 'utf8'), '1: {\n3: }\n', 'lines of fewer than 3 characters never prove a copy');
+  await w.run('write_file', { path: 'c.js', content: '1: {\n2: x\n3: }\n' });
+  assert.equal(await readFile(join(dir, 'c.js'), 'utf8'), '1: {\n2: x\n3: }\n');
+  assert.ok(rb);
+  const rh = await w.run('read_file', { path: 'h.txt' });
+  const half = rh.replace('2: bbb two', '2: BBB').replace('4: ddd four', '4: DDD');
+  const r = await w.run('write_file', { path: 'h.txt', content: half });
+  assert.equal(await readFile(join(dir, 'h.txt'), 'utf8'), half, 'half the lines changed: saved as typed');
+  assert.match(r, /this text has line numbers like a read/);
 });
 
 test('write_file: real numbered content is saved as typed, with a note, whatever was read before', async (t) => {
@@ -112,17 +132,17 @@ test('edit_file replace_all: one line on its own is never stripped', async (t) =
 });
 
 test('tidy: the write and edit are settled once, before the card, and the run saves exactly that', async (t) => {
-  const { w, dir } = await ws(t, { 'a.js': 'a\nb\nc\n' }, { readLog: new Map() });
+  const { w, dir } = await ws(t, { 'a.js': 'aaa\nbbb\nccc\n' }, { readLog: new Map() });
   const copy = await w.run('read_file', { path: 'a.js' });
-  const tidy = await w.tidy('write_file', { path: 'b.js', content: copy });
-  assert.equal(tidy.args.content, 'a\nb\nc\n');
+  const tidy = await w.tidy('write_file', { path: 'a.js', content: copy }); // the same path the read came from
+  assert.equal(tidy.args.content, 'aaa\nbbb\nccc\n');
   assert.match(tidy.note, /line numbers/i);
-  await w.run('write_file', tidy.args, { tidied: true });
+  await w.run('write_file', { ...tidy.args, path: 'b.js' }, { tidied: true });
   assert.equal(await readFile(join(dir, 'b.js'), 'utf8'), tidy.args.content);
-  const e = await w.tidy('edit_file', { path: 'a.js', old_text: '2: b\n3: c', new_text: '2: B\n3: C' });
-  assert.deepEqual([e.args.old_text, e.args.new_text], ['b\nc', 'B\nC']);
-  const plain = await w.tidy('edit_file', { path: 'a.js', old_text: 'a', new_text: 'A' });
-  assert.deepEqual(plain.args, { path: 'a.js', old_text: 'a', new_text: 'A' });
+  const e = await w.tidy('edit_file', { path: 'a.js', old_text: '2: bbb\n3: ccc', new_text: '2: B\n3: C' });
+  assert.deepEqual([e.args.old_text, e.args.new_text], ['bbb\nccc', 'B\nC']);
+  const plain = await w.tidy('edit_file', { path: 'a.js', old_text: 'aaa', new_text: 'A' });
+  assert.deepEqual(plain.args, { path: 'a.js', old_text: 'aaa', new_text: 'A' });
   assert.equal(plain.note, undefined);
   // a tidied call is not stripped again
   await w.run('write_file', { path: 'c.txt', content: '1: x\n2: y\n' }, { tidied: true });
