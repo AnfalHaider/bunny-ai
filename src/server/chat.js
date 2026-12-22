@@ -215,7 +215,7 @@ export async function* streamChat({
         text = stripToolMarkup(text);
         for (const c of written) c.unoffered = !offered.has(c.function.name);
       } else if (shown < String(text ?? '').length) {
-        yield stripPlanJson(text.slice(shown)); // it only looked like a call: show what was held back (a plan written as JSON is not shown)
+        yield stripPlanJson(text.slice(shown), { jsonAsked: askedForJson(conversation), fenced: inFence(text, shown) }); // it only looked like a call: show what was held back (a plan written as JSON is not shown)
       }
     }
 
@@ -431,18 +431,30 @@ async function errorDetail(res) {
 }
 
 const MARKERS = ['<tool_call', '<function='];
-// v0.1.21: a small model sometimes writes its plan as plain JSON ([{"text": "...", "state": "..."}]) instead of calling update_tasks: that is held back like markup, never shown
-const PLAN_JSON = /\[\s*\{\s*"(?:text|state|done|step|task)"/;
-const MARKUP_START = new RegExp(`<tool_call|<function=|${PLAN_JSON.source}`);
+// v0.1.21: a small model sometimes writes its plan as plain JSON text instead of calling update_tasks: that is held back while streaming and never shown.
+// Review: ONLY the exact update_tasks shape ([{"text": "...", "state": "todo|doing|done"}], at most a "done" flag besides), never inside a code fence, and never when the person asked for JSON.
+const PLAN_JSON = /\[\s*\{\s*"(?:text|state)"/g;
+const MARKUP_START = /<tool_call|<function=/;
 const PLAN_JSON_PREFIX = /^\[\s*(?:\{\s*(?:"[a-z]*)?)?$/; // the start of one, cut by a frame boundary
-const PLAN_KEYS = new Set(['text', 'state', 'done', 'step', 'task', 'title', 'status', 'id']);
-/** Cut out every JSON array of plan-shaped objects (only keys like text/state/done): what a model wrote instead of calling update_tasks. Anything else that looks like JSON stays. */
-export function stripPlanJson(text) {
+const PLAN_STATES = new Set(['todo', 'doing', 'done']);
+const inFence = (text, at) => ((text.slice(0, at).match(/```/g) ?? []).length % 2) === 1;
+const isPlanItem = (o) => o && typeof o === 'object' && !Array.isArray(o) && typeof o.text === 'string' && PLAN_STATES.has(o.state)
+  && Object.keys(o).every((k) => k === 'text' || k === 'state' || (k === 'done' && typeof o.done === 'boolean'));
+const askedForJson = (messages) => { const last = [...(messages ?? [])].reverse().find((m) => m?.role === 'user'); return /\bjson\b/i.test(typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content ?? '')); };
+/** The first place a plan written as JSON starts (not in a code fence), or -1. */
+function planStart(text) {
+  PLAN_JSON.lastIndex = 0;
+  for (let m = PLAN_JSON.exec(text); m; m = PLAN_JSON.exec(text)) if (!inFence(text, m.index)) return m.index;
+  return -1;
+}
+/** Cut out every JSON array that is exactly a plan (update_tasks items). Anything else that looks like JSON stays. `fenced`: the text starts inside a code fence. */
+export function stripPlanJson(text, { jsonAsked = false, fenced = false } = {}) {
   const raw = String(text ?? '');
+  if (jsonAsked) return raw;
   let out = ''; let at = 0;
   for (let i = raw.indexOf('['); i >= 0; i = raw.indexOf('[', at)) {
-    if (!PLAN_JSON.test(raw.slice(i, i + 40))) { out += raw.slice(at, i + 1); at = i + 1; continue; }
-    // find the matching ] (strings respected)
+    const here = /^\[\s*\{\s*"(?:text|state)"/.test(raw.slice(i, i + 40));
+    if (!here || (fenced ? !inFence(raw, i) : inFence(raw, i))) { out += raw.slice(at, i + 1); at = i + 1; continue; }
     let depth = 0; let inStr = false; let end = -1;
     for (let k = i; k < raw.length; k += 1) {
       const ch = raw[k];
@@ -450,7 +462,7 @@ export function stripPlanJson(text) {
       if (ch === '"') inStr = true; else if (ch === '[') depth += 1; else if (ch === ']') { depth -= 1; if (depth === 0) { end = k; break; } }
     }
     let plan = false;
-    if (end > 0) { try { const v = JSON.parse(raw.slice(i, end + 1)); plan = Array.isArray(v) && v.length > 0 && v.every((o) => o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every((key) => PLAN_KEYS.has(key))); } catch { /* not JSON */ } }
+    if (end > 0) { try { const v = JSON.parse(raw.slice(i, end + 1)); plan = Array.isArray(v) && v.length > 0 && v.every(isPlanItem); } catch { /* not JSON */ } }
     if (!plan) { out += raw.slice(at, i + 1); at = i + 1; continue; }
     out += raw.slice(at, i); at = end + 1;
   }
@@ -519,6 +531,7 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
   // The provider can accept the request and then never send a byte. Without a
   // watchdog the chat spins forever, so silence longer than stallMs is an
   // error, not a wait. The person's own stop signal still cuts in first.
+  const planJsonOk = !askedForJson(body?.messages); // v0.1.21: a plan written as JSON is held back, unless the person asked for JSON
   const stallController = new AbortController();
   let stalled = false;
   const forwardAbort = () => stallController.abort();
@@ -610,10 +623,11 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
           text += delta.content;
           if (!hideMarkup) { yield delta.content; shown = text.length; } else {
             // W6-4: a written-out tool call is run, not shown: hold text back from its first marker on.
-            const at = text.search(MARKUP_START);
+            let at = text.search(MARKUP_START);
+            if (!planJsonOk) { /* the person asked for JSON: nothing is held back */ } else { const ps = planStart(text); if (ps >= 0 && (at < 0 || ps < at)) at = ps; }
             let end = at >= 0 ? at : text.length;
             if (at < 0) { const lt = text.lastIndexOf('<'); if (lt >= text.length - 14 && MARKERS.some((m) => m.startsWith(text.slice(lt)))) end = lt; }
-            if (at < 0) { const lb = text.lastIndexOf('['); if (lb >= 0 && lb >= shown - 1 && PLAN_JSON_PREFIX.test(text.slice(lb))) end = Math.min(end, lb); }
+            if (at < 0 && planJsonOk) { const lb = text.lastIndexOf('['); if (lb >= 0 && lb >= shown - 1 && !inFence(text, lb) && PLAN_JSON_PREFIX.test(text.slice(lb))) end = Math.min(end, lb); }
             if (end > shown) { yield text.slice(shown, end); shown = end; }
           }
         }

@@ -4,8 +4,6 @@
  *  - what cannot be repaired is returned to the model as `ERROR: <tool> needs "<arg>" (<description>). Example: {...}`: nothing runs and no card is shown.
  * It never loosens anything: a value is only coerced to the type the tool's own schema asks for, extra arguments are left alone, and a check that fails gives no tool a chance to run.
  */
-import { statSync } from 'node:fs';
-import { join } from 'node:path';
 
 const failures = new Map(); // chat id -> argument checks failed in that chat (kept for the small-model profile in toolSet.js)
 const ctxOf = new WeakMap(); // an offered definition -> the reply it was offered in
@@ -86,24 +84,7 @@ const note = (schema) => String(schema?.description ?? '').replace(/\s+/g, ' ').
  * @param {string} name the tool @param {object} args the parsed arguments @param {object|undefined} def the tool's definition as it was offered
  * @returns {{ args: object } | { error: string }}
  */
-const WRITES_A_FILE = new Set(['write_file', 'create_file', 'append_file']);
-const RULES_NAME = /^(?:project-?|team-?|my-?)?(?:rules|instructions|conventions|guidelines)(?:\.(?:txt|md|markdown))?$/i;
-const SAYS_RULES = /\b(?:rules|instructions|conventions|guidelines)\b/i;
-/** Bunny loads a folder's rules from AGENTS.md: a file with another name (rules.txt) is never read back. Unless the person named that file themselves, the write goes to AGENTS.md. */
-function rulesFileGuard(name, args, ctx) {
-  if (!WRITES_A_FILE.has(name) || !ctx || typeof args?.path !== 'string') return null;
-  const base = args.path.replace(/\\/g, '/').split('/').pop();
-  if (!RULES_NAME.test(base)) return null;
-  const typed = (ctx.typed ?? []).join('\n');
-  if (!SAYS_RULES.test(typed) || typed.toLowerCase().includes(base.toLowerCase())) return null;
-  let existing = false;
-  try { existing = Boolean(ctx.root) && statSync(join(ctx.root, 'AGENTS.md')).isFile(); } catch { /* none yet */ }
-  return { error: `ERROR: Bunny loads a folder's rules from AGENTS.md, so ${base} would never be read. Next step: ${existing ? 'edit the existing AGENTS.md (read it first, add the rules, keep what is there)' : 'write them in AGENTS.md at the top of the folder'}.` };
-}
-
 export function checkArgs(name, args, def, ctx) {
-  const ruled = rulesFileGuard(name, args, ctx);
-  if (ruled) return ruled;
   const schema = def?.function?.parameters;
   if (!schema || typeof schema !== 'object') return { args };
   const props = isObject(schema.properties) ? schema.properties : {};

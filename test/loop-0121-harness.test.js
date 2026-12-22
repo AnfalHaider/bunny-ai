@@ -12,7 +12,6 @@ import path from 'node:path';
 import { extractChecklist, buildChecklist, taskUpdate, tickFromEvidence, gaps, finishCheck } from '../src/server/harness/checklist.js';
 import { afterTool } from '../src/server/harness/afterTool.js';
 import { askGate, answered, forgetAnswers } from '../src/server/harness/askGate.js';
-import { checkArgs } from '../src/server/harness/toolArgs.js';
 
 function folder(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bunny-l1-'));
@@ -44,7 +43,7 @@ test('1: evidence needs the work: a file that was not written by a tool, or a co
   write(root, 'out/a.md', 'was already there');
   afterTool(ctx, 'list_files', {}, 'out/a.md');
   assert.equal(tickFromEvidence(ctx), false);
-  afterTool(ctx, 'run_command', { command: 'npm test' }, 'ok');
+  afterTool(ctx, 'run_command', { command: 'npm test' }, 'ℹ tests 2\nℹ pass 2\nℹ fail 0');
   afterTool(ctx, 'remember', { text: 'x' }, 'Saved');
   assert.deepEqual(ctx.state.tasks.map((s) => s.done), [false, true, true]);
 });
@@ -53,9 +52,10 @@ test('1: a step is not ticked twice over: "run the tests again" needs a second r
   const root = folder(t);
   const ctx = mk(root, 'x');
   ctx.state.tasks = steps('Run the tests', 'Fix src/a.js', 'Run the tests again');
-  afterTool(ctx, 'run_command', { command: 'npm test' }, 'fail');
+  afterTool(ctx, 'run_command', { command: 'npm test' }, 'ℹ tests 2\nℹ pass 1\nℹ fail 1');
   assert.deepEqual(ctx.state.tasks.map((s) => s.done), [true, false, false]);
-  afterTool(ctx, 'run_command', { command: 'npm test' }, 'ok');
+  fs.writeFileSync(path.join(root, 'a.js'), 'fixed'); afterTool(ctx, 'write_file', { path: 'a.js' }, 'Wrote');
+  afterTool(ctx, 'run_command', { command: 'npm test' }, 'ℹ tests 2\nℹ pass 2\nℹ fail 0');
   assert.equal(ctx.state.tasks[2].done, true);
 });
 
@@ -123,19 +123,6 @@ test('7: a clause that carries its own action stays whole instead of falling apa
   assert.ok(texts.some((x) => /short spec/.test(x)));
 });
 
-test('8: "a rules file" goes to AGENTS.md (the existing one when there is one), unless the person named another file', (t) => {
-  const root = folder(t);
-  const ctx = mk(root, 'Put the rules from rules-source.md into a rules file.');
-  const def = { function: { name: 'write_file', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } };
-  const refused = checkArgs('write_file', { path: 'rules.txt', content: 'x' }, def, ctx);
-  assert.match(refused.error, /AGENTS\.md/);
-  assert.deepEqual(checkArgs('write_file', { path: 'AGENTS.md', content: 'x' }, def, ctx).args, { path: 'AGENTS.md', content: 'x' });
-  const named = mk(root, 'Put the rules into team-rules.txt.');
-  assert.ok(checkArgs('write_file', { path: 'team-rules.txt', content: 'x' }, def, named).args, 'a file the person named is theirs');
-  write(root, 'AGENTS.md', 'old');
-  assert.match(checkArgs('write_file', { path: 'rules.md', content: 'x' }, def, ctx).error, /edit the existing AGENTS\.md/i);
-});
-
 // ---- item 5 ----
 import { createServer } from 'node:http';
 import { stripPlanJson, streamChat } from '../src/server/chat.js';
@@ -145,7 +132,7 @@ test('5: a plan written as JSON text is cut out of what is shown; other JSON and
   assert.equal(stripPlanJson('Here is the plan: [{"text":"Read a","state":"doing"},{"text":"Write b","state":"todo"}] Going on.'), 'Here is the plan:  Going on.');
   const keep = 'The list is [1, 2, 3] and {"a": 1} and [{"name": "x", "value": 2}].';
   assert.equal(stripPlanJson(keep), keep);
-  assert.equal(stripPlanJson('Done.\n\n[{"text":"a with ] bracket","done":true}]\n\nBye.'), 'Done.\n\nBye.');
+  assert.equal(stripPlanJson('Done.\n\n[{"text":"a with ] bracket","state":"done"}]\n\nBye.'), 'Done.\n\nBye.');
 });
 
 test('5: a plan JSON streamed in small pieces is never shown, and the text around it is', async (t) => {

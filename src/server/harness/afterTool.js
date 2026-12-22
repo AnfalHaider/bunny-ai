@@ -11,6 +11,12 @@ const READ_TOOLS = new Set(['read_file', 'read_pc_file', 'view_file', 'read_imag
 const NOT_WORK = new Set(['update_tasks', 'ask_user', 'find_tools', 'request_capability']);
 const REFUSED = /^(?:ERROR\b|.{0,80}\bwas not run\b|.{0,80}\bis not available in this reply\b|The person did not answer)/s;
 
+const TEST_COMMAND = /\b(?:tests?|testing|pytest|py\.test|jest|vitest|mocha|rspec|phpunit|unittest|gate)\b/i;
+const RUNNER_OUTPUT = /ℹ tests\s+\d+|\b\d+\s+(?:passing|failing|passed|failed)\b|\bTests:\s+\d+|\bRan \d+ tests?\b|\btest result: \w+\. \d+ passed/i;
+// v0.1.21 review: never a refusal. A file at the top of the folder named like a rules file gets a note, and only when the person wants rules Bunny itself should follow.
+const RULES_FILE = /^(?:project-?|team-?|my-?)?(?:rules|instructions|conventions|guidelines)(?:\.(?:txt|md|markdown))?$/i;
+const FOR_BUNNY = /\b(?:rules|instructions|conventions|guidelines)\s+(?:file|for you|for bunny|you (?:must|should|need to) follow)|\b(?:you|bunny)\s+(?:must|should|need to|have to|to)\s+follow\b|\bfollow\b[^.\n]{0,30}\b(?:rules|instructions)\b|\bput the rules\b|\b(?:working|folder|project)\s+rules\b|\brules for (?:this|the) (?:folder|project)\b|\bagents\.md\b/i;
+const wantsBunnyRules = (typed) => FOR_BUNNY.test((Array.isArray(typed) ? typed : []).join('\n'));
 const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}:${h}`; };
 
 /**
@@ -25,9 +31,22 @@ export function afterTool(ctx, name, args, result) {
   if (REFUSED.test(text)) return undefined; // a refusal is not work: it must not make a step look done
   b.tools += 1;
   const path = String(args?.path ?? args?.file ?? args?.file_path ?? '').replace(/\\/g, '/');
-  if (WRITE_TOOLS.has(name) && path) b.written.push(path);
+  let rulesNote;
+  if (WRITE_TOOLS.has(name) && path && RULES_FILE.test(path) && wantsBunnyRules(ctx.typed)) rulesNote = `(Note: Bunny loads a folder's rules from AGENTS.md at the top of the folder, so ${path} is not read by itself. If these are rules for Bunny to follow, put them in AGENTS.md too (edit the existing one, keep what is there).)`;
+  if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
   if (READ_TOOLS.has(name) && path) b.readFiles.push(path);
-  if (name === 'run_command' || name === 'start_process') b.ran += 1;
+  if (name === 'run_command' || name === 'start_process') {
+    if (!/^\[could not start/.test(text)) {
+      b.ran += 1;
+      const cmd = String(args?.command ?? '').toLowerCase();
+      (b.cmds ??= []).push(cmd);
+      // v0.1.21 review: a test run is a test runner whose OUTPUT shows tests ran (never the exit code alone)
+      if (TEST_COMMAND.test(cmd) && RUNNER_OUTPUT.test(text)) {
+        if ((b.tests ?? 0) > 0 && (b.writesSinceTest ?? 0) > 0) b.reruns = (b.reruns ?? 0) + 1;
+        b.tests = (b.tests ?? 0) + 1; b.writesSinceTest = 0;
+      }
+    }
+  }
   if (/screenshot/i.test(name)) b.shots += 1;
   if (name === 'remember') b.noted = (b.noted ?? 0) + 1;
   tickFromEvidence(ctx);
@@ -42,5 +61,5 @@ export function afterTool(ctx, name, args, result) {
       return `(Unchanged since you read it. Next step: ${open ? open.text : 'do the next thing in your plan, or answer the person'}.)`;
     }
   }
-  return undefined;
+  return rulesNote;
 }

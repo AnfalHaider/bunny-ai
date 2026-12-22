@@ -65,7 +65,8 @@ export function askGate(ctx, args) {
 export function answered(ctx, q, a) {
   if (!a) return;
   const quick = [(Array.isArray(a.choices) ? a.choices : []).map(String).join(' '), String(a.text ?? '')].join(' ');
-  if (a.skipped || UNSURE.test(quick)) {
+  // review: only a SHORT answer that is unsure as a whole ("not sure yet", "you decide", "skip"); a longer answer that happens to say "skip" is a real answer
+  if (a.skipped || (quick.trim().split(/\s+/).filter(Boolean).length <= 6 && UNSURE.test(quick))) {
     const unsure = unsureByChat.get(ctx.chatId) ?? [];
     unsure.push(String(q?.question ?? '').slice(0, 300));
     unsureByChat.set(ctx.chatId, unsure.slice(-KEEP));

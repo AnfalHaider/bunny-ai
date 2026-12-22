@@ -14,9 +14,16 @@ const VERBS = 'add|write|run|check|save|list|make|build|create|fix|bump|produce|
 const VERB_AT_START = new RegExp(`^(?:${VERBS})\\b`, 'i');
 const SPLIT = new RegExp(`,\\s*(?:and\\s+)?(?:then\\s+)?(?=(?:${VERBS})\\b)|\\s+and\\s+(?=(?:${VERBS})\\b)|;\\s*|\\s+(?:and then|and also|then|also|after that|finally)\\s+(?=(?:${VERBS})\\b)`, 'i');
 const NEGATIVE = /^(?:do not|don'?t|never|no |without|please do not|you (?:must|should) not|anything that|if )/i;
-const NO_TOOLS = /\b(?:do not|don'?t|without)\s+(?:use|using|call|calling)\s+(?:any\s+|the\s+)?tools?\b|\bno tools\b|\bwithout\s+(?:any\s+)?tools\b|\bdo not read any files\b/i;
+// v0.1.21 review: only an instruction aimed at Bunny for this message: it starts a sentence or clause ("Do not use any tools.", "Answer without tools.", "..., no tools."). A tool in a topic ("works without any tools installed", "kids who have no tools") is not one.
+const NO_TOOLS_CLAUSE = [
+  /^(?:please\s+)?(?:just\s+)?(?:do not|don'?t|dont)\s+(?:use|using|call|calling)\s+(?:any\s+|the\s+|your\s+)?tools?\b/i,
+  /^(?:please\s+)?(?:do not|don'?t|dont)\s+read\s+any\s+files\b/i,
+  /^(?:please\s+)?(?:answer|reply|respond|explain|say|tell me)\b[^.!?\n]{0,50}\bwithout\s+(?:using\s+)?(?:any\s+|the\s+|your\s+)?tools?(?=\s*(?:[.!,;]|$|\b(?:just|and|please|for|here|this|now)\b))/i,
+  /^(?:please\s+)?(?:with\s+)?no tools\b/i,
+  /\b(?:answer|reply|respond|explain)\b[^.!?\n]{0,60}[,;]\s*(?:and\s+)?(?:with\s+)?no tools[.!]*\s*$/i,
+];
 /** Did the person ask for an answer with no tools? ("do not use any tools", "answer without tools") */
-export const asksNoTools = (text) => NO_TOOLS.test(String(text ?? ''));
+export const asksNoTools = (text) => String(text ?? '').split(/(?<=[.!?])\s+|\r?\n|;\s+/).some((clause) => { const c = clause.trim().replace(/^(?:and|but|also|so|now|then)\s+/i, ''); return NO_TOOLS_CLAUSE.some((re) => re.test(c)); });
 const WHOLE_CLAUSE = /^(?:anything|whatever|everything|any\s+\w+|each\s+\w+|every\s+\w+)\s+(?:that|which|where)\b/i;
 const INVENTORY = /\b(?:all|every|each)\s+(?:the\s+|of\s+the\s+|of\s+your\s+|your\s+|its\s+)?([a-z][\w-]*(?:\s+[a-z][\w-]*){0,2})/i;
 const INVENTORY_NOT = new Set(['it', 'them', 'this', 'that', 'time', 'way', 'other', 'one', 'of', 'the', 'my', 'your', 'our', 'its', 'at', 'in', 'on', 'for', 'and', 'or', 'to', 'with', 'by', 'from', 'day', 'once', 'over', 'around', 'along', 'these', 'those', 'step', 'steps', 'cell', 'cells', 'row', 'rows', 'column', 'columns', 'line', 'lines']);
@@ -27,6 +34,7 @@ const STOP = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'into
 
 const words = (text) => [...new Set(String(text ?? '').toLowerCase().match(/[a-z0-9][a-z0-9_.-]{2,}/g) ?? [])].filter((w) => !STOP.has(w));
 const overlap = (a, b) => { const A = words(a); const B = new Set(words(b)); return A.length ? A.filter((w) => B.has(w)).length / A.length : 0; };
+const jaccard = (a, b) => { const A = new Set(words(a)); const B = new Set(words(b)); const both = [...A].filter((w) => B.has(w)).length; const all = new Set([...A, ...B]).size; return all ? both / all : 0; };
 const clip = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const bucket = (ctx) => (ctx.state.b ??= { tools: 0, written: [], readFiles: [], ran: 0, shots: 0, doingAt: {}, wroteAt: {}, refused: {}, forced: false, nudged: false, noted: 0, evDone: new Set(), readSeen: {} });
 const norm = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -39,7 +47,7 @@ export function extractChecklist(typed) {
   const list = (Array.isArray(typed) ? typed : []).map((t) => String(t ?? '')).filter(Boolean);
   if (!list.length) return [];
   const latest = list.at(-1);
-  if (NO_TOOLS.test(latest)) return [];
+  if (asksNoTools(latest)) return [];
   const items = [];
   const seen = new Set();
   const push = (item) => { const key = `${item.kind}:${norm(item.path ?? item.text)}`; if (!seen.has(key) && items.length < 12) { seen.add(key); items.push({ id: `c${items.length + 1}`, ...item }); } };
@@ -117,7 +125,7 @@ export function firstToolChoice(ctx) {
 const covers = (step, item) => item.path ? norm(step.text).includes(norm(item.path.replace(/\/$/, '').split('/').pop())) : item.kind === 'inventory' ? overlap(item.text.replace(/^List every /, ''), step.text) >= 0.5 && /\b(list|inventory|find|collect|every|all)\b/i.test(step.text) : overlap(item.text, step.text) >= 0.5;
 const looksListed = (text, wroteSince) => /:\s*\S/.test(text) || (String(text).match(/,/g) ?? []).length >= 2 || wroteSince;
 
-/** The step of the list we already showed that a step in the model's list is: same words, one the prefix of the other, mostly the same words, else the same place in a list of the same length. */
+/** The step of the list we already showed that a step in the model's list is: same words, one the prefix of the other, or mostly the same words (Jaccard 0.6). */
 function findPrev(prev, step, index, count, used) {
   const n = norm(step.text);
   const free = (j) => !used.has(j);
@@ -125,10 +133,7 @@ function findPrev(prev, step, index, count, used) {
   if (j >= 0) return j;
   j = prev.findIndex((p, k) => { if (!free(k)) return false; const q = norm(p.text); const [short, long] = q.length <= n.length ? [q, n] : [n, q]; return short.length >= 8 && long.startsWith(short); });
   if (j >= 0) return j;
-  j = prev.findIndex((p, k) => free(k) && Math.max(overlap(p.text, step.text), overlap(step.text, p.text)) >= 0.6);
-  if (j >= 0) return j;
-  // same place in a list of the same length, and at least a word or two in common (a wholly different text is a different step)
-  return prev.length === count && free(index) && Math.max(overlap(prev[index].text, step.text), overlap(step.text, prev[index].text)) >= 0.2 ? index : -1;
+  return prev.findIndex((p, k) => free(k) && jaccard(p.text, step.text) >= 0.6); // v0.1.21 review: no match by place in the list: a different step is a different step
 }
 
 /** @returns {{ args: object } | { error: string }} */
@@ -136,7 +141,7 @@ export function taskUpdate(ctx, args) {
   if (!Array.isArray(args?.tasks)) return { args };
   const b = bucket(ctx);
   const prev = ctx.state.tasks ?? [];
-  if (!prev.length) b.ranAtPlan ??= b.ran;
+  if (!prev.length) { b.ranAtPlan ??= b.ran; b.testsAtPlan ??= b.tests ?? 0; b.cmdsAtPlan ??= (b.cmds ?? []).length; }
   // v0.1.21: a step the model shortened or reworded is the same step: it keeps our wording; a step Bunny ticked from evidence stays ticked
   const used = new Set();
   const given = cleanTasks(args?.tasks);
@@ -145,6 +150,9 @@ export function taskUpdate(ctx, args) {
     if (j < 0) return n;
     used.add(j);
     const p = prev[j];
+    const exact = norm(p.text) === norm(n.text);
+    // a reworded step claimed done must pass the evidence rule against OUR text; otherwise it stays as it was
+    if (!exact && n.done && !p.done && !evidenceDone(ctx, b, p)) return { ...n, text: p.text, done: false, state: p.state === 'done' ? 'todo' : p.state };
     return { ...n, text: p.text, ...(b.evDone?.has(norm(p.text)) ? { done: true, state: 'done' } : {}) };
   });
   const reason = clip(args?.reason, 200);
@@ -193,7 +201,10 @@ export function taskUpdate(ctx, args) {
 const PATH_IN = /(?:^|[\s"'`(])((?:[\w.-]+\/)*[\w.-]+\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,6})(?=$|[\s"'`),.;:])/gi;
 const WRITE_VERB = /\b(?:write|save|create|make|put|produce|generate|draft|add|update|fix|edit|change|record|build|rewrite|append)\b/i;
 const READ_VERB = /\b(?:read|open|look at|review|go through|inspect|examine|study|check out)\b/i;
-const RUN_VERB = /\b(?:run|execute|re-?run)\b|\btests?\b/i;
+const RUN_STEP = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:run|execute|re-?run)\b/i;
+const TESTS_STEP = /\b(?:tests?|test suite|checks?)\b/i;
+const RUN_FILLER = new Set(['run', 'execute', 'rerun', 'the', 'script', 'command', 'again', 'once', 'more', 'then', 'also', 'please', 'with', 'and', 'for', 'our', 'your']);
+const CLAUSE = /\b(?:that|which|where|with|containing|including|listing|showing|giving|so that)\s+\S/i;
 const AGAIN = /\b(?:again|re-?run|once more|second time)\b/i;
 const stem = (p) => String(p).replace(/\\/g, '/').split('/').pop().replace(/\.[^.]*$/, '').toLowerCase();
 const sameFile = (a, b) => { const x = String(a).replace(/\\/g, '/').toLowerCase(); const y = String(b).replace(/\\/g, '/').toLowerCase(); return x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`); };
@@ -203,7 +214,10 @@ function evidenceDone(ctx, b, step) {
   const text = String(step.text ?? '');
   const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
   const onDisk = (p) => { if (!ctx.root) return true; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
-  if (paths.length && WRITE_VERB.test(text)) return paths.every((p) => b.written.some((w) => sameFile(w, p)) && onDisk(p));
+  if (paths.length && WRITE_VERB.test(text)) {
+    if (CLAUSE.test(text)) return false; // "write X that gives ...": the file existing is not proof that it does; the end check asks once (softWrites)
+    return paths.every((p) => b.written.some((w) => sameFile(w, p)) && onDisk(p));
+  }
   if (READ_VERB.test(text)) {
     if (paths.length) return paths.every((p) => b.readFiles.some((r) => sameFile(r, p)));
     const lower = text.toLowerCase();
@@ -212,7 +226,17 @@ function evidenceDone(ctx, b, step) {
   if (/screenshot/i.test(text)) return b.shots > 0;
   if (/\b(?:remember|save a note|note down|keep a note|save .{0,20}\bnote)\b/i.test(text)) return (b.noted ?? 0) > 0;
   if (/^\s*ask\b|\bask (?:the person|me|them|the user)\b/i.test(text)) return (ctx.state.asked ?? []).length > 0;
-  if (RUN_VERB.test(text) && !paths.length) return b.ran >= (b.ranAtPlan ?? 0) + (AGAIN.test(text) ? 2 : 1);
+  if (RUN_STEP.test(text)) {
+    if (TESTS_STEP.test(text)) { // only a test runner whose output shows tests ran; "again" needs a run after a write that came after an earlier run
+      if (AGAIN.test(text)) return (b.reruns ?? 0) > 0;
+      return (b.tests ?? 0) > (b.testsAtPlan ?? 0);
+    }
+    const cmds = (b.cmds ?? []).slice((b.cmdsAtPlan ?? 0));
+    if (paths.length) return paths.some((p) => cmds.some((c) => c.includes(String(p).replace(/\\/g, '/').split('/').pop().toLowerCase())));
+    const content = words(text).map((w) => w.replace(/[^a-z0-9]/g, '')).filter((w) => w.length >= 3 && !RUN_FILLER.has(w));
+    if (!content.length) return cmds.length > 0;
+    return cmds.some((c) => content.some((w) => c.includes(w.slice(0, 5))));
+  }
   return false;
 }
 
@@ -255,6 +279,28 @@ const filesUnder = (dir, depth = 0) => {
   return n;
 };
 
+/**
+ * "Write X that gives ...": the file is on disk but the file's existing is not proof of the clause. Such a step is neither ticked, nor called done, nor "not done":
+ * the end check asks once, naming the part to check. Only while the file exists and is not empty (a missing file is a gap like any other).
+ * @returns {{ key: string, path: string, clause: string }[]}
+ */
+function softWrites(ctx) {
+  const b = bucket(ctx);
+  const out = [];
+  for (const t of ctx.state.tasks ?? []) {
+    if (t.done) continue;
+    const text = String(t.text ?? '');
+    const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
+    const m = CLAUSE.exec(text);
+    if (!paths.length || !WRITE_VERB.test(text) || !m) continue;
+    const onDisk = (p) => { if (!ctx.root) return false; return nonEmptyFile(join(ctx.root, p)); };
+    if (!paths.every((p) => b.written.some((w) => sameFile(w, p)) && onDisk(p))) continue;
+    const rest = text.slice(m.index).replace(/^(?:so that|that|which|where)\s+/i, '').replace(/^(?:with|containing|including)\s+/i, 'has ').trim();
+    out.push({ key: norm(text), path: paths[0], clause: clip(rest, 100) });
+  }
+  return out;
+}
+
 /** What is still missing, in plain words: named outputs on disk at the literal path, then the items the plan did not carry through. */
 export function gaps(ctx) {
   tickFromEvidence(ctx); // nothing is reported missing that Bunny's own record shows done
@@ -274,6 +320,7 @@ export function gaps(ctx) {
     }
   }
   const tasks = ctx.state.tasks ?? [];
+  const softKeys = new Set(softWrites(ctx).map((s) => s.key));
   // no provider forces the tool (toolChoice false), or the model ignored it: the plan is still required, and asked for once here
   if (!tasks.length && ctx.permissionMode !== 'plan' && (plannable(all).length >= 2 || all.some((i) => i.kind === 'inventory'))) out.push('no plan was shown (call update_tasks with a step for each thing asked)');
   if (tasks.length) {
@@ -282,7 +329,7 @@ export function gaps(ctx) {
       const step = tasks.find((s) => covers(s, item));
       if (!step && !wide) continue;
       if (!step) out.push(`no step for "${clip(item.text, 60)}"`);
-      else if (!step.done) out.push(`step not done: "${clip(step.text, 60)}"`);
+      else if (!step.done) { if (!softKeys.has(norm(step.text))) out.push(`step not done: "${clip(step.text, 60)}"`); }
       else if (item.kind === 'test' && b.ran === 0) out.push(`"${clip(item.text, 60)}": no command was run`);
       else if (item.kind === 'screenshot' && b.shots === 0) out.push(`"${clip(item.text, 60)}": no screenshot was taken`);
     }
@@ -295,11 +342,14 @@ function checkGaps(ctx) {
   if (ctx.workMode !== 'code' || !(ctx.state.checklist ?? []).length) return {};
   const b = bucket(ctx);
   const left = gaps(ctx);
-  if (!left.length) return {};
+  // the one nudge for a "write X that ..." step whose file exists: once per step, never in Plan mode or when no tools were asked for, never "not done"
+  const soft = ctx.permissionMode === 'plan' || ctx.state.noTools ? [] : softWrites(ctx).filter((s) => !(b.softNudged ??= {})[s.key]);
+  const softLine = () => { for (const s of soft) b.softNudged[s.key] = true; return soft.map((s) => `${s.path} is written; check it ${s.clause}, then finish.`).join(' '); };
+  if (!left.length) return soft.length ? { nudge: softLine() } : {};
   // a file that is simply not there was already demanded once by the named-outputs check in app.js: it is not asked for twice, it is said in the note
   const askable = left.filter((g) => !/ (?:does not exist|is empty)$| has no file in it$/.test(g));
   if (!askable.length) return { note: `Bunny's check: not done: ${left.slice(0, 6).join('; ')}.` };
-  if (!b.nudged) { b.nudged = true; return { nudge: `Before you finish, these from the request are not done: ${left.slice(0, 6).join('; ')}. Do them now, or say plainly under "Left:" what you could not do and why.` }; }
+  if (!b.nudged) { b.nudged = true; return { nudge: `Before you finish, these from the request are not done: ${left.slice(0, 6).join('; ')}. Do them now, or say plainly under "Left:" what you could not do and why.${soft.length ? ` ${softLine()}` : ''}` }; }
   return { note: `Bunny's check: not done: ${left.slice(0, 6).join('; ')}.` };
 }
 
