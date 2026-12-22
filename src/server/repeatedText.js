@@ -5,22 +5,42 @@
  * Short lines, headings, list items and code fences are never touched.
  */
 const MIN = 80;
-/** v0.1.21: "Changed: / Checked: / Left:" short paragraphs written 2 or 3 times in one reply: only the last group stays (the short ones were under the length rule above). */
+// v0.1.21: a closing summary written 2 to 4 times in one reply keeps one group, the last; nothing only an earlier group says is lost.
+const GROUP = /(?:(?<![^\n.!?)"'’`*_])|(?=Not checked\s*:[^\n]*\n+\s*Changed\s*:))[ \t]*(?:Not checked\s*:[^\n]*\n+\s*)?Changed\s*:/gi;
+const GLUED = /(?<=[a-z])Changed\s*:/g;
+const PART = /(?<![^\n.!?)"'’`*_])[ \t]*(Not checked|Changed|Checked|Left)\s*:/gi;
+const EMPTYISH = /^(?:nothing|none(?! of)|n\/a|no (?:further|more|other|open|remaining|pending)\b)/i;
+const words = (t) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 || /\d/.test(w));
+const covered = (t, ref, need) => { const w = words(t); const have = new Set(words(ref)); return !w.length || w.filter((x) => have.has(x)).length / w.length >= need; };
+function readGroup(span) {
+  const g = { 'Not checked': '', Changed: '', Checked: '', Left: '' }; const stray = [];
+  const heads = [...span.matchAll(PART)];
+  heads.forEach((h, i) => {
+    const [first, ...rest] = span.slice(h.index + h[0].length, heads[i + 1]?.index ?? span.length).trim().split(/\n\s*\n/);
+    const key = Object.keys(g).find((k) => k.toLowerCase() === h[1].toLowerCase());
+    g[key] = `${g[key]} ${first}`.trim(); if (rest.join('').trim()) stray.push(rest.join('\n\n').trim());
+  });
+  return { g, stray };
+}
 function dropEarlierSummaries(raw) {
-  const parts = raw.split(/(\n{2,})/);
-  let fenced = false;
-  const isPart = parts.map((p, i) => { if (/^\s*```/.test(p)) fenced = !fenced; return i % 2 === 0 && !fenced && SUMMARY_PART.test(p); });
-  let last = -1;
-  parts.forEach((p, i) => { if (isPart[i] && SUMMARY_FIRST.test(p)) last = i; });
-  if (last <= 0 || !parts.some((p, i) => i < last && isPart[i] && SUMMARY_FIRST.test(p))) return raw;
-  const out = [];
-  parts.forEach((p, i) => { if (i < last && isPart[i]) { out.pop(); return; } out.push(p); }); // an earlier summary paragraph goes, with the gap before it
-  const result = out.join('').replace(/^\n+/, '');
-  return result.trim() ? result : raw;
+  const starts = [...new Set([...raw.matchAll(GROUP), ...raw.matchAll(GLUED)].map((m) => m.index))].sort((a, b) => a - b);
+  if (starts.length < 2) return raw;
+  const spans = starts.map((s, i) => raw.slice(s, starts[i + 1]));
+  const cut = spans.at(-1).search(/\n*[ \t]*Bunny's check:/); const tail = cut >= 0 ? spans.at(-1).slice(cut).trim() : '';
+  if (cut >= 0) spans[spans.length - 1] = spans.at(-1).slice(0, cut);
+  const groups = spans.map(readGroup);
+  if (groups.filter((x) => Object.values(x.g).filter(Boolean).length >= 2).length < 2) return raw;
+  const last = groups.at(-1);
+  for (const { g } of groups.slice(0, -1)) {
+    for (const [key, t] of Object.entries(g)) {
+      if (!t || (EMPTYISH.test(t) && t.length < 80) || covered(t, Object.values(last.g).join(' '), key === 'Left' ? 0.75 : 0.6)) continue;
+      last.g[key] = (key === 'Left' && EMPTYISH.test(last.g.Left) ? t : `${last.g[key]} ${t}`).trim();
+    }
+  }
+  const body = Object.entries(last.g).filter(([, t]) => t).map(([k, t]) => `${k}: ${t}`).join('\n\n');
+  return [raw.slice(0, starts[0]).trimEnd(), ...groups.slice(0, -1).flatMap((x) => x.stray), body, ...last.stray, tail].filter(Boolean).join('\n\n');
 }
 const norm = (p) => p.replace(/\s+/g, ' ').trim().toLowerCase();
-const SUMMARY_PART = /^\s*(?:changed|checked|not checked|left)\s*:/i;
-const SUMMARY_FIRST = /^\s*changed\s*:/i;
 export function dropRepeatedParagraphs(text) {
   const raw = dropEarlierSummaries(String(text ?? ''));
   if (!raw.includes('\n\n')) return raw;
