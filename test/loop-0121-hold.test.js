@@ -55,16 +55,18 @@ test('a browser step the window holds is kept (200 holding), then answered later
   assert.match(out.text, /All done/);
 });
 
-test('twelve waiting questions in one reply add no close listeners: no MaxListenersExceededWarning', async (t) => {
-  const warnings = [];
-  const on = (w) => warnings.push(w.name);
-  process.on('warning', on);
-  t.after(() => process.off('warning', on));
-  const out = await run(t, { steps: 12, tool: 'ask_user', event: 'question', args: (n) => JSON.stringify({ question: `Question number ${n}?`, choices: [{ label: 'Yes' }, { label: 'No' }] }),
-    onAsk: async (base, sid, ask) => { await post(base, `/api/sessions/${sid}/question/${ask.id}`, { choices: ['Yes'] }); } });
+test('waiting questions in one reply add at most one close listener to the reply (3 questions vs none: the old code added one each)', async (t) => {
+  const { ServerResponse } = await import('node:http');
+  const original = ServerResponse.prototype.once;
+  let closes = 0;
+  ServerResponse.prototype.once = function patched(event, ...rest) { if (event === 'close' && /\/messages$/.test(this.req?.url ?? '')) closes += 1; return original.call(this, event, ...rest); };
+  t.after(() => { ServerResponse.prototype.once = original; });
+  const ask = (n) => ({ steps: n, tool: 'ask_user', event: 'question', args: (k) => JSON.stringify({ question: `Question number ${k}?`, choices: [{ label: 'Yes' }, { label: 'No' }] }),
+    onAsk: async (base, sid, a) => { await post(base, `/api/sessions/${sid}/question/${a.id}`, { choices: ['Yes'] }); } });
+  closes = 0; await run(t, ask(0)); const base = closes;
+  closes = 0; const out = await run(t, ask(3)); const withThree = closes;
   assert.match(out.text, /All done/);
-  await new Promise((r) => setTimeout(r, 100));
-  assert.ok(!warnings.includes('MaxListenersExceededWarning'), warnings.join());
+  assert.ok(withThree - base <= 1, `3 questions added ${withThree - base} close listeners (none: ${base})`);
 });
 
 test('the waiting steps share one close hook per reply (no res.once close per card, browser step, capability or question)', async () => {
