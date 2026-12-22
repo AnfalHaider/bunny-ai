@@ -2793,9 +2793,16 @@ function showLiveCapability(bodyEl, info) {
 async function runBrowserAction(info, chatId = state.sessionId) {
   // 0.1.21: the person is reading ANOTHER chat: this step is kept for their return (never run in that chat's panel). The server is told to wait for it (up to 30 minutes).
   if (awayNow() && state.live.id === chatId) {
+    info.heldUrl = state.browser?.currentUrl?.() ?? ''; // the page the panel showed when the step was kept
     (state.live.held ??= []).push(info);
     sendJSON(`/api/sessions/${chatId}/browser/${info.id}`, 'POST', { holding: true }).catch(() => {});
     updateBusy();
+    return;
+  }
+  // 0.1.21: a step kept while the person was away runs only if the panel still shows the page it was meant for; otherwise the model is told so, never a blind click on another page
+  const now = state.browser?.currentUrl?.() ?? '';
+  if (info.heldUrl !== undefined && !['open', 'navigate', 'new_tab'].includes(info.action) && info.heldUrl !== now) {
+    try { await sendJSON(`/api/sessions/${chatId}/browser/${info.id}`, 'POST', { error: `This step was not run: the browser panel moved from ${info.heldUrl || 'a blank page'} to ${now || 'a blank page'} while the person was in another chat. Look at the page again (browser_read) before you click or type.` }); } catch { /* the reply ended meanwhile */ }
     return;
   }
   let answer;
