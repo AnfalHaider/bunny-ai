@@ -210,10 +210,11 @@ export async function* streamChat({
     if (offerTools && !toolCalls.length) {
       const offered = new Set((activeTools ?? []).map((d) => d.function?.name).filter(Boolean));
       // A call for a tool that is not offered is read too, and answered with an error, so it is never left on screen as text.
-      const written = parseTextToolCalls(text, null);
+      const written = parseTextToolCalls(text, null, offered);
       if (written.length) {
         toolCalls = written;
-        text = stripToolMarkup(text);
+        const rest = stripToolMarkup(text);
+        text = rest === String(text).trim() ? '' : rest; // a bare call has no markup to strip: the whole reply was the call
         for (const c of written) c.unoffered = !offered.has(c.function.name);
       } else if (shown < String(text ?? '').length) {
         yield stripPlanJson(text.slice(shown), { jsonAsked: askedForJson(conversation), fenced: inFence(text, shown) }); // it only looked like a call: show what was held back (a plan written as JSON is not shown)
@@ -667,7 +668,7 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
  *   <tool_call>{"name": "NAME", "arguments": {...}}</tool_call>
  * Only tools that were offered are taken.
  */
-export function parseTextToolCalls(text, offered) {
+export function parseTextToolCalls(text, offered, bareOf = null) {
   const calls = [];
   const src = String(text ?? '');
   const add = (name, args) => {
@@ -690,6 +691,10 @@ export function parseTextToolCalls(text, offered) {
         add(o.name, args);
       } catch { /* not a call */ }
     }
+  }
+  if (!calls.length && bareOf) { // the WHOLE reply is one offered tool name and one JSON object
+    const m = /^([A-Za-z_][\w.-]*)\s*(\{[\s\S]*\})$/.exec(src.trim());
+    if (m && bareOf.has(m[1])) { try { const args = JSON.parse(m[2]); if (args && typeof args === 'object' && !Array.isArray(args)) add(m[1], args); } catch { /* not a call */ } }
   }
   return calls;
 }
