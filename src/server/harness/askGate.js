@@ -7,6 +7,7 @@
  */
 import { readdirSync } from 'node:fs';
 import { findElsewhere, namedOutputs } from '../namedOutputs.js';
+import { typedOutFiles } from '../capabilityHelp.js';
 
 const MAX_PER_REPLY = 3;
 const KEEP = 60;
@@ -49,6 +50,11 @@ export function askGate(ctx, args) {
   if (ctx.root && b.asks.refusedRead < 3) {
     const unread = filesToRead(ctx).filter((n) => !wasRead(ctx, n));
     if (unread.length) { b.asks.refusedRead += 1; return { error: `ERROR: read ${unread[0]} first; ask only what it does not answer. Next step: read_file ${unread[0]}${unread.length > 1 ? ` (then ${unread.slice(1, 3).join(', ')})` : ''}.` }; }
+  }
+  // 1b. a question that asks the person to type out a file in the folder: read_file opens pictures and documents, so it is tried first (given up after three refusals)
+  if (ctx.root && (b.asks.typeOut ?? 0) < 3) {
+    const todo = typedOutFiles({ question, root: ctx.root, tried: [...(b.tried ?? []), ...(b.readFiles ?? [])] });
+    if (todo.length) { b.asks.typeOut = (b.asks.typeOut ?? 0) + 1; return { error: `ERROR: do not ask the person to type out ${todo[0]}: read_file opens pictures (you get the words in them) and documents in the folder. Next step: read_file ${todo[0]}, then ask only what it does not answer.` }; }
   }
   // 2. never twice
   for (const prior of answeredByChat.get(ctx.chatId) ?? []) if (same(question, prior.q)) return { error: `The person already answered: "${prior.a}". Use it.` };

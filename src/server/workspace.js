@@ -24,6 +24,7 @@ import { createContext, Script } from 'node:vm';
 import { fetchLimited } from './download.js';
 import { shellHint, looksLikeServer } from './shellFit.js';
 import { numberLines, stripLineNumbers } from './lineNumbers.js';
+import { picturesWordsResult } from './capabilityHelp.js';
 import { LIMITS as OFFICE_LIMITS, OFFICE_TOOLS, OfficeError, buildOffice, describeOffice, imageInfo, madeLine, officeToolDefinitions, validateOffice } from './officeMake.js';
 
 const NUMBERS_LEFT_OUT = ' (the line numbers a read shows are not part of the file: they were left out of your text)';
@@ -146,7 +147,7 @@ export function workspaceToolDefinitions(risks = ['read', 'edit', 'run']) {
     fn('list_files', 'List files and folders in the workspace (relative paths). Skips .git, node_modules and build output.',
       { path: { type: 'string', description: 'Folder relative to the workspace root. Default "."' },
         depth: { type: 'integer', description: 'How many levels deep, 1 to 4. Default 2' } }, []),
-    fn('read_file', 'Read a file from the workspace: text and code, and documents (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, old .doc/.xls/.ppt) as their text, with the words in their pictures. Optionally a line range. Text and code come back with a line number on every line ("12: text"); cite those numbers when you name a line. The numbers are not part of the file: never type them into an edit or a file you write.',
+    fn('read_file', 'Read a file from the workspace: text and code, and documents (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, old .doc/.xls/.ppt) as their text, with the words in their pictures. Optionally a line range. Pictures (PNG, JPEG…) too: you get the words recognised in them, and the picture itself if the model can look at pictures. Text and code come back with a line number on every line ("12: text"); cite those numbers when you name a line. The numbers are not part of the file: never type them into an edit or a file you write.',
       { path: { type: 'string' }, start_line: { type: 'integer' }, end_line: { type: 'integer' } }, ['path']),
     fn('search_files', 'Search file contents in the workspace. By default query is plain text, case-insensitive; set regex for a regular expression and case_sensitive for exact case. '
       + 'include / exclude are file patterns such as "*.js", "src/**" or "*.{ts,tsx}" (comma-separated for several). context adds lines around each match. '
@@ -408,7 +409,8 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
       return { content: seen.text, images: [seen.dataUrl] };
     }
     const words = (await readTextInPictures([seen.dataUrl]))[0];
-    const wordsLine = words ? `The words in the picture:\n${words}` : 'No words were found in it.';
+    const wordsLine = words ? `The words in the picture (text recognised in it, not a description of it):\n${words}` : 'No words were found in it.';
+    if (ctx.vision === false && words) return picturesWordsResult(seen.text.replace(/^Picture: /, ''), words, { vision: false }); // v0.1.21 L4: words only, said so, not an error
     if (ctx.vision === false) {
       return `ERROR: this model cannot look at pictures (${seen.text.replace(/^Picture: /, '')}). Next step: say so to the person and suggest a model that can (the picker marks them); do not ask them to type it out.\n${wordsLine}`;
     }

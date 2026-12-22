@@ -28,6 +28,7 @@ export function afterTool(ctx, name, args, result) {
   const b = (ctx.state.b ??= { tools: 0, written: [], readFiles: [], ran: 0, shots: 0, doingAt: {}, wroteAt: {}, refused: {}, forced: false, nudged: false });
   if (NOT_WORK.has(name)) { tickFromEvidence(ctx); return undefined; }
   const text = typeof result === 'string' ? result : '';
+  { const tried = String(args?.path ?? args?.file ?? args?.file_path ?? '').replace(/\\/g, '/'); if (READ_TOOLS.has(name) && tried) (b.tried ??= []).push(tried); } // read_file was tried on it, whatever came back
   if (REFUSED.test(text)) return undefined; // a refusal is not work: it must not make a step look done
   b.tools += 1;
   const path = String(args?.path ?? args?.file ?? args?.file_path ?? '').replace(/\\/g, '/');

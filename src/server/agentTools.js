@@ -24,7 +24,7 @@ export const AGENT_TOOL_RISK = {
 export const CAPABILITIES = {
   code_mode: 'Code mode: read and change files in a folder, and run commands and programs there',
   leave_plan_mode: 'Leave Plan mode: switch this chat to Ask mode, so Bunny can change files and run commands here (it asks before each)',
-  computer_use: 'Control this computer: see the screen, click, type and press keys',
+  computer_use: 'Control this computer: see the screen, click, type and press keys in apps on the screen. Not for files: read_file already opens pictures, documents and text in the work folder',
   custom_tools: 'Build new tools: write a small script that becomes a tool Bunny AI can use',
   new_tool: 'Something no current tool can do: find a plugin or connector for it, or build it',
   switch_on_added: 'Switch on what was just added? It stays off until you say yes',

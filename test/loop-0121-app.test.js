@@ -48,6 +48,7 @@ async function chat(t, { mode = 'auto', workMode = 'code', folder = true, deny =
   const patch = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: j, body: JSON.stringify({ value }) });
   await patch('permissionMode', mode);
   if (folder) await patch('folder', dir);
+  const caps = { count: 0 };
   const send = async (content, { answer = false } = {}) => {
     const before = seen.length;
     const res = await fetch(`${base}/api/sessions/${session.id}/messages`, { method: 'POST', headers: j, body: JSON.stringify({ content, providerId: 'openai', model: 'gpt-4o', workMode }) });
@@ -59,6 +60,7 @@ async function chat(t, { mode = 'auto', workMode = 'code', folder = true, deny =
       let cut;
       while ((cut = buf.indexOf('\n\n')) !== -1) {
         const frame = buf.slice(0, cut); buf = buf.slice(cut + 2);
+        if (/^event: capability/m.test(frame)) caps.count += 1;
         if (deny && /^event: permission/m.test(frame)) {
           const card = JSON.parse(/^data: (.*)$/m.exec(frame)[1]);
           await fetch(`${base}/api/sessions/${session.id}/permission/${card.id}`, { method: 'POST', headers: j, body: JSON.stringify({ allowed: false }) });
@@ -73,7 +75,7 @@ async function chat(t, { mode = 'auto', workMode = 'code', folder = true, deny =
     return seen.slice(before);
   };
   const saved = async () => (await (await fetch(`${base}/api/sessions/${session.id}`)).json());
-  return { send, saved, seen, patch, app, dir, base, sessionId: session.id };
+  return { send, saved, seen, patch, app, dir, base, sessionId: session.id, caps };
 }
 
 const systemText = (body) => body.messages.filter((m) => m.role === 'system').map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
@@ -128,4 +130,30 @@ test('L1 item 4: the second identical read returns the text plus "unchanged sinc
   assert.doesNotMatch(texts[0], /Unchanged since you read it/);
   assert.match(texts[1], /some notes here/);
   assert.match(texts[1], /Unchanged since you read it\. Next step: Write out\/a\.md/);
+});
+
+test('L4: computer use asked for to look at pictures in the folder: no card, the model is told read_file and the path', async (t) => {
+  const c = await chat(t, { scripts: [[
+    { name: 'request_capability', args: { capability: 'computer_use', reason: 'I need to look at the chat screenshots' } },
+    'Done.',
+  ]] });
+  await writeFile(join(c.dir, 'chat-1.png'), 'not really a png'); await writeFile(join(c.dir, 'chat-2.png'), 'not really a png');
+  const seen = await c.send('Look at the chat screenshots in the work folder and write a timeline.');
+  assert.equal(c.caps.count, 0, 'no card was shown');
+  const told = toolTexts([seen.at(-1)]).join('\n');
+  assert.match(told, /read_file/);
+  assert.match(told, /chat-1\.png/);
+});
+
+test('L4: a reply that says the pictures cannot be read, with read_file never tried, is sent back once naming the file', async (t) => {
+  const c = await chat(t, { scripts: [[
+    'The pictures cannot be read without computer use. Please type out chat-1.png for me.',
+    { name: 'read_file', args: { path: 'chat-1.png' } },
+    'I read it.',
+  ]] });
+  await writeFile(join(c.dir, 'chat-1.png'), 'not really a png');
+  const seen = await c.send('Look at the screenshots in the folder.');
+  const all = JSON.stringify(seen.map((b) => b.messages));
+  assert.match(all, /read_file has not been tried on .{0,6}chat-1\.png/);
+  assert.equal((all.match(/read_file has not been tried/g) ?? []).length >= 1, true);
 });

@@ -117,6 +117,7 @@ import { declinedText, toolErrorText } from './chat.js'; // RT4 (items 4, 10)
 import { workRecord } from './workRecord.js'; // RT4 (item 5)
 import { namedOutputs, missingOutputs } from './namedOutputs.js';
 import { dropRepeatedParagraphs } from './repeatedText.js';
+import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
 import { writeRefusal, ruleChip } from './writeLimit.js';
 import { hooks as harness, emptyState } from './harness/index.js'; // v0.1.20 P0: the harness seam (one hook per file, owned by one piece)
 import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, INVENTORY_RULES, STAY_ON_TASK_RULES, SAVE_WHERE_ASKED_RULE, WALL_ROUTE_RULE, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
@@ -2940,6 +2941,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // v0.1.20: the folders and files the person's own words said to save in (checked against the disk when the reply ends)
       const namedOut = namedOutputs([...(((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text').map((m) => m.content)), content].join('\n'));
       let outputsNudged = false;
+      let unreadNudged = false; // v0.1.21 L4
       // v0.1.20 P0: the context every harness hook gets, built once per reply (fields that change during the reply are getters)
       // v0.1.20 piece C (Security F2): only what the person typed in the window counts: not a schedule, a paired device, a file or a tool result
       const typedMsgs = ((await sessions.get(id).catch(() => null))?.messages ?? []).filter((m) => m.role === 'user' && typeof m.content === 'string' && m.kind === 'text' && (m.origin === 'person' || m.origin === undefined));
@@ -3630,6 +3632,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       };
       const grantCapability = async (capability, reason, args_ = {}) => {
         if (!CAPABILITIES[capability]) return `There is no such capability. Choose one of: ${Object.keys(CAPABILITIES).join(', ')}.`;
+        // v0.1.21 L4: a tool already on can do the job (a picture or document in the folder is read_file; a web page is read_url): no card, the model is told which tool and path
+        { const have = alreadyHave({ capability, reason, typed: harnessCtx.typed, root: workspace?.root, offered: toolDefinitions.map((d) => d.function?.name) }); if (have) return have; }
         if (capability === 'code_mode' && workspace) return `Code mode is already on in ${workspace.root}.`;
         if (capability === 'leave_plan_mode' && permissionMode !== 'plan') return 'This chat is not in Plan mode.';
         if (capability === 'leave_plan_mode' && !workspace) return 'No folder is chosen, so there is nothing to run commands in yet. Call request_capability with code_mode instead.';
@@ -3700,7 +3704,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           return (await loadSwitchedOn({ connectorIds: [server.id] }, { force: true })) || `${server.name} is signed in.`;
         }
         const answer = await askCapability(capability, reason);
-        if (!answer.granted) return 'The person said no. Do not ask for this again; carry on without it, or say plainly what you could not do.';
+        if (!answer.granted) return `The person said no. Do not ask for this again; carry on without it, or say plainly what you could not do. ${stillCan(toolDefinitions.map((d) => d.function?.name))}`.trim();
         if (capability === 'code_mode') {
           const fresh = await sessions.get(id);
           const checked = await effectiveRoot(fresh);
@@ -4993,6 +4997,11 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                   return `You were asked to save files in the work folder, and these are not there: ${missing.join(', ')}. Write the real files there now with write_file (a document or artifact in the chat can be an extra, never instead of the files), then check the folder and finish. `
                     + 'If you truly cannot, say so plainly in your summary under "Left:" with what is missing; do not write "Nothing".';
                 }
+              }
+              // v0.1.21 L4: the reply says a file cannot be read (or asks the person to type it out) and read_file was never tried on it: once, naming the file
+              if (workspace && !unreadNudged && !askedThisReply && permissionMode !== 'plan' && toolDefinitions.some((d) => d.function?.name === 'read_file')) {
+                const claim = unreadClaim({ text, typed: harnessCtx.typed, root: workspace.root, tried: [...(harnessCtx.state.b?.tried ?? []), ...(harnessCtx.state.b?.readFiles ?? [])] });
+                if (claim && permissionNudges < 3) { unreadNudged = true; permissionNudges += 1; return claim; }
               }
               // v0.1.20 P0: the harness's end-of-reply checks (the checklist, links nobody read): a nudge goes back to the model once, a note is added to the visible reply
               {
