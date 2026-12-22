@@ -1,0 +1,9 @@
+---
+piece: release-0.1.20
+role: chief-of-staff
+sha: 5f28e93e
+verdict: PASS
+date: 2026-12-22
+---
+
+5f28e93e is the --no-ff merge of the gated d7854663 into main b7c039e7; git diff --stat d7854663 5f28e93e lists only docs/ (live-test results, v0.1.20 plan, gate evidence, notes; 4 files, +103). Gate 13/13 at d7854663, run alone on a clean worktree after npm ci (docs/releases/evidence/2026-12-22-v0-1-20-gate.txt): unit tests pass (incl. office-make-security OM-1), end-to-end 755 passed / 0 failed / 3 skipped, window-only walk in the real window, file dialogs 2/2, memory check, dependency audit high+ clean (plist pinned 5.2.2, dev-only; 7 moderate, none high), shipped-dependency audit 0, secret scan (1300 files), request guard stays on, hooks wired. package.json 0.1.20. Every sign-off branch is cut from 5f28e93e and adds only its own file. Security PASS on the integration at d7854663 (b1a27c49) and on the release at 5f28e93e (fa2e419c); Tech Lead PASS (c6a135a2). Librarian checked every notes claim in code (0f283614). QA 8/8 on an invented profile with a scripted model at d7854663, carried to 5f28e93e (b53b7cd5). Design live look 375/1280, light and dark (5467b0fe). Owner's words on main: release word and HIGH go for the live-test fixes (1882fac9, c9a46f86). Earlier gate failures were diagnosed and fixed, not waived: request guard off in scripts/model-eval (fixed 4d17afaa), a test missing a required argument (e48f6f24), a new high advisory in plist (override, then exact pin 523ac713/d7854663), 7 help pictures out of date (1035db13). Unknowns: real models on the new harness (QA used a scripted model), the scripts/model-eval baseline, the Code-job notices live, the 720 width, update install on a real copy. Carried to 0.1.21: checklist keeps "how to work" phrases as steps; task-doing.png wording; N3 pasted-text help line; N-G1 folder notes from private or scheduled chats; three expired audit exceptions to remove (owner's file).
