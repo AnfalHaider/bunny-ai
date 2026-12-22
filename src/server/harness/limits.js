@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { EXCLUDED_FILE_PATTERNS, EXCLUDED_FOLDER_NAMES } from '../pcExclusions.js';
 import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip, stripResolved, protectedByName, aliasFree } from '../writeLimit.js';
 
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
@@ -73,21 +74,26 @@ export function resolveFor(rule, root) {
  * No card in Plan mode, a scheduled run, a device or a remote chat; none for a file the person protected by name or by kind; none for a path that cannot be worked out.
  */
 const MAX_CARDS = 3;
-const RUNS_LATER = /(?:^|\/)(?:package\.json|package-lock\.json|makefile|dockerfile|\.github\/workflows\/[^/]+|[^/]+\.(?:ps1|bat|cmd|sh|vbs|py|exe|dll|js|mjs|cjs))$/i;
+const SECRET_FILE = EXCLUDED_FILE_PATTERNS.map((p) => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i'));
+/** A secrets file by the list Bunny already uses to keep files out of the PC search: while a typed limit is on, it never gets a card. (Used only for that: it is not a general write block.) */
+export function isSecretPath(p) { const parts = String(p).split(/[\\/]+/).filter(Boolean); const name = parts.at(-1) ?? ''; return SECRET_FILE.some((r) => r.test(name)) || parts.slice(0, -1).some((x) => EXCLUDED_FOLDER_NAMES.includes(x.toLowerCase())); }
+const RUNS_LATER = /(?:^|\/)(?:package\.json|agents\.md|claude\.md|\.npmrc|\.envrc|\.gitattributes|\.bootstrap\/[^/]+|\.claude\/[^/]+|package-lock\.json|makefile|dockerfile|\.github\/workflows\/[^/]+|[^/]+\.(?:ps1|bat|cmd|sh|vbs|py|exe|dll|js|mjs|cjs))$/i;
 async function offerCard(ctx, rule, real, spelled, refusal) {
   if (!rule.allowMode || typeof ctx.ask !== 'function') return refusal;
   if (ctx.scheduled || ctx.remote || ctx.device || ctx.permissionMode === 'plan') return refusal;
   if (typeof real !== 'string' || !real) return refusal;
   const a = aliasFree(real);
   if (a.short || !a.path || a.path === '.bunny' || a.path.startsWith('.bunny/')) return refusal;
-  if (protectedByName(rule, a.path)) return refusal;
+  const hard = (ctx.state.limitHardLeft ??= new Set());
+  if (!/^[\x20-\x7e]{1,200}$/.test(a.path)) { hard.add(a.path); return refusal; } // W6: a name with look-alike or non-ASCII characters never gets a card
+  if (protectedByName(rule, a.path)) { hard.add(a.path); return refusal; }
+  if (isSecretPath(a.path)) { hard.add(a.path); return `${refusal} This looks like a secrets file, so Bunny never offers to open it while a limit is on: only the person typing "you can edit anything now" does.`; }
   const offered = (ctx.state.limitOffers ??= new Set());
   if (offered.has(a.path)) return refusal;
-  // at most 3 cards a reply: a model cannot flood the window, and a tired click is not the last guard. The rest are listed, and the model says at the end which it left alone
+  // at most 3 cards a reply: a model cannot flood the window, and a tired click is not the last guard. The rest are listed, and Bunny's own code says so at the end of the reply
   const left = (ctx.state.limitLeftAlone ??= new Set());
-  if (offered.size >= MAX_CARDS) { left.add(a.path); return `${refusal} Bunny has already asked the person about ${MAX_CARDS} files in this reply and will not ask again. Files left protected so far: ${[...left].slice(0, 12).join(', ')}. Do not look for another way. Bunny itself tells the person at the end of the reply which files were left alone; you may ask which to open.`; }
+  if (offered.size >= MAX_CARDS) { left.add(a.path); return `${refusal} Bunny has already asked the person about ${MAX_CARDS} files in this reply and will not ask again. Files left protected so far: ${[...left].slice(0, 12).join(', ')}. Do not look for another way. Bunny itself tells the person at the end of the reply which files were left alone.`; }
   offered.add(a.path); left.add(a.path); // listed as left alone unless the click opens it
-  if (!/^[\x20-\x7e]{1,200}$/.test(a.path)) return refusal; // W6: a name with look-alike or non-ASCII characters never gets a card
   const shown = a.path; // the file the card shows is the file it opens: the same path, taken from the refused write
   const answer = await ctx.ask({
     question: `You said not to touch anything else. Allow Bunny to change ${shown}? This lets Bunny change ${shown} for this reply. Everything else stays protected.${RUNS_LATER.test(a.path) ? ' This file runs later, so a change to it can do more than it shows.' : ''}`,

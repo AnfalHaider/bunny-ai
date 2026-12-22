@@ -3586,7 +3586,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         pendingQuestions.set(qid, { sessionId: id, windowOnly: opts.windowOnly === true, resolve: (a) => { timer.stop(); pendingQuestions.delete(qid); resolveAnswer(a ?? {}); } });
         res.once('close', () => pendingQuestions.get(qid)?.resolve({ skipped: true, gone: true }));
         if (!(res.writableEnded || res.destroyed)) replyStatus.set(id, 'needs-you');
-        send('question', { id: qid, ...q });
+        send('question', { id: qid, ...q, ...(opts.windowOnly === true ? { fixed: true } : {}) }); // fixed: Bunny's own card (two buttons, no typing)
       });
       let runAskRefusals = 0;
       // v0.1.20 piece E: process_input. Only in a Code chat's window, never in a scheduled run or from a device. It always asks, in every mode: it is not offered to the ledger, a rule, the judge or the taint card.
@@ -5049,7 +5049,9 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // A fallback model has answered: the failed attempts' "could not finish" notes are not left behind.
             if (body.retry === true) await sessions.dropTrailingErrors(id).catch(() => {});
             closeThinking();
-            { const left = [...(harnessCtx.state?.limitLeftAlone ?? [])].slice(0, 12); if (left.length) assembled += `${assembled ? '\n\n' : ''}Because of your limit ("${writeRule?.quote ?? 'don\'t touch anything else'}"), Bunny did not change ${left.join(', ')}. Say "you can edit anything now" to lift the limit, or ask for one of them by name.`; } // L6: written by Bunny's own code at the end of the reply and kept in the chat (a notice vanishes when the reply ends), so a blocked file is never silent
+            { const hardLeft = [...(harnessCtx.state?.limitHardLeft ?? [])].slice(0, 12); const left = [...(harnessCtx.state?.limitLeftAlone ?? [])].filter((f) => !hardLeft.includes(f)).slice(0, 12); const q = writeRule?.quote ?? 'don\'t touch anything else';
+              const said = []; if (left.length) said.push(`Bunny did not change ${left.join(', ')}. Say "you can edit anything now" to lift the limit, or ask for one of them by name and Bunny will ask you.`); if (hardLeft.length) said.push(`Bunny did not change ${hardLeft.join(', ')} and will not offer to: ${left.length ? 'those are' : 'they are'} protected by name, or hold secrets, or have a name Bunny cannot show safely. Only "you can edit anything now" opens ${hardLeft.length > 1 ? 'them' : 'it'}.`);
+              if (said.length) assembled += `${assembled ? '\n\n' : ''}Because of your limit ("${q}"), ${said.join(' ')}`; } // L6: written by Bunny's own code at the end of the reply and kept in the chat (a notice vanishes when the reply ends), so a blocked file is never silent
             const savedSession = await sessions.append(id, { role: 'assistant', content: assembled, ...(lowRoom && ranShort ? { shortAnswer: String(provider?.name ?? providerId).slice(0, 60) } : {}), ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) });
             session = await sessions.get(id);
             await judgeSummary();

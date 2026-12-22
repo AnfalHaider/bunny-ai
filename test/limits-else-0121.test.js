@@ -275,13 +275,13 @@ test('card (W2): a file the person protected by name never gets a card and is ne
   assert.equal(await w(typed, 'config.json'), null, 'the person\'s own typed words still lift');
 });
 
-test('card: a model that asks its own question about the file lifts nothing, and the refusal says Bunny will ask by itself', async (t) => {
+test('card: a model that asks its own question about the file lifts nothing, and the refusal says an answer to its question opens nothing', async (t) => {
   const { ctx, shown } = await withCard("Update board.md, don't touch anything else", t, []);
   ctx.ask = undefined;
   for (const q of [{ question: 'May I edit notes.md?' }, { question: 'May I update README.md?' }]) hooks.answered(ctx, q, { text: 'yes', from: 'window' });
   const refused = await w(ctx, 'notes.md');
   assert.match(refused, /protected|only be written/);
-  assert.match(refused, /Bunny will ask the person by itself/i);
+  assert.match(refused, /an answer to your question opens nothing/i);
   assert.match(refused, /board\.md/, 'names what is allowed');
   assert.equal(shown.length, 0);
 });
@@ -423,4 +423,51 @@ test('cap: at most 3 cards a reply; the rest are listed and the model is told to
   ctx2.ask = async (q) => { q2.push(q.question); return { choices: ['Keep protected'], from: 'window' }; };
   await w(ctx2, 'run.ps1');
   assert.match(q2[0], /This file runs later/);
+});
+
+test('dotfiles named in a "don\'t touch" are protected by name and never get a card (.env, .npmrc, .env.local)', async (t) => {
+  for (const named of ['.env', '.npmrc', '.env.local', '.gitignore']) {
+    const dir = await folder(['app.js', named], t);
+    const shown = []; const ctx = ctxFor(dir, [`Fix app.js, nothing else, and don't touch ${named}`]);
+    ctx.ask = async (q) => { shown.push(q.question); return { choices: ['Allow this file'], from: 'window' }; };
+    assert.ok(ctx.state.limits.protect.includes(named), named + ' ' + JSON.stringify(ctx.state.limits.protect));
+    assert.equal(await w(ctx, 'app.js'), null);
+    assert.match(await w(ctx, named), /protected/i, named);
+    assert.equal(shown.length, 0, 'no card for ' + named);
+  }
+});
+
+test('dotfiles: .env alone, in a list, in a folder, with a full stop; and not ".5", "..", "./app.js", "..." or ".md"', async (t) => {
+  const cases = [["Fix app.js, don't touch anything else, and do not edit config.json or .env", ['config.json', '.env']], ["Don't touch .env", ['.env']], ["Fix app.js, nothing else. Don't change config/.env.", ['config/.env']], ["Fix app.js, nothing else, and don't touch .env.local.", ['.env.local']]];
+  for (const [said, want] of cases) assert.deepEqual(foldRule(null, [said])?.protect, want, said);
+  for (const said of ["Don't touch anything else, e.g. .5 seconds", "Don't touch ../ or ..", "Fix ./app.js, don't touch anything else...", "Don't change the .md files"]) {
+    const r = foldRule(null, [said]); assert.ok(!(r?.protect ?? []).some((f) => /^\.[\w]/.test(f) && !/\//.test(f) && f.length < 5 && f !== '.env'), said + ' ' + JSON.stringify(r?.protect));
+    assert.ok(!(r?.protect ?? []).some((f) => f === '.5' || f === '..' || f === '.' || f === '...' || f === '.md'), said);
+  }
+});
+
+test('no card, ever, for a secrets file or a key (the PC-search list), whatever was typed; a person with no limit is not affected', async (t) => {
+  const dir = await folder(['app.js', '.env', 'server.key', 'credentials.json', 'cert.pem', '.ssh/id_rsa', 'notes.md'], t);
+  const shown = []; const ctx = ctxFor(dir, ["Fix app.js, don't touch anything else"]);
+  ctx.ask = async (q) => { shown.push(q.question); return { choices: ['Allow this file'], from: 'window' }; };
+  for (const f of ['.env', 'server.key', 'credentials.json', 'cert.pem', '.ssh/id_rsa']) assert.match(await w(ctx, f), /secrets file|protected/i, f);
+  assert.equal(shown.length, 0);
+  assert.equal(await w(ctx, 'notes.md'), null, 'an ordinary file still gets its card');
+  assert.equal(shown.length, 1);
+  assert.equal(await w(ctxFor(dir, []), '.env'), null, 'no limit: nothing here blocks .env');
+});
+
+test('"ask for one of them by name" is true: after "now update notes.md" the person gets the card, not a refusal; a name-protected file is not promised', async (t) => {
+  const dir = await folder(['app.js', 'notes.md', 'config.json'], t);
+  const first = ctxFor(dir, ["Fix app.js, don't touch anything else, and don't touch config.json"]);
+  first.ask = async () => ({ choices: ['Keep protected'], from: 'window' });
+  await w(first, 'notes.md'); await w(first, 'config.json');
+  assert.deepEqual([...first.state.limitLeftAlone], ['notes.md']);
+  assert.deepEqual([...first.state.limitHardLeft], ['config.json']);
+  const shown = []; const next = ctxFor(dir, ["Fix app.js, don't touch anything else, and don't touch config.json", 'now update notes.md']);
+  next.ask = async (q) => { shown.push(q.question); return { choices: ['Allow this file'], from: 'window' }; };
+  assert.equal(await w(next, 'notes.md'), null);
+  assert.match(shown[0], /Allow Bunny to change notes\.md\?/);
+  assert.match(await w(next, 'config.json'), /protected/i);
+  assert.equal(shown.length, 1, 'config.json got no card');
 });
