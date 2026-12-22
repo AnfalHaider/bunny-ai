@@ -1,0 +1,59 @@
+# Security review: v0.1.21 release base, b997110f
+
+Date: 2026-12-22. Reviewer: Security. Asked by the Chief, on `claude/loop-0121-round3` at b997110f. The owner gave the release word in the Chief's chat. The release sha adds only the version, notes and help on top of this.
+
+**Verdict: PASS. Nothing blocks 0.1.21.**
+
+b997110f merges two lines:
+- **Harness:** `claude/loop-0121-harness`, up to 0223ca2b.
+- **The write limit:** `claude/loop-0121-limits-r4` at 9c4cabf4 (L6, signed PASS in `2026-12-22-loop-0121-l6-review.md`).
+
+Earlier Security sign-offs on the harness: L3 at 254efd27 and L5 `append_file` at 5a87713f. This note covers the harness code not seen before, plus the merge.
+
+## Harness: 254efd27..849b3a49 (cf4b59af, 36e5736d, 84fb6e21, 849b3a49)
+
+- **L1 (cf4b59af, 84fb6e21): the task list and nudges.**
+  - These decide when a step is ticked and when the model is nudged. They read Bunny's own records; they never run, write or grant anything.
+  - The old rules-file guard is now a note (`checklist.js`). It used to refuse a write to `rules.txt` and steer the model to AGENTS.md. Now the write goes ahead and the model gets a note, only when the person's own words ask for rules Bunny should follow.
+  - Every write still goes through the card, the limits and the rules.
+- **L3-b (84fb6e21): the write is settled before the card.**
+  - `workspace.tidy` only strips line numbers copied from a read. It changes `content` for write_file, or `old_text` and `new_text` for edit_file and multi_edit. It never changes `path` and never touches a command.
+  - The run gets `tidied: true` and saves exactly what was shown. My open note L3-b (the card showed numbers that were not saved) is closed.
+- **L4 (36e5736d, 849b3a49): pictures and capabilities.**
+  - `alreadyHave` (`capabilityHelp.js:30`) can only withhold a capability card, and only once per capability per reply. It does so when the need is purely to read something that `read_file` or `read_url` already does. Computer use, Code mode and every other grant still go through `askCapability`; nothing here grants anything.
+  - Asking about "my screen", an action, an app or how something looks always gets the card (ad021edd).
+  - `unreadClaim` and the type-out check in `askGate` only nudge the model or refuse a question. A file they name is then read with `read_file`, which keeps its usual folder and permission checks.
+
+## Harness after L5: 5a87713f..0223ca2b (ad021edd, e212779c, 0223ca2b)
+
+- **Settling now comes FIRST (ad021edd, `app.js:4423-4428`).** It now runs before `checkArgs`, the typed limits (including the L6 card), the rules, Auto's judge, the card and an Allow record. All of them see the settled text.
+  - `checkArgs` runs after it and only repairs types and enum spelling, so the card, the checks and the run all have the same arguments.
+  - So **what runs cannot differ from what the card showed**.
+  - `append_file` is not settled (it has nothing to settle). Its card shows the lines exactly as added.
+- **Repeated reads are remembered per agent (e212779c, `afterTool.js`).** A helper's read is never "shown above" to the main model, and the reverse doesn't happen either. When a helper's conversation is cut, only its own reads are forgotten.
+  - The replacement result is Bunny's own short text, so it only ever removes file content. Secret checks and the PC taint mark still apply to the reads that do send content.
+- **append_file fixes.**
+  - "after" now matches a whole line only and inserts at that line's own ending (my L5 notes N1 and N2).
+  - The 20 MB cap now applies to the added text and to the resulting file, with nothing changed on refusal (N3).
+  - The help text in `permissionRules.js` now names append_file.
+
+## The merge b997110f (only `app.js` differs from the two parents)
+
+`git diff 0223ca2b b997110f -- src/server/app.js` shows only the L6 hunks, exactly as signed at 9c4cabf4:
+- the question route returns 403 for a device or remote caller on a window-only card and tags the answer `from`;
+- `askQuestion` takes `windowOnly` and adds `fixed`;
+- `harnessCtx.ask`;
+- the import of `leftAloneNote` and the end-of-reply note.
+
+The merge keeps the harness's settling before the checks (`:4427`). In `harness/limits.js`, `WRITE_TOOLS` includes `append_file` (`:14`), so the typed limit and the L6 card cover it.
+
+## Open, non-blocking (for 0.1.22)
+
+- **The "file" wording fix is not in 0.1.21** (95a97ca3 and 2d036f4e, signed PASS). In 0.1.21, "Don't touch the .env file" is read as "touch nothing". That's stricter than meant, not looser.
+- **L5 N4 (existing):** AGENTS.md, CLAUDE.md, .npmrc and .envrc aren't on the `RUNS_LATER` list in `allowKinds.js:18`, so "Allow edits in folder/" covers them without a card. The L6 card already warns for them. Add them to `allowKinds.RUNS_LATER` too. AGENTS.md matters more now that the rules note sends rules there.
+
+## Tests
+
+At b997110f, I ran `node --test` on these 12 suites: folder-first-0120, limits-card-0121, limits-else-0121, loop-0121-app, loop-0121-append, loop-0121-capability, loop-0121-harness, loop-0121-lines, loop-0121-review, permission-rules-app, permission-rules and piece-c-0120. 192/192 pass.
+
+The full gate wasn't run here; it is Release Ops' and the Chief's to run on the release sha.
