@@ -209,6 +209,23 @@ const AGAIN = /\b(?:again|re-?run|once more|second time)\b/i;
 const stem = (p) => String(p).replace(/\\/g, '/').split('/').pop().replace(/\.[^.]*$/, '').toLowerCase();
 const sameFile = (a, b) => { const x = String(a).replace(/\\/g, '/').toLowerCase(); const y = String(b).replace(/\\/g, '/').toLowerCase(); return x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`); };
 
+/** Does one of these commands (clean finishes, the invoking part only) match a "run X" step: it names the file, or shares a word with it; a step with no content word takes any command. */
+function runMatches(text, paths, cmds) {
+  if (paths.length) return paths.some((p) => cmds.some((c) => c.includes(String(p).replace(/\\/g, '/').split('/').pop().toLowerCase())));
+  const content = words(text).map((w) => w.replace(/[^a-z0-9]/g, '')).filter((w) => w.length >= 3 && !RUN_FILLER.has(w));
+  if (!content.length) return cmds.length > 0;
+  return cmds.some((c) => content.some((w) => c.includes(w.slice(0, 5))));
+}
+
+/** The failed command a "run X" step (not about tests) was run with, or null: the end check says it was run and failed, instead of "not done". */
+function failedRunFor(b, step) {
+  const text = String(step.text ?? '');
+  if (!RUN_STEP.test(text) || TESTS_STEP.test(text)) return null;
+  const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
+  const failed = (b.failedCmds ?? []).filter((f) => runMatches(text, paths, [f.cmd]));
+  return failed.at(-1) ?? null;
+}
+
 /** Does Bunny's own record show this step is done? (a file it names was written and is on disk, or read; a command ran; a note was saved; the person was asked) */
 function evidenceDone(ctx, b, step) {
   const text = String(step.text ?? '');
@@ -231,11 +248,7 @@ function evidenceDone(ctx, b, step) {
       if (AGAIN.test(text)) return (b.reruns ?? 0) > 0;
       return (b.tests ?? 0) > (b.testsAtPlan ?? 0);
     }
-    const cmds = (b.cmds ?? []).slice((b.cmdsAtPlan ?? 0));
-    if (paths.length) return paths.some((p) => cmds.some((c) => c.includes(String(p).replace(/\\/g, '/').split('/').pop().toLowerCase())));
-    const content = words(text).map((w) => w.replace(/[^a-z0-9]/g, '')).filter((w) => w.length >= 3 && !RUN_FILLER.has(w));
-    if (!content.length) return cmds.length > 0;
-    return cmds.some((c) => content.some((w) => c.includes(w.slice(0, 5))));
+    return runMatches(text, paths, (b.cmds ?? []).slice(b.cmdsAtPlan ?? 0));
   }
   return false;
 }
@@ -329,7 +342,10 @@ export function gaps(ctx) {
       const step = tasks.find((s) => covers(s, item));
       if (!step && !wide) continue;
       if (!step) out.push(`no step for "${clip(item.text, 60)}"`);
-      else if (!step.done) { if (!softKeys.has(norm(step.text))) out.push(`step not done: "${clip(step.text, 60)}"`); }
+      else if (!step.done) {
+        if (softKeys.has(norm(step.text))) { /* asked once, in checkGaps */ } else if (failedRunFor(b, step)) out.push(`"${clip(step.text, 60)}" was run and failed (exit code ${failedRunFor(b, step).code}): read the output, fix it and run it again`);
+        else out.push(`step not done: "${clip(step.text, 60)}"`);
+      }
       else if (item.kind === 'test' && b.ran === 0) out.push(`"${clip(item.text, 60)}": no command was run`);
       else if (item.kind === 'screenshot' && b.shots === 0) out.push(`"${clip(item.text, 60)}": no screenshot was taken`);
     }

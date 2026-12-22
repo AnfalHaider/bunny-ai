@@ -11,6 +11,19 @@ const READ_TOOLS = new Set(['read_file', 'read_pc_file', 'view_file', 'read_imag
 const NOT_WORK = new Set(['update_tasks', 'ask_user', 'find_tools', 'request_capability']);
 const REFUSED = /^(?:ERROR\b|.{0,80}\bwas not run\b|.{0,80}\bis not available in this reply\b|The person did not answer)/s;
 
+const READ_ONLY = new Set(['cat', 'type', 'get-content', 'gc', 'more', 'less', 'head', 'tail', 'grep', 'rg', 'select-string', 'sls', 'findstr', 'echo', 'write-host', 'write-output', 'ls', 'dir', 'get-childitem', 'gci', 'pwd', 'cd', 'set-location', 'sl', 'pushd', 'popd', 'where', 'which', 'wc', 'find', 'stat', 'file', 'test-path', 'get-item', 'get-location', 'true', 'cls', 'clear']);
+const READ_ONLY_GIT = new Set(['log', 'show', 'diff', 'status', 'blame', 'branch', 'remote', 'ls-files', 'rev-parse', 'config']);
+/** The parts of a (chained) command that run something: not cat/Get-Content/grep/ls/echo, not git log/show/diff/status, not cd. Joined; '' when none. */
+function invokedPart(command) {
+  return String(command ?? '').split(/&&|\|\||;|\||\r?\n/).map((s) => s.trim()).filter(Boolean).filter((seg) => {
+    const [first, second] = seg.replace(/^[(&.\s]+/, '').split(/\s+/);
+    const word = String(first ?? '').replace(/^.*[\\/]/, '').toLowerCase();
+    if (!word) return false;
+    if (READ_ONLY.has(word)) return false;
+    if (word === 'git' && READ_ONLY_GIT.has(String(second ?? '').toLowerCase())) return false;
+    return true;
+  }).join(' && ');
+}
 const TEST_COMMAND = /\b(?:tests?|testing|pytest|py\.test|jest|vitest|mocha|rspec|phpunit|unittest|gate)\b/i;
 const RUNNER_OUTPUT = /ℹ tests\s+\d+|\b\d+\s+(?:passing|failing|passed|failed)\b|\bTests:\s+\d+|\bRan \d+ tests?\b|\btest result: \w+\. \d+ passed/i;
 // v0.1.21 review: never a refusal. A file at the top of the folder named like a rules file gets a note, and only when the person wants rules Bunny itself should follow.
@@ -40,7 +53,14 @@ export function afterTool(ctx, name, args, result) {
     if (!/^\[could not start/.test(text)) {
       b.ran += 1;
       const cmd = String(args?.command ?? '').toLowerCase();
-      (b.cmds ??= []).push(cmd);
+      // v0.1.21 review 2: a command counts for a "run X" step only when it finished cleanly (no exit code, no stop) and INVOKED something: the part of a chain that
+      // only reads, searches or lists does not count. A program started and still running counts (it is up). A command that ran and failed is kept apart, for the end check.
+      const doing = invokedPart(cmd);
+      const code = /\[exit code ([1-9]\d*)|\bfinished with exit code ([1-9]\d*)/.exec(text);
+      const stopped = /^\[stopped\b|\[stopped after/.test(text);
+      // a program started and still up is the app / server / site / program running
+      if (doing && !code && !stopped) (b.cmds ??= []).push(name === 'start_process' && /still running/i.test(text) ? `${doing} [running app server site program service]` : doing);
+      else if (doing && code) (b.failedCmds ??= []).push({ cmd: doing, code: code[1] ?? code[2] });
       // v0.1.21 review: a test run is a test runner whose OUTPUT shows tests ran (never the exit code alone)
       if (TEST_COMMAND.test(cmd) && RUNNER_OUTPUT.test(text)) {
         if ((b.tests ?? 0) > 0 && (b.writesSinceTest ?? 0) > 0) b.reruns = (b.reruns ?? 0) + 1;

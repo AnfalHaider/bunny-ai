@@ -187,3 +187,59 @@ test('6: only a short answer that is unsure as a whole counts as "not sure"', (t
   answered(ctx3, { question: 'Which screens should the onboarding flow have first?' }, { text: 'skip' });
   assert.match(askGate(ctx3, { question: 'Which onboarding screens should come first in the flow?' })?.error ?? '', /not sure|skipped/);
 });
+
+// ---- run steps: a clean finish that invoked the thing ----
+const run = (ctx, command, out = 'ok') => afterTool(ctx, 'run_command', { command }, out);
+test('1b: a run step does not tick from a failed run, a stopped one, one that could not start, or from only reading the file', (t) => {
+  const cases = [
+    ['Run the build', 'npm run build', 'error\n[exit code 1]'],
+    ['Run the build', 'cat build.log', 'old log'],
+    ['Run the migration script', 'node scripts/migrate.mjs', 'boom\n[exit code 2]'],
+    ['Run the migration script', 'cat scripts/migrate.mjs', 'code'],
+    ['Run the app', 'Get-Content app.log', 'lines'],
+    ['Run setup.ps1', 'Get-Content setup.ps1', 'script text'],
+    ['Run the build', 'npm run build', '[stopped after 120 s]'],
+    ['Run the build', 'npm run build', '[could not start: spawn ENOENT]'],
+    ['Run the build', 'grep build package.json && ls', 'x'],
+  ];
+  for (const [step, cmd, out] of cases) {
+    const ctx = mk(folder(t), 'x');
+    ctx.state.tasks = steps(step);
+    run(ctx, cmd, out);
+    assert.deepEqual(done(ctx), [false], `${step} <- ${cmd}`);
+  }
+});
+
+test('1b: a clean run that invokes the thing ticks; so does the working part of a chain; a read-only chain does not', (t) => {
+  for (const [step, cmd] of [['Run the build', 'npm run build'], ['Run the build', 'cd app && npm run build'], ['Run the migration script', 'node scripts/migrate.mjs'], ['Run setup.ps1', 'powershell -File setup.ps1'], ['Run setup.ps1', './setup.ps1']]) {
+    const ctx = mk(folder(t), 'x');
+    ctx.state.tasks = steps(step);
+    run(ctx, cmd);
+    assert.deepEqual(done(ctx), [true], `${step} <- ${cmd}`);
+  }
+  const ctx = mk(folder(t), 'x');
+  ctx.state.tasks = steps('Run the build');
+  run(ctx, 'cat build.log && ls');
+  assert.deepEqual(done(ctx), [false]);
+});
+
+test('1b: a program started and still running counts for "run the app"; one that exited with an error does not', (t) => {
+  const up = mk(folder(t), 'x');
+  up.state.tasks = steps('Run the app');
+  afterTool(up, 'start_process', { command: 'npm start' }, 'Started p1; it is still running.\nOutput:\nlistening on 3000');
+  assert.deepEqual(done(up), [true]);
+  const bad = mk(folder(t), 'x');
+  bad.state.tasks = steps('Run the app');
+  afterTool(bad, 'start_process', { command: 'npm start' }, 'p1 finished with exit code 1.\nOutput:\nerror');
+  assert.deepEqual(done(bad), [false]);
+});
+
+test('1b: a run step whose command failed is reported as run and failed, not just "not done"', (t) => {
+  const ctx = mk(folder(t), 'Run the build and report.');
+  ctx.state.checklist = buildChecklist(ctx);
+  ctx.state.tasks = steps('Run the build');
+  run(ctx, 'npm run build', 'error: x\n[exit code 1]');
+  const g = gaps(ctx).join(' | ');
+  assert.match(g, /"Run the build" was run and failed/);
+  assert.doesNotMatch(g, /step not done: "Run the build"/);
+});

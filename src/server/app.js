@@ -2869,6 +2869,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (full.length <= String(rest.result ?? '').length) return out;
         // The longer copy that is replayed to a model taking over (maybe another provider) is kept only for the workspace's own
         // file and command tools, and never when the result looks like it holds a secret.
+        // Security L3-a: any scan of a numbered read strips the numbers first (one "N: " per line), so a file's own text is what is judged, never the numbers around it.
         const secretish = looksSecret(numbered ? full.replace(/^\d+: /gm, '') : full, `${rest.tool ?? ''} ${rest.content ?? ''}`); // v0.1.21 L3: a read's line numbers are not the file's text (they would push a 100 KB file past the size limit)
         // An incognito chat leaves nothing behind: no longer copy, no note file.
         if (!saveable || secretish || session.incognito) return out;
@@ -4410,6 +4411,12 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
           if (refused) { await logStep({ role: 'assistant', kind: 'tool_call', tool: name, status: 'denied', content: '', result: refused }); send('tool', { tool: name, status: 'denied', result: refused }); return refused; }
           if (checked?.args) parsed = checked.args;
         }
+        // v0.1.21 L3-b: what a write or an edit will save is settled once, here, before any card: the card shows it and the run saves exactly it
+        let tidiedNote = '';
+        if (workspace && workspace.has(name) && ['write_file', 'edit_file', 'multi_edit'].includes(name)) {
+          const t = await workspace.tidy(name, parsed);
+          parsed = t.args; tidiedNote = t.note ?? '';
+        }
         if (textOnly && name === 'read_url' && !quickAllowed.has(quickKey(parsed.url))) {
           send('tool', { tool: 'read_url', status: 'failed', result: 'A quick answer opens only addresses you typed or that its own search found.' });
           return 'read_url refused: a quick answer opens only an address exactly as the person typed it or as web_search listed it, nothing else. Use web_search, or tell the person to open this in Bunny' + String.fromCharCode(39) + 's window.';
@@ -4720,7 +4727,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               return `${said}\nThe person did not switch it on. It stays off; do not ask again, carry on without it.`;
             })()
             : isWorkspace
-            ? await (async () => { const out = await workspace.run(name, parsed, { vision, onProgress: (text) => send('tool', { tool: summary, status: 'running', result: text }), ...(confined?.wrap ? { confine: confined.wrap } : {}) }); if (out && typeof out === 'object' && typeof out.content === 'string') { connectorPictures = Array.isArray(out.images) ? out.images : []; return out.content; } return out; })() // v0.1.20 piece A: read_file on a picture returns { content, images }, carried like a connector's pictures
+            ? await (async () => { const out = await workspace.run(name, parsed, { vision, tidied: true, onProgress: (text) => send('tool', { tool: summary, status: 'running', result: text }), ...(confined?.wrap ? { confine: confined.wrap } : {}) }); if (out && typeof out === 'object' && typeof out.content === 'string') { connectorPictures = Array.isArray(out.images) ? out.images : []; return out.content; } return typeof out === 'string' && tidiedNote ? `${out}${tidiedNote}` : out; })() // v0.1.20 piece A: read_file on a picture returns { content, images }, carried like a connector's pictures
             : await (async () => { // D-1: the text the connector sent, not its raw JSON; an answer that says isError is a failed step
               const shaped = mcpResultText(await mcpCallTool(entry.server, { name: entry.tool.name, arguments: parsed, signal: controller.signal, onProgress: (text) => send('tool', { tool: summary, status: 'running', result: text }) }), { vision });
               if (shaped.isError) status = 'failed';

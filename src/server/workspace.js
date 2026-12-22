@@ -23,10 +23,11 @@ import { checkEnvironment } from './environment.js';
 import { createContext, Script } from 'node:vm';
 import { fetchLimited } from './download.js';
 import { shellHint, looksLikeServer } from './shellFit.js';
-import { numberLines, stripLineNumbers } from './lineNumbers.js';
+import { numberLines, parseRun, stripLineNumbers, createReadRecord } from './lineNumbers.js';
 import { picturesWordsResult } from './capabilityHelp.js';
 import { LIMITS as OFFICE_LIMITS, OFFICE_TOOLS, OfficeError, buildOffice, describeOffice, imageInfo, madeLine, officeToolDefinitions, validateOffice } from './officeMake.js';
 
+const LOOKS_NUMBERED = ' (note: this text has line numbers like a read; if they came from one, write it again without them)';
 const NUMBERS_LEFT_OUT = ' (the line numbers a read shows are not part of the file: they were left out of your text)';
 const MAX_READ = 200_000;          // characters returned from one read
 const MAX_LIST = 400;              // entries in one listing
@@ -396,6 +397,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   // v0.1.20 piece A: a picture file is read as a picture. ctx.vision === true: { content, images } (the model looks at it, scaled to 1,568 px, 8 a reply); ctx.vision === false: an ERROR that says so,
   // with the words in the picture (Windows text recognition); ctx.vision not given (a caller that cannot carry a picture): the words in it and a plain line that the picture itself was not attached.
   let picturesLooked = 0;
+  const readRecord = createReadRecord(); // what reads in this chat returned: a write that copies one back has its numbers taken off; real numbered content is saved as typed
   async function readPictureFile(abs, ctx) {
     const name = basename(abs);
     const size = (await stat(abs)).size;
@@ -438,6 +440,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
       numbered = ctx?.plain !== true; // v0.1.21 L3: text and code carry line numbers, the whole file as well as a range (documents, pictures and folders do not)
     }
     let first = 1;
+    const hadNl = text.endsWith('\n');
     const ranged = Boolean(start_line || end_line);
     if (ranged || numbered) {
       const all = text.split('\n');
@@ -450,7 +453,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
         numbered = true;
       } else text = all.join('\n');
     }
-    if (text.length <= MAX_READ) return numbered ? numberLines(text, first) : text;
+    if (text.length <= MAX_READ) { if (numbered) readRecord.add({ path, first, lines: text.split('\n'), endsNl: hadNl && !ranged }); return numbered ? numberLines(text, first) : text; }
     if (!numbered) return `${text.slice(0, MAX_READ)}\n… (file truncated)`;
     // The same MAX_READ characters of the file as before (the numbers are not counted); it says where it stopped and how to read on.
     const kept = text.slice(0, MAX_READ);
@@ -458,6 +461,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     const shown = kept.split('\n');
     if (atEnd) shown.pop();
     const last = first + shown.length - 1;
+    readRecord.add({ path, first, lines: shown, endsNl: false });
     return `${numberLines(shown.join('\n'), first)}\n… (file cut off: stopped ${atEnd ? 'at' : 'inside'} line ${last}; read on with start_line ${atEnd ? last + 1 : last})`;
   }
 
@@ -607,7 +611,18 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return lines.join('\n');
   }
 
-  async function write_file({ path, content = '' } = {}) {
+  /** The content to save: numbers taken off only when it is a copy of something a read in this chat returned (most lines equal, number and text); else as typed, with a note when it looks like a read. */
+  function settleContent(content) {
+    const body = String(content);
+    if (!readRecord.size) return { body };
+    const run = parseRun(body);
+    if (!run) return { body };
+    const rec = readRecord.match(run);
+    if (!rec) return { body, note: LOOKS_NUMBERED };
+    return { body: run.lines.join('\n') + (rec.endsNl ? '\n' : ''), note: NUMBERS_LEFT_OUT };
+  }
+
+  async function write_file({ path, content = '' } = {}, ctx = {}) {
     const abs = await insideEdit(path, { mustExist: false });
     if (readLog) {
       const now = await stat(abs).catch(() => null);
@@ -617,20 +632,14 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
         if (seen !== now.mtimeMs) throw new Error(`${show(abs)} changed since you read it. Read it again first, then edit it or write the whole file.`);
       }
     }
-    let body = String(content);
-    let leftOut = false;
-    if (readLog?.size) { // a read has happened in this chat: a whole file copied back from it still has its numbers. A file that already holds a numbered list keeps its own.
-      const bare = stripLineNumbers(body);
-      if (bare !== null) {
-        const current = await readFile(abs, 'utf8').catch(() => null);
-        if (current === null || stripLineNumbers(current) === null) { body = bare; leftOut = true; }
-      }
-    }
+    // v0.1.21 L3: settled once, before the card (tidy); a call that was tidied is saved exactly as shown
+    const settled = ctx?.tidied === true ? { body: String(content) } : settleContent(content);
+    const body = settled.body;
     await beforeWrite?.(abs);
     await mkdir(dirname(abs), { recursive: true });
     await writeFile(abs, body, 'utf8');
     await noteSeen(abs);
-    return `Wrote ${show(abs)} (${body.split('\n').length} lines)${leftOut ? NUMBERS_LEFT_OUT : ''}`;
+    return `Wrote ${show(abs)} (${body.split('\n').length} lines)${settled.note ?? ''}`;
   }
 
   /** OFFICE-MAKE: one new Word, Excel or PowerPoint file. Same write path as write_file: the path is inside the folder (never .git, no .., no absolute path), the checkpoint is taken before the write, one writeFile. */
@@ -685,17 +694,22 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   }
 
   // One replacement on text already in memory. Plain split/join, so "$&" and friends in new_text stay literal.
-  function replaceIn(text, { old_text, new_text, replace_all = false }, path, label = 'old_text') {
+  /** v0.1.21 L3: text copied from a read still has its line numbers. Looked up as typed first (a file may really hold "12: "); only when that fails and every line
+   *  carries a number in order are they taken off, from the new text too. One line on its own is never stripped for replace_all (it would replace every such line). */
+  function resolveEdit(text, old_text, new_text, replace_all) {
     let old = String(old_text ?? '');
     let neu = String(new_text ?? '');
-    if (!old) throw new Error(`${label === 'old_text' ? 'edit_file' : label} needs old_text`);
-    // v0.1.21 L3: text copied from a read still has its line numbers. Looked up as typed first (a file may really hold "12: "); only when that fails and every line
-    // carries a number in order are they taken off, from the new text too.
     let stripped = false;
-    if (!text.includes(old)) {
-      const bare = stripLineNumbers(old, { single: true });
-      if (bare !== null && bare && text.includes(bare)) { old = bare; stripped = true; const bareNew = stripLineNumbers(neu, { single: true }); if (bareNew !== null) neu = bareNew; }
+    if (old && !text.includes(old)) {
+      const bare = stripLineNumbers(old, { single: !replace_all });
+      if (bare !== null && bare && text.includes(bare)) { old = bare; stripped = true; const bareNew = stripLineNumbers(neu, { single: !replace_all }); if (bareNew !== null) neu = bareNew; }
     }
+    return { old, neu, stripped };
+  }
+
+  function replaceIn(text, { old_text, new_text, replace_all = false }, path, label = 'old_text', tidied = false) {
+    if (!String(old_text ?? '')) throw new Error(`${label === 'old_text' ? 'edit_file' : label} needs old_text`);
+    const { old, neu, stripped } = tidied ? { old: String(old_text), neu: String(new_text ?? ''), stripped: false } : resolveEdit(text, old_text, new_text, replace_all);
     const parts = text.split(old); // one split serves the count and the new text (two splits of a 16 MB file doubled the work)
     const count = parts.length - 1;
     if (count === 0) throw new Error(`${label} was not found in ${path}`);
@@ -705,17 +719,17 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return { text: parts.join(neu), count, stripped };
   }
 
-  async function edit_file({ path, old_text, new_text, replace_all = false } = {}) {
+  async function edit_file({ path, old_text, new_text, replace_all = false } = {}, ctx = {}) {
     const abs = await insideEdit(path);
     const text = await readFile(abs, 'utf8');
-    const done = replaceIn(text, { old_text, new_text, replace_all: replace_all === true }, path);
+    const done = replaceIn(text, { old_text, new_text, replace_all: replace_all === true }, path, 'old_text', ctx?.tidied === true);
     await beforeWrite?.(abs);
     await writeFile(abs, done.text, 'utf8');
     await noteSeen(abs);
     return `Edited ${show(abs)}${done.count > 1 ? ` (${done.count} replacements)` : ''}${done.stripped ? NUMBERS_LEFT_OUT : ''}`;
   }
 
-  async function multi_edit({ path, edits } = {}) {
+  async function multi_edit({ path, edits } = {}, ctx = {}) {
     if (!Array.isArray(edits) || !edits.length) throw new Error('multi_edit needs a list of edits');
     if (edits.length > 50) throw new Error('multi_edit takes at most 50 edits at a time; split it up');
     const abs = await insideEdit(path);
@@ -724,7 +738,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     let stripped = false;
     for (let i = 0; i < edits.length; i += 1) {
       try {
-        const done = replaceIn(text, { ...edits[i], replace_all: edits[i]?.replace_all === true }, path, `edit ${i + 1}'s old_text`);
+        const done = replaceIn(text, { ...edits[i], replace_all: edits[i]?.replace_all === true }, path, `edit ${i + 1}'s old_text`, ctx?.tidied === true);
         text = done.text;
         total += done.count;
         stripped ||= done.stripped;
@@ -847,6 +861,36 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return read_file({ path: abs }, { plain: true });
   }
 
+  /**
+   * v0.1.21 L3-b: what a write or an edit will really save, settled ONCE, before the card is shown, so the card and the file cannot differ.
+   * @returns {Promise<{ args: object, note?: string }>} the arguments to show and run (run them with ctx.tidied), and a line for the model when something was left out
+   */
+  async function tidy(name, args = {}) {
+    try {
+      if (name === 'write_file') { const s = settleContent(args.content ?? ''); return { args: { ...args, content: s.body }, ...(s.note ? { note: s.note } : {}) }; }
+      if (name === 'edit_file') {
+        const abs = await insideEdit(args.path);
+        const text = await readFile(abs, 'utf8');
+        const r = resolveEdit(text, args.old_text, args.new_text, args.replace_all === true);
+        return r.stripped ? { args: { ...args, old_text: r.old, new_text: r.neu }, note: NUMBERS_LEFT_OUT } : { args };
+      }
+      if (name === 'multi_edit' && Array.isArray(args.edits)) {
+        const abs = await insideEdit(args.path);
+        let text = await readFile(abs, 'utf8');
+        let any = false;
+        const edits = [];
+        for (const e of args.edits) {
+          const r = resolveEdit(text, e?.old_text, e?.new_text, e?.replace_all === true);
+          any ||= r.stripped;
+          edits.push(r.stripped ? { ...e, old_text: r.old, new_text: r.neu } : e);
+          text = replaceIn(text, { ...e, replace_all: e?.replace_all === true }, args.path, 'old_text', false).text;
+        }
+        return any ? { args: { ...args, edits }, note: NUMBERS_LEFT_OUT } : { args };
+      }
+    } catch { /* the real call reports what is wrong */ }
+    return { args };
+  }
+
   const tools = { list_files, read_file, search_files, find_files, check_environment, write_file, make_word, make_excel, make_powerpoint, download_file, edit_file, multi_edit, run_command };
   return {
     root,
@@ -858,6 +902,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     fileUrlPath,
     canon,
     run: (name, args, ctx) => tools[name](args ?? {}, ctx ?? {}),
+    tidy,
   };
 }
 
