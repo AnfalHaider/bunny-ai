@@ -85,7 +85,7 @@ async function offerCard(ctx, rule, real, spelled, refusal) {
   if (offered.has(a.path)) return refusal;
   // at most 3 cards a reply: a model cannot flood the window, and a tired click is not the last guard. The rest are listed, and the model says at the end which it left alone
   const left = (ctx.state.limitLeftAlone ??= new Set());
-  if (offered.size >= MAX_CARDS) { left.add(a.path); return `${refusal} Bunny has already asked the person about ${MAX_CARDS} files in this reply and will not ask again. Files left protected so far: ${[...left].slice(0, 12).join(', ')}. Do not look for another way: say at the end of your reply which files you left alone because of the limit, and ask the person which to open.`; }
+  if (offered.size >= MAX_CARDS) { left.add(a.path); return `${refusal} Bunny has already asked the person about ${MAX_CARDS} files in this reply and will not ask again. Files left protected so far: ${[...left].slice(0, 12).join(', ')}. Do not look for another way. Bunny itself tells the person at the end of the reply which files were left alone; you may ask which to open.`; }
   offered.add(a.path); left.add(a.path); // listed as left alone unless the click opens it
   if (!/^[\x20-\x7e]{1,200}$/.test(a.path)) return refusal; // W6: a name with look-alike or non-ASCII characters never gets a card
   const shown = a.path; // the file the card shows is the file it opens: the same path, taken from the refused write

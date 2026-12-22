@@ -418,7 +418,7 @@ test('cap: at most 3 cards a reply; the rest are listed and the model is told to
   assert.equal(shown.length, 3);
   assert.match(fourth, /already asked the person about 3 files/);
   assert.match(fourth, /a\.md, b\.md, c\.md, d\.md/);
-  assert.match(fourth, /say at the end of your reply which files you left alone/);
+  assert.match(fourth, /Bunny itself tells the person at the end of the reply/);
   const ctx2 = ctxFor(dir, ["Update board.md, don't touch anything else"]); const q2 = [];
   ctx2.ask = async (q) => { q2.push(q.question); return { choices: ['Keep protected'], from: 'window' }; };
   await w(ctx2, 'run.ps1');

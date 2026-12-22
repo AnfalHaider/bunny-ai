@@ -56,12 +56,13 @@ async function setup(t, scripts) {
 /** Sends a message; when the card arrives, `onCard(card)` runs (it answers, or tries to) before the stream is read on. */
 async function run(c, content, onCard) {
   const res = await fetch(`${c.base}/api/sessions/${c.session.id}/messages`, { method: 'POST', headers: j, body: JSON.stringify({ content, providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) });
-  let buf = ''; const dec = new TextDecoder(); const cards = [];
+  let buf = ''; const dec = new TextDecoder(); const cards = []; c.notices = [];
   for await (const chunk of res.body) {
     buf += dec.decode(chunk, { stream: true });
     let cut;
     while ((cut = buf.indexOf('\n\n')) !== -1) {
       const frame = buf.slice(0, cut); buf = buf.slice(cut + 2);
+      if (/^event: notice$/m.test(frame)) c.notices.push(JSON.parse(/^data: (.*)$/m.exec(frame)[1]).text);
       if (/^event: question$/m.test(frame)) { const card = JSON.parse(/^data: (.*)$/m.exec(frame)[1]); cards.push(card); await onCard(card); }
     }
   }
@@ -97,6 +98,7 @@ test('end to end: the card is Bunny\'s own, a device cannot answer it, the windo
   assert.equal(await readFile(join(c.dir, 'notes.md'), 'utf8'), 'new notes', 'the window\'s Allow opened notes.md');
   assert.equal(await readFile(join(c.dir, 'config.json'), 'utf8'), 'old config.json\n', 'Keep protected left config.json alone');
   assert.deepEqual(answered.map((a) => a[0]), ['device', 'window']);
+  assert.ok(c.notices.some((n) => /did not change config\.json/.test(n) && !/notes\.md/.test(n.split('did not change')[1])), 'Bunny itself says at the end which file it left alone: ' + JSON.stringify(c.notices));
 });
 
 test('end to end: a device-started chat gets no card, and the write stays refused', async (t) => {
