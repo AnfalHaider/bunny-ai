@@ -2,6 +2,17 @@
 
 Newest entry on top. Only this session writes this file.
 
+## 2026-12-22 - v0.1.20 built and pushed to main (harness parity with Claude Code)
+
+**Owner's words (typed in this chat, about 02:05):** "ok, run all the tests, i am going to sleep now, do it all yourself, then build 0.1.20 completely with all fixes, then push and release it, you have my permission to release 0.1.20". Record: docs/releases/2026-12-22-v0-1-20.md (main a1f71efd).
+
+- **Live tests on installed 0.1.19:** 13 runs + the owner's case; nearly all failed for harness reasons; results and root causes R1-R14 in docs/live-tests/results/2026-12-22-v0.1.19.md.
+- **What was built:** pieces A-H from Tech Lead's spec (folder context and tool set, checklist and end check, typed limits, approvals, process_input and preview, models, memory and research, model-eval) on the P0 seam; integration claude/integration-0120.
+- **Evidence:** gate 13/13 at d7854663 (e2e 755 passed); six sign-offs PASS at 5f28e93e; main a1f71efd.
+- **Went wrong on the way:** gates failed on the eval turning the request guard off, a test missing a required argument, a new plist advisory, out-of-date help pictures, and an override not pinned exactly; each was fixed, not waived. Merging main after the sign-offs made the merge a code commit again, so all six re-signed at 5f28e93e.
+- **Not done at the time of writing:** Release Ops' role in its release folder was blocked by the auto-mode check and waits for the owner; the GitHub release is not published.
+- **Lesson:** same as 0.1.18, missed again: merge main into the integration branch (and place the notes) before the final gate and the sign-offs, so the signed sha is the merge.
+
 ## 2026-12-21 - v0.1.18 published (the live-test fixes)
 
 **Owner's words (typed in this chat):** "release 0.1.18" (about 11:10), answering the HIGH go for S-K1, LT-3 and E7 and the release together; then "Yes, set the role" for Release Ops's build folder. Record: docs/releases/2026-12-21-v0-1-18.md.
