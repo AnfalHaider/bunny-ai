@@ -2312,8 +2312,14 @@ function showLiveQuestion(bodyEl, info) {
   }
   if (info.choices?.length) card.append(choiceBox);
   card.append(text);
+  // Item 2 (0.1.21): Send is visibly off until there is an answer to send (a ticked choice or typed words); a click on a choice in a one-answer card answers at once, and the card says so
+  const sendButton = button('Send', { type: 'submit', className: 'primary', disabled: true });
+  const refreshSend = () => { sendButton.disabled = !(picked.size || text.value.trim()); };
+  text.addEventListener('input', refreshSend);
+  if (info.choices?.length) card.insertBefore(element('p', { className: 'question-hint hint', textContent: info.multiple ? 'Tick the ones you want, then press Send, or type your own answer.' : 'Click a choice to answer now, or type your own answer and press Send.' }), choiceBox);
+  for (const box of choiceBox.querySelectorAll('input[type=checkbox]')) box.addEventListener('change', refreshSend);
   actions.append(
-    button('Send', { type: 'submit', className: 'primary' }),
+    sendButton,
     button('Skip', { className: 'ghost', onclick: () => send({ skipped: true }) }),
   );
   card.append(actions);

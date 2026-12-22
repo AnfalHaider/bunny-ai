@@ -199,6 +199,21 @@ test('the model asks a question: one click answers it, and the reply goes on', a
   await expect(page.locator('.question-card.is-answered .is-chosen')).toContainText('Green');
 });
 
+test('question card: Send is visibly off until there is an answer, and says a click on a choice answers at once', async ({ page }) => {
+  await page.locator('#input').fill('pick a colour for the shop');
+  await page.locator('#send').click();
+  const card = page.locator('.question-card');
+  const send = card.getByRole('button', { name: 'Send' });
+  await expect(send).toBeDisabled();
+  await expect(card.locator('.question-hint')).toContainText('Click a choice to answer');
+  await card.getByLabel('Your answer').fill('Teal');
+  await expect(send).toBeEnabled();
+  await card.getByLabel('Your answer').fill('');
+  await expect(send).toBeDisabled();
+  await card.getByRole('button', { name: 'Green' }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+});
+
 test('a question can be answered in your own words', async ({ page }) => {
   await page.locator('#input').fill('pick a colour, any');
   await page.locator('#send').click();
