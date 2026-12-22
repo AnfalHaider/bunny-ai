@@ -91,7 +91,10 @@ export function extractChecklist(typed) {
     for (const sentence of line.split(/(?<=[.!?])\s+(?=[A-Z0-9])/)) {
       // v0.1.21: "Anything that needs the owner's approval, list separately and do not act on" is one instruction: splitting it left the fragment "list separately"
       if (WHOLE_CLAUSE.test(sentence.trim()) && sentence.includes(',')) { push({ kind: 'step', text: clip(sentence.trim().replace(/[.!?]+$/, '')) }); continue; }
-      for (let part of sentence.split(SPLIT)) {
+      const pieces = sentence.split(SPLIT);
+      for (let [pi, part] of pieces.entries()) {
+        // "Ask me questions one at a time, and when you have enough, write a spec": the "when you have enough" belongs to the next step, not to this one
+        if (pi < pieces.length - 1) part = part.replace(/,?\s+(?:and\s+)?(?:when|once|if|after|until|as soon as)\b[^,]*$/i, '');
         part = part.trim().replace(/^(?:and|then|also|please|now|first|next|finally)\s+/i, '').replace(/[.!?]+$/, '').trim();
         if (part.length < 6 || NEGATIVE.test(part) || !VERB_AT_START.test(part)) continue;
         addFrom(part);
@@ -246,7 +249,7 @@ function evidenceDone(ctx, b, step) {
   }
   if (/screenshot/i.test(text)) return b.shots > 0;
   if (/\b(?:remember|save a note|note down|keep a note|save .{0,20}\bnote)\b/i.test(text)) return (b.noted ?? 0) > 0;
-  if (/^\s*ask\b|\bask (?:the person|me|them|the user)\b/i.test(text)) return (ctx.state.asked ?? []).length > 0;
+  if (/^\s*ask\b|\bask (?:the person|me|them|the user)\b/i.test(text)) return (ctx.state.asked ?? []).length > 0 || (ctx.state.askedUnsure ?? 0) > 0; // an answer of "not sure yet" is still a question asked and answered
   if (RUN_STEP.test(text)) {
     if (TESTS_STEP.test(text)) { // only a test runner whose output shows tests ran; "again" needs a run after a write that came after an earlier run
       if (AGAIN.test(text)) return (b.reruns ?? 0) > 0;
