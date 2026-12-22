@@ -823,7 +823,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   function replaceIn(text, { old_text, new_text, replace_all = false }, path, label = 'old_text', tidied = false) {
     if (!String(old_text ?? '')) throw new Error(`${label === 'old_text' ? 'edit_file' : label} needs old_text`);
     const { old, neu, stripped } = tidied ? { old: String(old_text), neu: String(new_text ?? ''), stripped: false } : resolveEdit(text, old_text, new_text, replace_all);
-    const ranges = text.includes(old) ? [] : findAnyLineEnd(text, old);
+    const ranges = text.includes(old) && !(text.includes('\r\n') && old.includes('\n')) ? [] : findAnyLineEnd(text, old);
     if (ranges.length) {
       if (ranges.length > 1 && !replace_all) throw new Error(`${label} appears ${ranges.length} times in ${path}; include more surrounding lines, or set replace_all`);
       const grown = text.length + ranges.reduce((sum, r) => sum + withEndsOf(neu, text.slice(r.start, r.end)).length - (r.end - r.start), 0);
