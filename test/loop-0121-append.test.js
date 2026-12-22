@@ -233,3 +233,11 @@ test('D: append_file is named where the other file-changing tools are', async ()
   const prSrc = await readFile(new URL('../src/server/permissionRules.js', import.meta.url), 'utf8');
   assert.match(prSrc.split('\n').slice(0, 20).join('\n'), /append_file/);
 });
+
+test('N3 (Security): append_file has edit_file\'s size cap, on the added text and on the resulting file, with a plain refusal and nothing changed', async (t) => {
+  const { w, dir } = await ws(t, { 'a.txt': 'x\n', 'big.txt': 'y'.repeat(19_999_990) });
+  await assert.rejects(w.run('append_file', { path: 'a.txt', text: 'z'.repeat(20_000_001) }), /past the 20 MB limit\. Nothing was changed/);
+  await assert.rejects(w.run('append_file', { path: 'big.txt', text: 'z'.repeat(100) }), /past the 20 MB limit\. Nothing was changed/);
+  assert.equal(await rd(dir, 'a.txt'), 'x\n');
+  assert.equal((await rd(dir, 'big.txt')).length, 19_999_990);
+});

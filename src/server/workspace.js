@@ -653,6 +653,8 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   async function append_file({ path, text, where = 'end', after } = {}) {
     const added = String(text ?? '').replace(/\r?\n$/, '');
     if (!added) throw new Error('append_file needs the text to add');
+    const tooBig = (size) => new Error(`That addition would make ${path} about ${Math.round(size / 1e6)} MB, past the ${MAX_EDIT_BYTES / 1e6} MB limit. Nothing was changed.`);
+    if (added.length > MAX_EDIT_BYTES) throw tooBig(added.length);
     const mode = String(where || 'end').toLowerCase();
     if (!['end', 'start', 'after'].includes(mode)) throw new Error('append_file where must be "end", "start" or "after"');
     const abs = await insideEdit(path, { mustExist: false });
@@ -696,6 +698,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
       next = hit.end ? current.slice(0, hit.to) + join(hit.end) + hit.end + current.slice(hit.to) : current + dominant + join(dominant);
       where_ = `after "${key.slice(0, 60)}"`;
     }
+    if (next.length > MAX_EDIT_BYTES) throw tooBig(next.length);
     await beforeWrite?.(abs);
     await writeFile(abs, next, 'utf8');
     await noteSeen(abs);
