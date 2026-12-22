@@ -74,6 +74,22 @@ export function decodeText(buf) {
 }
 
 /**
+ * 0.1.21: the model passes cwd "app" AND "cd app && node --test", which fails on app\\app. A LEADING `cd X` (then && or ;) is dropped only when the start folder already ends in X and
+ * X\\X does not exist there. Returns the command that will really run, and a note saying what was dropped (the card shows the command that really runs).
+ * @param {{command: string, where: string}} a `where` = the absolute start folder
+ */
+export async function dropRedundantCd({ command, where }) {
+  const text = String(command ?? '');
+  const m = /^\s*cd\s+(?:\/d\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;&|"']+))\s*(?:&&|;)\s*(\S[\s\S]*)$/i.exec(text);
+  if (!m || !where) return { command: text, note: null };
+  const target = (m[1] ?? m[2] ?? m[3]).replace(/^\.[\\/]/, '').replace(/[\\/]+$/, '');
+  if (!target || /[\\/]/.test(target) || target === '.' || target === '..') return { command: text, note: null };
+  if (basename(where).toLowerCase() !== target.toLowerCase()) return { command: text, note: null };
+  if (await stat(join(where, target)).then(() => true, () => false)) return { command: text, note: null }; // X\X exists: it may be meant
+  return { command: m[4].trim(), note: `This command starts in ${where}, which is already in "${target}", so the leading "cd ${target}" was left out.` };
+}
+
+/**
  * Windows PowerShell 5.1 has no && or ||. Models write them all the time, so a chain is
  * rewritten into the form 5.1 understands: a && b  ->  a; if ($?) { b }. Quoted text is left alone.
  */
@@ -708,10 +724,11 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
       throw new Error('run_command waits for the command to finish, and this one keeps running (a server or watcher), so it was not started here. '
         + `Call start_process with command "${bare}" instead; it starts in the background. Then browser_open the address once it is up.`);
     }
-    const cmd = translateChains(String(command ?? '').trim());
+    const where = cwd ? await inside(cwd) : root;
+    const tidied = await dropRedundantCd({ command: String(command ?? '').trim(), where: cwd ? where : '' });
+    const cmd = translateChains(tidied.command.trim());
     if (!cmd) throw new Error('run_command needs a command');
     if (namesProtected(cmd)) throw new Error(PROTECTED);
-    const where = cwd ? await inside(cwd) : root;
     // F13: when the person turned on "Confine commands" the command is started by the low-integrity helper instead (confine.js); if that cannot be set up it is NOT run, never run unconfined here
     let launch = { file: powershellPath() ?? 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', `${POWERSHELL_PRELUDE}\n${cmd}`], env: safeEnv(NON_INTERACTIVE) };
     if (confine) {
@@ -770,6 +787,10 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
         const notKnown = /is not recognized|is not recognised|CommandNotFoundException|not recognized as the name/i.test(body);
         const hint = (spawnErr || code) && notKnown ? shellHint(command) : null;
         if (hint) status += `${status ? String.fromCharCode(10) : ''}[hint: ${hint}]`;
+        // 0.1.21: a command that moved (cd) and failed: say where it STARTED, since the model's path was probably relative to somewhere else
+        if (/\b(cd|set-location|push-location)\b/i.test(cmd) && /(Set-Location|Push-Location)\]|PathNotFound,Microsoft\.PowerShell\.Commands\.(Set|Push)LocationCommand/i.test(body)) {
+          status += `${status ? String.fromCharCode(10) : ''}[this command started in ${where}. cd does not carry over between calls, and a relative path is relative to that folder: run from there without "cd", or pass cwd as a folder inside the workspace.]`;
+        }
         // The status comes first, so it survives even when long output is cut.
         if (killedFor === 'timeout' && promptAtEnd(stdout)) { done(`${WAITING_COMMAND_ERROR}\nIt stopped at: "${promptAtEnd(stdout).slice(0, 200)}"`); return; } // v0.1.20 piece E: a command that stopped at a question
         const out = [status, clip(body, KEEP_OUTPUT)].filter(Boolean).join('\n');
@@ -813,6 +834,8 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     has: (name) => Object.hasOwn(tools, name),
     // A folder inside the workspace (checked), for programs started there.
     folder: (path) => inside(path),
+    // 0.1.21: the command that will really run (a redundant leading cd dropped), and a note when it changed; the card shows this one
+    tidyCommand: async ({ command, cwd } = {}) => { const where = cwd ? await inside(cwd).catch(() => '') : ''; return dropRedundantCd({ command, where }); },
     readFileUrl,
     writeFiles,
     fileUrlPath,

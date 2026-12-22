@@ -3467,21 +3467,22 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
 
       // F13: "Confine commands to the project folder" (Windows; setting off / auto / always). null = run normally; { wrap } = start it through the low-integrity helper; { denied: true } = the person said no.
       // A command is never run unconfined without the person having been asked: the label card (Deny = this chat's commands run normally), or "Couldn't confine this command: run it normally?".
-      const confineStep = async () => {
+      const confineStep = async (what = null) => {
+        const asked = what ? `\n\nCommand: ${cardText(String(what.command ?? ''))}\nStarts in: ${what.folder ?? ''}` : ''; // 0.1.21: the card says WHICH command and where
         if (!workspace || process.platform !== 'win32' || !confineApplies(settings, permissionMode) || confineDeclined.has(id)) return null;
         const root = await realpath(workspace.root).catch(() => workspace.root);
         const has = () => (Array.isArray(settings.confineFolders) ? settings.confineFolders : []).some((e) => String(e?.folder).toLowerCase() === root.toLowerCase());
         if (!has()) {
           const pre = await confiner.preflight?.(root).catch(() => null);
           if (pre && pre.available === false) { // v0.1.20: Bunny cannot change this folder's label, so it does not offer the card it could not carry out
-            if (!(await askPermission("Couldn't confine this command", `${pre.line}\n\nRun it normally?`))) { confineDeclined.add(id); return { denied: true }; }
+            if (!(await askPermission("Couldn't confine this command", `${pre.line}${asked}\n\nRun it normally?`))) { confineDeclined.add(id); return { denied: true }; }
             confineDeclined.add(id); return null;
           }
           const cardText = `Bunny will run this chat's commands in a low-rights mode that can only write inside this folder:\n${root}\n\nTo do that it changes this folder's security label once, with this Windows command:\nicacls "${root}" /setintegritylevel (OI)(CI)L\n\nOnly this folder and what is inside it change. It is not a system or network setting. "Remove the label" on the Working folder card puts the label back exactly as it was.\n\nNot covered:\n${NOT_COVERED.map((t) => `- ${t}`).join('\n')}\n\nAllow: label the folder and confine commands. Deny: this chat's commands run normally.`;
           if (!(await askPermission('Confine commands to this folder?', cardText))) { confineDeclined.add(id); return null; }
           const done = await confiner.label(root);
           if (!done.ok) {
-            if (!(await askPermission("Couldn't confine this command", `${done.why}\n\nRun it normally?`))) { confineDeclined.add(id); return { denied: true }; }
+            if (!(await askPermission("Couldn't confine this command", `${done.why}${asked}\n\nRun it normally?`))) { confineDeclined.add(id); return { denied: true }; }
             confineDeclined.add(id); return null;
           }
           const list = (Array.isArray(settings.confineFolders) ? settings.confineFolders : []).filter((e) => String(e?.folder).toLowerCase() !== done.folder.toLowerCase());
@@ -3489,7 +3490,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         }
         const helper = await confiner.use();
         if (!helper.ok) {
-          if (!(await askPermission("Couldn't confine this command", `${helper.why}\n\nBunny is rebuilding its helper. Run this command normally?`))) return { denied: true };
+          if (!(await askPermission("Couldn't confine this command", `${helper.why}${asked}\n\nBunny is rebuilding its helper. Run this command normally?`))) return { denied: true };
           return null;
         }
         return { wrap: (opts) => confiner.wrap({ root, ...opts }) };
@@ -4045,7 +4046,7 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
             return declinedText(summary);
           }
         }
-        const confined = name === 'start_process' ? await confineStep() : null; // F13
+        const confined = name === 'start_process' ? await confineStep({ command: parsed?.command, folder: await workspace?.folder(parsed?.cwd || '.').catch(() => workspace?.root) }) : null; // F13
         if (confined?.denied) { await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '' }); send('tool', { tool: summary, status: 'denied' }); return declinedText(summary); }
         send('tool', { tool: summary, status: 'running', ...(kindNotes.has(summary) ? { allowedKind: kindNotes.get(summary) } : {}) });
         let status = 'done';
@@ -4403,6 +4404,14 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
           if (refused) { await logStep({ role: 'assistant', kind: 'tool_call', tool: name, status: 'denied', content: '', result: refused }); send('tool', { tool: name, status: 'denied', result: refused }); return refused; }
           if (checked?.args) parsed = checked.args;
         }
+        // 0.1.21: the card shows the command that will really run, and the folder it starts in (a leading `cd X` is dropped only when the start folder already ends in X and X\X does not exist)
+        let startNote = '';
+        let startFolder = '';
+        if (name === 'run_command' && workspace) {
+          const tidy = await workspace.tidyCommand({ command: parsed.command, cwd: parsed.cwd }).catch(() => null);
+          if (tidy?.note) { parsed = { ...parsed, command: tidy.command }; startNote = tidy.note; }
+          startFolder = await workspace.folder(parsed.cwd || '.').catch(() => workspace.root);
+        }
         if (textOnly && name === 'read_url' && !quickAllowed.has(quickKey(parsed.url))) {
           send('tool', { tool: 'read_url', status: 'failed', result: 'A quick answer opens only addresses you typed or that its own search found.' });
           return 'read_url refused: a quick answer opens only an address exactly as the person typed it or as web_search listed it, nothing else. Use web_search, or tell the person to open this in Bunny' + String.fromCharCode(39) + 's window.';
@@ -4591,7 +4600,7 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
           }
         }
         const detail = officeSpec ? officeOutline(officeSpec) : name === 'install_plugin' || name === 'install_skill' ? '' /* the one card reads the source itself, at the pinned commit; reading it here too went to HEAD (QA) */ : name === 'write_file' ? parsed.content : name === 'download_file' ? `Fetch ${parsed.url}
-Save as ${parsed.path}` : name === 'edit_file' ? `- ${parsed.old_text}\n+ ${parsed.new_text}` : name === 'multi_edit' ? (Array.isArray(parsed.edits) ? parsed.edits : []).map((e, i) => `${i + 1}. - ${e?.old_text}\n   + ${e?.new_text}`).join('\n') : name === 'run_command' ? parsed.command
+Save as ${parsed.path}` : name === 'edit_file' ? `- ${parsed.old_text}\n+ ${parsed.new_text}` : name === 'multi_edit' ? (Array.isArray(parsed.edits) ? parsed.edits : []).map((e, i) => `${i + 1}. - ${e?.old_text}\n   + ${e?.new_text}`).join('\n') : name === 'run_command' ? `${parsed.command}\n\nStarts in: ${startFolder || workspace?.root || ''}${startNote ? `\n${startNote}` : ''}`
           : toolPlan ? toolPlan.cardText
           : localConnector ? `This runs on your computer:
 ${[parsed.command, ...(Array.isArray(parsed.args) ? parsed.args : [])].map((a) => (/\s|"/.test(String(a)) ? JSON.stringify(String(a)) : String(a))).join(' ')}${parsed.env && Object.keys(parsed.env).length ? `
@@ -4671,7 +4680,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           }
         }
 
-        const confined = name === 'run_command' ? await confineStep() : null; // F13
+        const confined = name === 'run_command' ? await confineStep({ command: parsed.command, folder: startFolder }) : null; // F13
         if (confined?.denied) { await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status: 'denied', content: '' }); send('tool', { tool: summary, status: 'denied' }); return declinedText(summary); }
         send('tool', { tool: summary, status: 'running', ...(kindNotes.has(summary) ? { allowedKind: kindNotes.get(summary) } : {}) });
         let result;
