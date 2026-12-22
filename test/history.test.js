@@ -97,7 +97,7 @@ test('on the next message the model is told what it already did, and to carry on
   const later = seen.at(-1).messages;
   const remembered = later.find((m) => m.role === 'assistant' && /Steps taken for this reply/.test(m.content));
   assert.ok(remembered, 'the earlier step is in what the model reads');
-  assert.match(remembered.content, /Read notes\.txt \(done\) → 1: hello/);); // v0.1.21 L3: the replay keeps the line number the model saw
+  assert.match(remembered.content, /Read notes\.txt \(done\) → 1: hello/); // v0.1.21 L3: the replay keeps the line number the model saw
   assert.doesNotMatch(later.filter((m) => m.role === 'system').map((m) => m.content).join('\n'), /cut off/, 'a finished turn is not called cut off');
   assert.match(later.filter((m) => m.role === 'system').map((m) => m.content).join('\n'), /\.bunny\/progress\.md/, 'Code mode keeps a progress file for long jobs');
 });
