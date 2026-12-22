@@ -23,8 +23,10 @@ import { checkEnvironment } from './environment.js';
 import { createContext, Script } from 'node:vm';
 import { fetchLimited } from './download.js';
 import { shellHint, looksLikeServer } from './shellFit.js';
+import { numberLines, stripLineNumbers } from './lineNumbers.js';
 import { LIMITS as OFFICE_LIMITS, OFFICE_TOOLS, OfficeError, buildOffice, describeOffice, imageInfo, madeLine, officeToolDefinitions, validateOffice } from './officeMake.js';
 
+const NUMBERS_LEFT_OUT = ' (the line numbers a read shows are not part of the file: they were left out of your text)';
 const MAX_READ = 200_000;          // characters returned from one read
 const MAX_LIST = 400;              // entries in one listing
 const MAX_MATCHES = 80;            // search hits
@@ -144,7 +146,7 @@ export function workspaceToolDefinitions(risks = ['read', 'edit', 'run']) {
     fn('list_files', 'List files and folders in the workspace (relative paths). Skips .git, node_modules and build output.',
       { path: { type: 'string', description: 'Folder relative to the workspace root. Default "."' },
         depth: { type: 'integer', description: 'How many levels deep, 1 to 4. Default 2' } }, []),
-    fn('read_file', 'Read a file from the workspace: text and code, and documents (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, old .doc/.xls/.ppt) as their text, with the words in their pictures. Optionally a line range.',
+    fn('read_file', 'Read a file from the workspace: text and code, and documents (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, old .doc/.xls/.ppt) as their text, with the words in their pictures. Optionally a line range. Text and code come back with a line number on every line ("12: text"); cite those numbers when you name a line. The numbers are not part of the file: never type them into an edit or a file you write.',
       { path: { type: 'string' }, start_line: { type: 'integer' }, end_line: { type: 'integer' } }, ['path']),
     fn('search_files', 'Search file contents in the workspace. By default query is plain text, case-insensitive; set regex for a regular expression and case_sensitive for exact case. '
       + 'include / exclude are file patterns such as "*.js", "src/**" or "*.{ts,tsx}" (comma-separated for several). context adds lines around each match. '
@@ -423,6 +425,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     if (pictureType(abs)) return readPictureFile(abs, ctx ?? {});
     const kind = documentKind(abs);
     let text;
+    let numbered = false;
     if (kind && kind !== 'html') {
       const doc = await readDocument(await readFile(abs), { name: abs });
       const texts = await readTextInPictures(doc.pictures.map((p) => p.data));
@@ -430,14 +433,30 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
       text = [`[${doc.label}${doc.pages ? `, ${doc.pages} pages` : ''}]`, doc.note ? `(${doc.note})` : '', doc.text, ...pictures].filter(Boolean).join('\n');
     } else {
       text = decodeText(await readFile(abs));
+      numbered = ctx?.plain !== true; // v0.1.21 L3: text and code carry line numbers, the whole file as well as a range (documents, pictures and folders do not)
     }
-    if (start_line || end_line) {
+    let first = 1;
+    const ranged = Boolean(start_line || end_line);
+    if (ranged || numbered) {
       const all = text.split('\n');
-      const a = Math.max(1, Number(start_line) || 1);
-      const b = Math.min(all.length, Number(end_line) || all.length);
-      text = all.slice(a - 1, b).map((l, i) => `${a + i}: ${l}`).join('\n');
+      if (all.length > 1 && all[all.length - 1] === '') all.pop(); // a final newline is not a line
+      if (ranged) {
+        const a = Math.max(1, Number(start_line) || 1);
+        const b = Math.min(all.length, Number(end_line) || all.length);
+        first = a;
+        text = all.slice(a - 1, b).join('\n');
+        numbered = true;
+      } else text = all.join('\n');
     }
-    return text.length > MAX_READ ? `${text.slice(0, MAX_READ)}\n… (file truncated)` : text;
+    if (text.length <= MAX_READ) return numbered ? numberLines(text, first) : text;
+    if (!numbered) return `${text.slice(0, MAX_READ)}\n… (file truncated)`;
+    // The same MAX_READ characters of the file as before (the numbers are not counted); it says where it stopped and how to read on.
+    const kept = text.slice(0, MAX_READ);
+    const atEnd = kept.endsWith('\n');
+    const shown = kept.split('\n');
+    if (atEnd) shown.pop();
+    const last = first + shown.length - 1;
+    return `${numberLines(shown.join('\n'), first)}\n… (file cut off: stopped ${atEnd ? 'at' : 'inside'} line ${last}; read on with start_line ${atEnd ? last + 1 : last})`;
   }
 
   async function search_files({ query, path = '.', regex = false, case_sensitive = false, include, exclude, context = 0, output = 'lines', limit } = {}) {
@@ -596,11 +615,20 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
         if (seen !== now.mtimeMs) throw new Error(`${show(abs)} changed since you read it. Read it again first, then edit it or write the whole file.`);
       }
     }
+    let body = String(content);
+    let leftOut = false;
+    if (readLog?.size) { // a read has happened in this chat: a whole file copied back from it still has its numbers. A file that already holds a numbered list keeps its own.
+      const bare = stripLineNumbers(body);
+      if (bare !== null) {
+        const current = await readFile(abs, 'utf8').catch(() => null);
+        if (current === null || stripLineNumbers(current) === null) { body = bare; leftOut = true; }
+      }
+    }
     await beforeWrite?.(abs);
     await mkdir(dirname(abs), { recursive: true });
-    await writeFile(abs, String(content), 'utf8');
+    await writeFile(abs, body, 'utf8');
     await noteSeen(abs);
-    return `Wrote ${show(abs)} (${String(content).split('\n').length} lines)`;
+    return `Wrote ${show(abs)} (${body.split('\n').length} lines)${leftOut ? NUMBERS_LEFT_OUT : ''}`;
   }
 
   /** OFFICE-MAKE: one new Word, Excel or PowerPoint file. Same write path as write_file: the path is inside the folder (never .git, no .., no absolute path), the checkpoint is taken before the write, one writeFile. */
@@ -656,15 +684,23 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
 
   // One replacement on text already in memory. Plain split/join, so "$&" and friends in new_text stay literal.
   function replaceIn(text, { old_text, new_text, replace_all = false }, path, label = 'old_text') {
-    const old = String(old_text ?? '');
+    let old = String(old_text ?? '');
+    let neu = String(new_text ?? '');
     if (!old) throw new Error(`${label === 'old_text' ? 'edit_file' : label} needs old_text`);
+    // v0.1.21 L3: text copied from a read still has its line numbers. Looked up as typed first (a file may really hold "12: "); only when that fails and every line
+    // carries a number in order are they taken off, from the new text too.
+    let stripped = false;
+    if (!text.includes(old)) {
+      const bare = stripLineNumbers(old, { single: true });
+      if (bare !== null && bare && text.includes(bare)) { old = bare; stripped = true; const bareNew = stripLineNumbers(neu, { single: true }); if (bareNew !== null) neu = bareNew; }
+    }
     const parts = text.split(old); // one split serves the count and the new text (two splits of a 16 MB file doubled the work)
     const count = parts.length - 1;
     if (count === 0) throw new Error(`${label} was not found in ${path}`);
     if (count > 1 && !replace_all) throw new Error(`${label} appears ${count} times in ${path}; include more surrounding lines, or set replace_all`);
-    const grown = text.length + count * (String(new_text ?? '').length - old.length);
+    const grown = text.length + count * (neu.length - old.length);
     if (grown > MAX_EDIT_BYTES) throw new Error(`That edit would make ${path} about ${Math.round(grown / 1e6)} MB, past the ${MAX_EDIT_BYTES / 1e6} MB limit. Nothing was changed.`);
-    return { text: parts.join(String(new_text ?? '')), count };
+    return { text: parts.join(neu), count, stripped };
   }
 
   async function edit_file({ path, old_text, new_text, replace_all = false } = {}) {
@@ -674,7 +710,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     await beforeWrite?.(abs);
     await writeFile(abs, done.text, 'utf8');
     await noteSeen(abs);
-    return `Edited ${show(abs)}${done.count > 1 ? ` (${done.count} replacements)` : ''}`;
+    return `Edited ${show(abs)}${done.count > 1 ? ` (${done.count} replacements)` : ''}${done.stripped ? NUMBERS_LEFT_OUT : ''}`;
   }
 
   async function multi_edit({ path, edits } = {}) {
@@ -683,11 +719,13 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     const abs = await insideEdit(path);
     let text = await readFile(abs, 'utf8');
     let total = 0;
+    let stripped = false;
     for (let i = 0; i < edits.length; i += 1) {
       try {
         const done = replaceIn(text, { ...edits[i], replace_all: edits[i]?.replace_all === true }, path, `edit ${i + 1}'s old_text`);
         text = done.text;
         total += done.count;
+        stripped ||= done.stripped;
       } catch (err) {
         throw new Error(`${err.message}. Nothing was changed: no edit was applied.`);
       }
@@ -695,7 +733,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     await beforeWrite?.(abs); // once, so one Undo restores the file
     await writeFile(abs, text, 'utf8');
     await noteSeen(abs);
-    return `Edited ${show(abs)} (${edits.length} edits, ${total} replacements)`;
+    return `Edited ${show(abs)} (${edits.length} edits, ${total} replacements)${stripped ? NUMBERS_LEFT_OUT : ''}`;
   }
 
   async function run_command({ command, cwd, timeout_seconds } = {}, { onProgress = null, confine = null } = {}) {
@@ -804,7 +842,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     const path = fileUrlPath(url);
     if (path === null) throw new Error('That file address is not valid, or it names another computer. read_url can only read files inside the workspace folder.');
     const abs = await inside(path).catch(() => { throw new Error('read_url can only read files inside the workspace folder.'); });
-    return read_file({ path: abs }, {});
+    return read_file({ path: abs }, { plain: true });
   }
 
   const tools = { list_files, read_file, search_files, find_files, check_environment, write_file, make_word, make_excel, make_powerpoint, download_file, edit_file, multi_edit, run_command };

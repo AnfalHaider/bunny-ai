@@ -18,9 +18,29 @@ const MAX_TOOL_ROUNDS = 4;
 // W6-21: the most characters of one tool result the model reads (it was 8,000 for workspace tools).
 export const RESULT_LIMIT = 50_000;
 
+/** A numbered read cut to size: the same amount of the FILE as an unnumbered one (the "N: " prefixes are not counted), the start and the end kept, and the lines left out named. */
+function fitNumbered(s) {
+  const lines = s.split('\n');
+  const prefix = (l) => /^\d+: /.exec(l)?.[0].length ?? 0;
+  const body = lines.reduce((n, l) => n + l.length - prefix(l) + 1, 0);
+  if (body <= RESULT_LIMIT) return s;
+  const headMax = Math.floor(RESULT_LIMIT * 0.25);
+  const tailMax = RESULT_LIMIT - headMax - 400; // room for the note, so a result already fitted is not cut again
+  let h = 0; let used = 0;
+  while (h < lines.length && used + lines[h].length - prefix(lines[h]) + 1 <= headMax) { used += lines[h].length - prefix(lines[h]) + 1; h += 1; }
+  let t = lines.length; used = 0;
+  while (t > h && used + lines[t - 1].length - prefix(lines[t - 1]) + 1 <= tailMax) { used += lines[t - 1].length - prefix(lines[t - 1]) + 1; t -= 1; }
+  const num = (l) => Number(/^(\d+): /.exec(l)?.[1]);
+  const from = h > 0 ? num(lines[h - 1]) + 1 : num(lines[0]);
+  const to = t < lines.length ? num(lines[t]) - 1 : num(lines[lines.length - 1]);
+  if (!(from <= to) || h === 0 || t === lines.length) return `${clip(s, RESULT_LIMIT)}\n[Cut to ${RESULT_LIMIT} characters. A single very long line: read it in parts with a narrower tool, or run a command on it.]`; // one huge line: nothing to name
+  return `${lines.slice(0, h).join('\n')}\n[Lines ${from} to ${to} were left out; read them with start_line ${from} and end_line ${to}.]\n${lines.slice(t).join('\n')}`;
+}
+
 /** A tool result fitted to the limit; what is left out is said, and how to get it. */
 export function fitResult(name, text) {
   const s = String(text ?? '');
+  if (name === 'read_file' && /^\d+: /.test(s)) return fitNumbered(s); // v0.1.21 L3: a numbered read is judged by the file's own characters, not the numbers
   if (s.length <= RESULT_LIMIT) return s;
   // W6-21: a result over 128 KB is never saved (the secret check cannot clear something that large), so do not say it is.
   const how = name === 'read_file' ? ' Read the rest with start_line and end_line.'
@@ -276,7 +296,7 @@ export async function* streamChat({
         if (failedCalls.has(callSig)) result = `${result}\n\nThe same call has failed twice. Do something different, or say plainly why you cannot.`;
         failedCalls.add(callSig);
       }
-      conversation.push({ role: 'tool', tool_call_id: call.id, content: clip(result, RESULT_LIMIT) });
+      conversation.push({ role: 'tool', tool_call_id: call.id, content: call.function.name === 'read_file' && /^\d+: /.test(result) ? fitNumbered(result) : clip(result, RESULT_LIMIT) });
     }
     if (pictures.length) {
       conversation.push({

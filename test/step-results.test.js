@@ -185,13 +185,14 @@ test('an incognito chat keeps no note file and no long replay copy', async (t) =
 test('a 45,000-character read reaches the model whole; a 120,000-character one is cut at 50,000 with the whole saved', async (t) => {
   const mid = await readBig(t, { content: 'row of data\n'.repeat(3750) }); // 45,000
   const midTool = mid.seen[1].messages.find((m) => m.role === 'tool').content;
-  assert.ok(midTool.length >= 44_900, `the model read the whole file (${midTool.length})`);
+  assert.ok(midTool.replace(/^\d+: /gm, '').length >= 44_900, `the model read the whole file (${midTool.length})`); // v0.1.21 L3: every line carries its number
   assert.doesNotMatch(midTool, /left out/);
 
   const big = await readBig(t, { content: 'row of data\n'.repeat(10_000) }); // 120,000
   const bigTool = big.seen[1].messages.find((m) => m.role === 'tool').content;
-  assert.ok(bigTool.length > 49_000 && bigTool.length < 52_000, `cut to about 50,000 (${bigTool.length})`);
-  assert.match(bigTool, /Cut to 50000 characters\. Read the rest with start_line and end_line/);
+  const kept = bigTool.replace(/^\d+: /gm, '').length; // the numbers are not counted against the file
+  assert.ok(kept > 49_000 && kept < 52_000, `cut to about 50,000 of the file (${kept})`);
+  assert.match(bigTool, /Lines \d+ to \d+ were left out; read them with start_line \d+ and end_line \d+/);
   assert.ok((await readFile(join(big.folder, big.step.resultFile), 'utf8')).length >= 119_000, 'the whole read is saved, to page through');
 });
 

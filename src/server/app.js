@@ -2862,13 +2862,13 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         }
       };
       const keepForModel = async (entry) => {
-        const { fullResult, saveable, ...rest } = entry;
+        const { fullResult, saveable, numbered, ...rest } = entry;
         const out = { ...rest, ...(currentTasks.length ? { tasks: currentTasks } : {}) };
         const full = String(fullResult ?? '');
         if (full.length <= String(rest.result ?? '').length) return out;
         // The longer copy that is replayed to a model taking over (maybe another provider) is kept only for the workspace's own
         // file and command tools, and never when the result looks like it holds a secret.
-        const secretish = looksSecret(full, `${rest.tool ?? ''} ${rest.content ?? ''}`);
+        const secretish = looksSecret(numbered ? full.replace(/^\d+: /gm, '') : full, `${rest.tool ?? ''} ${rest.content ?? ''}`); // v0.1.21 L3: a read's line numbers are not the file's text (they would push a 100 KB file past the size limit)
         // An incognito chat leaves nothing behind: no longer copy, no note file.
         if (!saveable || secretish || session.incognito) return out;
         out.modelResult = clip(full, 8000);
@@ -4747,9 +4747,10 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         // Brave's terms: no storing of its results. The chat keeps one line (who answered and how many), not the text; the person and the model see the results during this reply only.
         // search_plugins keeps its catalogue part and, when Brave answered the open-web part, only one line for that part (never Brave's titles or links)
         const braveCandidates = name === 'search_plugins' && /\(via Brave\):\n/.test(wholeResult);
+        const numberedRead = name === 'read_file' && /^\d+: /.test(wholeResult); // v0.1.21 L3: the card shows the file, the model got it with its line numbers
         const bravePage = (name === 'web_search' && wholeResult.startsWith('(via Brave)\n')) || braveCandidates;
-        const keptResult = braveCandidates ? `${clip(wholeResult.split('\n\nFrom the open web')[0], 1000)}\nopen web candidates via Brave: ${wholeResult.split('\n').filter((l) => /^ {2}https?:\/\//.test(l)).length} results (not stored)` : bravePage ? `web search via Brave: ${wholeResult.split('\n').filter((l) => /^ {2}https?:\/\//.test(l)).length} results` : clip(result, 1200);
-        await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status, content: command, result: keptResult, ...(confined?.wrap ? { confined: true } : {}), fullResult: bravePage ? '' : wholeResult.slice(0, 2_000_000), saveable: isWorkspace || (Boolean(entry) && !isApp), ...(signIn ?? {}) });
+        const keptResult = braveCandidates ? `${clip(wholeResult.split('\n\nFrom the open web')[0], 1000)}\nopen web candidates via Brave: ${wholeResult.split('\n').filter((l) => /^ {2}https?:\/\//.test(l)).length} results (not stored)` : bravePage ? `web search via Brave: ${wholeResult.split('\n').filter((l) => /^ {2}https?:\/\//.test(l)).length} results` : clip(numberedRead ? result.replace(/^\d+: /gm, '') : result, 1200);
+        await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status, content: command, result: keptResult, ...(numberedRead ? { numbered: true } : {}), ...(confined?.wrap ? { confined: true } : {}), fullResult: bravePage ? '' : wholeResult.slice(0, 2_000_000), saveable: isWorkspace || (Boolean(entry) && !isApp), ...(signIn ?? {}) });
         send('tool', { tool: summary, status, result: clip(result, 1200), ...(signIn ?? {}), ...(confined?.wrap ? { confined: true } : {}) });
         if (signIn) return `${result} Do not call this connector again until the person signs in; carry on without it, or tell them to sign in to it.`;
         return connectorPictures.length ? { content: result, images: connectorPictures } : result;
