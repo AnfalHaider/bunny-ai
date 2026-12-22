@@ -98,7 +98,10 @@ test('end to end: the card is Bunny\'s own, a device cannot answer it, the windo
   assert.equal(await readFile(join(c.dir, 'notes.md'), 'utf8'), 'new notes', 'the window\'s Allow opened notes.md');
   assert.equal(await readFile(join(c.dir, 'config.json'), 'utf8'), 'old config.json\n', 'Keep protected left config.json alone');
   assert.deepEqual(answered.map((a) => a[0]), ['device', 'window']);
-  assert.ok(c.notices.some((n) => /did not change config\.json/.test(n) && !/notes\.md/.test(n.split('did not change')[1])), 'Bunny itself says at the end which file it left alone: ' + JSON.stringify(c.notices));
+  const saved = await (await fetch(`${c.base}/api/sessions/${c.session.id}`)).json();
+  const last = saved.messages.filter((m) => m.role === 'assistant').at(-1).content;
+  assert.match(last, /Bunny did not change config\.json/, 'Bunny itself says at the end, in the chat, which file it left alone');
+  assert.doesNotMatch(last, /did not change[^.]*notes\.md/);
 });
 
 test('end to end: a device-started chat gets no card, and the write stays refused', async (t) => {
