@@ -117,6 +117,7 @@ import { declinedText, toolErrorText } from './chat.js'; // RT4 (items 4, 10)
 import { workRecord } from './workRecord.js'; // RT4 (item 5)
 import { namedOutputs, missingOutputs } from './namedOutputs.js';
 import { dropRepeatedParagraphs } from './repeatedText.js';
+import { checkWorthAsking } from './checkNeeded.js';
 import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
 import { forgetReads } from './harness/afterTool.js';
 
@@ -2984,7 +2985,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       }
       let autoGo = 0; // RT4 (item 6): times a limit card was waived because task steps were open (capped at 3 per reply)
       let failedSteps = 0; // RT3: failed tool steps in this reply
-      let editSeq = 0; let checkSeq = 0; let stepNo = 0; let lastCheckFailed = false; let checkNudged = false; // RT4 (item 1): when a file last changed, when a check last ran
+      const writtenPaths = []; let editSeq = 0; let checkSeq = 0; let stepNo = 0; let lastCheckFailed = false; let checkNudged = false; // RT4 (item 1): when a file last changed, when a check last ran
       let reportNudged = false; // RT3: the ask-for-data nudge fires at most once per reply
       let taskNudged = false; // W6-12: the open-steps nudge fires at most once per reply
       if (workspace) {
@@ -4344,7 +4345,7 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
           result = toolErrorText(err.message);
         }
         result = clip(String(result), 30_000);
-        if (status === 'done' && !agentScope.getStore() && (['write_file', 'edit_file', 'multi_edit', 'append_file'].includes(name) || OFFICE_TOOLS.includes(name))) { savedAFile = true; editSeq = ++stepNo; } // RT3: something is saved in the folder
+        if (status === 'done' && !agentScope.getStore() && (['write_file', 'edit_file', 'multi_edit', 'append_file'].includes(name) || OFFICE_TOOLS.includes(name))) { savedAFile = true; editSeq = ++stepNo; writtenPaths.push(String(parsed?.path ?? 'file.docx')); } // RT3: something is saved in the folder
         await logStep({ role: 'assistant', kind: 'tool_call', tool: summary, status, content: '', result: clip(shown ?? result, 1200), fullResult: result, attachments, ...(confined?.wrap ? { confined: true } : {}), ...(artifact ? { artifact } : {}), ...(linked ? { linked } : {}), ...(asked ? { question: asked } : {}) });
         send('tool', { tool: summary, status, result: clip(shown ?? result, 600), attachments, ...(artifact ? { artifact } : {}), ...(linked ? { linked } : {}), ...(confined?.wrap ? { confined: true } : {}) });
         return images.length ? { content: result, images } : result;
@@ -4771,7 +4772,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         result = fitResult(name, wholeResult);
         // A command that exits non-zero, cannot start or runs out of time is a failed step, not a "done" one (Q2-29).
         if (isWorkspace && name === 'run_command' && status === 'done' && /^\[(exit code [1-9]\d*|could not start|stopped after)/.test(result)) status = 'failed';
-        if (status === 'done' && isWorkspace && !agentScope.getStore() && ['write_file', 'edit_file', 'multi_edit', 'append_file'].includes(name)) { savedAFile = true; editSeq = ++stepNo; } // RT3, RT4 (item 1)
+        if (status === 'done' && isWorkspace && !agentScope.getStore() && ['write_file', 'edit_file', 'multi_edit', 'append_file'].includes(name)) { savedAFile = true; editSeq = ++stepNo; writtenPaths.push(String(parsed?.path ?? '')); } // RT3, RT4 (item 1)
         if (isWorkspace && !agentScope.getStore() && name === 'run_command' && isCheckCommand(parsed.command)) { checkSeq = ++stepNo; lastCheckFailed = status !== 'done'; } // RT4 (item 1): a run of the project's own check
         if (status === 'failed' && !agentScope.getStore() && failedSteps + 1 >= MAX_FAILED_STEPS) { result += `\n\n[Bunny: ${failedSteps + 1} steps have failed in this reply. Stop trying new things: save what the person asked for, partial if need be, with a "What is missing and why" section listing what you tried, and tell them.]`; }
         const command = name === 'run_command' ? clip(String(parsed.command ?? ''), 1200) : '';
@@ -5004,7 +5005,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                 return `Your task list still has ${open} open step${open === 1 ? '' : 's'}. Carry on with the first open step and finish them all; mark each done with update_tasks. If you are finished or blocked, say so plainly.`;
               }
               // RT4 (item 1): a file was changed after the last check (or the last check failed): one nudge to check, or to say plainly that it could not be checked.
-              if (workspace && workMode === 'code' && !checkNudged && !askedThisReply && editSeq > 0 && (editSeq > checkSeq || lastCheckFailed) && !statesNotChecked(text)) {
+              if (workspace && workMode === 'code' && !checkNudged && !askedThisReply && editSeq > 0 && (editSeq > checkSeq || lastCheckFailed) && checkWorthAsking({ written: writtenPaths, root: workspace.root }) && !statesNotChecked(text)) {
                 permissionNudges += 1;
                 checkNudged = true;
                 return lastCheckFailed && checkSeq > editSeq
