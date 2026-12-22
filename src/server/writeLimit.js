@@ -50,6 +50,18 @@ const emptyOutputs = () => ({ folders: [], files: [] });
  * Fold the person's typed messages (oldest first) into a rule, starting from `rule` (null, or the rule kept on the session record).
  * @returns {null | { broad: boolean, protect: string[], outputs: { folders: string[], files: string[] }, quote: string, noCode: boolean, noCommands: boolean }}
  */
+// Every "don't touch X" in the message protects X, wherever it comes (before or after a "don't touch anything else"): "Fix app.js, don't touch anything else, and don't touch config.json"
+const DONT_VERB = /\b(?:do\s*not|don'?t|dont|never|must\s*not|mustn'?t)\s+(?:touch|change|edit|modify|alter|overwrite|delete|remove|rewrite|update|write\s+to)\b/gi;
+function namedProtect(text) {
+  const out = []; const t = String(text); const hits = [...t.matchAll(DONT_VERB)];
+  hits.forEach((m, i) => { // each "don't touch" owns the words up to the next one (or the end of its sentence)
+    const from = m.index + m[0].length; const to = Math.min(hits[i + 1]?.index ?? t.length, from + 160);
+    const part = t.slice(from, to).split(/[\n;]|\.(?!\w)/)[0];
+    const cut = part.split(/,\s*(?:just|only|then|but|and|also|now|please|instead|so)\b|\s+(?:just|instead|but|except)\b|\b(?:except|apart\s+from|other\s+than|besides)\b/i)[0];
+    for (const f of cut.matchAll(FILE_TOKEN)) { const r = safeRelative(f[0]); if (r) out.push(r); }
+  });
+  return out;
+}
 export function foldRule(rule, typed) {
   let r = rule ? stripResolved(structuredClone(rule)) : null;
   for (const raw of Array.isArray(typed) ? typed : []) {
@@ -68,16 +80,17 @@ export function foldRule(rule, typed) {
     });
     const strict = Boolean(code || ro || per.some((x) => x.strict));
     const explicitElse = per.some((x) => x.hasElse);
-    const asked = !strict && (explicitElse || extra) ? changeTargets(text, [...new Set(per.flatMap((x) => x.tokens))]) : { files: [], nouns: [] };
+    const named = [...new Set([...per.flatMap((x) => x.tokens), ...namedProtect(text)])];
+    const asked = !strict && (explicitElse || extra) ? changeTargets(text, named) : { files: [], nouns: [] };
     // "nothing else" / "only that" alone (no "don't") is a limit only when the message names something to change: "I need nothing else" is not one
-    const elseHit = !strict && (explicitElse || (Boolean(extra) && (asked.files.length > 0 || asked.nouns.length > 0 || POSITIVE.test(text))));
+    const elseHit = !strict && (explicitElse || (Boolean(extra) && (asked.files.length > 0 || asked.nouns.length > 0)));
     const broad = strict || elseHit;
-    const protect = [...new Set(per.flatMap((x) => x.tokens))];
+    const protect = named;
     const exts = [...new Set(per.flatMap((x) => x.exts))]; const tests = per.some((x) => x.tests);
     const noCommands = Boolean(nc);
-    if (!m && !code && !ro && !nc && !elseHit) continue; // a bare "nothing else" with nothing named
+    if (!m && !code && !ro && !nc && !elseHit && !(extra && POSITIVE.test(text) && !protect.length)) continue; // a bare "nothing else" with nothing named
     // "do not touch the colours": nothing a write can be checked against. It is kept, and the chip says it is not enforced (never dropped in silence)
-    const unapplied = Boolean(m) && !broad && !protect.length && !noCommands && !exts.length && !tests;
+    const unapplied = (Boolean(m) || Boolean(extra)) && !broad && !protect.length && !noCommands && !exts.length && !tests;
     const quote = clean((m ?? extra ?? code ?? ro ?? nc)[0], 100);
     const part = PART_RE.exec(text)?.[1]?.trim() ?? '';
     const next = { broad, allowMode: elseHit, allow: elseHit ? asked.files : [], allowNouns: elseHit ? asked.nouns : [], lifted: [], protect: strict ? [] : protect.slice(0, 12), protectExt: strict ? [] : exts, protectTests: strict ? false : tests, unapplied: unapplied ? [quote] : [], partial: /^(?:file|files|code|text|whole|entire)$/i.test(part) ? '' : part.slice(0, 40), outputs: mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
@@ -242,7 +255,7 @@ export function ruleChip(rule) {
   if (rule.broad && rule.allowMode) what = `Bunny edits only ${where || 'the files you named'}${unclear ? ` (${unclear})` : ''}; every other file is protected`;
   else if (rule.broad) what = `Bunny writes files only in ${where || 'nowhere'}`;
   else if (bits.length) what = `Bunny will not write ${bits.join(', ')}`;
-  else if (rule.unapplied?.length) what = 'Bunny cannot check this one (it names no file or kind of file), so it keeps it in mind but does not enforce it';
+  else if (rule.unapplied?.length) what = 'Bunny cannot check this one file by file (it names no file or kind of file), so it keeps it in mind and changes only what the request needs, but cannot enforce it';
   else what = 'Bunny runs no commands';
   const extra = `${rule.noCode ? '; no code files' : ''}${rule.noCommands && (rule.broad || bits.length) ? '; no commands' : ''}`;
   const partial = rule.partial ? ` Bunny limits the whole file: it cannot check which part of it ("${rule.partial}") changes.` : '';

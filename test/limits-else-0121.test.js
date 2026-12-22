@@ -196,7 +196,7 @@ test('Tech Lead B: the headline phrasings', async (t) => {
 
 test('Tech Lead B: "nothing else" with nothing named to change is not a limit that locks everything', async (t) => {
   { const { ctx } = await asked('I need nothing else from you today.', t); assert.equal(ctx.state.limits, null); }
-  { const { ctx } = await asked('Fix the bug, nothing else.', t); assert.equal(ctx.state.limits.allowMode, true, 'it fails closed: the model asks "May I edit <file>?" once'); assert.match(await w(ctx, 'notes.md'), /protected|only be written/); }
+  { const { ctx } = await asked('Fix the bug, nothing else.', t); assert.equal(ctx.state.limits.allowMode, false, 'no file limit: it must not block the fix itself'); assert.equal(await w(ctx, 'notes.md'), null); assert.match(ruleChip(ctx.state.limits), /cannot check this one/i, 'the person is told in one line'); }
 });
 
 test('Tech Lead C: "the log" with docs/log.md and app.log both in the folder is unclear (a deeper file is named, never opened)', async (t) => {
@@ -387,4 +387,16 @@ test('W6: a name with a look-alike or non-ASCII character never gets a card', as
   ctx.ask = async (q) => { shown.push(q.question); return { choices: ['Allow this file'], from: 'window' }; };
   assert.match(await w(ctx, 'n\u043etes.md'), /protected|only be written/);
   assert.equal(shown.length, 0);
+});
+
+test('T1: a name protected AFTER a "don\'t touch anything else" stays protected, so it never gets a card', async (t) => {
+  for (const said of ["Fix app.js, don't touch anything else, and don't touch config.json", "Fix app.js, don't touch anything else, but never change config.json", "Fix app.js. Don't touch anything else. Also don't edit config.json"]) {
+    const dir = await folder(['app.js', 'config.json', 'notes.md'], t);
+    const ctx = ctxFor(dir, [said]);
+    assert.deepEqual(ctx.state.limits.protect, ['config.json'], said);
+    assert.equal(await w(ctx, 'app.js'), null, said);
+    assert.match(await w(ctx, 'config.json'), /protected/i, said);
+  }
+  const dir = await folder(['b.md', 'a.md'], t);
+  assert.equal(await w(ctxFor(dir, ["Don't touch anything else except b.md"]), 'b.md'), null, 'the exception is still writable');
 });
