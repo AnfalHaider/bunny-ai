@@ -94,7 +94,7 @@ export function extractChecklist(typed) {
       const pieces = sentence.split(SPLIT);
       for (let [pi, part] of pieces.entries()) {
         // "Ask me questions one at a time, and when you have enough, write a spec": the "when you have enough" belongs to the next step, not to this one
-        if (pi < pieces.length - 1) part = part.replace(/,?\s+(?:and\s+)?(?:when|once|if|after|until|as soon as)\b[^,]*$/i, '');
+        if (pi < pieces.length - 1) part = part.replace(/,?\s+and\s+(?:when|once|if|after|until|as soon as)\b[^,]*$/i, ''); // needs the "and": "deploy when the build is green" keeps its condition
         part = part.trim().replace(/^(?:and|then|also|please|now|first|next|finally)\s+/i, '').replace(/[.!?]+$/, '').trim();
         if (part.length < 6 || NEGATIVE.test(part) || !VERB_AT_START.test(part)) continue;
         addFrom(part);

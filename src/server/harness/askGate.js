@@ -75,7 +75,7 @@ export function answered(ctx, q, a) {
   if (a.skipped || (quick.trim().split(/\s+/).filter(Boolean).length <= 6 && UNSURE.test(quick))) {
     const unsure = unsureByChat.get(ctx.chatId) ?? [];
     unsure.push(String(q?.question ?? '').slice(0, 300));
-    ctx.state.askedUnsure = (ctx.state.askedUnsure ?? 0) + 1;
+    if (!a.skipped && quick.trim()) ctx.state.askedUnsure = (ctx.state.askedUnsure ?? 0) + 1; // only a real "not sure" answer: a skipped card is no answer
     unsureByChat.set(ctx.chatId, unsure.slice(-KEEP));
     if (unsureByChat.size > 200) unsureByChat.delete(unsureByChat.keys().next().value);
     return;
