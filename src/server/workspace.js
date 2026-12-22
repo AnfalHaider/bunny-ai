@@ -204,6 +204,31 @@ function findAnyLineEnd(text, old) {
   const found = []; for (let at = view.indexOf(want); at !== -1; at = view.indexOf(want, at + want.length)) found.push({ start: real(at), end: real(at + want.length) });
   return found;
 }
+function missHint(text, old, neu) {
+  if (neu.trim().length > 7 && (text.includes(neu) || findAnyLineEnd(text, neu).length)) return ' new_text is already in the file, so this edit may be done already: read the file before trying again.';
+  if (text.length > 2_000_000) return ' Read the file again and copy the exact text.';
+  const words = (line) => line.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
+  const want = old.split(/\r?\n/).filter((l) => words(l).length).slice(0, 40).map((l) => new Set(words(l)));
+  if (!want.length) return '';
+  const where = new Map();
+  want.forEach((set, i) => { for (const w of set) where.set(w, [...(where.get(w) ?? []), i]); });
+  const lines = text.split(/\r?\n/);
+  const like = lines.map((line) => { // which lines of old_text share at least 60% of their words with this line
+    const mine = new Set(words(line)); const hits = new Map();
+    for (const w of mine) for (const i of where.get(w) ?? []) hits.set(i, (hits.get(i) ?? 0) + 1);
+    return [...hits].filter(([i, n]) => n / Math.max(want[i].size, mine.size) >= 0.6).map(([i]) => i);
+  });
+  let best = { at: -1, score: 0 };
+  for (let at = 0; at < lines.length; at += 1) {
+    if (!like[at].length) continue;
+    const seen = new Set();
+    for (let k = at; k < Math.min(lines.length, at + want.length + 2); k += 1) for (const i of like[k]) seen.add(i);
+    if (seen.size > best.score) best = { at, score: seen.size };
+  }
+  if (best.at < 0 || best.score * 2 < want.length) return ' Read the file again and copy the exact text.';
+  const shown = lines.slice(best.at, best.at + Math.min(12, want.length + 2)).map((l, i) => `${best.at + i + 1}: ${l.length > 200 ? `${l.slice(0, 200)}...` : l}`);
+  return ` The closest lines in the file are:\n${shown.join('\n')}\nCopy the text exactly as it is there, without the line numbers.`;
+}
 function withEndsOf(neu, part) { const ends = part.match(/\r?\n/g) ?? ['\n']; let i = 0; return neu.replace(/\r?\n/g, () => ends[Math.min(i++, ends.length - 1)]); }
 
 export function describeToolCall(name, args = {}) {
@@ -796,7 +821,10 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     }
     const parts = text.split(old); // one split serves the count and the new text (two splits of a 16 MB file doubled the work)
     const count = parts.length - 1;
-    if (count === 0) throw new Error(`${label} was not found in ${path}`);
+    if (count === 0) {
+      const hint = missHint(text, old, neu);
+      throw Object.assign(new Error(`${label} was not found in ${path}${label === 'old_text' && hint ? `.${hint}` : ''}`), { hint });
+    }
     if (count > 1 && !replace_all) throw new Error(`${label} appears ${count} times in ${path}; include more surrounding lines, or set replace_all`);
     const grown = text.length + count * (neu.length - old.length);
     if (grown > MAX_EDIT_BYTES) throw new Error(`That edit would make ${path} about ${Math.round(grown / 1e6)} MB, past the ${MAX_EDIT_BYTES / 1e6} MB limit. Nothing was changed.`);
@@ -827,7 +855,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
         total += done.count;
         stripped ||= done.stripped;
       } catch (err) {
-        throw new Error(`${err.message}. Nothing was changed: no edit was applied.`);
+        throw new Error(`${err.message}. Nothing was changed: no edit was applied.${err.hint ?? ''}`);
       }
     }
     await beforeWrite?.(abs); // once, so one Undo restores the file
