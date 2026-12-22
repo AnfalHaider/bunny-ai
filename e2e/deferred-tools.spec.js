@@ -78,7 +78,7 @@ test('a helper is sent every tool it may use (not the deferred list), without fi
     await request.patch(`/api/mcp/${added.id}`, { data: { trustReadOnly: true } });
   }
   // the parent starts a helper; the helper (its own request) calls a connector tool; both then answer
-  const model = await heldProvider([{ tool: ['run_subagent', { task: 'use the bravo tool number 3', job: 'chat' }] }, { tool: ['bravo__t3', {}] }, { final: 'helper report' }, { final: 'parent done' }]);
+  const model = await heldProvider([{ tool: ['run_subagent', { title: 'Use bravo', task: 'use the bravo tool number 3', job: 'chat' }] }, { tool: ['bravo__t3', {}] }, { final: 'helper report' }, { final: 'parent done' }]);
   await request.post('/api/providers/custom', { data: { name: 'Deferred model', baseUrl: model.url } });
   const session = await (await request.post('/api/sessions', { data: { title: 'helper list' } })).json();
   await request.patch(`/api/sessions/${session.id}/setting/permissionMode`, { data: { value: 'auto' } });
