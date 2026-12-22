@@ -76,7 +76,9 @@ export function foldRule(rule, typed) {
       const hasElse = new RegExp(ELSE_PHRASE.source, 'i').test(object); const rest = object.replace(ELSE_PHRASE, ' ');
       const ex = hasElse ? EXCEPT.exec(rest) : null; const base = ex ? rest.slice(0, ex.index) : (hasElse ? rest : object);
       const k = kinds(base);
-      return { hasElse, strict: BROAD.test(k.residue) || (!hasElse && !object.trim()), tokens: [...base.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean), exts: k.exts, tests: k.tests };
+      const tokens = [...base.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean);
+      const residue = tokens.length || k.exts.length ? k.residue.replace(/\bfiles?\b/gi, ' ') : k.residue; // "the config.json file": "file" names what the name already names, not everything
+      return { hasElse, strict: BROAD.test(residue) || (!hasElse && !object.trim()), tokens, exts: k.exts, tests: k.tests };
     });
     const strict = Boolean(code || ro || per.some((x) => x.strict));
     const explicitElse = per.some((x) => x.hasElse);

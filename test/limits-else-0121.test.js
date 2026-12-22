@@ -482,3 +482,10 @@ test('N-L6i: names and the quoted words in Bunny\'s left-alone line are shown as
   assert.equal(asCode('a`b'), "`a'b`");
   assert.equal(leftAloneNote('q', [], []), '');
 });
+
+test('"don\'t touch the config.json file" / "the .env file" protects that file only (the word "file" is not "everything")', async (t) => {
+  for (const [said, name] of [["Please don't touch the config.json file", 'config.json'], ["Don't touch the .env file", '.env'], ["do not edit the src/price.js file", 'src/price.js']]) {
+    const r = foldRule(null, [said]); assert.equal(r.broad, false, said); assert.deepEqual(r.protect, [name], said);
+  }
+  assert.equal(foldRule(null, ["Don't touch any files"]).broad, true, 'still everything');
+});
