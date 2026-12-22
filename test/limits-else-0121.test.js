@@ -495,3 +495,28 @@ test('append_file obeys the typed limit and raises the same card as the other wr
   ok.ask = async () => ({ choices: ['Allow this file'], from: 'window' });
   assert.equal(await w(ok, 'notes.md', 'append_file'), null, 'the window click opens it for this reply');
 });
+
+test('"don\'t touch the config.json file" / "the .env file" protects that file only (the word "file" is not "everything")', async (t) => {
+  for (const [said, name] of [["Please don't touch the config.json file", 'config.json'], ["Don't touch the .env file", '.env'], ["do not edit the src/price.js file", 'src/price.js']]) {
+    const r = foldRule(null, [said]); assert.equal(r.broad, false, said); assert.deepEqual(r.protect, [name], said);
+  }
+  assert.equal(foldRule(null, ["Don't touch any files"]).broad, true, 'still everything');
+});
+
+test('the Chief\'s file-word sentences: with and without "nothing else", two names, "the file config.json", and "the files" alone', async (t) => {
+  for (const said of ["Fix app.js, don't touch the .env file, nothing else", "Fix app.js, don't touch the .env file", "Fix app.js, don't touch the config.json file, nothing else"]) {
+    const dir = await folder(['app.js', '.env', 'config.json', 'notes.md'], t);
+    const ctx = ctxFor(dir, [said]);
+    assert.equal(await w(ctx, 'app.js'), null, said + ': app.js stays writable');
+    assert.match(await w(ctx, said.includes('.env') ? '.env' : 'config.json'), /protected/i, said);
+  }
+  const both = foldRule(null, ["Don't touch the config.json and .env files"]); assert.deepEqual(both.protect, ['config.json', '.env']); assert.equal(both.broad, false);
+  const named = foldRule(null, ["Don't touch the file config.json"]); assert.deepEqual(named.protect, ['config.json']); assert.equal(named.broad, false);
+  const none = foldRule(null, ["Don't touch the files"]); assert.equal(none.broad, true, 'no name: still everything');
+  assert.equal(foldRule(null, ["Don't touch the file"]).broad, true);
+});
+
+test('Tech Lead: "any file", "all files" next to a named file still means everything (fail closed)', () => {
+  for (const said of ["Fix app.js and don't touch config.json or any file at all", "Fix app.js, don't touch config.json, or any file", "Don't touch config.json, any file in src, or the html files", "Fix app.js but don't touch the html files or any files", "Don't touch app.js or any files", "Don't change config.json or the files in src"]) assert.equal(foldRule(null, [said]).broad, true, said);
+  for (const [said, protect] of [["Fix app.js, don't touch the config.json file", ['config.json']], ["Fix app.js, don't touch the .env file, nothing else", ['.env']], ["Don't touch the config.json and .env files", ['config.json', '.env']], ["Don't touch the file config.json", ['config.json']]]) { const r = foldRule(null, [said]); assert.deepEqual(r.protect, protect, said); assert.equal(r.broad, said.includes('nothing else')); }
+});
