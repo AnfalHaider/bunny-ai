@@ -3084,6 +3084,7 @@ let switchToken = 0;
  * to refresh: the project filter, the model chip, the composer row, the status tags and the highlighted row. The latest click wins when two come quickly.
  */
 async function openChatInPlace(id, { push = true } = {}) {
+  following = true; // another chat opens at its end
   if (id === state.sessionId && busyHere()) return; // already looking at the running reply
   const mine = ++switchToken;
   const leaving = state.sessionId;

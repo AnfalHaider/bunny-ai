@@ -45,3 +45,18 @@ test('the run_command card shows where it starts, the command that really runs, 
   for (const text of couldnt) assert.match(text, /\$\{asked\}/, 'each "Couldn\'t confine" card carries the command and the folder');
   assert.match(src, /Command: \$\{cardText\(String\(what\.command/);
 });
+
+test('the redundant-cd tidy is applied once: a command already tidied by the card is launched exactly as shown', async (t) => {
+  assert.equal((await dropRedundantCd({ command: 'cd app && cd app && npm test', where: join(await world(t), 'app') })).command, 'cd app && npm test');
+  if (process.platform !== 'win32') return;
+  const root = await world(t);
+  const ws = createWorkspace(root);
+  // already tidied (flag): run() must NOT drop another leading cd, so the second cd really runs (and fails inside app\app, saying where it started)
+  const asShown = await ws.run('run_command', { command: 'cd app; Write-Output launched', cwd: 'app' }, { tidied: true });
+  assert.match(asShown, /started in .*app/i);
+  assert.match(asShown, /Cannot find path .*app.app/i); // the cd was launched as given
+  // not tidied (a direct caller): the redundant cd is still dropped
+  assert.match(await ws.run('run_command', { command: 'cd app; Write-Output launched', cwd: 'app' }), /launched/);
+  const { readFile } = await import('node:fs/promises');
+  assert.match(await readFile(new URL('../src/server/app.js', import.meta.url), 'utf8'), /workspace\.run\(name, parsed, \{ tidied: name === 'run_command'/);
+});

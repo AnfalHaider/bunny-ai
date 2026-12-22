@@ -714,7 +714,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return `Edited ${show(abs)} (${edits.length} edits, ${total} replacements)`;
   }
 
-  async function run_command({ command, cwd, timeout_seconds } = {}, { onProgress = null, confine = null } = {}) {
+  async function run_command({ command, cwd, timeout_seconds } = {}, { onProgress = null, confine = null, tidied = false } = {}) {
     onCommand?.(); // REWIND: this reply ran a command, so a rewind warns that what it changed is not put back
     // W6-17: the model may ask for longer than the 2 minute default, up to 10 minutes.
     const limitMs = Math.round(Math.min(MAX_COMMAND_SECONDS, Math.max(1, Number(timeout_seconds) || COMMAND_TIMEOUT_MS / 1000)) * 1000);
@@ -725,8 +725,8 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
         + `Call start_process with command "${bare}" instead; it starts in the background. Then browser_open the address once it is up.`);
     }
     const where = cwd ? await inside(cwd) : root;
-    const tidied = await dropRedundantCd({ command: String(command ?? '').trim(), where: cwd ? where : '' });
-    const cmd = translateChains(tidied.command.trim());
+    const tidy = tidied ? { command: String(command ?? '') } : await dropRedundantCd({ command: String(command ?? '').trim(), where: cwd ? where : '' }); // `tidied`: the card already did it; what was shown is what is launched
+    const cmd = translateChains(tidy.command.trim());
     if (!cmd) throw new Error('run_command needs a command');
     if (namesProtected(cmd)) throw new Error(PROTECTED);
     // F13: when the person turned on "Confine commands" the command is started by the low-integrity helper instead (confine.js); if that cannot be set up it is NOT run, never run unconfined here

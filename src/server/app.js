@@ -4722,7 +4722,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               return `${said}\nThe person did not switch it on. It stays off; do not ask again, carry on without it.`;
             })()
             : isWorkspace
-            ? await (async () => { const out = await workspace.run(name, parsed, { vision, onProgress: (text) => send('tool', { tool: summary, status: 'running', result: text }), ...(confined?.wrap ? { confine: confined.wrap } : {}) }); if (out && typeof out === 'object' && typeof out.content === 'string') { connectorPictures = Array.isArray(out.images) ? out.images : []; return out.content; } return out; })() // v0.1.20 piece A: read_file on a picture returns { content, images }, carried like a connector's pictures
+            ? await (async () => { const out = await workspace.run(name, parsed, { tidied: name === 'run_command', vision, onProgress: (text) => send('tool', { tool: summary, status: 'running', result: text }), ...(confined?.wrap ? { confine: confined.wrap } : {}) }); if (out && typeof out === 'object' && typeof out.content === 'string') { connectorPictures = Array.isArray(out.images) ? out.images : []; return out.content; } return out; })() // v0.1.20 piece A: read_file on a picture returns { content, images }, carried like a connector's pictures
             : await (async () => { // D-1: the text the connector sent, not its raw JSON; an answer that says isError is a failed step
               const shaped = mcpResultText(await mcpCallTool(entry.server, { name: entry.tool.name, arguments: parsed, signal: controller.signal, onProgress: (text) => send('tool', { tool: summary, status: 'running', result: text }) }), { vision });
               if (shaped.isError) status = 'failed';
