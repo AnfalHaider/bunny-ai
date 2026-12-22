@@ -2,6 +2,16 @@
 
 Newest entry on top. Only this session writes this file.
 
+## 2026-12-22 - v0.1.21: owner's decision to ship, and the release word
+
+**Owner's words (typed in this chat, 2026-12-22):** "we are reaching weekly limit which resets at 9 am wednesday, my though is the with all the fixes we have reached so far. we build and push 0.1.21 then refine the training mechanism in detail latter."
+
+**Release word (typed in this chat, 2026-12-22):** "Release 0.1.21", answering the question exactly as asked: "If 0.1.21 passes everything and doesn't score worse than 0.1.20, should I publish it too: "release 0.1.21", or push only?" So the word holds only if the gate and all six sign-offs pass and the score isn't worse than 0.1.20; otherwise stop and ask again.
+
+- **Contents:** claude/loop-0121-round3 b997110f (harness 0223ca2b + L6 limits 9c4cabf4), plus version, notes and help on claude/release-0121.
+- **Waits for 0.1.22:** the window branch (H1-H3 open) and the "the .env file" wording fix 95a97ca3 (Tech Lead and Security PASS).
+- **Score before shipping:** b997110f runs on the 21 tests that have a 0.1.20 score.
+
 ## 2026-12-22 - learning loop: owner's go on the "Allow this file" card; round 2 version passed
 
 **Owner's go (HIGH, typed in this chat, 2026-12-22):** "Yes, show the card", answering the question exactly as asked: "When your limit blocks a file, may Bunny show you an "Allow this file" card: yes, show the card, or no, keep refusing?" Scope as described to the owner: Bunny's own fixed text, one file, for that one reply, only a click in the app window on this PC, never for a file protected by name. Branch claude/loop-0121-limits-r4. Security PASS at 1193558a (5c3b4b16); Tech Lead's review and the look in the window are still open. This is not a release word.
