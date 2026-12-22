@@ -5,7 +5,7 @@
  * (including through "..", an absolute path, or a symlink that points outside).
  * Tools are split by risk so the permission mode can decide what runs freely:
  *   read  - list_files, read_file, search_files, find_files
- *   edit  - write_file, edit_file, multi_edit
+ *   edit  - write_file, edit_file, multi_edit, append_file
  *   run   - run_command
  */
 import { execFile, spawn } from 'node:child_process';
@@ -208,6 +208,7 @@ export function describeToolCall(name, args = {}) {
     case 'write_file': return `Write ${args.path}`;
     case 'make_word': case 'make_excel': case 'make_powerpoint': return describeOffice(name, args);
     case 'download_file': return `Download ${String(args.url ?? '').slice(0, 100)} to ${args.path}`;
+    case 'append_file': return `Add to ${args.path}`;
     case 'edit_file': return `Edit ${args.path}${args.replace_all ? ' (all occurrences)' : ''}`;
     case 'multi_edit': return `Edit ${args.path} (${Array.isArray(args.edits) ? args.edits.length : 0} changes)`;
     case 'run_command': return `Run ${String(args.command ?? '').slice(0, 120)}${Number(args.timeout_seconds) > 120 ? ` (up to ${Math.round(Math.min(600, Number(args.timeout_seconds)) / 60 * 10) / 10} min)` : ''}`;
@@ -658,30 +659,48 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     const info = await stat(abs).catch(() => null);
     if (!info?.isFile()) throw new Error(`${show(abs)} does not exist (or is not a file), so there is nothing to add to. Make it with write_file.`);
     const current = await readFile(abs, 'utf8');
-    const eol = (current.match(/\r\n/g) ?? []).length * 2 > (current.match(/\n/g) ?? []).length ? '\r\n' : '\n';
-    const block = added.split(/\r?\n/).join(eol);
-    const endsNl = current.endsWith('\n');
+    // The text goes into the ORIGINAL string at a line boundary, with the line endings of the lines around it: nothing else in the file is rewritten (the card showed only the added lines).
+    const dominant = (current.match(/\r\n/g) ?? []).length * 2 > (current.match(/\n/g) ?? []).length ? '\r\n' : '\n';
+    const bom = current.startsWith('\uFEFF') ? 1 : 0;
+    const lines = []; // { text, end, from, to }: end is the line's own ending ('' for a last line without one)
+    for (let at = bom; at < current.length;) {
+      const nl = current.indexOf('\n', at);
+      const to = nl === -1 ? current.length : nl + 1;
+      const raw = current.slice(at, to);
+      const end = raw.endsWith('\r\n') ? '\r\n' : raw.endsWith('\n') ? '\n' : '';
+      lines.push({ text: raw.slice(0, raw.length - end.length), end, from: at, to });
+      at = to;
+    }
+    const join = (end) => added.split(/\r?\n/).join(end);
     let next;
     let where_ = 'at the end';
-    if (mode === 'end') next = !current ? `${block}${eol}` : endsNl ? `${current}${block}${eol}` : `${current}${eol}${block}`;
-    else if (mode === 'start') { next = `${block}${eol}${current}`; where_ = 'at the start'; }
-    else {
+    if (mode === 'end') {
+      const last = lines.at(-1);
+      if (!last) next = current + join(dominant) + dominant;
+      else if (last.end) next = current + join(last.end) + last.end;
+      else next = current + dominant + join(dominant); // no final newline in the file: none added
+    } else if (mode === 'start') {
+      const end = lines[0]?.end || dominant;
+      next = current.slice(0, bom) + join(end) + end + current.slice(bom);
+      where_ = 'at the start';
+    } else {
       const key = String(after ?? '').trim();
       if (!key) throw new Error('append_file with where "after" needs "after": the line or heading to put it after');
-      const lines = current.split(/\r?\n/);
-      let hits = lines.map((l, i) => (l.trim() === key ? i : -1)).filter((i) => i >= 0);
-      if (!hits.length) hits = lines.map((l, i) => (l.includes(key) ? i : -1)).filter((i) => i >= 0);
-      if (!hits.length) throw new Error(`The line "${key.slice(0, 80)}" was not found in ${show(abs)}. Read the file and give a line exactly as it is, or add at the end.`);
+      const hits = lines.map((l, i) => (l.text.trim() === key ? i : -1)).filter((i) => i >= 0);
+      if (!hits.length) {
+        const near = lines.map((l, i) => ({ l, i })).filter(({ l }) => l.text.includes(key) || (l.text.trim() && key.includes(l.text.trim()))).slice(0, 3);
+        throw new Error(`No line is exactly "${key.slice(0, 80)}" in ${show(abs)}.${near.length ? ` Lines near it: ${near.map(({ l, i }) => `${i + 1}: ${l.text.trim().slice(0, 60)}`).join(' | ')}.` : ''} Give a whole line exactly as it is (read_file shows it), or add at the end.`);
+      }
       if (hits.length > 1) throw new Error(`The line "${key.slice(0, 80)}" is in more than one line of ${show(abs)} (lines ${hits.slice(0, 5).map((i) => i + 1).join(', ')}). Give a line that is only there once, or add at the end.`);
-      lines.splice(hits[0] + 1, 0, ...added.split(/\r?\n/));
-      next = lines.join(eol);
+      const hit = lines[hits[0]];
+      next = hit.end ? current.slice(0, hit.to) + join(hit.end) + hit.end + current.slice(hit.to) : current + dominant + join(dominant);
       where_ = `after "${key.slice(0, 60)}"`;
     }
     await beforeWrite?.(abs);
     await writeFile(abs, next, 'utf8');
     await noteSeen(abs);
     const n = added.split(/\r?\n/).length;
-    return `Added ${n} line${n === 1 ? '' : 's'} to ${show(abs)} (${where_}). It now has ${next.split(/\r?\n/).length - (/\n$/.test(next) ? 1 : 0)} lines.`;
+    return `Added ${n} line${n === 1 ? '' : 's'} to ${show(abs)} (${where_}). It now has ${next.split(/\r?\n/).length - (/\n$/.test(next) ? 1 : 0)} line${next.split(/\r?\n/).length - (/\n$/.test(next) ? 1 : 0) === 1 ? '' : 's'}.`;
   }
 
   /** OFFICE-MAKE: one new Word, Excel or PowerPoint file. Same write path as write_file: the path is inside the folder (never .git, no .., no absolute path), the checkpoint is taken before the write, one writeFile. */

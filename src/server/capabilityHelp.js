@@ -58,7 +58,7 @@ function pureRead({ capability, text, root, have }) {
 const CAN = [
   [['read_file'], 'read_file: text, code, documents and pictures (with the words in them) in the work folder'],
   [['list_files', 'search_files', 'find_files'], 'list_files / search_files: look through the folder'],
-  [['write_file', 'edit_file'], 'write_file / edit_file: change files in the folder'],
+  [['write_file', 'edit_file', 'append_file'], 'write_file / edit_file / append_file: change files in the folder'],
   [['run_command'], 'run_command: run commands in the folder'],
   [['read_url', 'web_search'], 'read_url / web_search: read web pages and search the web'],
 ];

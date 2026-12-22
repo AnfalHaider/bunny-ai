@@ -229,7 +229,7 @@ export async function* streamChat({
         if (cutOffCalls > 3) throw new ConnectError('chat.tooLong', 'The model kept running out of room in the middle of a tool call. Raise Max tokens in Settings, or pick another model.');
         conversation.push({ role: 'assistant', content: stripToolMarkup(text) || '(cut off)' },
           { role: 'user', content: 'Your last reply hit the length limit in the middle of a tool call, so that call was NOT run. Send it again in smaller pieces: '
-            + 'for a big file, write it in several steps (create it with the first part, then add the rest with edit_file or run_command), and keep each call short.' });
+            + 'for a big file, write it in several steps (create it with the first part, then add the rest with append_file, edit_file or run_command), and keep each call short.' });
         continue;
       }
     }

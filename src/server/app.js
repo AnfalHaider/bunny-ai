@@ -3825,6 +3825,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           for await (const delta of streamChat({ waitSeconds: settings.firstReplyWaitSeconds,
             baseUrl: use.provider.baseUrl, apiKey: use.apiKey ?? undefined, model: use.model, messages: helperHistory, fake: fake && !use.provider.custom,
             signal: ownAbort ? ownAbort.signal : controller.signal,
+            onShrink: () => forgetReads(harnessCtx, child.id), // L5: this helper's conversation was cut: its rereads give the content as normal
             tools: [...toolDefinitions, ...[...deferredTools.values()].map((x) => x.def)].filter((d) => d.function.name !== 'find_tools').filter(allowed).filter((d) => !(req.bunnyRemote && remoteToolBlocked(d.function.name))), runTool, maxTokens, maxToolRounds: Math.max(8, maxToolRounds), // F7: a helper is sent every tool it may use, not this reply's deferred list
             // OpenRouter's reasoning setting belongs to this chat's provider only.
             extraBody: use.providerId === providerId ? extraBody : null, auth: use.provider.auth ?? null, parallel: (n) => n === 'run_subagent',
@@ -4418,9 +4419,9 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
             + 'Try again with shorter content (for an artifact, make it smaller, or create it and then add to it with update_artifact).';
         }
         // v0.1.21 L3-b: what a write or an edit will save is settled once, FIRST: the checks, the limits, the card and an "Allow for this task" rule all see the settled text, and the run saves exactly it.
-        // (The later merge with claude/loop-0121-window: `tidied` must be true for the three write tools AND run_command; keep it passed to workspace.run for all four.)
+        // (The later merge with claude/loop-0121-window: `tidied` must be true for the four write tools (write_file, edit_file, multi_edit, append_file) AND run_command; keep it passed to workspace.run for all four.)
         let tidiedNote = '';
-        if (workspace && workspace.has(name) && ['write_file', 'edit_file', 'multi_edit'].includes(name)) {
+        if (workspace && workspace.has(name) && ['write_file', 'edit_file', 'multi_edit', 'append_file'].includes(name)) {
           const t = await workspace.tidy(name, parsed);
           parsed = t.args; tidiedNote = t.note ?? '';
         }
@@ -4787,7 +4788,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         const out = await runToolBody(call);
         let args = {}; try { args = JSON.parse(call.arguments || '{}'); } catch { /* cut off: nothing to record */ }
         let hint = null;
-        try { hint = harness.afterTool(harnessCtx, call.name, args, out); } catch { /* a hook never stops the reply */ }
+        try { hint = harness.afterTool(harnessCtx, call.name, args, out, agentScope.getStore()?.logTo ?? 'main'); } catch { /* a hook never stops the reply */ }
         // v0.1.21: steps Bunny's own record shows done are ticked, and the person sees the list change
         if (harnessCtx.state.tasksTicked) { harnessCtx.state.tasksTicked = false; currentTasks = cleanTasks(harnessCtx.state.tasks); send('tasks', { tasks: currentTasks }); }
         if (hint && typeof hint === 'object' && typeof hint.replace === 'string' && typeof out === 'string') return hint.replace; // L5: a repeated identical read is not sent again

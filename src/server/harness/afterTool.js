@@ -32,29 +32,43 @@ const FOR_BUNNY = /\b(?:rules|instructions|conventions|guidelines)\s+(?:file|for
 const wantsBunnyRules = (typed) => FOR_BUNNY.test((Array.isArray(typed) ? typed : []).join('\n'));
 const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}:${h}`; };
 
-const ADDING = /\b(?:add|append|prepend|log|record|note|put|insert|write)\b[^.\n]{0,60}\b(?:line|entry|row|item|bullet|note|todo|status|heading|section)s?\b|\b(?:add|append|prepend)\b/i;
+const ADD_ANYWHERE = /\b(?:add|append|prepend|insert)\b/i;
+// log, note, record and write count as adding only as a clause's first word ("Read the change log" and "Is there a log entry" are not adding)
+const ADD_FIRST = /^(?:please\s+|then\s+|now\s+|also\s+|and\s+|just\s+)*(?:(?:log|note|record|put)\b|write\s+(?:one |a |an |the |another )?(?:new |short )?(?:line|entry|row|bullet|item|note)s?\b)/i;
+const CHECKING = /\b(?:check|verify|confirm|see if|make sure|has|is there|does)\b/i;
 const CHANGING = /\b(?:fix|change|update|edit|replace|rename|correct|rewrite|remove|delete|tick|mark)\b/i;
 const MAKING = /\b(?:write|create|make|save|generate|draft)\b/i;
+const clauses = (t) => String(t ?? '').split(/[.,;:?!\n]+|\s+(?:and|then)\s+/i).map((c) => c.trim()).filter(Boolean);
+/** What kind of job a text asks for: add (a line to a file), check (look, nothing to write), change, make, or nothing clear. */
+function jobOf(text) {
+  const cs = clauses(text);
+  if (cs.some((c) => ADD_ANYWHERE.test(c) || ADD_FIRST.test(c))) return 'add';
+  if (CHECKING.test(text)) return 'check';
+  if (CHANGING.test(text)) return 'change';
+  if (MAKING.test(text)) return 'make';
+  return null;
+}
 /** What a model stuck on rereading a file should do instead: the tool that does the job, from the open step and what the person typed. */
 function unchangedLine(ctx, path) {
   const name = String(path).split('/').pop();
   const open = (ctx.state.tasks ?? []).find((t) => !t.done);
-  const words = `${open?.text ?? ''} ${(ctx.typed ?? []).at(-1) ?? ''}`;
-  const how = ADDING.test(words) ? 'To add your line (or lines) to it: append_file (path, text; where: end, start, or after a heading). Do not read it again.'
-    : CHANGING.test(words) ? 'To change part of it: edit_file (old text, new text). Do not read it again.'
-      : MAKING.test(words) ? 'To write a file: write_file. Do not read it again.'
-        : open ? `Next step: ${open.text}. Do not read it again.` : 'Go on with your plan, or answer the person. Do not read it again.';
-  return `${name} is unchanged since you read it (it is still as shown above in this chat). ${how}${open && !how.startsWith('Next step') ? ` Your next step: ${open.text}.` : ''}`;
+  const job = jobOf(open?.text) ?? jobOf((ctx.typed ?? []).at(-1));
+  const next = open ? ` Your next step: ${open.text}.` : '';
+  const how = job === 'add' ? 'To add your line (or lines) to it: append_file (path, text; where: end, start, or after a heading). Do not read it again.'
+    : job === 'change' ? 'To change part of it: edit_file (old text, new text). Do not read it again.'
+      : job === 'make' ? 'To write a file: write_file. Do not read it again.'
+        : 'You have what you need from it. Do not read it again: answer from what you read, or go on with your plan.';
+  return `${name} is unchanged since you read it (it is still as shown above in this chat). ${how}${job === 'check' ? '' : next}`;
 }
 
 /** The compaction or a cut of the conversation took earlier reads out of the model's sight: a reread gives the content as normal. */
-export function forgetReads(ctx) { if (ctx?.state?.b) ctx.state.b.readSeen = {}; }
+export function forgetReads(ctx, scope = 'main') { if (ctx?.state?.b?.readSeen) delete ctx.state.b.readSeen[scope]; }
 
 /**
  * Called after every tool result. Returns a sentence to add to that result, { replace } to send instead of it (v0.1.21: a repeated identical read), or nothing.
  * It also ticks the plan from the record (ctx.state.tasks, ctx.state.tasksTicked): the caller shows the new list.
  */
-export function afterTool(ctx, name, args, result) {
+export function afterTool(ctx, name, args, result, scope = 'main') {
   if (URL_TOOLS.has(name) && typeof args?.url === 'string') sawSource(ctx, args.url, result); // the page text feeds piece G's link and name checks
   const b = (ctx.state.b ??= { tools: 0, written: [], readFiles: [], ran: 0, shots: 0, doingAt: {}, wroteAt: {}, refused: {}, forced: false, nudged: false });
   if (NOT_WORK.has(name)) { tickFromEvidence(ctx); return undefined; }
@@ -91,8 +105,9 @@ export function afterTool(ctx, name, args, result) {
   if (name === 'remember') b.noted = (b.noted ?? 0) + 1;
   tickFromEvidence(ctx);
   if (READ_TOOLS.has(name) && path && text) {
-    const key = `${path}|${args?.offset ?? ''}|${args?.limit ?? ''}|${args?.start ?? ''}|${args?.end ?? ''}`;
-    const seen = (b.readSeen ??= {});
+    // per agent (a helper's read was never shown to the main model, nor the reverse), and per range
+    const key = `${path}|${args?.start_line ?? ''}|${args?.end_line ?? ''}`;
+    const seen = ((b.readSeen ??= {})[scope] ??= {});
     const mark = hashOf(text);
     const again = seen[key] === mark;
     seen[key] = mark;

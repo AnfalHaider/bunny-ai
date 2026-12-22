@@ -35,7 +35,7 @@ test('append_file: at the start, and after a heading or a line (newest on top)',
   assert.equal(await rd(dir, 's.md'), 'z\na\nb\n');
   await w.run('append_file', { path: 'log.md', text: '- new', where: 'after', after: '# Log' });
   assert.equal(await rd(dir, 'log.md'), '# Log\n- new\n- old\n');
-  await assert.rejects(w.run('append_file', { path: 'log.md', text: 'x', where: 'after', after: '## Nope' }), /not found in log\.md/);
+  await assert.rejects(w.run('append_file', { path: 'log.md', text: 'x', where: 'after', after: '## Nope' }), /No line is exactly .* in log\.md/);
   await writeFile(join(dir, 'dup.md'), '- x\n- x\n');
   await assert.rejects(w.run('append_file', { path: 'dup.md', text: 'y', where: 'after', after: '- x' }), /more than one line/);
   await assert.rejects(w.run('append_file', { path: 'log.md', text: 'x', where: 'after' }), /after/);
@@ -175,4 +175,61 @@ test('T2: the card, the checks and "Allow for this task" see the settled text, n
   assert.ok(card, `the write card was shown: ${JSON.stringify(c.cards).slice(0, 300)}`);
   assert.doesNotMatch(card.detail, /1: alpha/, 'the card shows what will be saved: no numbers');
   assert.equal(await rd(c.dir, 'notes.txt'), 'alpha beta\ngamma delta\n');
+});
+
+// ---- Tech Lead's L5 fixes A to D ----
+test('A: reads are remembered per agent: a helper\'s read is not "shown above" to the main model, nor the reverse; start_line/end_line are part of the read', () => {
+  const ctx = { chatId: 'c-l5a', root: null, typed: ['Add a line to log.md'], state: { tasks: [{ text: 'Add a line to log.md', done: false, state: 'doing' }] } };
+  const text = '1: # Log\n2: - old';
+  assert.equal(afterTool(ctx, 'read_file', { path: 'log.md' }, text, 'helper-1'), undefined);
+  assert.equal(afterTool(ctx, 'read_file', { path: 'log.md' }, text, 'main'), undefined, 'the main model has not seen it');
+  assert.equal(typeof afterTool(ctx, 'read_file', { path: 'log.md' }, text, 'main'), 'object');
+  assert.equal(typeof afterTool(ctx, 'read_file', { path: 'log.md' }, text, 'helper-1'), 'object');
+  assert.equal(afterTool(ctx, 'read_file', { path: 'log.md', start_line: 1, end_line: 2 }, text, 'main'), undefined, 'a different range is a different read');
+  forgetReads(ctx, 'helper-1');
+  assert.equal(afterTool(ctx, 'read_file', { path: 'log.md' }, text, 'helper-1'), undefined, 'the helper\'s conversation was cut');
+  assert.equal(typeof afterTool(ctx, 'read_file', { path: 'log.md' }, text, 'main'), 'object', 'the main record stays');
+});
+
+test('B: append_file after a line is exact: "## Log" never lands under "## Logging notes"; the near lines are named', async (t) => {
+  const { w, dir } = await ws(t, { 'n.md': '## Logging notes\n- x\n', 'o.md': '# Log\n- a\n' });
+  await assert.rejects(w.run('append_file', { path: 'n.md', text: '- y', where: 'after', after: '## Log' }), /Logging notes/);
+  assert.equal(await rd(dir, 'n.md'), '## Logging notes\n- x\n');
+  await w.run('append_file', { path: 'o.md', text: '- b', where: 'after', after: '  # Log  ' });
+  assert.equal(await rd(dir, 'o.md'), '# Log\n- b\n- a\n', 'a line is matched ignoring spaces at its ends');
+});
+
+test('B: a file with mixed line endings keeps every other line exactly as it was; the start goes after a byte-order mark; "1 line"', async (t) => {
+  const { w, dir } = await ws(t, { 'm.txt': 'one\r\ntwo\nthree\r\nfour\n', 'b.txt': '\uFEFFfirst\nsecond\n' });
+  const r = await w.run('append_file', { path: 'm.txt', text: 'added', where: 'after', after: 'two' });
+  assert.equal(await rd(dir, 'm.txt'), 'one\r\ntwo\nadded\nthree\r\nfour\n', 'inserted with the matched line\'s own ending; nothing else rewritten');
+  assert.match(r, /Added 1 line to/);
+  assert.doesNotMatch(r, /1 lines/);
+  await w.run('append_file', { path: 'b.txt', text: 'zero', where: 'start' });
+  assert.equal(await rd(dir, 'b.txt'), '\uFEFFzero\nfirst\nsecond\n');
+});
+
+test('C: the repeat note names no write tool when the words check or ask; log/note/record count as adding only first in a clause', () => {
+  const mk = (typed, step, id) => ({ chatId: id, root: null, typed: [typed], state: { tasks: [{ text: step, done: false, state: 'doing' }] } });
+  const note = (ctx) => { afterTool(ctx, 'read_file', { path: 'x.md' }, '1: a'); return afterTool(ctx, 'read_file', { path: 'x.md' }, '1: a').replace; };
+  for (const [typed, step] of [['Check that x.md has the heading', 'Check x.md'], ['Make sure the file is right', 'Verify x.md'], ['See if x.md is there', 'See if x.md has a title'], ['Is there a log entry in x.md?', 'Confirm x.md'], ['Does x.md mention the date?', 'Read x.md']]) {
+    const n = note(mk(typed, step, `c-c-${step}`));
+    assert.doesNotMatch(n, /append_file|edit_file|write_file/, `${typed} / ${step}`);
+  }
+  assert.match(note(mk('Log that the brief is done in x.md', 'Log that the brief is done', 'c-c1')), /append_file/, 'log first in a clause: adding');
+  assert.match(note(mk('Add a line to x.md', 'Add a line', 'c-c2')), /append_file/);
+  assert.doesNotMatch(note(mk('Read the change log in x.md', 'Read x.md', 'c-c3')), /append_file/, '"log" inside a clause is not adding');
+});
+
+test('D: append_file is named where the other file-changing tools are', async () => {
+  const { describeToolCall: describeTool } = await import('../src/server/workspace.js');
+  assert.match(describeTool('append_file', { path: 'log.md' }), /^Add to log\.md/);
+  const cap = await import('../src/server/capabilityHelp.js');
+  assert.match(cap.stillCan(['read_file', 'append_file', 'edit_file']), /append_file/);
+  const chatSrc = await readFile(new URL('../src/server/chat.js', import.meta.url), 'utf8');
+  assert.match(chatSrc, /append_file/);
+  const wsSrc = await readFile(new URL('../src/server/workspace.js', import.meta.url), 'utf8');
+  assert.match(wsSrc.split('\n').slice(0, 12).join('\n'), /append_file/);
+  const prSrc = await readFile(new URL('../src/server/permissionRules.js', import.meta.url), 'utf8');
+  assert.match(prSrc.split('\n').slice(0, 20).join('\n'), /append_file/);
 });

@@ -9,7 +9,7 @@
  * quotes respected). A deny or ask rule fires if ANY of them matches (the whole text and the text inside $( ) and backticks too);
  * an allow rule applies only if EVERY simple command matches an allow rule and the command has no command substitution and no
  * redirection to a file, so "npm test; rm -rf x" is not allowed by "npm test*". Path rules judge the paths Bunny's own file tools
- * are given (read_file, list_files, search_files, find_files, write_file, edit_file, multi_edit); they do not look inside what a
+ * are given (read_file, list_files, search_files, find_files, write_file, edit_file, multi_edit, append_file); they do not look inside what a
  * command does.
  */
 import { posix } from 'node:path';
