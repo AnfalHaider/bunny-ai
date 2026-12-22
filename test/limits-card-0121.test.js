@@ -100,8 +100,8 @@ test('end to end: the card is Bunny\'s own, a device cannot answer it, the windo
   assert.deepEqual(answered.map((a) => a[0]), ['device', 'window']);
   const saved = await (await fetch(`${c.base}/api/sessions/${c.session.id}`)).json();
   const last = saved.messages.filter((m) => m.role === 'assistant').at(-1).content;
-  assert.match(last, /Bunny did not change config\.json/, 'Bunny itself says at the end, in the chat, which file it left alone');
-  assert.doesNotMatch(last, /did not change[^.]*notes\.md/);
+  assert.match(last, /Bunny did not change `config\.json`/, 'Bunny itself says at the end, in the chat, which file it left alone');
+  assert.doesNotMatch(last, /did not change[^.]*`notes\.md`/);
 });
 
 test('end to end: a device-started chat gets no card, and the write stays refused', async (t) => {

@@ -117,7 +117,7 @@ import { declinedText, toolErrorText } from './chat.js'; // RT4 (items 4, 10)
 import { workRecord } from './workRecord.js'; // RT4 (item 5)
 import { namedOutputs, missingOutputs } from './namedOutputs.js';
 import { dropRepeatedParagraphs } from './repeatedText.js';
-import { writeRefusal, ruleChip } from './writeLimit.js';
+import { writeRefusal, ruleChip, leftAloneNote } from './writeLimit.js';
 import { hooks as harness, emptyState } from './harness/index.js'; // v0.1.20 P0: the harness seam (one hook per file, owned by one piece)
 import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, INVENTORY_RULES, STAY_ON_TASK_RULES, SAVE_WHERE_ASKED_RULE, WALL_ROUTE_RULE, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
@@ -5049,9 +5049,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // A fallback model has answered: the failed attempts' "could not finish" notes are not left behind.
             if (body.retry === true) await sessions.dropTrailingErrors(id).catch(() => {});
             closeThinking();
-            { const hardLeft = [...(harnessCtx.state?.limitHardLeft ?? [])].slice(0, 12); const left = [...(harnessCtx.state?.limitLeftAlone ?? [])].filter((f) => !hardLeft.includes(f)).slice(0, 12); const q = writeRule?.quote ?? 'don\'t touch anything else';
-              const said = []; if (left.length) said.push(`Bunny did not change ${left.join(', ')}. Say "you can edit anything now" to lift the limit, or ask for one of them by name and Bunny will ask you.`); if (hardLeft.length) said.push(`Bunny did not change ${hardLeft.join(', ')} and will not offer to: ${left.length ? 'those are' : 'they are'} protected by name, or hold secrets, or have a name Bunny cannot show safely. Only "you can edit anything now" opens ${hardLeft.length > 1 ? 'them' : 'it'}.`);
-              if (said.length) assembled += `${assembled ? '\n\n' : ''}Because of your limit ("${q}"), ${said.join(' ')}`; } // L6: written by Bunny's own code at the end of the reply and kept in the chat (a notice vanishes when the reply ends), so a blocked file is never silent
+            { const hardLeft = [...(harnessCtx.state?.limitHardLeft ?? [])].slice(0, 12); const left = [...(harnessCtx.state?.limitLeftAlone ?? [])].filter((f) => !hardLeft.includes(f)).slice(0, 12); const note = leftAloneNote(writeRule?.quote, left, hardLeft); if (note) assembled += `${assembled ? '\n\n' : ''}${note}`; } // L6: written by Bunny's own code at the end of the reply and kept in the chat (a notice vanishes when the reply ends), so a blocked file is never silent; names and quote shown as code
             const savedSession = await sessions.append(id, { role: 'assistant', content: assembled, ...(lowRoom && ranShort ? { shortAnswer: String(provider?.name ?? providerId).slice(0, 60) } : {}), ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) });
             session = await sessions.get(id);
             await judgeSummary();

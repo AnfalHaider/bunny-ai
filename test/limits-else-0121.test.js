@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { foldRule, writeRefusal, commandRefusal, ruleChip } from '../src/server/writeLimit.js';
+import { foldRule, writeRefusal, commandRefusal, ruleChip, leftAloneNote, asCode } from '../src/server/writeLimit.js';
 import { limitFor, limitGate } from '../src/server/harness/limits.js';
 import { hooks } from '../src/server/harness/index.js';
 
@@ -470,4 +470,14 @@ test('"ask for one of them by name" is true: after "now update notes.md" the per
   assert.match(shown[0], /Allow Bunny to change notes\.md\?/);
   assert.match(await w(next, 'config.json'), /protected/i);
   assert.equal(shown.length, 1, 'config.json got no card');
+});
+
+test('N-L6i: names and the quoted words in Bunny\'s left-alone line are shown as code: no link, no backtick, no control characters', () => {
+  const note = leftAloneNote('don\'t touch `anything` [x](http://example.test) else', ['[click](http://example.test).md', 'we`ird.md'], ['evil\u202e.md', 'a\nb.md']);
+  assert.doesNotMatch(note.replace(/`[^`]*`/g, ''), /\]\(|http/, 'outside the code spans there is no link');
+  for (const f of ['`[click](http://example.test).md`', "`we'ird.md`", '`evil?.md`', '`a?b.md`']) assert.ok(note.includes(f), f + ' in ' + note);
+  assert.ok(note.includes("`don't touch 'anything' [x](http://example.test) else`"), note);
+  assert.doesNotMatch(note, /[\u0000-\u001f\u202e]/);
+  assert.equal(asCode('a`b'), "`a'b`");
+  assert.equal(leftAloneNote('q', [], []), '');
 });

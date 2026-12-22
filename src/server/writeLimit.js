@@ -264,3 +264,13 @@ export function ruleChip(rule) {
   const partial = rule.partial ? ` Bunny limits the whole file: it cannot check which part of it ("${rule.partial}") changes.` : '';
   return `Limit from your message ("${rule.quote}"): ${what}${extra} in this chat.${partial} Covered: Bunny's file tools and commands whose text shows a file being written. Not covered: what a program it runs does inside. Say "you can edit anything now" to lift this.`;
 }
+
+/** Text that came from the model or the person, shown as code so a crafted name cannot become a link or formatting inside a line that reads as Bunny's own words. */
+export const asCode = (t, max = 120) => `\`${String(t ?? '').replace(/[^\x20-\x7e]/g, '?').replace(/`/g, "'").slice(0, max)}\``;
+/** Bunny's own closing line when a limit left files alone (written by code, not by the model). */
+export function leftAloneNote(quote, left, hardLeft) {
+  const said = [];
+  if (left.length) said.push(`Bunny did not change ${left.map((f) => asCode(f)).join(', ')}. Say "you can edit anything now" to lift the limit, or ask for one of them by name and Bunny will ask you.`);
+  if (hardLeft.length) said.push(`Bunny did not change ${hardLeft.map((f) => asCode(f)).join(', ')} and will not offer to: ${left.length ? 'those are' : 'they are'} protected by name, or hold secrets, or have a name Bunny cannot show safely. Only "you can edit anything now" opens ${hardLeft.length > 1 ? 'them' : 'it'}.`);
+  return said.length ? `Because of your limit (${asCode(quote ?? "don't touch anything else", 100)}), ${said.join(' ')}` : '';
+}
