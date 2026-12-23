@@ -153,6 +153,13 @@ async function ensureProvider(page, request) {
   if (!list.some((x) => x.id === 'anthropic' && x.status === 'connected')) await connectAnthropic(page);
 }
 
+/** Open a chat's own page and wait until the page has finished starting (its last step is putting the cursor in the message box). The model button is drawn earlier and
+ *  drawn again when the chat arrives, which closes a menu opened in between: so no click on it before this. (A Bunny flaw, 0.1.22 list; the same in 0.1.20.) */
+async function openChatPage(page, id) {
+  await page.goto('/src/ui/index.html?s=' + id);
+  await expect(page.locator('#input')).toBeFocused();
+}
+
 test('F-2: in a tab on this computer the permission-rules controls are really disabled (the property), stay so after the page redraws them, and typing or clicking does nothing', async ({ page }) => {
   const writes = [];
   page.on('request', (r) => { if (r.method() !== 'GET' && /permission-rules/.test(r.url())) writes.push(r.url()); });
@@ -186,7 +193,7 @@ test('F-1: on a signed-in device page, Allow on a permission card sends the answ
   await page.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const m = document.createElement('meta'); m.name = 'bunny-csrf'; m.content = 'a'.repeat(48); document.head.append(m); }); });
   const answers = [];
   page.on('request', (r) => { if (/\/permission\//.test(r.url())) answers.push(r.method()); });
-  await page.goto('/src/ui/index.html?s=' + made.id);
+  await openChatPage(page, made.id);
   await pickFirstModel(page);
   await page.locator('#input').fill('[[call write_file {"path":"note.txt","content":"from a device"}]]');
   await page.locator('#send').click();
@@ -207,7 +214,7 @@ test('F-1 (the other side): in a tab on this computer, Allow on a card still sen
   await locked(page);
   const answers = [];
   page.on('request', (r) => { if (/\/permission\//.test(r.url())) answers.push(r.method()); });
-  await page.goto('/src/ui/index.html?s=' + made.id);
+  await openChatPage(page, made.id);
   await pickFirstModel(page);
   await page.locator('#input').fill('[[call write_file {"path":"note.txt","content":"nope"}]]');
   await page.locator('#send').click();
