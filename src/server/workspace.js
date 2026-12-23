@@ -841,9 +841,10 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
       throw Object.assign(new Error(`${label} was not found in ${path}${label === 'old_text' && hint ? `.${hint}` : ''}`), { hint });
     }
     if (count > 1 && !replace_all) throw new Error(`${label} appears ${count} times in ${path}; include more surrounding lines, or set replace_all`);
-    const grown = text.length + count * (neu.length - old.length);
+    const put = text.includes('\r\n') && !/(?<!\r)\n/.test(text) ? neu.replace(/\r?\n/g, '\r\n') : neu; // a file with only \r\n ends keeps them in new lines
+    const grown = text.length + count * (put.length - old.length);
     if (grown > MAX_EDIT_BYTES) throw new Error(`That edit would make ${path} about ${Math.round(grown / 1e6)} MB, past the ${MAX_EDIT_BYTES / 1e6} MB limit. Nothing was changed.`);
-    return { text: parts.join(neu), count, stripped };
+    return { text: parts.join(put), count, stripped };
   }
 
   async function edit_file({ path, old_text, new_text, replace_all = false } = {}, ctx = {}) {
