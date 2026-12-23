@@ -213,6 +213,20 @@ const AGAIN = /\b(?:again|re-?run|once more|second time)\b/i;
 const stem = (p) => String(p).replace(/\\/g, '/').split('/').pop().replace(/\.[^.]*$/, '').toLowerCase();
 const sameFile = (a, b) => { const x = String(a).replace(/\\/g, '/').toLowerCase(); const y = String(b).replace(/\\/g, '/').toLowerCase(); return x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`); };
 
+const SAY_STEP = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:tell|say|list|report|explain|summari[sz]e|mention|point out|give)\b/i;
+const FIND_STEP = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:audit|look for|look into|find|search for|investigate|analy[sz]e|identify|compare)\b/i;
+const NOT_TOPIC = /^(?:this|that|them|with|from|into|every|each|what|which|where|when|there|their|about|found|kind|also|then|tell|give|list|report|explain|mention|point|look|find|search|investigate|analyse|analyze|identify|compare|summarise|summarize|anything|everything|else)$/;
+const stems = (t) => (t.toLowerCase().match(/[a-z]{4,}/g) ?? []).map((w) => ({ w, s: w.length > 4 ? w.replace(/(?:ings?|ed|es|s|ly)$/, '') : w }));
+/** A say/find-out step is done when the reply speaks about its own subject; a find-out step also needs a file read. */
+function repliedStep(ctx, b, text) {
+  const reply = String(ctx.state.finalReply ?? '');
+  if (!reply.trim() || /\b(?:if|whether|unless)\b/i.test(text) || /\b(?:layout|colou?rs?|appearance|visual|font|spacing|icons?|screenshots?|tests?|run|execute|build|install|deploy)\b/i.test(text)) return false;
+  if (!SAY_STEP.test(text) && !(FIND_STEP.test(text) && (b.readFiles ?? []).length > 0)) return false;
+  const topic = stems(text).filter((x) => !NOT_TOPIC.test(x.w)).map((x) => x.s);
+  const have = new Set(stems(reply).map((x) => x.s));
+  return topic.length > 0 && topic.filter((s) => have.has(s)).length * 2 >= topic.length;
+}
+
 /** Does one of these commands (clean finishes, the invoking part only) match a "run X" step: it names the file, or shares a word with it; a step with no content word takes any command. */
 function runMatches(text, paths, cmds) {
   if (paths.length) return paths.some((p) => cmds.some((c) => c.includes(String(p).replace(/\\/g, '/').split('/').pop().toLowerCase())));
@@ -234,6 +248,7 @@ function failedRunFor(b, step) {
 function evidenceDone(ctx, b, step) {
   const text = String(step.text ?? '');
   const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
+  if (!paths.length && repliedStep(ctx, b, text)) return true;
   const onDisk = (p) => { if (!ctx.root) return true; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
   if (paths.length && WRITE_VERB.test(text)) {
     if (CLAUSE.test(text)) return false; // "write X that gives ...": the file existing is not proof that it does; the end check asks once (softWrites)
@@ -389,7 +404,8 @@ function wordsLineWanted(ctx, names, replyText) {
 }
 
 export function finishCheck(ctx, replyText = '') {
-  const r = checkGaps(ctx);
+  ctx.state.finalReply = String(replyText ?? ''); // only while the end check runs
+  let r; try { r = checkGaps(ctx); } finally { delete ctx.state.finalReply; }
   if (r.nudge) return r;
   // L4: pictures read as words only (the model cannot see pictures): one fixed line, once, naming the files
   { const b0 = bucket(ctx); const names = [...new Set(b0.wordsOnly ?? [])]; if (names.length && !b0.wordsShown && wordsLineWanted(ctx, names, replyText)) { b0.wordsShown = true; r.note = `${r.note ? `${r.note}\n` : ''}Bunny read only the words in ${names.join(', ')}; this model cannot see pictures.`; } }
