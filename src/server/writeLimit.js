@@ -57,11 +57,13 @@ const INSTRUCTION = /^(?:please\s+|just\s+|instead,?\s+|then\s+|also\s+)*(?:put|
 const LIST_INTRODUCER = /\b(?:these|those|the\s+following|following|below|next|listed|folders?|files?)\s*$/i;
 const AMBIGUOUS = /^(?:list|log|note|record|report|store|output|reply|answer|print)$/i;
 const SEPARATOR = /:|\s[-\u2013\u2014]{1,2}\s|[\u2013\u2014]/g;
+/** The parts of an instruction that spare something ("keep the css alone", "leave the tests", "not the code"): the only parts that can limit a kind of file. */
+function sparedPart(tail) { return String(tail).split(/,|;|\band\b|\bbut\b/i).filter((x) => /\b(?:leave|keep|skip|ignore|avoid|except|without|not|never|protect|alone|untouched|unchanged|don'?t|dont|do\s+not)\b|\bas\s+is\b/i.test(x)).join(' '); }
 function splitInstruction(part) {
   for (const s of String(part).matchAll(SEPARATOR)) {
     const tail = part.slice(s.index + s[0].length).trim();
     const words = tail.split(/\s+/); const head = part.slice(0, s.index);
-    if (LIST_INTRODUCER.test(head)) continue; // "these:", "the following:", "these files -": what follows is a list, never an instruction
+    if (LIST_INTRODUCER.test(head)) return { head: part, tail: '' }; // "these:", "the following:", "these files -": what follows is a list, never an instruction
     if (INSTRUCTION.test(tail) && !new RegExp('^' + FILE_TOKEN.source, 'i').test(words[0]) && !(AMBIGUOUS.test(words[0]) && new RegExp('^' + FILE_TOKEN.source, 'i').test(words[1] ?? ''))) return { head, tail };
   }
   return { head: part, tail: '' };
@@ -88,6 +90,8 @@ function protectNounsOf(text) {
 // B: "change / touch / modify / edit nothing" as an instruction of its own (not "nothing else", not "if you change nothing", "nothing changed", "why does it change nothing?")
 const CHANGE_NOTHING = /^(?:(?:please|and|but|just|then|so|also),?\s+)*(?:change|touch|modify|edit|alter)\s+nothing(?:\s+(?:at\s+all|here|yet|please))?[\s.!]*$/i;
 /** Under "Change nothing" a path that is merely written in the message ("Review src/config.json") is not a place to write: only the files the message asks to write, and folders named with a save verb. */
+// when everything is locked (strict), a file the person protected by name is never offered as a place to write
+const withoutNamed = (o, named) => (named.length ? { folders: o.folders, files: o.files.filter((f) => !named.some((n) => aliasFree(n).path === aliasFree(f).path)) } : o);
 const onlyAsked = (o, askedFiles) => ({ folders: o.folders, files: o.files.filter((f) => askedFiles.some((g) => aliasFree(g).path === aliasFree(f).path)) });
 function changeNothing(text) {
   for (const c of String(text).split(/(?<=[.!?])\s+|\n+|;\s*|,\s*(?=(?:and|but|then|so)\s+)/)) { const s = c.trim(); if (s && !/\?\s*$/.test(s) && CHANGE_NOTHING.test(s)) return [s]; }
@@ -115,14 +119,16 @@ export function foldRule(rule, typed) {
     if (!m && !extra && !code && !ro && !nc && !nothing) { if (r) r.outputs = mergeOutputs(r.outputs, namedOutputs(text)); continue; }
     // each "don't change X": is X "everything", or "anything else" (everything except what was asked to change), a kind of file ("the html", "the tests"), or named files?
     const per = ms.map((x) => {
-      const object = x[2].split(/,\s*(?:just|only|then|but|and|also|now|please|instead|so)\b|\s+(?:just|instead)\s+/i)[0];
+      const object0 = x[2].split(/,\s*(?:just|only|then|but|and|also|now|please|instead|so)\b|\s+(?:just|instead)\s+/i)[0];
+      // a kind, "tests" or a broad word that stands ONLY in the instruction part limits something only where the instruction spares it ("keep the css alone"); the head of the "don't" is read as before
+      const sp0 = splitInstruction(object0); const object = sp0.tail && sp0.head.trim() ? `${sp0.head} ${sparedPart(sp0.tail)}` : object0;
       const hasElse = new RegExp(ELSE_PHRASE.source, 'i').test(object); const rest = object.replace(ELSE_PHRASE, ' ');
       const ex = hasElse ? EXCEPT.exec(rest) : null; const base = ex ? rest.slice(0, ex.index) : (hasElse ? rest : object);
       // "the .env file", "the file config.json": "file" right next to a name belongs to that name. Any other "file(s)" ("any file", "all files") still reads as everything.
       const named = base.replace(new RegExp(`(${FILE_TOKEN.source})\\s+files?\\b`, 'gi'), '$1').replace(new RegExp(`\\bfiles?\\s+(${FILE_TOKEN.source})`, 'gi'), '$1');
       const k = kinds(named);
       const tokens = [...base.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean)
-      const sp = splitInstruction(base); const tokens2 = [...sp.head.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean).concat(keptFromTail(sp.tail)); // kinds, 'strict' and else-words still read the WHOLE object (as before); only the files in an instruction part may be opened
+      const tokens2 = tokens.concat(keptFromTail(sp0.tail)); // kinds, 'strict' and else-words still read the WHOLE object (as before); only the files in an instruction part may be opened
       const residue = k.residue;
       return { hasElse, strict: BROAD.test(residue) || (!hasElse && !object.trim()), tokens: tokens2, exts: k.exts, tests: k.tests };
     });
@@ -141,7 +147,7 @@ export function foldRule(rule, typed) {
     const unapplied = (Boolean(m) || Boolean(extra)) && !broad && !protect.length && !noCommands && !exts.length && !tests;
     const quote = clean((m ?? extra ?? code ?? ro ?? nc ?? nothing)[0], 100);
     const part = PART_RE.exec(text)?.[1]?.trim() ?? '';
-    const next = { broad, allowMode: elseHit, allow: elseHit ? asked.files : [], allowNouns: elseHit ? asked.nouns : [], lifted: [], protect: strict ? [] : protect.slice(0, 12), protectNouns: strict ? [] : protectNouns, protectExt: strict ? [] : exts, protectTests: strict ? false : tests, unapplied: unapplied ? [quote] : [], partial: /^(?:file|files|code|text|whole|entire)$/i.test(part) ? '' : part.slice(0, 40), outputs: nothing && !m ? onlyAsked(namedOutputs(text), asked.files) : mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
+    const next = { broad, allowMode: elseHit, allow: elseHit ? asked.files : [], allowNouns: elseHit ? asked.nouns : [], lifted: [], protect: strict ? [] : protect.slice(0, 12), protectNouns: strict ? [] : protectNouns, protectExt: strict ? [] : exts, protectTests: strict ? false : tests, unapplied: unapplied ? [quote] : [], partial: /^(?:file|files|code|text|whole|entire)$/i.test(part) ? '' : part.slice(0, 40), outputs: withoutNamed(nothing ? onlyAsked(namedOutputs(text), asked.files) : mergeOutputs(emptyOutputs(), namedOutputs(text)), strict ? named : []), quote, noCode: Boolean(code), noCommands };
     r = r ? tightenWith(r, next) : next; // a second limit only adds to the first
   }
   return r;

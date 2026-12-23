@@ -151,3 +151,31 @@ test('review: "Change nothing." does not open a file named only for reading', ()
   assert.match(String(writeRefusal(rule2, 'src/config.json')), /protected|Files may only/);
   assert.equal(writeRefusal(rule2, 'out/v.md'), null);
 });
+
+// the Chief's gap: a kind word that stands ONLY in the instruction part limits something only when the instruction spares it
+const open = (msg, p) => writeRefusal(resolveFor(foldRule(null, [msg]), makeRoot()), p) === null;
+test('gap: a kind or "tests" or a broad word in the instruction does not lock the requested file', () => {
+  assert.equal(open("Don't touch the board: put a markdown summary in out/x.md", 'out/x.md'), true);
+  assert.equal(open("Don't touch the board: write the tests in test/a.test.js", 'test/a.test.js'), true);
+  assert.equal(open("Don't touch the board: put the code in out/a.js", 'out/a.js'), true);
+  assert.equal(open("Don't touch the board: write all files you find in out/list.md", 'out/list.md'), true);
+  assert.equal(open("Don't touch the board: put the html in out/p.html", 'out/p.html'), true);
+  assert.equal(open("Don't touch the board: save the json in out/d.json", 'out/d.json'), true);
+  assert.equal(open("Don't touch a.js: put a markdown summary in out/x.md", 'out/x.md'), true);
+});
+test('gap: a kind the instruction SPARES, and anything in the head, still protects', () => {
+  const r = foldRule(null, ["Don't touch the board: write notes in out/x.md and keep the css alone"]); assert.ok(r.protectExt.includes('css'));
+  assert.equal(foldRule(null, ["Don't touch a.js: write notes in out/x.md, leave the tests alone"]).protectTests, true);
+  assert.equal(foldRule(null, ["Don't touch the html: write notes in out/x.md"]).protectExt.includes('html'), true);
+  assert.equal(foldRule(null, ["Don't touch any file: write notes in out/x.md"]).protect.length === 0 && foldRule(null, ["Don't touch any file: write notes in out/x.md"]).broad, true);
+  assert.equal(open("Don't touch the board: write notes in out/x.md and don't change the code", 'src/app.js'), false);
+});
+
+test('review: named files stay protected when the instruction makes the rule strict; the "nothing" filter holds with a "don\'t"; a described list stays a list', () => {
+  const r = foldRule(null, ["Don't touch src/config.json: write about the code in out/notes.md"]);
+  assert.match(String(writeRefusal(r, 'src/config.json')), /protected/); assert.equal(writeRefusal(r, 'out/notes.md'), null);
+  const both = foldRule(null, ["Don't touch a.js. Review src/config.json. Change nothing."]);
+  assert.match(String(writeRefusal(both, 'src/config.json')), /protected|Files may only/); assert.match(String(writeRefusal(both, 'a.js')), /protected|Files may only/);
+  const list = foldRule(null, ["Don't touch these: a.js - update script, b.js - create script"]);
+  assert.ok(list.protect.includes('a.js') && list.protect.includes('b.js'));
+});
