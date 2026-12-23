@@ -2836,7 +2836,8 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
         model: pick.id,
         ...(chosenThinking(pick.providerId, pick.id) ? { thinking: chosenThinking(pick.providerId, pick.id) } : {}),
         attachments: firstIsRetry || i > 0 ? [] : files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
-        workMode: state.workMode ?? 'chat',
+        // v0.1.22: a chat that has not arrived yet (opened, its record still on the way) has no mode of the page's to claim: the server then keeps the chat's own
+        ...(state.sessionId && state.session?.id !== state.sessionId ? {} : { workMode: state.workMode ?? 'chat' }),
         browserControl: Boolean(window.bunnyDesktop?.browserAct),
         vision: canSee(pick.providerId, pick.id),
         job,
