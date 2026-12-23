@@ -28,6 +28,13 @@ const same = (a, b) => {
   return A.filter((w) => B.has(w)).length / Math.min(A.length, B.size) >= 0.8;
 };
 const base = (p) => String(p ?? '').replace(/\\/g, '/').split('/').pop().toLowerCase();
+/**
+ * v0.1.23 D (cause 4: 04b-1 asked "iOS, Android, or both platforms?" and then "iOS only, Android only, or both iOS and Android?", and the three questions a reply may ask were gone before the audience or the scope were asked):
+ * the same question in other words has the same options. Two questions repeat each other when their words overlap by half AND they offer at least two of the same options ("iOS", "Android": "only", "app" and the like left out).
+ */
+const FILLER = new Set(['only', 'app', 'apps', 'support', 'version', 'versions', 'option', 'just', 'the', 'a', 'an', 'both', 'all', 'none', 'other', 'neither', 'either', 'yes', 'no']);
+const optionKeys = (choices) => [...new Set((Array.isArray(choices) ? choices : []).map((c) => norm(typeof c === 'string' ? c : c?.label).split(' ').filter((w) => w && !FILLER.has(w)).join(' ')).filter((k) => k.length >= 2))];
+export const sameOptions = (a, b) => { const A = optionKeys(a); const B = new Set(optionKeys(b)); return A.length >= 2 && B.size >= 2 && A.filter((k) => B.has(k)).length >= 2; };
 
 /** Files that must be read before the person is asked anything: the ones their words name, and the briefs at the top of the folder. */
 export function filesToRead(ctx) {
@@ -58,6 +65,7 @@ export function askGate(ctx, args) {
   }
   // 2. never twice
   for (const prior of answeredByChat.get(ctx.chatId) ?? []) if (same(question, prior.q)) return { error: `The person already answered: "${prior.a}". Use it.` };
+  for (const prior of answeredByChat.get(ctx.chatId) ?? []) if (prior.keys && near(question, prior.q) && sameOptions(args?.choices, prior.keys)) return { error: `ERROR: you already asked this in other words, and the person answered: "${prior.a}". Next step: use that answer, or decide it yourself and say what you assumed. Ask about something you do not know yet.` }; // v0.1.23 D
   // 2b. the person was not sure about this: asking again in other words only repeats the question
   for (const prior of unsureByChat.get(ctx.chatId) ?? []) if (near(question, prior)) return { error: 'ERROR: the person already said they are not sure about this, so do not ask it again in other words. Next step: move to another topic, or decide it yourself and say what you assumed.' };
   // 3. one question per call, three per reply
@@ -83,7 +91,7 @@ export function answered(ctx, q, a) {
   const said = [(Array.isArray(a.choices) ? a.choices : []).map(String).join(', '), String(a.text ?? '').trim()].filter(Boolean).join(' | ').slice(0, 300);
   if (!said) return;
   const list = answeredByChat.get(ctx.chatId) ?? [];
-  list.push({ q: String(q?.question ?? '').slice(0, 300), a: said });
+  list.push({ q: String(q?.question ?? '').slice(0, 300), a: said, keys: optionKeys(q?.choices) });
   answeredByChat.set(ctx.chatId, list.slice(-KEEP));
   if (answeredByChat.size > 200) answeredByChat.delete(answeredByChat.keys().next().value);
   (ctx.state.asked ??= []).push({ q: String(q?.question ?? '').slice(0, 300), a: said });
