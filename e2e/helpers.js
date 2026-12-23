@@ -97,3 +97,12 @@ export async function connectAndChat(page, text) {
   await connectAnthropic(page);
   await chat(page, text);
 }
+
+/**
+ * Wait until the focus trap holds a dialog (its backdrop is marked data-trapped), before the first Tab or a check of what is inert.
+ * The trap notices a new dialog once a frame after it opens (a MutationObserver, then requestAnimationFrame), so for a moment a visible dialog is not yet trapped:
+ * a Tab pressed then leaves it (and the page behind is not yet inert). A person cannot press that fast; a test can, and a busy page makes the moment longer.
+ */
+export async function dialogTrapped(page, backdropSelector) {
+  await expect(page.locator(`${backdropSelector}[data-trapped="1"]`)).toBeAttached();
+}
