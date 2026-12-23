@@ -97,3 +97,69 @@ test('the note joins the rules note in one result', async (t) => {
   const n = write(ctx, 'rules.md');
   assert.match(n, /AGENTS\.md/); assert.match(n, /Not opened yet/);
 });
+
+// ---- the Chief's four changes (review of bd5c4484) ----
+test('a file or folder the person left out is not in the note and not in the count', async (t) => {
+  const ctx = await folder(t, TEAMS, 'Look at everything in the folder, but not teams/payments.md, and put the answer in out/readiness.md.'); read(ctx, 'status.md');
+  const n = write(ctx);
+  assert.doesNotMatch(n, /payments/); assert.match(n, /6 files of 6/);
+  const ctx2 = await folder(t, TEAMS, 'Go through everything. Ignore the legal file and skip the ops notes. Answer in out/readiness.md.'); read(ctx2, 'status.md');
+  const n2 = write(ctx2); assert.doesNotMatch(n2, /legal|ops/); assert.match(n2, /5 files of 5/);
+  const ctx3 = await folder(t, TEAMS, 'Everything except launch.md; do not open teams/mobile.md. Write out/readiness.md.');
+  const n3 = write(ctx3); assert.doesNotMatch(n3, /launch\.md|mobile/); assert.match(n3, /5 files of 5|6 files of 6/);
+  const ctx4 = await folder(t, TEAMS, 'Look at everything but leave the teams folder alone. Write out/readiness.md.');
+  const n4 = write(ctx4); assert.doesNotMatch(n4, /teams\//); assert.match(n4, /status\.md/);
+});
+
+test('a leave-out that cannot be matched to files ("skip the old ones"): no note at all', async (t) => {
+  const ctx = await folder(t, TEAMS, 'Look at everything, skip the old ones, and write out/readiness.md.');
+  assert.equal(write(ctx), undefined);
+});
+
+test('files a limit hides (secrets) are never named', async (t) => {
+  const ctx = await folder(t, { ...TEAMS, '.env': 'k', 'secrets.txt': 'x', 'notes/credentials.json': '{}' }, ASK);
+  assert.doesNotMatch(write(ctx) ?? '', /\.env|credentials/);
+});
+
+test('opened in other ways counts as opened: AGENTS.md, an attachment, a command that names the file, a content search', async (t) => {
+  const ctx = await folder(t, { ...TEAMS, 'AGENTS.md': '# rules', 'brief.md': '# b', 'ref/spec.md': '# s', 'ref/extra.md': '# e' }, ASK);
+  ctx.attached = ['brief.md'];
+  read(ctx, 'status.md');
+  afterTool(ctx, 'run_command', { command: 'type teams\\backend.md' }, 'ok'); // names one file; a reader, so a later note is not safe...
+  ctx.state.b.readUnclear = false; // ...so only the naming is tested here
+  afterTool(ctx, 'search_files', { query: 'refund' }, 'teams/payments.md:4: refunds over 500 fail');
+  const n = write(ctx);
+  assert.doesNotMatch(n, /AGENTS\.md|brief\.md|backend\.md|payments\.md|status\.md/);
+  assert.match(n, /launch\.md/); assert.match(n, /ref\/spec\.md/);
+});
+
+test('a command that may have read files in a way that cannot be told (a wildcard, a loop, a script): no note', async (t) => {
+  for (const command of ['cat teams/*.md', 'for f in teams/*.md; do head -1 $f; done', 'python summarize.py', 'Get-ChildItem teams | ForEach-Object { Get-Content $_ }']) {
+    const ctx = await folder(t, TEAMS, ASK); read(ctx, 'status.md');
+    afterTool(ctx, 'run_command', { command }, 'ok');
+    assert.equal(write(ctx), undefined, command);
+  }
+});
+
+test('a plain listing command does not make the note go away', async (t) => {
+  const ctx = await folder(t, TEAMS, ASK); read(ctx, 'status.md');
+  afterTool(ctx, 'run_command', { command: 'git status' }, 'clean');
+  assert.match(write(ctx), /Not opened yet/);
+});
+
+test('files under out/ are counted like any other folder (no special case)', async (t) => {
+  const ctx = await folder(t, { 'a.md': 'x', 'out/earlier.md': 'x' }, 'Look at everything and write notes/final.md.');
+  const n = write(ctx, 'notes/final.md');
+  assert.match(n, /out\/earlier\.md/);
+});
+
+test('"each" and "every" alone are not "everything"; with a thing in the folder they are', async (t) => {
+  for (const typed of ['Every Friday I want a summary of status.md in out/s.md.', 'Each morning, write out/s.md from status.md.', 'The whole thing is late; write out/s.md.']) {
+    const ctx = await folder(t, TEAMS, typed); read(ctx, 'status.md');
+    assert.equal(write(ctx, 'out/s.md'), undefined, typed);
+  }
+  for (const typed of ['Read each file and write out/s.md.', 'Check every note and write out/s.md.', 'Look at the whole folder and write out/s.md.', 'Go through each of them, then write out/s.md.', 'Read all the documents and write out/s.md.']) {
+    const ctx = await folder(t, TEAMS, typed); read(ctx, 'status.md');
+    assert.match(write(ctx, 'out/s.md'), /Not opened yet/, typed);
+  }
+});
