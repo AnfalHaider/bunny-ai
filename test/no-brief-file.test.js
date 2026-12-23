@@ -53,9 +53,9 @@ test('only progress.md: it is read first, only plan.md is not to be looked for',
   assert.match(text, /no \.bunny\/plan\.md: do not look for it/);
   assert.doesNotMatch(text, /no \.bunny\/progress\.md/);
 });
-test('only plan.md (after Plan mode): the approved plan is read first, only progress.md is not to be looked for', async (t) => {
+test('only plan.md (after Plan mode): the plan file is read first, and is not called approved, only progress.md is not to be looked for', async (t) => {
   const text = await systemTextFor(t, mk(['plan.md']));
-  assert.match(text, /has \.bunny\/plan\.md \(the plan the person approved: read it first/);
+  assert.match(text, /has \.bunny\/plan\.md \(a plan file found in this folder: read it first.*may not be one the person approved/);
   assert.match(text, /no \.bunny\/progress\.md: do not look for it/);
   assert.doesNotMatch(text, /no \.bunny\/plan\.md/);
 });
