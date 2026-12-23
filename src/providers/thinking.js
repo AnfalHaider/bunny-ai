@@ -30,3 +30,30 @@ export function thinkingBody(providerId, level) {
   if (!control || !control.levels.includes(level)) return null;
   return control.body(level);
 }
+
+/**
+ * v0.1.23 A: a cap on thinking for ONE documented model on ONE documented host, chosen by the person in the setting `thinkingCaps`
+ * (key "host|model", value a whole number of thinking tokens). Nothing is sent unless the host AND the model are in this table and the value is valid;
+ * no other provider, host or model ever gets a field from here.
+ * Source (docs.api.nvidia.com/nim/reference/nvidia-nemotron-3-nano-omni-30b-a3b-reasoning-infer, server https://integrate.api.nvidia.com/v1):
+ *   request property reasoning_budget, integer, minimum -1, maximum 32768, default 16384: "Maximum number of tokens the model is allowed to use for internal reasoning before the reasoning trace is forced to end."
+ *   Not offered: switching thinking off with chat_template_kwargs { enable_thinking: false }. The hosted schema does not declare it (only the self-hosted NIM page does); a probe must show the endpoint takes it first.
+ */
+const MODEL_CAPS = [
+  { host: 'integrate.api.nvidia.com', model: /(^|\/)nemotron-3-nano-omni-30b-a3b-reasoning$/i, min: 0, max: 32768 },
+];
+export const capKey = (baseUrl, model) => { try { return `${new URL(String(baseUrl)).hostname.toLowerCase()}|${String(model ?? '')}`; } catch { return ''; } };
+/** Is this value one a person may save for the setting? (a whole number from 0 to 32768: the documented range of reasoning_budget; "off" is NOT offered until a probe shows the hosted endpoint takes enable_thinking:false) */
+export const validCapValue = (v) => Number.isInteger(v) && v >= 0 && v <= 32768;
+/** The fields to add to the request, or null (no setting, an unknown host or model, an invalid value). */
+export function modelThinkingBody(baseUrl, model, caps) {
+  if (!caps || typeof caps !== 'object' || Array.isArray(caps)) return null;
+  let host; try { host = new URL(String(baseUrl)).hostname.toLowerCase(); } catch { return null; }
+  const entry = MODEL_CAPS.find((c) => c.host === host && c.model.test(String(model ?? '')));
+  if (!entry) return null;
+  const v = caps[`${host}|${model}`];
+  if (!validCapValue(v)) return null;
+  return { reasoning_budget: v };
+}
+/** The (host|model) pairs a person can set a cap for. */
+export const capTargets = () => MODEL_CAPS.map((c) => ({ host: c.host, model: c.model.source }));

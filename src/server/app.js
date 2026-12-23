@@ -49,7 +49,7 @@ import { createMemoryStore } from './memory.js';
 import { createMcpStore } from './mcpStore.js';
 import { COMPUTER_TOOLS, DEVICE_LINE, addKind, browserKind, browserMatches, commandKind, commandMatches, computerKind, connectorKind, connectorMatches, editKind, editMatches, reasonLine, saveRuleFor } from './allowKinds.js';
 import { redactDeep, redactError } from './redactKey.js';
-import { thinkingBody } from '../providers/thinking.js';
+import { thinkingBody, modelThinkingBody, validCapValue } from '../providers/thinking.js';
 import { createConnectorSignIn, NEEDS_SIGN_IN, KEY_REFUSED } from './connectorSignIn.js';
 import { createScheduleStore } from './scheduler.js';
 import { createHookStore, EVENTS as HOOK_EVENTS } from './hooks.js';
@@ -1188,6 +1188,11 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if ((Object.hasOwn(patch, 'autoJudgeEnabled') || Object.hasOwn(patch, 'autoJudgeModel')) && (req.bunnyDevice || req.bunnyRemote)) return sendJson(res, 403, { code: 'request.windowOnly', message: DEVICE_ACCESS_MESSAGE });
       if (Object.hasOwn(patch, 'firstReplyWaitSeconds') && validWaitSeconds(patch.firstReplyWaitSeconds) === null) {
         return sendJson(res, 400, { code: 'settings.badWait', message: 'Use a whole number of seconds from 10 to 600. Not saved.' });
+      }
+      if (Object.hasOwn(patch, 'thinkingCaps')) { // v0.1.23 A: { "host|model": "off" | whole number 0..32768 }, at most 10 entries; window only
+        const c = patch.thinkingCaps;
+        if (c !== null && (typeof c !== 'object' || Array.isArray(c) || Object.keys(c).length > 10 || Object.entries(c).some(([k, v]) => !/^[\w.-]{1,100}\|[\w./:@-]{1,160}$/.test(k) || !validCapValue(v)))) return sendJson(res, 400, { code: 'settings.thinkingCaps', message: 'A thinking cap is "off" or a whole number from 0 to 32768, for one host and model. Not saved.' });
+        if (req.bunnyDevice || req.bunnyRemote) return sendJson(res, 403, { code: 'request.windowOnly', message: DEVICE_ACCESS_MESSAGE });
       }
       if (deviceRefusedBody(req, res, method, path, patch)) return;
       if (Object.hasOwn(patch, 'folderRulesEnabled') && typeof patch.folderRulesEnabled !== 'boolean') return sendJson(res, 400, { code: 'folderRules.bad', message: "Following the folder's instructions files is on or off." });
@@ -4836,7 +4841,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       const jobBody = job === 'image' && providerId === 'openrouter' ? { modalities: ['image', 'text'] } : null;
       // W4-13b: the person's own Thinking choice for this model, in the provider's own field (only for providers whose field is known); it replaces the Effort-based reasoning
       const thinkBody = ['low', 'medium', 'high'].includes(body.thinking) ? thinkingBody(providerId, body.thinking) : null;
-      const extraBody = reasoningBody || jobBody || thinkBody ? { ...(thinkBody ? {} : (reasoningBody ?? {})), ...(jobBody ?? {}), ...(thinkBody ?? {}) } : null;
+      const capBody = thinkBody ? null : modelThinkingBody(provider?.baseUrl, model, settings.thinkingCaps); // v0.1.23 A: only the documented host + model, only when the person set a cap; the person's Thinking level wins
+      const extraBody = reasoningBody || jobBody || thinkBody || capBody ? { ...(thinkBody ? {} : (reasoningBody ?? {})), ...(jobBody ?? {}), ...(thinkBody ?? {}), ...(capBody ?? {}) } : null;
       const answeredBy = {
         model, providerId, job, auto: body.auto === true,
         fellBackFrom: typeof body.fellBackFrom === 'string' ? body.fellBackFrom.slice(0, 200) : undefined,
