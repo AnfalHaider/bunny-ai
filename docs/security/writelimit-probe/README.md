@@ -10,3 +10,5 @@ Results kept here: `<sha>-cases1.json`, `<sha>-cases2.json`.
 `redos.mjs`, `redos2.mjs`: timing of `dropRepeatedParagraphs` (repeatedText.js) on a newline run after "Not checked:" and on a long unbroken word (copy the file into `rel/src/server/`). `one.mjs`, `one2.mjs`: "Don't touch the board: update board.md later". Results for e6d32a67: `e6d32a67-cases*.json`.
 
 Round 3 (`cases3.mjs`, 24 new messages: a protected file returning as a destination, clause words, folders, quotes, semicolons) and `rule3.mjs` (the noun "the board" at depth), `wlperf.mjs` (timing of foldRule on long inputs), `wsperf.mjs` (timing of edit_file on large files). Results for bb2e7371: `bb2e7371-cases*.json`.
+
+`redos3.mjs`: more timing inputs for `dropRepeatedParagraphs` (many groups, many unique words). Fixed file at 9381b06d. `cases4.mjs`: "Change nothing" variants for part B (not yet run on a sha).
