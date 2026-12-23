@@ -4,6 +4,8 @@
  */
 import { sawSource } from './research.js';
 import { tickFromEvidence } from './checklist.js';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 const URL_TOOLS = new Set(['read_url', 'browser_open', 'web_fetch']);
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'make_office_file', 'save_artifact_file', 'append_file', 'create_file']);
@@ -30,6 +32,44 @@ const RUNNER_OUTPUT = /ℹ tests\s+\d+|\b\d+\s+(?:passing|failing|passed|failed)
 const RULES_FILE = /^(?:project-?|team-?|my-?)?(?:rules|instructions|conventions|guidelines)(?:\.(?:txt|md|markdown))?$/i;
 const FOR_BUNNY = /\b(?:rules|instructions|conventions|guidelines)\s+(?:file|for you|for bunny|you (?:must|should|need to) follow)|\b(?:you|bunny)\s+(?:must|should|need to|have to|to)\s+follow\b|\bfollow\b[^.\n]{0,30}\b(?:rules|instructions)\b|\bput the rules\b|\b(?:working|folder|project)\s+rules\b|\brules for (?:this|the) (?:folder|project)\b|\bagents\.md\b/i;
 const wantsBunnyRules = (typed) => FOR_BUNNY.test((Array.isArray(typed) ? typed : []).join('\n'));
+// v0.1.22 fix 4: at the first write of a file the request asks for, a note naming the files of a small folder that were never opened (never a refusal, once).
+const WHOLE = /\b(?:everything|each|every|all (?:the |of the |my |our )?(?:files?|notes?|docs?|documents?|pages?|teams?|folders?|tasks?|items?|of them)|go(?:ing)? through|look(?:ing)? (?:through|at the folder)|read (?:through |the (?:whole |entire )?folder)|the (?:whole|entire))\b/i;
+const TEXT_FILE = /\.(?:md|markdown|txt|csv|tsv|json|ya?ml|toml|ini|html?|xml|log|rst|js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css)$/i;
+const CODE_EXT = /\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css|html?)$/i;
+const SKIP_DIR = /^(?:node_modules|dist|build|coverage|__pycache__|out-tsc|target|vendor)$/i;
+const MAX_FILES = 30; // a small folder: a person can ask for "everything" in it and mean it; a bigger one is a repository, where nothing is said
+const relPath = (root, p) => { let r = String(p ?? '').replace(/\\/g, '/'); const base = String(root ?? '').replace(/\\/g, '/').replace(/\/$/, ''); if (base && r.toLowerCase().startsWith(base.toLowerCase() + '/')) r = r.slice(base.length + 1); return r.replace(/^\.\//, '').toLowerCase(); };
+/** The readable text files of the chat's folder (relative, forward slashes), or null when it is not small. */
+function textFilesOf(root) {
+  const out = []; let seen = 0;
+  const walk = (dir, rel, depth) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.name.startsWith('.') || (seen += 1) > 2000) { if (seen > 2000) return false; continue; }
+      if (e.isDirectory()) { if (depth < 3 && !SKIP_DIR.test(e.name) && walk(join(dir, e.name), `${rel}${e.name}/`, depth + 1) === false) return false; }
+      else if (e.isFile() && TEXT_FILE.test(e.name)) { out.push(`${rel}${e.name}`); if (out.length > MAX_FILES) return false; }
+    }
+    return true;
+  };
+  try { return walk(root, '', 0) === false ? null : out; } catch { return null; }
+}
+function unreadNote(ctx, b, path) {
+  const root = typeof ctx.root === 'string' ? ctx.root : '';
+  if (b.unreadNoted || !root || !path || CODE_EXT.test(path)) return undefined;
+  const typed = (Array.isArray(ctx.typed) ? ctx.typed : []).join('\n').replace(/\\/g, '/').toLowerCase();
+  const rel = relPath(root, path);
+  if (!rel || !(typed.includes(rel) || typed.includes(rel.split('/').pop()))) return undefined; // not a file the request names
+  b.unreadNoted = true; // once, at the first write of a named file
+  const files = textFilesOf(root); if (!files?.length) return undefined;
+  const written = new Set([...b.written, path].map((p) => relPath(root, p)));
+  const all = files.filter((f) => !written.has(f.toLowerCase()) && !f.toLowerCase().startsWith('out/'));
+  if (!all.length) return undefined;
+  const opened = new Set(b.readFiles.map((p) => relPath(root, p)));
+  const unread = all.filter((f) => !opened.has(f.toLowerCase()));
+  if (!unread.length) return undefined;
+  if (!(WHOLE.test(typed) || (b.listed && opened.size < all.length / 2 && all.length - unread.length < all.length / 2))) return undefined;
+  const shown = unread.slice(0, 8).join(', ');
+  return `(Note: Not opened yet: ${shown}${unread.length > 8 ? ` and ${unread.length - 8} more` : ''} (${unread.length} files of ${all.length} in this folder). Read the ones that matter for this request before you finish.)`;
+}
 const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}:${h}`; };
 
 const ADD_ANYWHERE = /\b(?:add|append|prepend|insert)\b/i;
@@ -81,6 +121,8 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   if (WRITE_TOOLS.has(name) && path && RULES_FILE.test(path) && wantsBunnyRules(ctx.typed)) rulesNote = `(Note: Bunny loads a folder's rules from AGENTS.md at the top of the folder, so ${path} is not read by itself. If these are rules for Bunny to follow, put them in AGENTS.md too (edit the existing one, keep what is there).)`;
   if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
   if (READ_TOOLS.has(name) && path) b.readFiles.push(path);
+  if (name === 'list_files') b.listed = true;
+  if (['write_file', 'append_file', 'create_file', 'make_office_file', 'save_artifact_file'].includes(name) && path) { try { const u = unreadNote(ctx, b, path); if (u) rulesNote = [rulesNote, u].filter(Boolean).join(' '); } catch { /* a note is never worth a failure */ } }
   { const w = /^Words read from the picture \(([^,)]+)/.exec(text); if (READ_TOOLS.has(name) && w) (b.wordsOnly ??= []).push(w[1].trim()); } // a picture read as words only: this model cannot see pictures
   if (name === 'run_command' || name === 'start_process') {
     if (!/^\[could not start/.test(text)) {
