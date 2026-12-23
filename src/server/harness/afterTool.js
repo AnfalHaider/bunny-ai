@@ -69,11 +69,11 @@ function leftOut(typed, files) {
   const out = new Set();
   for (const sentence of slash(typed).toLowerCase().split(/[.;!?\n]+/)) {
     const at = EXCLUDER.exec(sentence); if (!at) continue;
-    const span = sentence.slice(at.index + at[0].length); let hit = false;
+    const span = sentence.slice(at.index); let hit = false;
     for (const f of files) {
       const lf = f.toLowerCase(); const parts = lf.split('/'); const stem = parts.at(-1).replace(/\.[^.]+$/, '');
       const dirs = parts.slice(0, -1).filter((d) => d.length >= 3);
-      if (nameHit(span, lf) || (stem.length >= 3 && new RegExp(`\\b${stem.replace(/[^\w]/g, '\\$&')}\\b`).test(span)) || dirs.some((d) => new RegExp(`\\b${d.replace(/[^\w]/g, '\\$&')}\\b`).test(span))) { out.add(lf); hit = true; }
+      if (nameHit(span, lf) || (stem.length >= 3 && new RegExp(`\\b${stem.replace(/[^\w]/g, '\\$&')}\\b`).test(span)) || dirs.some((d) => new RegExp(`\\b${d.replace(/[^\w]/g, '\\$&')}\\b(?!/[\\w.-])`).test(span))) { out.add(lf); hit = true; }
     }
     if (!hit) return null;
   }
