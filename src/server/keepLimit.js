@@ -15,7 +15,7 @@ const APOS = "['\\u2019\\u02bc`]";
 const NEG = `(?:do\\s*not|don${APOS}?\\s?t|never|must\\s*not|mustn${APOS}?t)`;
 const VERB = '(?:delete|remove|rename|move)';
 const VERBS = `${VERB}(?:\\s*(?:,|/|\\bor\\b|\\band\\b|&)\\s*(?:(?:or|and)\\s+)?${VERB}){0,3}(?:\\s*(?:,|\\bor\\b|\\band\\b)\\s*(?:touch|change|edit|modify|alter|overwrite)\\b)*`;
-const DONT = new RegExp(`\\b${NEG}\\s+(?:(?:ever|please|go\\s+and|try\\s+to|just)\\s+)*(${VERBS})\\s+((?:[^\\n.!?;]|[.!?](?=\\S)){1,240})`, 'gi');
+const DONT = new RegExp(`\\b${NEG}\\s+(?:think\\s+(?:you\\s+)?(?:should|can|ought\\s+to)\\s+)?(?:(?:ever|please|go\\s+and|try\\s+to|just)\\s+)*(${VERBS})\\s+((?:[^\\n.!?;]|[.!?](?=\\S)){1,240})`, 'gi');
 const CONTENT = new Set(['line', 'lines', 'text', 'word', 'words', 'paragraph', 'paragraphs', 'section', 'sections', 'entry', 'entries', 'item', 'items', 'row', 'rows', 'column', 'columns', 'comment', 'comments', 'function', 'functions', 'method', 'methods', 'class', 'classes', 'variable', 'variables', 'import', 'imports', 'parameter', 'parameters', 'argument', 'arguments', 'test', 'duplicate', 'duplicates', 'whitespace', 'character', 'characters', 'header', 'headers', 'heading', 'headings', 'field', 'fields', 'key', 'keys', 'value', 'values', 'style', 'styles', 'on', 'back', 'forward', 'out', 'up', 'down']);
 const FS_PLACE = /^(?:(?:the|this|my|our|that)\s+)*(?:work\s*folder|folder|directory|dir|repo|repository|project|disk|drive|computer|pc|workspace|here|git|version\s+control)\b/i;
 const DET = /^(?:(?:the|my|our|this|that|these|those|a|an|old|file|files|folder|directory)\s+)+/i;
@@ -24,6 +24,7 @@ const CUT = /\s+(?:but|except|instead|because|then|so|since|unless|until|while|w
 const ANY_IN = /^(?:the\s+)?(?:anything|everything|any\s+files?|all\s+(?:of\s+)?(?:the\s+)?files?)\s+(?:in|inside|under|within)\s+(?:the\s+)?(.{1,120})$/i;
 const BROAD_WORD = /^(?:the\s+)?(?:anything|everything|any\s+files?|all\s+(?:of\s+)?(?:the\s+)?files?|this\s+folder|the\s+(?:whole\s+|entire\s+)?(?:project|repo|repository|folder|directory|workspace|codebase|app))\b/i;
 const MAX_ENTRIES = 12;
+const TOUCH = /\b(?:touch|change|edit|modify|alter|overwrite)\b/i;
 
 /** A file-looking token: an extension, a dot file, a path separator. */
 const fileish = (t) => /[\\/]/.test(t) || /\.[a-z0-9]{1,8}$/i.test(t) || /^\.[\w.-]+$/.test(t);
@@ -88,7 +89,7 @@ export function foldKeep(prev, typed, has = () => false) {
         const list = entriesOf(rest, has);
         if (list.length) drop(list);
         else if (!rest || /^(?:the\s+)?(?:things|anything|everything|any\s+files?|all(?:\s+files?)?|stuff)\b/i.test(rest)) { rule = null; break; }
-        else if (/^(?:it|them|that|this)\b/i.test(rest) && rule.entries.length === 1) { rule = null; break; } // "it" lifts a single kept file; with several kept, the person names which
+        else if (/^(?:it|them|that|this)\b(?!\s*[,;]|\s+(?:later|after|once|when|if|but|not|first|tomorrow|soon|again|next|before|until|unless))/i.test(rest) && rule.entries.length === 1) { rule = null; break; } // "it" lifts a single kept file; with several kept, the person names which
       }
       for (const m of text.matchAll(ORDER)) { const list = entriesOf(m[1], has); if (list.length) drop(list); }
       if (lifted && !rule.entries.length) { rule = null; continue; }
@@ -106,9 +107,17 @@ export function foldKeep(prev, typed, has = () => false) {
   return rule && rule.entries.length ? rule : null;
 }
 
+/** True when a message asks for a keep this limit does not build ("don't delete anything / everything / the project"): the person is told so, once. */
+export function asksBroadKeep(text) {
+  let n = 0;
+  for (const m of String(text ?? '').slice(0, 20000).matchAll(DONT)) { if (++n > 40) break; if (BROAD_WORD.test(String(m[2] ?? '').trim()) && !entriesOf(m[2], () => false).length) return true; }
+  return false;
+}
+export const BROAD_NOTE = 'Not set: I can only protect files or folders you name. Say which ones, for example "don\'t delete notes.md".';
+
 /** The typed text without the clauses that made a keep ("Don't delete notes.md"), so the write fold does not also make them a "don't change": editing a kept file stays allowed. */
 export function withoutKeepClauses(text, has = () => false) {
-  return String(text ?? '').replace(DONT, (whole, _verbs, obj) => (entriesOf(obj, has).length ? ' ' : whole));
+  return String(text ?? '').replace(DONT, (whole, _verbs, obj) => (entriesOf(obj, has).length ? (TOUCH.test(whole) ? `Don't touch ${obj}.` : ' ') : whole)); // "delete or touch X" is also a write limit: only its touch half is left for the write fold
 }
 
 // ---- commands -------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -118,8 +127,12 @@ const MOVE_VERB = '(?:mv|move|ren|rename|rename-item|rni|move-item|mi|git\\s+mv)
 const VERB_RE = new RegExp(`(?<![\\w./\\\\-])(${DEL_VERB}|${MOVE_VERB})(?![\\w.-])`, 'gi');
 const API = /\b(?:os\.(?:remove|unlink|rename|replace|rmdir|removedirs)|shutil\.(?:rmtree|move)|fs['")\]]*(?:\.promises)?\.(?:rm|rmSync|unlink|unlinkSync|rename|renameSync|rmdir|rmdirSync)|File\.(?:Delete|Move)|Directory\.(?:Delete|Move)|\[IO\.(?:File|Directory)\]::(?:Delete|Move)|Path\([^)]*\)\.(?:unlink|rename)|fs-extra|rimraf)\b/i;
 const WIPES = /\bgit\s+(?:clean|reset\s+--hard|checkout\s+(?:--\s+)?\.|stash\s+(?:-\w*[ua]\w*|--include-untracked|--all))\b|\brobocopy\b[^\n;|&]*\s\/(?:mir|purge)\b|\b(?:npx\s+)?rimraf\b|\bmake\s+clean\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?clean\b/i;
+const API2 = /\[(?:System\.)?IO\.(?:File|Directory)\]\s*::\s*(?:Delete|Move|Replace)|\)\s*\.\s*(?:Delete|MoveTo|Remove)\s*\(|\.\s*(?:Delete|MoveTo)\s*\(|\b(?:rmSync|unlinkSync|renameSync|rmdirSync|rmtree|removedirs)\s*\(|\.(?:unlink|rename)\s*\(|pathlib[\s\S]*\.replace\s*\(/i;
+const FIND_DEL = /\bfind\b[^\n;|&]*\s-(?:delete|exec(?:dir)?|ok)\b/i;
+const MOVERS = /\brobocopy\b[^\n;|&]*\s\/mov(?:e)?\b|\bzip\b[^\n;|&]*\s-\w*m\w*\b|\b7z[a]?\b[^\n;|&]*\s-sdel\b|\btar\b[^\n;|&]*--remove-files\b|\brsync\b[^\n;|&]*--remove-source-files\b/i;
 const LINK = /\bmklink\b|(?:^|[;&|]\s*)ln\s|-ItemType\s+(?:HardLink|SymbolicLink|Junction)\b/i;
-const EVASIVE = /-enc(?:odedcommand)?\b|\biex\b|invoke-expression|\beval\b|\bcmd\s+\/v\b|\w\^\w|\$\{IFS\}|\w""\w|["']\s*\+\s*["']/i;
+const EVASIVE = /\beval\b|\w\^\w|\w""\w|["']\s*\+\s*["']/i;
+const HIDING = /\s-enc(?:odedcommand)?\b|\biex\b|invoke-expression|\bcmd\s+\/v\b|\$\{IFS\}/i; // code the text cannot show: refused whenever a keep is on
 const CD = /\b(?:cd|chdir|pushd|set-location|sl)\b\s/i;
 const NAMED_VALUE = /^-(?:path|literalpath|destination|newname|filepath)$/i;
 
@@ -227,7 +240,9 @@ export async function keepRefusal(rule, command, canonOf, { cwd = '', root = '',
   const w = commandKeeps(text);
   if (WIPES.test(text)) return refuse('This command removes files in a way its text does not show (a clean, a hard reset, a wipe), so it was not run.');
   if (LINK.test(text)) return refuse('A link command was not run: a link can hide a kept file.');
-  if (API.test(text)) return refuse('This program text deletes or moves files and may touch a kept one, so it was not run.');
+  if (API.test(text) || API2.test(text)) return refuse('This program text deletes or moves files and may touch a kept one, so it was not run.');
+  if (FIND_DEL.test(text) || MOVERS.test(text)) return refuse('This command deletes or moves what it finds or packs (find -delete, a move or remove-source option), so it was not run.');
+  if (HIDING.test(text)) return refuse('This command hides what it runs (encoded or built at run time), so it was not run.');
   if (EVASIVE.test(text) && (w.verbs > 0 || mentionsKeep)) return refuse('This command hides what it deletes or moves, so it was not run.');
   if (w.unknown) return refuse('This command deletes or moves something its text does not name, so it was not run.');
   const here = (t) => (/^([a-z]:|[\\/])/i.test(t) || !cwd ? t : `${cwd}/${t}`);

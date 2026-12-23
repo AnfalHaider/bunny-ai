@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXCLUDED_FILE_PATTERNS, EXCLUDED_FOLDER_NAMES } from '../pcExclusions.js';
-import { foldKeep, keepRefusal, keepOnlyRule, withoutKeepClauses } from '../keepLimit.js';
+import { foldKeep, keepRefusal, keepOnlyRule, withoutKeepClauses, asksBroadKeep } from '../keepLimit.js';
 import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip, stripResolved, protectedByName, aliasFree } from '../writeLimit.js';
 
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'append_file', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
@@ -35,6 +35,7 @@ export function limitFor(ctx) {
   const writeBase = base && !base.keepOnly ? { ...base, keepRule: undefined } : null;
   if (writeBase) delete writeBase.keepRule;
   const rule0 = foldRule(writeBase, fresh.map((t) => withoutKeepClauses(t, has)));
+  if (ctx.state && fresh.some((t) => asksBroadKeep(t))) ctx.state.keepNotSet = true;
   const kept = foldKeep(still ? (base?.keepRule ?? null) : null, fresh, has);
   const rule = kept ? (rule0 ? { ...rule0, keepRule: kept } : keepOnlyRule(kept)) : rule0;
   const keep = keys.filter((k) => !k.startsWith('current:')); // the window's own message that is not on the record yet is read again next time
