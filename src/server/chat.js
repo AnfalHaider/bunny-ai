@@ -207,6 +207,7 @@ export async function* streamChat({
 
     // Some models write their tool calls as text instead of asking for them properly.
     // Those are read and run, so the work goes on instead of stopping on a line of markup.
+    const hadNative = toolCalls.length > 0;
     if (offerTools && !toolCalls.length) {
       const offered = new Set((activeTools ?? []).map((d) => d.function?.name).filter(Boolean));
       // A call for a tool that is not offered is read too, and answered with an error, so it is never left on screen as text.
@@ -220,6 +221,8 @@ export async function* streamChat({
         yield stripPlanJson(text.slice(shown), { jsonAsked: askedForJson(conversation), fenced: inFence(text, shown) }); // it only looked like a call: show what was held back (a plan written as JSON is not shown)
       }
     }
+
+    if (offerTools && hadNative && shown < String(text ?? '').length) { const held = stripPlanJson(String(text).slice(shown), { jsonAsked: askedForJson(conversation), fenced: inFence(text, shown) }); if (held.trim() && !held.includes('<') && !/^\s*[\w.-]+\s*\{/.test(held)) yield held; } // real tool calls came in the same round: the words held back are still the person's
 
     // A call cut off by the reply limit is never run: half a write_file would overwrite a file with half its content.
     // The model is told, and asked to send it again in smaller pieces.
