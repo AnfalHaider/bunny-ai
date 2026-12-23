@@ -871,7 +871,8 @@ export function declinedText(what) {
 export function toolErrorText(message) {
   const m = String(message ?? '').replace(/\s+/g, ' ').trim() || 'The tool failed.';
   let hint = 'Read the message, change something, and try a different approach.';
-  if (/not found|no such file|ENOENT|does not exist|cannot find|could not find/i.test(m)) hint = 'List the folder to see the real name, then try again with it.';
+  if (/\bold_text was not found in\b/i.test(m)) hint = 'Read the file again, then copy the exact lines you want to change (an earlier edit may already have changed them).';
+  else if (/not found|no such file|ENOENT|does not exist|cannot find|could not find/i.test(m)) hint = 'List the folder to see the real name, then try again with it.';
   else if (/appears \d+ times|more than once|not unique|matches \d+/i.test(m)) hint = 'Read the file again and add lines around the snippet so it matches exactly once.';
   else if (/permission|EACCES|EPERM|not allowed|denied|blocked/i.test(m)) hint = "Bunny or the person blocked this. Don't repeat it or get the same result another way; carry on without it, or ask the person.";
   else if (/timed out|timeout|ETIMEDOUT/i.test(m)) hint = 'Try once more with a smaller step, or use another source.';
