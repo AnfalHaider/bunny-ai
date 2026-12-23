@@ -2969,7 +2969,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const fromWindow = !(body.scheduledTask || req.bunnyRemote || req.bunnyDevice);
       if (fromWindow && typedNow.at(-1) !== content) { typedNow.push(content); typedIds.push('current'); }
       const harnessCtx = {
-        chatId: id, dataDir, workMode, get permissionMode() { return permissionMode; }, get root() { return workspace?.root ?? null; }, project, typed: typedNow, typedIds, attached: [...typedMsgs.flatMap((m) => (Array.isArray(m.attachments) ? m.attachments : [])), ...(typeof attachments !== 'undefined' && Array.isArray(attachments) ? attachments : [])].map((x) => String(x?.name ?? '')), // attachments of this and earlier messages model, providerId,
+        chatId: id, dataDir, workMode, get permissionMode() { return permissionMode; }, get root() { return workspace?.root ?? null; }, project, typed: typedNow, typedIds, attached: [...typedMsgs.flatMap((m) => (Array.isArray(m.attachments) ? m.attachments : [])), ...(typeof attachments !== 'undefined' && Array.isArray(attachments) ? attachments : [])].map((x) => String(x?.name ?? '')), model, providerId,
         vision: body.vision !== false, settings, readLog: readLogFor(id), offered: [], state: emptyState(),
         saved: session.typedLimits ?? null, save: (rule, seen) => { sessions.update(id, { typedLimits: { rule, seen } }).catch(() => {}); }, // the limit is kept on the session record (survives compaction)
         canon: async (p) => (workspace ? workspace.canon(p).catch(() => false) : false),

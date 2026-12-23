@@ -41,10 +41,10 @@ const CODE_EXT = /\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css|htm
 const SKIP_DIR = /^(?:node_modules|dist|build|coverage|__pycache__|out-tsc|target|vendor)$/i;
 const RULE_FILES = /^(?:agents|claude|gemini)\.md$/i; // Bunny itself puts a folder's rules file before the model
 // words that take a file or folder out of the request: from the word to the end of its sentence is the excluded part
-const EXCLUDER = /\b(?:but not|except(?: for)?|apart from|other than|excluding|exclude|ignoring|ignore|skipping|skip|without|leave\b[^.;!?\n]{0,60}?\balone|(?:don'?t|do not|never|no need to)\s+(?:open|read|look at|look in|touch|check|use|go into))\b/i;
+const EXCLUDER = /\b(?:but not|not from|not in|except(?: for)?|apart from|other than|excluding|exclude|outside|instead of|rather than|besides|avoid|omit|ignoring|ignore|skipping|skip|without|do(?:n'?t| not) include|leave\b[^.;!?\n]{0,60}?\balone|(?:don'?t|do not|never|no need to)\s+(?:open|read|look at|look in|touch|check|use|go into))\b/i;
 const READER = /\b(?:cat|type|get-content|gc|head|tail|more|less|grep|rg|select-string|sls|findstr|sed|awk|python3?|node|bash|sh|pwsh|powershell|cmd|ruby|perl|xargs)\b/i;
 const MAX_FILES = 30; // a small folder: a person can ask for "everything" in it and mean it; a bigger one is a repository, where nothing is said
-const slash = (p) => String(p ?? '').replace(/\\/g, '/');
+const slash = (p) => String(p ?? '').replace(/\\/g, '/').replace(/[\u2018\u2019]/g, "'"); // a phone types the curly apostrophe
 const relPath = (root, p) => { let r = slash(p); const base = slash(root).replace(/\/$/, ''); if (base && r.toLowerCase().startsWith(`${base.toLowerCase()}/`)) r = r.slice(base.length + 1); return r.replace(/^\.\//, '').toLowerCase(); };
 const nameHit = (text, f) => { const lf = f.toLowerCase(); const base = lf.split('/').pop(); return text.includes(lf) || text.includes(base); };
 /** The readable text files of the chat's folder (relative, forward slashes), or null when it is not small. */
@@ -99,11 +99,7 @@ function unreadNote(ctx, b, path) {
   const files = textFilesOf(root); if (!files?.length) return undefined; // the only folder walk of the reply: here, at the first write of a named file
   const skip = leftOut(typed, files); if (!skip) return undefined; // a leave-out that cannot be matched to files: no note
   const written = new Set([...b.written, path].map((p) => relPath(root, p)));
-  // a folder the request names ("the teams folder", "teams/") narrows the note to that folder's files, unless the file is being written into it
-  const dirs = [...new Set(files.flatMap((f) => { const ps = f.toLowerCase().split('/').slice(0, -1); return ps.map((_, i) => ps.slice(0, i + 1).join('/')); }))].filter((d) => d.split('/').at(-1).length >= 3 && !rel.startsWith(`${d}/`));
-  const keptTyped = slash(typed).toLowerCase().split(/[.;!?\n]+/).filter((x) => !EXCLUDER.test(x)).join('. '); // a folder named only in a leave-out is not asked for
-  const named = dirs.filter((d) => new RegExp(`(?:^|[^\\w])${d.split('/').at(-1).replace(/[^\w]/g, '\\$&')}(?:/(?![\\w-]|\\.\\w)|\\s+(?:folder|directory))`).test(keptTyped));
-  const all = files.filter((f) => { const l = f.toLowerCase(); return !written.has(l) && !skip.has(l) && !isSecretPath(f) && (!named.length || named.some((d) => l.startsWith(`${d}/`))); });
+  const all = files.filter((f) => { const l = f.toLowerCase(); return !written.has(l) && !skip.has(l) && !isSecretPath(f) ; });
   if (!all.length) return undefined;
   const attached = (Array.isArray(ctx.attached) ? ctx.attached : []).map((n) => slash(n).toLowerCase());
   const opened = new Set(b.readFiles.map((p) => relPath(root, p)));
@@ -113,7 +109,7 @@ function unreadNote(ctx, b, path) {
   const isOpened = (f) => { const l = f.toLowerCase(); return opened.has(l) || logged.has(key(f)) || RULE_FILES.test(l.split('/').pop()) || attached.some((a) => a === l || a === l.split('/').pop()); };
   const unread = all.filter((f) => !isOpened(f));
   if (!unread.length) return undefined;
-  if (!(WHOLE.test(lowTyped) || named.length)) return undefined; // only the words for the whole, or a folder the request names
+  if (!WHOLE.test(lowTyped)) return undefined; // only the words for the whole; nothing narrows the note
   const shown = unread.slice(0, 8).join(', ');
   return `(Note: Not opened yet: ${shown}${unread.length > 8 ? ` and ${unread.length - 8} more` : ''} (${unread.length} files of ${all.length} in this folder). Read the ones that matter for this request before you finish.)`;
 }

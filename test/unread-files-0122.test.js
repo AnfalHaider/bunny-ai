@@ -56,14 +56,30 @@ test('an ordinary task in a big-enough folder ("write report.md from a.md"), eve
   assert.equal(write(ctx2, 'out/cleanup.md'), undefined, 'a listing is not a trigger');
 });
 
-test('a folder the request names narrows the note to that folder (and a destination folder does not count)', async (t) => {
+test('a folder named in the request is no trigger and narrows nothing', async (t) => {
   const ctx = await folder(t, TEAMS, 'Summarise the teams folder in summary.md.'); read(ctx, 'teams/backend.md');
-  const n = write(ctx, 'summary.md');
-  assert.match(n, /teams\/payments\.md/); assert.doesNotMatch(n, /status\.md|launch\.md/); assert.match(n, /5 files of 6/);
-  const ctx2 = await folder(t, TEAMS, 'Put a short summary of status.md in teams/summary.md.'); read(ctx2, 'status.md');
-  assert.equal(write(ctx2, 'teams/summary.md'), undefined, 'teams/ is where the file goes, not what to read');
-  const ctx3 = await folder(t, TEAMS, 'Read teams/payments.md and write summary.md.');
-  assert.equal(write(ctx3, 'summary.md'), undefined, 'a file in a folder is not the folder');
+  assert.equal(write(ctx, 'summary.md'), undefined, 'no words for the whole');
+  const ctx2 = await folder(t, TEAMS, 'Look at everything, but not from teams/. Write summary.md.');
+  const n = write(ctx2, 'summary.md');
+  assert.match(n, /status\.md/); assert.doesNotMatch(n, /teams\//); assert.match(n, /2 files of 2/);
+  const ctx3 = await folder(t, TEAMS, 'Go through everything in the teams folder and write summary.md.'); read(ctx3, 'teams/backend.md');
+  assert.match(write(ctx3, 'summary.md'), /status\.md/, 'everything is the whole folder, nothing narrows it');
+});
+
+test('leave-out words: not from, not in, outside, instead of, rather than, besides, avoid, omit, do not include; the curly apostrophe', async (t) => {
+  for (const typed of ['Look at everything not from teams/legal.md. Write out/r.md.', 'Everything outside teams/legal.md, write out/r.md.', 'Read all the files rather than teams/legal.md; write out/r.md.', 'Go through everything besides teams/legal.md and write out/r.md.', 'Look at everything, avoid teams/legal.md, and write out/r.md.', 'Everything, omit teams/legal.md, then write out/r.md.', 'Look at everything, do not include teams/legal.md, write out/r.md.', 'Look at everything, don\u2019t open teams/legal.md, write out/r.md.', 'Look at everything, don\u2019t read legal.md. Write out/r.md.', 'Everything instead of teams/legal.md; write out/r.md.']) {
+    const n = write(await folder(t, TEAMS, typed), 'out/r.md');
+    assert.doesNotMatch(n ?? '', /legal/, typed); assert.match(n ?? '', /7 files of 7/, typed);
+  }
+});
+
+test('harnessCtx in app.js still carries model and providerId next to attached (a // comment once swallowed them)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  const line = src.split('\n').find((l) => /\battached: \[/.test(l));
+  assert.ok(line, 'the attached line exists');
+  assert.match(line, /typed: typedNow, typedIds, attached: .*, model, providerId,\s*$/);
+  assert.doesNotMatch(line.slice(line.indexOf('attached:')), /\/\//, 'no comment on that line');
 });
 
 test('files read in an EARLIER message of the chat count as opened (the chat\'s read log, earlier attachments)', async (t) => {
