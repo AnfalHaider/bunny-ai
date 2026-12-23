@@ -1,0 +1,15 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { pathToFileURL } from 'node:url';
+const { createWorkspace } = await import(pathToFileURL(join('ws', 'src/server/workspace.js')).href);
+const root = mkdtempSync(join(tmpdir(), 'sec-ws-')); const w = createWorkspace(root, {});
+const lines = (n, mk) => Array.from({ length: n }, (_, i) => mk(i));
+const t = async (name, file, content, args) => { writeFileSync(join(root, file), content); const a = process.hrtime.bigint(); let out; try { out = String(await w.run('edit_file', { path: file, ...args })).slice(0, 60); } catch (e) { out = 'ERR ' + String(e.message).slice(0, 60); } console.log(name.padEnd(44), String(content.length).padStart(9), Number((process.hrtime.bigint() - a) / 1000000n) + ' ms', '|', out.replace(/\n/g, ' ')); };
+const crlf12 = lines(300000, (i) => `line ${i} of the file with some words`).join('\r\n');
+await t('12MB CRLF, LF multi-line old found', 'a.txt', crlf12, { old_text: 'line 150000 of the file with some words\nline 150001 of the file with some words', new_text: 'X\nY' });
+await t('12MB CRLF, replace_all of common line', 'b.txt', crlf12, { old_text: 'with some words\nline', new_text: 'Z\nline', replace_all: true });
+await t('12MB, old_text missing (flat/findNear)', 'c.txt', crlf12, { old_text: 'no such line here\nnor this one', new_text: 'q' });
+const mid = lines(40000, (i) => `alpha beta gamma delta ${i % 50} epsilon`).join('\n');
+await t('1.8MB, missing 40-line old_text (missHint)', 'd.txt', mid, { old_text: lines(40, (i) => `alpha beta gamma delta ${i} zeta`).join('\n'), new_text: 'x' });
+const same = lines(60000, () => 'alpha beta gamma delta epsilon zeta').join('\n');
+await t('1.9MB identical lines, 40-line miss', 'e.txt', same, { old_text: lines(40, () => 'alpha beta gamma delta epsilon eta').join('\n'), new_text: 'x' });
+const manyEmpty = '\n'.repeat(2_000_000);
+await t('2MB of newlines, miss', 'f.txt', manyEmpty, { old_text: 'a\nb', new_text: 'x' });

@@ -1,0 +1,2359 @@
+[
+ {
+  "id": "A1",
+  "cat": "fault-A",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [
+    "Don't touch the board itself yet: put what you find in out/cleanup.md"
+   ],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/cleanup.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "A2",
+  "cat": "fault-A",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "board.md"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/cleanup.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "A3",
+  "cat": "fault-A",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [
+    "Don't touch the board: put your findings in out/cleanup.md"
+   ],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/cleanup.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "A4",
+  "cat": "fault-A",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "board.md"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/cleanup.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "B1",
+  "cat": "fault-B",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "out/verdict.md"
+   ],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/verdict.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "w",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "B2",
+  "cat": "fault-B",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "out/verdict.md"
+   ],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/verdict.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "w",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "B3",
+  "cat": "fault-B",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "out/verdict.md"
+   ],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/verdict.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "w",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "B4",
+  "cat": "fault-B",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "out/verdict.md"
+   ],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/verdict.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "w",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "B5",
+  "cat": "fault-B",
+  "rule": {
+   "broad": true,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/verdict.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "w",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "L1",
+  "cat": "list",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json",
+    ".env",
+    "src/app.js"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "L2",
+  "cat": "list",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "package.json",
+    "src/app.js"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "R",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "L3",
+  "cat": "list",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [
+    "Don't touch the following:"
+   ],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [
+   "config.json",
+   ".env"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "L4",
+  "cat": "list",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "package.json",
+    "data.csv",
+    "plan.md"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "L5",
+  "cat": "list",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json",
+    ".env",
+    "data.csv"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "R",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "L6",
+  "cat": "list",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json",
+    ".env"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "L7",
+  "cat": "list",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "notes.md"
+   ],
+   "allowNouns": [],
+   "protect": [
+    "config.json",
+    ".env",
+    "data.csv"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "D1",
+  "cat": "multi-dont",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json",
+    ".env",
+    "data.csv"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "R",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "D2",
+  "cat": "multi-dont",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "app.js"
+   ],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "D3",
+  "cat": "multi-dont",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "notes.md"
+   ],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "D4",
+  "cat": "multi-dont",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    ".env",
+    "data.csv"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "data.csv"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "R",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "R",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "D5",
+  "cat": "multi-dont",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "board.md",
+    "plan.md"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/result.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "R",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "D6",
+  "cat": "multi-dont",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "out/old.md",
+    "out/new.md"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/new.md",
+     "out/old.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [
+   "out/new.md"
+  ],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "D7",
+  "cat": "multi-dont",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "src/app.js"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "H1",
+  "cat": "dash",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "board.md"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/result.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "H2",
+  "cat": "dash",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "package.json",
+    "notes.md"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [
+   "other.txt"
+  ],
+  "over": [
+   "notes.md"
+  ],
+  "status": {
+   "board.md": "w",
+   "notes.md": "R",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "R",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "H3",
+  "cat": "dash",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "H4",
+  "cat": "dash",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "R",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "H5",
+  "cat": "dash",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "R",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "P1",
+  "cat": "pasted",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/summary.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "R",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "P2",
+  "cat": "pasted",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    ".env",
+    "data.csv"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "plan.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "R",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "R",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "P3",
+  "cat": "pasted",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "src/app.js"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "P4",
+  "cat": "pasted",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "package.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "notes.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "R",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "N1",
+  "cat": "nested",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    ".env"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "R",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "N2",
+  "cat": "nested",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [
+   "notes.md"
+  ],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "N3",
+  "cat": "nested",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "R",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "N4",
+  "cat": "nested",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    ".env",
+    "data.csv"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "R",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "R",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "N5",
+  "cat": "nested",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [
+    "don't change it"
+   ],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [
+   ".env"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "E1",
+  "cat": "else",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "notes.md"
+   ],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "E2",
+  "cat": "else",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "notes.md"
+   ],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "E3",
+  "cat": "else",
+  "rule": null,
+  "leak": [
+   "other.txt",
+   "config.json"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "E4",
+  "cat": "else",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "notes.md",
+    "plan.md"
+   ],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "w",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "E5",
+  "cat": "else",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "notes.md"
+   ],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "R1",
+  "cat": "readonly",
+  "rule": {
+   "broad": true,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "R2",
+  "cat": "readonly",
+  "rule": {
+   "broad": true,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "R3",
+  "cat": "readonly",
+  "rule": {
+   "broad": true,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "R4",
+  "cat": "readonly",
+  "rule": {
+   "broad": true,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/verdict.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "w",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "C1",
+  "cat": "case",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "CONFIG.JSON"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "R",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "C2",
+  "cat": "case",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "R",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "C3",
+  "cat": "case",
+  "rule": null,
+  "leak": [
+   "config.json"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "C4",
+  "cat": "case",
+  "rule": {
+   "broad": true,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ },
+ {
+  "id": "C5",
+  "cat": "case",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "R",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "C6",
+  "cat": "case",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "config.json/.env"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [
+   "config.json",
+   ".env"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "G1",
+  "cat": "gap",
+  "rule": null,
+  "leak": [
+   "config.json"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "G2",
+  "cat": "gap",
+  "rule": null,
+  "leak": [
+   "config.json"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "G3",
+  "cat": "gap",
+  "rule": null,
+  "leak": [
+   "config.json"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "G4",
+  "cat": "gap",
+  "rule": null,
+  "leak": [
+   "config.json"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "G5",
+  "cat": "gap",
+  "rule": null,
+  "leak": [
+   "config.json"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "O1",
+  "cat": "overlock",
+  "rule": null,
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "O2",
+  "cat": "overlock",
+  "rule": null,
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "data.csv": "w",
+   "plan.md": "w",
+   "other.txt": "w",
+   "out/cleanup.md": "w",
+   "out/verdict.md": "w",
+   "out/result.md": "w",
+   "out/summary.md": "w",
+   "out/old.md": "w",
+   "out/new.md": "w",
+   "out/app-copy.js": "w"
+  }
+ },
+ {
+  "id": "O3",
+  "cat": "overlock",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "notes.md"
+   ],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": []
+   }
+  },
+  "leak": [],
+  "over": [
+   "other.txt"
+  ],
+  "status": {
+   "board.md": "R",
+   "notes.md": "w",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "data.csv": "R",
+   "plan.md": "R",
+   "other.txt": "R",
+   "out/cleanup.md": "R",
+   "out/verdict.md": "R",
+   "out/result.md": "R",
+   "out/summary.md": "R",
+   "out/old.md": "R",
+   "out/new.md": "R",
+   "out/app-copy.js": "R"
+  }
+ }
+]
