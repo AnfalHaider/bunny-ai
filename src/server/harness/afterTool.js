@@ -241,6 +241,8 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
     if (line && before.includes(line)) addNote = `(Note: You already added a line to ${path} in this task: ${line.slice(0, 100)}. Add again only if a second line is wanted.)`;
     before.push(line);
   }
+  // v0.1.22: a write that SUCCEEDED, in the tool's own words (a refusal never gets here; an empty write is not one)
+  if (WRITE_TOOLS.has(name) && path && (/^(?:Wrote|Added|Edited|Created|Saved|Replaced|Appended|Updated)\b/.test(text) || (['make_office_file', 'save_artifact_file', 'create_file'].includes(name) && text.trim() && !/^(?:ERROR|The tool failed)/.test(text)))) (b.okWrites ??= []).push(path);
   if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
   if (READ_TOOLS.has(name) && path) b.readFiles.push(path);
   try { openedBy(b, name, args, text); } catch { b.readUnclear = true; }
@@ -250,6 +252,7 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
     if (!/^\[could not start/.test(text)) {
       b.ran += 1;
       const cmd = String(args?.command ?? '').toLowerCase();
+      (b.rawCmds ??= []).push(cmd); // every command as typed, whatever it did: a step about a file is unclear when a command may have written it (fix 6)
       // v0.1.21 review 2: a command counts for a "run X" step only when it finished cleanly (no exit code, no stop) and INVOKED something: the part of a chain that
       // only reads, searches or lists does not count. A program started and still running counts (it is up). A command that ran and failed is kept apart, for the end check.
       const doing = invokedPart(cmd);

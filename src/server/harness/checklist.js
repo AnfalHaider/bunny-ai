@@ -5,7 +5,7 @@
  * Scratch for this piece lives in ctx.state.b: { tools, written, readFiles, ran, shots, doingAt, refused, forced, nudged }.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join, normalize, sep } from 'node:path';
+import { join, normalize, resolve, sep } from 'node:path';
 import { cleanTasks, MAX_TASKS } from '../agentTools.js';
 import { findElsewhere, namedOutputs } from '../namedOutputs.js';
 import * as research from './research.js'; // sourcesLine exists once piece G is merged; until then it is absent and nothing is added
@@ -230,11 +230,58 @@ function failedRunFor(b, step) {
   return failed.at(-1) ?? null;
 }
 
+/**
+ * v0.1.22 (fix 6): a write step with NO file path ("Add one line to the board log saying you wrote it"). Judged only from Bunny's own record of SUCCESSFUL writes (b.okWrites).
+ *  'done'   exactly one file in the folder fits the step's words, it has a success, and the step has no count, no second part, no clause and no remove verb;
+ *  'silent' something was written (or a command may have written, or the chat already wrote/read the file) and the step could mean it: no tick, and no "not done";
+ *  null     the rule does not apply, or nothing at all was written for it: the old answer ("not done") stands.
+ */
+const PATHLESS_WRITE = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:add|append|write|update|put|log|record|save|edit|change|fix|note|create)\b/i;
+const REMOVE_VERB = /\b(?:delete|remove|drop|clear|erase|undo|revert|take out|strip|wipe)\b/i;
+const COUNTED = /\b(?:two|three|four|five|six|seven|eight|nine|ten|\d+|several|multiple|many|both|all|every|each)\s+(?:\w+\s+){0,2}(?:lines?|entries|entry|rows?|items?|notes?|bullets?|tasks?|names?)\b/i;
+const TEXT_FILE = /\.(?:md|markdown|txt|csv|tsv|json|html?|ya?ml|rst|log)$/i;
+const CMD_MAY_WRITE = /(?:>>?|\btee\b|set-content|add-content|out-file|\bsed\s+-i|\b(?:cp|mv|copy|move|ren|rename)\b|\bfor(?:each)?\b|\bwhile\b|\*)/i;
+function folderFiles(ctx, b) {
+  if (!ctx.root) return [];
+  if (b.fitCache?.at === b.tools) return b.fitCache.list;
+  const list = []; let seen = 0;
+  const walk = (dir, rel, depth) => {
+    let entries = [];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (++seen > 2000) return;
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      if (e.isFile() && TEXT_FILE.test(e.name)) list.push(rel ? `${rel}/${e.name}` : e.name);
+      else if (e.isDirectory() && depth < 3) walk(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1);
+    }
+  };
+  walk(ctx.root, '', 0);
+  b.fitCache = { at: b.tools, list };
+  return list;
+}
+function pathlessWrite(ctx, b, step) {
+  const text = String(step.text ?? '');
+  if (!PATHLESS_WRITE.test(text) || [...text.matchAll(PATH_IN)].length) return null;
+  const head = text.split(/\b(?:saying|stating|noting|that says|which says)\b/i)[0].replace(/^\s*(?:(?:then|now|please|also|finally)\s+)*/i, '');
+  const padded = ` ${norm(head)} `;
+  const fits = folderFiles(ctx, b).filter((f) => { const stem = norm(f.split('/').pop().replace(/\.[^.]*$/, '')); return stem.length >= 2 && padded.includes(` ${stem} `); });
+  const ok = b.okWrites ?? [];
+  const cmds = b.rawCmds ?? [];
+  const stems = fits.map((f) => norm(f.split('/').pop().replace(/\.[^.]*$/, '')));
+  const cmdMayWrite = cmds.some((c) => CMD_MAY_WRITE.test(c) || stems.some((st) => st && norm(c).includes(st)));
+  const clean = !CLAUSE.test(head) && !COUNTED.test(head) && !REMOVE_VERB.test(head) && !/[,;&]|\b(?:and|also|plus|then)\b/i.test(head);
+  if (fits.length === 1 && clean && !cmdMayWrite && ok.some((w) => sameFile(w, fits[0]))) return 'done';
+  const logged = ctx.root && ctx.readLog && typeof ctx.readLog.has === 'function' && fits.some((f) => { const abs = resolve(join(ctx.root, f)); return ctx.readLog.has(process.platform === 'win32' ? abs.toLowerCase() : abs); });
+  if (ok.length > 0 || cmdMayWrite || logged) return 'silent';
+  return null;
+}
+
 /** Does Bunny's own record show this step is done? (a file it names was written and is on disk, or read; a command ran; a note was saved; the person was asked) */
 function evidenceDone(ctx, b, step) {
   const text = String(step.text ?? '');
   const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
   const onDisk = (p) => { if (!ctx.root) return true; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
+  try { if (!paths.length && pathlessWrite(ctx, b, step) === 'done') return true; } catch { /* the record is never worth a failure */ }
   if (paths.length && WRITE_VERB.test(text)) {
     if (CLAUSE.test(text)) return false; // "write X that gives ...": the file existing is not proof that it does; the end check asks once (softWrites)
     return paths.every((p) => b.written.some((w) => sameFile(w, p)) && onDisk(p));
@@ -351,7 +398,7 @@ export function gaps(ctx) {
       if (!step) out.push(`no step for "${clip(item.text, 60)}"`);
       else if (!step.done) {
         if (softKeys.has(norm(step.text))) { /* asked once, in checkGaps */ } else if (failedRunFor(b, step)) out.push(`"${clip(step.text, 60)}" was run and failed (exit code ${failedRunFor(b, step).code}): read the output, fix it and run it again`);
-        else out.push(`step not done: "${clip(step.text, 60)}"`);
+        else { let quiet = false; try { quiet = pathlessWrite(ctx, b, step) === 'silent'; } catch { /* say it */ } if (!quiet) out.push(`step not done: "${clip(step.text, 60)}"`); }
       }
       else if (item.kind === 'test' && b.ran === 0) out.push(`"${clip(item.text, 60)}": no command was run`);
       else if (item.kind === 'screenshot' && b.shots === 0) out.push(`"${clip(item.text, 60)}": no screenshot was taken`);
