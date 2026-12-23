@@ -410,6 +410,21 @@ function softWrites(ctx) {
 }
 
 /** v0.1.22: with no plan, are all the items of the request shown done by Bunny's own record? Anything unknown says no (the plan line stays). */
+// v0.1.22 (Tech Lead's ruling): a step that ONLY forbids acting ("list separately, do not act on it") has no record to show, and is no open step once the named outputs exist.
+// Narrow: no action verb Bunny's record can judge (write, read, run, test, screenshot, ask, remember, send) once the prohibition itself is taken out, AND a prohibition on acting.
+// "don't forget", "make sure", "remember" and "never stop until" are real jobs and stay open.
+const PROHIBIT_ACT = /\b(?:do\s*not|don'?t|dont|never|must\s+not|should\s+not)\s+(?:act|touch|change|modify|delete|remove|run|edit|write|alter|send|execute|proceed|apply|do)\b|\bwithout\s+(?:acting|touching|changing|running|doing)\b/gi;
+const REAL_JOB = /\b(?:do\s*not|don'?t|dont)\s+forget\b|\bnever\s+stop\b|\bmake\s+sure\b|\bremember\b|\buntil\b|\bensure\b/i;
+const ACTS = /\b(?:write|save|create|make|put|produce|generate|draft|add|update|fix|edit|change|record|build|rewrite|append|read|open|look at|review|go through|inspect|examine|study|run|execute|test|tests|screenshot|ask|email|send|note|remember|check)\b/i;
+export function pureProhibition(text) {
+  const t = String(text ?? '');
+  if (REAL_JOB.test(t)) return false;
+  PROHIBIT_ACT.lastIndex = 0;
+  if (!PROHIBIT_ACT.test(t)) return false;
+  PROHIBIT_ACT.lastIndex = 0;
+  return !ACTS.test(t.replace(PROHIBIT_ACT, ' '));
+}
+
 function everythingEvidenced(ctx, b, all) {
   try {
     const root = ctx.root;
@@ -420,6 +435,7 @@ function everythingEvidenced(ctx, b, all) {
     const there = (item) => { const full = inside(item.path); if (!full) return false; return item.folder ? existsSync(full) && filesUnder(full) > 0 : nonEmptyFile(full); };
     if (outputs.some((o) => !there(o))) return false;
     for (const item of plannable(all)) {
+      if (item.kind === 'step' && pureProhibition(item.text)) continue; // only forbids acting: nothing to prove
       if (item.kind === 'inventory') { if (!outputs.length) return false; continue; } // an inventory has no record of its own: it counts only beside a real output file
       if (item.kind === 'test') { if (!((b.tests ?? 0) > (b.testsAtPlan ?? 0))) return false; continue; } // a test runner whose output shows tests ran, not any command
       if (item.kind === 'screenshot') { if (!(b.shots > 0)) return false; continue; }

@@ -116,3 +116,25 @@ test('check nudge: a code, config or test file written, or a document not named:
   }
   assert.equal(checkWorthAsking({ written: ['out/qa-report.md'], root, typed: [] }), true, 'no typed words: as before');
 });
+
+// Tech Lead's ruling: a step that only forbids acting is no open step once the named outputs exist; everything checkable keeps the hard wording.
+import { pureProhibition } from '../src/server/harness/checklist.js';
+test('P1: pureProhibition: only a pure ban counts; mixed, "don\'t forget", "never stop until" stay open', () => {
+  for (const s of ['Anything that needs the owner\'s approval, list separately and do not act on it', 'Do not touch the config', "Don't change or delete anything", 'Work on the list without acting on it']) assert.equal(pureProhibition(s), true, s);
+  for (const s of ['Write X and do not touch Y', "Don't forget to email Bob", 'Make sure the tests pass', 'Remember to save the notes', 'Never stop until the tests pass', 'Run the tests and do not edit src', 'Take a screenshot, do not change the page', 'Read board.md', 'List the files']) assert.equal(pureProhibition(s), false, s);
+});
+
+test('P1: the real shape: outputs there + a pure-ban step: the plan line is dropped; a test item beside it is still hard; a missing output keeps it', async (t) => {
+  const root = await folder(t, { 'out/brief.md': '# brief\n' });
+  const ask = 'Write me a brief in out/brief.md. Anything that needs the owner\'s approval, list separately and do not act on it.';
+  const c = ctxFor(root, ask);
+  afterTool(c, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (1 line)');
+  assert.deepEqual(gaps(c).filter((g) => PLAN.test(g)), [], JSON.stringify({ g: gaps(c), items: c.state.checklist }));
+  const root2 = await folder(t, {});
+  const c2 = ctxFor(root2, ask);
+  assert.ok(gaps(c2).some((g) => /out\/brief\.md does not exist/.test(g)), 'a missing output stays');
+  const root3 = await folder(t, { 'out/a.md': 'hello\n' });
+  const c3 = ctxFor(root3, 'Write out/a.md, run the tests and do not act on the owner\'s approvals.');
+  afterTool(c3, 'write_file', { path: 'out/a.md', content: 'x' }, 'Wrote out/a.md (1 line)');
+  assert.ok(gaps(c3).some((g) => PLAN.test(g)), 'the test item stays hard');
+});
