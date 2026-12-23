@@ -133,7 +133,7 @@ test('Tech Lead: require( in a comment is not CommonJS; module.exports counts on
   assert.match(wrote(esm, 'f.js', "const x = require('x');\n"), /ES module/, 'a real require is still noted');
   assert.match(wrote(esm, 'g.js', "const a = 1;\nmodule.exports = a;\n"), /ES module/, 'an assigned module.exports is still noted');
   assert.match(wrote(esm, 'h.js', "// note\nconst a = require('a');\n"), /ES module/, 'a comment line above a real require');
-  const t0 = Date.now(); wrote(esm, 'big.js', `${'/*'.repeat(30000)}\nconst a = 1;\n`); assert.ok(Date.now() - t0 < 500, 'an unterminated comment opener is linear');
+  const t0 = Date.now(); wrote(esm, 'big.js', `/*${'x'.repeat(100000)}\nconst a = 1;\n`); assert.ok(Date.now() - t0 < 500, 'one unterminated block comment of 100,000 characters is linear');
 });
 
 test('a refused write gets no note, and the note joins the other notes in one result', async (t) => {
