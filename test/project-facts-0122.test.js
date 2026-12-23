@@ -115,6 +115,27 @@ test('Chief: the first-test-file note states the module type only when "type" is
   assert.match(wrote(cj, 'test/a.test.js', "const t = require('node:test');\n"), /"type": "commonjs", so \.js files are CommonJS.*"mocha"/s);
 });
 
+test('Tech Lead: jest, @babel/core, ts-node, tsx, bun and @types/bun make a .js file quiet (they transform it or allow require in an ES module)', async (t) => {
+  for (const dep of ['jest', '@babel/core', 'ts-node', 'tsx', 'bun', '@types/bun']) {
+    assert.equal(wrote(await project(t, { type: 'module', devDependencies: { [dep]: '1' } }), 'src/a.js', "const x = require('x');\nmodule.exports = x;\n"), undefined, `${dep}: ES module half`);
+    assert.equal(wrote(await project(t, { type: 'commonjs', devDependencies: { [dep]: '1' } }), 'src/a.js', "import a from 'a';\nexport const b = 1;\n"), undefined, `${dep}: CommonJS half`);
+  }
+  assert.match(wrote(await project(t, { type: 'module', devDependencies: { jest: '1' } }), 'src/b.mjs', "const x = require('x');\n"), /\.mjs file/, 'a .mjs file keeps its note');
+});
+
+test('Tech Lead: require( in a comment is not CommonJS; module.exports counts only when assigned; "typeof module" code is not judged', async (t) => {
+  const esm = await project(t, ESM);
+  assert.equal(wrote(esm, 'a.js', "// old: const x = require('x');\n/* const y = require('y');\n   module.exports = y; */\nimport z from 'z';\nexport const a = z;\n"), undefined, 'comments only');
+  assert.equal(wrote(esm, 'b.js', "// require('x') was here\nconst a = 1;\n"), undefined, 'a comment line only, no real require');
+  assert.equal(wrote(esm, 'c.js', "console.log(module.exports);\nconst a = 1;\n"), undefined, 'module.exports read, not assigned');
+  assert.equal(wrote(esm, 'd.js', "const a = 1;\nif (typeof module !== 'undefined' && module.exports) { module.exports = a; }\nelse { window.a = a; }\n"), undefined, 'written for the browser and Node');
+  assert.equal(wrote(esm, 'e.js', "if (typeof module === 'object') module.exports = { a: 1 };\nconst r = require('x');\n"), undefined, 'a typeof module guard: not judged');
+  assert.match(wrote(esm, 'f.js', "const x = require('x');\n"), /ES module/, 'a real require is still noted');
+  assert.match(wrote(esm, 'g.js', "const a = 1;\nmodule.exports = a;\n"), /ES module/, 'an assigned module.exports is still noted');
+  assert.match(wrote(esm, 'h.js', "// note\nconst a = require('a');\n"), /ES module/, 'a comment line above a real require');
+  const t0 = Date.now(); wrote(esm, 'big.js', `${'/*'.repeat(30000)}\nconst a = 1;\n`); assert.ok(Date.now() - t0 < 500, 'an unterminated comment opener is linear');
+});
+
 test('a refused write gets no note, and the note joins the other notes in one result', async (t) => {
   const ctx = await project(t, ESM);
   assert.equal(afterTool(ctx, 'write_file', { path: 'a.js', content: "require('x')" }, 'ERROR: that file is protected'), undefined);

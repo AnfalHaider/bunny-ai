@@ -37,9 +37,20 @@ const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i += 1) h = 
 // v0.1.22: project facts at a code write. A note (never a refusal) when the text written does not fit how the project's package.json says its .js files work, and once for the first test file.
 const CODE_FILE = /\.(?:js|mjs|cjs)$/i;
 const TEST_FILE = /(?:[.\-_](?:test|spec)\.[cm]?js$|(?:^|\/)(?:tests?|__tests__)\/[^/]+\.[cm]?js$)/i;
-const USES_REQUIRE = /(?:^|[^\w.$])require\s*\(|\bmodule\.exports\b|(?:^|[^\w.$])exports\.\w+\s*=/m;
+/** The text without block comments and whole-line // comments (linear: no backtracking over an unterminated comment). */
+function withoutComments(text) {
+  let out = '', i = 0; const s = String(text);
+  for (;;) { const a = s.indexOf('/*', i); if (a < 0) { out += s.slice(i); break; } out += s.slice(i, a); const z = s.indexOf('*/', a + 2); if (z < 0) break; i = z + 2; }
+  return out.replace(/^[ \t]*\/\/.*$/gm, '');
+}
+/** CommonJS in use: a require( call outside comments, or module.exports / exports.x ASSIGNED. Code guarded with "typeof module" (written for the browser and Node) is not judged. If in doubt: no. */
+function usesRequire(text) {
+  const code = withoutComments(text);
+  if (/\btypeof\s+(?:module|exports|require)\b/.test(code)) return false;
+  return /(?:^|[^\w.$])require\s*\(/.test(code) || /(?:^|[^\w.$])module\.exports\s*=(?!=)/.test(code) || /(?:^|[^\w.$])exports\.\w+\s*=(?!=)/.test(code);
+}
 const USES_IMPORT = /^[ \t]*(?:import\s*(?:[\w${*]|['"])|export\s+(?:default|const|let|var|function|class|async|\{|\*))/m;
-const BUNDLER = /^(?:next|react|react-dom|preact|vite|webpack|rollup|esbuild|parcel|vue|nuxt|svelte|@sveltejs\/.+|astro|solid-js|gatsby|@remix-run\/.+|expo|react-native|@angular\/core)$/;
+const BUNDLER = /^(?:next|react|react-dom|preact|vite|webpack|rollup|esbuild|parcel|vue|nuxt|svelte|@sveltejs\/.+|astro|solid-js|gatsby|@remix-run\/.+|expo|react-native|@angular\/core|jest|@babel\/core|ts-node|tsx|bun|@types\/bun)$/; // bundlers, frameworks and transformers: they check or rewrite the file themselves, or allow require in an ES module
 /** The nearest package.json at or above the file's folder, inside the chat's folder: { dir, type, test } or null. Read once per folder per chat. */
 function projectFacts(ctx, b, path) {
   const root = typeof ctx.root === 'string' ? ctx.root : '';
@@ -80,8 +91,8 @@ function factsNote(ctx, b, name, args, path) {
   let note;
   // A bundler or framework in the project (a dependency such as next, react, vite, webpack, vue, svelte, or a build script) means .js files may be checked by it, not by Node: no note about them. If in doubt, no note.
   const quiet = ext === 'js' && facts.bundler;
-  if (esm && !quiet && USES_REQUIRE.test(text) && !USES_IMPORT.test(text)) note = `(Note: ${path} is an ES module (${ext === 'mjs' ? 'a .mjs file' : `${where} has "type": "module"`}), where require and module.exports are not defined. Use import/export, or give the file a .cjs name if it must be CommonJS.${run})`;
-  else if (ext === 'js' && facts.type === 'commonjs' && !quiet && USES_IMPORT.test(text) && !USES_REQUIRE.test(text)) note = `(Note: ${path} is CommonJS (${where} has "type": "commonjs"), where import and export fail. Use require/module.exports, or give the file a .mjs name.${run})`;
+  if (esm && !quiet && usesRequire(text) && !USES_IMPORT.test(text)) note = `(Note: ${path} is an ES module (${ext === 'mjs' ? 'a .mjs file' : `${where} has "type": "module"`}), where require and module.exports are not defined. Use import/export, or give the file a .cjs name if it must be CommonJS.${run})`;
+  else if (ext === 'js' && facts.type === 'commonjs' && !quiet && USES_IMPORT.test(text) && !usesRequire(text)) note = `(Note: ${path} is CommonJS (${where} has "type": "commonjs"), where import and export fail. Use require/module.exports, or give the file a .mjs name.${run})`;
   if (!note && TEST_FILE.test(path) && !b.testFactsNoted) {
     const kind = facts.type === 'module' ? `has "type": "module", so .js files are ES modules` : facts.type === 'commonjs' ? `has "type": "commonjs", so .js files are CommonJS` : '';
     if (kind) note = `(Note: ${where} ${kind}.${run})`; else if (facts.test) note = `(Note: ${where}:${run.replace(/^ Its/, ' its')})`;
