@@ -78,7 +78,8 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   b.tools += 1;
   const path = String(args?.path ?? args?.file ?? args?.file_path ?? '').replace(/\\/g, '/');
   let rulesNote;
-  if (WRITE_TOOLS.has(name) && path && RULES_FILE.test(path) && wantsBunnyRules(ctx.typed)) rulesNote = `(Note: Bunny loads a folder's rules from AGENTS.md at the top of the folder, so ${path} is not read by itself. If these are rules for Bunny to follow, put them in AGENTS.md too (edit the existing one, keep what is there).)`;
+  // v0.1.22: the file's own name is judged, at any depth (repo/rules.md is a rules file too); in a subfolder the note says AGENTS.md belongs at the top of the folder, not there
+  if (WRITE_TOOLS.has(name) && path && RULES_FILE.test(path.split('/').pop()) && wantsBunnyRules(ctx.typed)) rulesNote = `(Note: Bunny loads a folder's rules from AGENTS.md at the top of the folder${path.includes('/') ? ` (not from inside ${path.split('/').slice(0, -1).join('/')}/)` : ''}, so ${path} is not read by itself. If these are rules for Bunny to follow, put them in AGENTS.md too (edit the existing one, keep what is there).)`;
   // v0.1.22: a second append to the same file in one task gets a note. It states what happened and leaves the decision to the model; it never claims what the person asked for.
   let addNote;
   // Only a real add counts (the result starts with "Added"), and only the SAME line (after trimming) added again gets the note: two different lines in a row may be wanted.
