@@ -6,14 +6,15 @@
  */
 const MIN = 80;
 // v0.1.21: a closing summary written 2 to 4 times in one reply keeps one group, the last; nothing only an earlier group says is lost.
-const GROUP = /(?:(?<![^\n.!?)"'’`*_])|(?=Not checked\s*:[^\n]*\n+\s*Changed\s*:))[ \t]*(?:Not checked\s*:[^\n]*\n+\s*)?Changed\s*:/gi;
+const GROUP = /(?:(?<![^\n.!?)"'’`*_])|(?=Not checked\s*:[^\n]*\n\s*Changed\s*:))[ \t]*(?:Not checked\s*:[^\n]*\n\s*)?Changed\s*:/gi; // `\n\s*` (not `\n+\s*`): the two both match a newline, which made a run of newlines quadratic
 const GLUED = /(?<=[a-z])Changed\s*:/g;
 const PART = /(?<![^\n.!?)"'’`*_])[ \t]*(Not checked|Changed|Checked|Left)\s*:/gi;
 const EMPTYISH = /^(?:nothing|none(?! of)|n\/a|no (?:further|more|other|open|remaining|pending)\b)/i;
 const words = (t) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 || /\d/.test(w));
 // a file name, a number, an amount: kept whatever the percentage
 const SIG = /[\p{L}\p{N}]+(?:[._/-][\p{L}\p{N}]+)+|[\p{L}]*\p{N}[\p{L}\p{N}]*/gu;
-const sig = (t) => t.toLowerCase().match(SIG) ?? [];
+// SIG is quadratic on one long unbroken word: it is run word by word, and a "word" over 200 characters is skipped (it is no file name or number)
+const sig = (t) => { const out = []; for (const run of t.toLowerCase().match(/[\p{L}\p{N}._/-]+/gu) ?? []) if (run.length <= 200) out.push(...(run.match(SIG) ?? [])); return out; };
 const covered = (t, ref, need) => { const have2 = new Set(sig(ref)); if (sig(t).some((x) => !have2.has(x))) return false; const w = words(t); const have = new Set(words(ref)); return !w.length || w.filter((x) => have.has(x)).length / w.length >= need; };
 function readGroup(span) {
   const g = { 'Not checked': '', Changed: '', Checked: '', Left: '' }; const stray = [];
@@ -25,12 +26,14 @@ function readGroup(span) {
   });
   return { g, stray };
 }
+// where "Bunny's check:" starts, with the blanks before it (the old /\n*[ \t]*Bunny's check:/ search was quadratic on a long run of newlines)
+function checkStart(span) { let j = span.indexOf("Bunny's check:"); if (j < 0) return -1; while (j > 0 && (span[j - 1] === ' ' || span[j - 1] === '\t')) j--; while (j > 0 && span[j - 1] === '\n') j--; return j; }
 function dropEarlierSummaries(raw) {
   const starts = [...new Set([...raw.matchAll(GROUP), ...raw.matchAll(GLUED)].map((m) => m.index))].sort((a, b) => a - b);
   if (starts.length < 2) return raw;
   if (/^[ \t]*(?:```|~~~)/m.test(raw.slice(starts[0]))) return raw; // a code block at or after the first group: leave the whole reply alone
   const spans = starts.map((s, i) => raw.slice(s, starts[i + 1]));
-  const cut = spans.at(-1).search(/\n*[ \t]*Bunny's check:/); const tail = cut >= 0 ? spans.at(-1).slice(cut).trim() : '';
+  const cut = checkStart(spans.at(-1)); const tail = cut >= 0 ? spans.at(-1).slice(cut).trim() : '';
   if (cut >= 0) spans[spans.length - 1] = spans.at(-1).slice(0, cut);
   const groups = spans.map(readGroup);
   if (groups.filter((x) => Object.values(x.g).filter(Boolean).length >= 2).length < 2) return raw;
@@ -47,7 +50,8 @@ function dropEarlierSummaries(raw) {
 }
 const norm = (p) => p.replace(/\s+/g, ' ').trim().toLowerCase();
 export function dropRepeatedParagraphs(text) {
-  const raw = dropEarlierSummaries(String(text ?? ''));
+  const whole = String(text ?? ''); if (whole.length > 100000) return whole; // a reply this long is returned as it is: no pass over it may freeze the app
+  const raw = dropEarlierSummaries(whole);
   if (!raw.includes('\n\n')) return raw;
   const parts = raw.split(/(\n{2,})/); // paragraphs and the gaps between them
   const seen = new Map();
