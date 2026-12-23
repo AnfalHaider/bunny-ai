@@ -81,11 +81,12 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   if (WRITE_TOOLS.has(name) && path && RULES_FILE.test(path) && wantsBunnyRules(ctx.typed)) rulesNote = `(Note: Bunny loads a folder's rules from AGENTS.md at the top of the folder, so ${path} is not read by itself. If these are rules for Bunny to follow, put them in AGENTS.md too (edit the existing one, keep what is there).)`;
   // v0.1.22: a second append to the same file in one task gets a note. It states what happened and leaves the decision to the model; it never claims what the person asked for.
   let addNote;
-  if (name === 'append_file' && path) {
+  // Only a real add counts (the result starts with "Added"), and only the SAME line (after trimming) added again gets the note: two different lines in a row may be wanted.
+  if (name === 'append_file' && path && /^Added\b/.test(text)) {
     const key = path.replace(/^\.\//, '').toLowerCase();
     const before = ((b.appended ??= {})[key] ??= []);
     const line = String(args?.text ?? '').split(/\r?\n/).find((l) => l.trim())?.trim() ?? '';
-    if (before.length) addNote = `(Note: You already added this to ${path} in this task: ${before[0].slice(0, 100)}. Add again only if a second line is wanted.)`;
+    if (line && before.includes(line)) addNote = `(Note: You already added a line to ${path} in this task: ${line.slice(0, 100)}. Add again only if a second line is wanted.)`;
     before.push(line);
   }
   if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
