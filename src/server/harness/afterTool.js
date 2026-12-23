@@ -78,7 +78,8 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   b.tools += 1;
   const path = String(args?.path ?? args?.file ?? args?.file_path ?? '').replace(/\\/g, '/');
   let rulesNote;
-  if (WRITE_TOOLS.has(name) && path && RULES_FILE.test(path) && wantsBunnyRules(ctx.typed)) rulesNote = `(Note: Bunny loads a folder's rules from AGENTS.md at the top of the folder, so ${path} is not read by itself. If these are rules for Bunny to follow, put them in AGENTS.md too (edit the existing one, keep what is there).)`;
+  // v0.1.22: the file's own name is judged, at any depth (repo/rules.md is a rules file too); in a subfolder the note says AGENTS.md belongs at the top of the folder, not there
+  if (WRITE_TOOLS.has(name) && path && RULES_FILE.test(path.split('/').pop()) && wantsBunnyRules(ctx.typed)) rulesNote = `(Note: Bunny loads a folder's rules from AGENTS.md at the top of the folder${path.includes('/') ? ` (not from inside ${path.split('/').slice(0, -1).join('/')}/)` : ''}, so ${path} is not read by itself. If these are rules for Bunny to follow, put them in AGENTS.md too (edit the existing one, keep what is there).)`;
   if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
   if (READ_TOOLS.has(name) && path) b.readFiles.push(path);
   { const w = /^Words read from the picture \(([^,)]+)/.exec(text); if (READ_TOOLS.has(name) && w) (b.wordsOnly ??= []).push(w[1].trim()); } // a picture read as words only: this model cannot see pictures
