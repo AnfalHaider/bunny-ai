@@ -7,17 +7,17 @@ import { emptyState } from '../src/server/harness/index.js';
 const ctxFor = (typed, tasks = [], extra = {}) => { const state = emptyState(); state.checklist = extractChecklist(typed); state.tasks = tasks; return { workMode: 'code', permissionMode: 'ask', typed, state, root: null, ...extra }; };
 
 test('a manner and nothing else is not a step: keep / stay / be, make it / them / everything, plus a quality word', () => {
-  for (const t of ['Keep it fair', 'Keep it short.', 'Be brief', 'Stay polite', 'Keep the tone friendly', 'Make it concise', 'Make everything consistent', 'Keep it short and clear', 'Be clear, honest and kind']) assert.equal(stepKind(t), 'way', t);
+  for (const t of ['Keep it neutral', 'Keep it short.', 'Be brief', 'Stay polite', 'Keep the tone friendly', 'Make it concise', 'Make everything consistent', 'Keep it short and clear', 'Be clear, honest and kind']) assert.equal(stepKind(t), 'way', t);
 });
 
 test('everything else stays a step (when in doubt it is a step): countable work, real jobs, our own test-prompt phrases', () => {
   for (const t of ['Make three pages for the shop', 'Make five tests for the parser', 'Make every page responsive', 'Make at most five changes', 'Make Friday the release day',
     'Make seven rows', 'Make one row per day', 'Make Saturday the first day', 'Make the build', 'Make a backup copy', 'Make sure the tests pass', 'Make it responsive', 'Make it faster', 'Be sure to run the tests',
     'Keep a note of it', 'Keep the old files', 'Keep what is there already', 'Stay in the repo folder', 'Write out/plan.md', 'Run the tests', 'Report in out/qa-report.md', 'Update the same file']) assert.notEqual(stepKind(t), 'way', t);
-  const typed = ["Make next month's cleaning plan in out/plan.md, one entry per room, kitchen to garage. Keep it fair."];
+  const typed = ["Make next month's cleaning plan in out/plan.md, one entry per room, kitchen to garage. Keep it neutral."];
   const texts = extractChecklist(typed).map((i) => i.text);
   assert.ok(texts.some((x) => /one entry per room/.test(x)), 'the long step is kept whole: ' + JSON.stringify(texts));
-  assert.ok(!texts.some((x) => /^Keep it fair$/.test(x)), 'only the manner is dropped');
+  assert.ok(!texts.some((x) => /^Keep it neutral$/.test(x)), 'only the manner is dropped');
   const typed2 = ['Add the migration, the route and controller action, and a test for each rule'];
   assert.equal(extractChecklist(typed2).filter((i) => i.kind === 'step').length >= 1, true);
 });

@@ -42,7 +42,7 @@ const norm = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').tr
 /**
  * v0.1.23 B1: runs ended with "Bunny's check: not done: step not done: ..." for steps that were never a job of their own.
  * A step is one of three kinds, decided from its words alone, and when in doubt it is a step:
- *   'way'    only asks for a manner: keep / stay / be, or make it / them / everything, followed by a quality word and nothing else ("Keep it fair", "Be brief", "Make it concise").
+ *   'way'    only asks for a manner: keep / stay / be, or make it / them / everything, followed by a quality word and nothing else ("Keep it neutral", "Be brief", "Make it concise").
  *            Nothing to prove; never reported, not added to the plan. A countable thing ("Make three pages", "Make every page responsive") is never one;
  *   'answer' the reply IS the work (tell, explain, describe, say, answer, report, summarise, list: no file name in it): judged on the closing reply, see answeredBy();
  *   null     an action: as before.

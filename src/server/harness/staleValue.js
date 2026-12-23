@@ -1,9 +1,10 @@
 /**
  * v0.1.23 C ("everywhere" jobs stopped early: the old value was never searched for in the other files):
  * after an edit that REPLACED a value, a note names the files where the old value still stands. It only names; it never edits, never refuses, never says the person wanted it everywhere.
- *   - the value is the changed token (what differs between old_text and new_text, widened to the whole word/number): "2.8.3", not the line around it;
+ *   - the value is the changed token (what differs between old_text and new_text, widened to the whole word/number): "3.1.0", not the line around it;
  *   - too common or too short to mean anything: under 4 characters, or true/false/null/none/yes/no/on/off/undefined/default/..., or only digits and punctuation under 4 characters: never searched;
  *   - history files (changelogs, release notes, lock files, minified files) and files the person said to leave alone (the existing leave-out reader: "but not X", "leave X alone", "ignore X", "skip X") are not listed;
+ *   - the workspace's own read gates are asked first, for every folder and file, before it is walked into or opened (canRead: a protected path, a path the person's read rules hide); no gate given means no search;
  *   - a file isSecretPath() covers (credentials, keys, .env, .git and the like) is never opened, searched or named;
  *   - a file the person said not to read or open ("don't read X") is covered by the same leave-out reader as "leave X alone";
  *   - a file that any standing limit of the chat covers (don't change / touch, only change X, don't delete / rename / move: asked of the code that enforces them, never read from the person's words here) is never opened, searched or named; a doubt means not listed;
@@ -44,7 +45,7 @@ export function searchable(tok) {
   return true;
 }
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-function walk(root) {
+function walk(root, canRead) {
   const out = []; let seen = 0; const skippedDirs = []; // folders never read (node_modules, vendor...): the person may still name one to leave alone, so they are shown to the leave-out reader
   const go = (dir, rel, depth) => {
     let d; try { d = opendirSync(dir); } catch { return true; }
@@ -52,8 +53,8 @@ function walk(root) {
       for (let e = d.readSync(); e; e = d.readSync()) {
         if ((seen += 1) > 3000) return false;
         if (e.name.startsWith('.')) continue;
-        if (e.isDirectory()) { if (SKIP_DIR.test(e.name)) skippedDirs.push(`${rel}${e.name}/x`); else if (depth < 4 && go(join(dir, e.name), `${rel}${e.name}/`, depth + 1) === false) return false; }
-        else if (e.isFile() && TEXT_FILE.test(e.name)) { out.push(`${rel}${e.name}`); if (out.length > MAX_FILES) return false; }
+        if (e.isDirectory()) { if (!canRead(`${rel}${e.name}`)) continue; if (SKIP_DIR.test(e.name)) skippedDirs.push(`${rel}${e.name}/x`); else if (depth < 4 && go(join(dir, e.name), `${rel}${e.name}/`, depth + 1) === false) return false; }
+        else if (e.isFile() && TEXT_FILE.test(e.name) && canRead(`${rel}${e.name}`)) { out.push(`${rel}${e.name}`); if (out.length > MAX_FILES) return false; }
       }
     } finally { d.closeSync(); }
     return true;
@@ -61,23 +62,23 @@ function walk(root) {
   try { return go(root, '', 0) === false ? null : { files: out, skippedDirs }; } catch { return null; }
 }
 /**
- * @param {{ root: string, typed?: string[], leftOut?: (typed: string, files: string[]) => Set<string>|null, mayList?: (rel: string) => boolean }} ctx
+ * @param {{ root: string, typed?: string[], leftOut?: (typed: string, files: string[]) => Set<string>|null, mayList?: (rel: string) => boolean, canRead?: (rel: string) => boolean }} ctx
  * @param {{ noted: Set<string>, count: number }} memo  per reply (ctx.state.b)
  * @returns {string|undefined} the note
  */
-export function staleNote({ root, typed, leftOut, mayList }, memo, edits) {
-  if (!root || memo.count >= MAX_NOTES) return undefined;
+export function staleNote({ root, typed, leftOut, mayList, canRead }, memo, edits) {
+  if (!root || memo.count >= MAX_NOTES || typeof canRead !== 'function') return undefined; // no read gate to ask: no search (fails closed)
   for (const e of edits) {
     const tok = changedToken(e.old_text, e.new_text);
     if (!searchable(tok) || memo.noted.has(tok.toLowerCase())) continue;
     if (String(e.new_text ?? '').includes(tok)) continue; // the old value is still meant to be there
     memo.noted.add(tok.toLowerCase());
-    const found = walk(root); if (!found) return undefined; // a big folder is a repository: nothing is said
+    const found = walk(root, canRead); if (!found) return undefined; // a big folder is a repository: nothing is said
     const skippedDirs = found.skippedDirs;
     const all = found.files; // the leave-out reader sees every file, so a leave-out that names a limited or secret file still matches
     const skip = leftOut ? leftOut((Array.isArray(typed) ? typed : []).join('\n'), [...all, ...skippedDirs]) : new Set();
     if (!skip) return undefined; // a leave-out that cannot be matched to files: no note (as the unread-files note)
-    const re = new RegExp(`(?<![\\w.])${escapeRe(tok)}(?![\\w]|\\.\\d)`, /[a-z]/i.test(tok) ? 'gi' : 'g'); // a badge URL ("version-2.8.4-blue") counts; a longer number ("12.8.3") does not
+    const re = new RegExp(`(?<![\\w.])${escapeRe(tok)}(?![\\w]|\\.\\d)`, /[a-z]/i.test(tok) ? 'gi' : 'g'); // a badge URL ("version-3.1.0-blue") counts; a longer number ("12.8.3") does not
     const hits = []; let bytes = 0;
     for (const f of all) {
       if (isSecretPath(f) || (mayList && !mayList(f))) continue; // a secrets file, or a file a standing limit of the chat covers (asked of the limit code), is never opened, searched or named

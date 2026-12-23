@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { changedToken, searchable } from '../src/server/harness/staleValue.js';
 import { afterTool } from '../src/server/harness/afterTool.js';
 import { emptyState } from '../src/server/harness/index.js';
+import { createWorkspace } from '../src/server/workspace.js';
 import { limitFor } from '../src/server/harness/limits.js';
 
 // v0.1.23 C: after an edit that replaced a value, a note names the files where the old value still stands. Names only; never edits.
@@ -15,54 +16,54 @@ function folder(t, files) {
   for (const [name, text] of Object.entries(files)) { mkdirSync(join(root, name, '..'), { recursive: true }); writeFileSync(join(root, name), text); }
   return root;
 }
-const ctxFor = (root, typed) => ({ root, typed, workMode: 'code', state: emptyState(), readLog: new Map() });
+const ctxFor = (root, typed) => ({ root, typed, canReadFile: () => true, workMode: 'code', state: emptyState(), readLog: new Map() });
 const edit = (ctx, path, old_text, new_text) => afterTool(ctx, 'edit_file', { path, old_text, new_text }, `Edited ${path}`);
 
 test('the changed value is the whole token, not the line around it; common and short values are never searched', () => {
-  assert.equal(changedToken("const VERSION = '2.8.3';", "const VERSION = '2.8.4';"), '2.8.3');
-  assert.equal(changedToken('"version": "2.8.3"', '"version": "2.8.4"'), '2.8.3');
-  assert.equal(changedToken('Priya', 'Ana'), 'Priya');
+  assert.equal(changedToken("const VERSION = '3.1.0';", "const VERSION = '3.1.1';"), '3.1.0');
+  assert.equal(changedToken('"version": "3.1.0"', '"version": "3.1.1"'), '3.1.0');
+  assert.equal(changedToken('Lena', 'Mia'), 'Lena');
   assert.equal(changedToken('foo(a)', 'foo(a, b)'), '', 'an insertion removes nothing');
   assert.equal(changedToken('same', 'same'), '');
   for (const v of ['1', 'true', 'false', 'null', '0', '1.0', 'yes', 'ab', 'default', '-', '']) assert.equal(searchable(v), false, v);
-  for (const v of ['2.8.3', 'Priya', 'resetHours', 'v1.2.0', 'api_key_old']) assert.equal(searchable(v), true, v);
+  for (const v of ['3.1.0', 'Lena', 'retryDelay', 'v1.2.0', 'api_key_old']) assert.equal(searchable(v), true, v);
 });
 
 test('names the files where the old value still stands: the version in three places, not the changelog', (t) => {
   const root = folder(t, {
-    'package.json': '{ "version": "2.8.4" }',
-    'src/version.js': "export const VERSION = '2.8.3';",
-    'README.md': 'Bunny 2.8.3 is the current version. Version 2.8.3 notes.',
-    'CHANGELOG.md': '## 2.8.3\n- fixed things',
-    'src/about.js': "export const about = 'about 12.8.3 build';", // another number that only contains it
+    'package.json': '{ "version": "3.1.1" }',
+    'src/version.js': "export const VERSION = '3.1.0';",
+    'README.md': 'Bunny 3.1.0 is the current version. Version 3.1.0 notes.',
+    'CHANGELOG.md': '## 3.1.0\n- fixed things',
+    'src/about.js': "export const about = 'about 13.1.0 build';", // another number that only contains it
   });
-  const ctx = ctxFor(root, ['Bump the version from 2.8.3 to 2.8.4 everywhere it appears.']);
-  const note = edit(ctx, 'package.json', '"version": "2.8.3"', '"version": "2.8.4"');
-  assert.match(note, /^\(Note: the text you just replaced, "2\.8\.3", still appears in: /);
+  const ctx = ctxFor(root, ['Bump the version from 3.1.0 to 3.1.1 everywhere it appears.']);
+  const note = edit(ctx, 'package.json', '"version": "3.1.0"', '"version": "3.1.1"');
+  assert.match(note, /^\(Note: the text you just replaced, "3\.1\.0", still appears in: /);
   assert.match(note, /src\/version\.js/); assert.match(note, /README\.md \(2×\)/);
   assert.doesNotMatch(note, /CHANGELOG/); assert.doesNotMatch(note, /about\.js/); assert.doesNotMatch(note, /package\.json/);
   assert.match(note, /Bunny changed nothing there/);
-  assert.equal(readFileSync(join(root, 'README.md'), 'utf8').includes('2.8.3'), true, 'it never edits');
-  assert.equal(edit(ctx, 'package.json', '"version": "2.8.3"', '"version": "2.8.4"'), undefined, 'once per value');
+  assert.equal(readFileSync(join(root, 'README.md'), 'utf8').includes('3.1.0'), true, 'it never edits');
+  assert.equal(edit(ctx, 'package.json', '"version": "3.1.0"', '"version": "3.1.1"'), undefined, 'once per value');
 });
 
 test('stays silent: nothing else holds the value, a short common value, a file the person said to leave, the value kept in the new text', (t) => {
-  const quiet = folder(t, { 'a.js': 'const v = 2.8.4;', 'b.md': 'nothing here' });
-  assert.equal(edit(ctxFor(quiet, ['Bump the version.']), 'a.js', 'const v = 2.8.3;', 'const v = 2.8.4;'), undefined, 'no other file');
+  const quiet = folder(t, { 'a.js': 'const v = 3.1.1;', 'b.md': 'nothing here' });
+  assert.equal(edit(ctxFor(quiet, ['Bump the version.']), 'a.js', 'const v = 3.1.0;', 'const v = 3.1.1;'), undefined, 'no other file');
   const short = folder(t, { 'a.js': 'retries = 2', 'b.js': 'retries = 1; x = 1; true', 'c.md': 'one 1 and true' });
   assert.equal(edit(ctxFor(short, ['Set retries to 2.']), 'a.js', 'retries = 1', 'retries = 2'), undefined, '"1" is too common');
   assert.equal(edit(ctxFor(short, ['Make it false.']), 'a.js', 'enabled: true', 'enabled: false'), undefined, '"true" is too common');
-  const left = folder(t, { 'a.js': 'Priya renamed', 'old.md': 'Priya was here', 'live.md': 'Priya is here' });
-  const ctx = ctxFor(left, ['Rename Priya to Ana everywhere but leave old.md alone.']);
-  const note = edit(ctx, 'a.js', 'Priya', 'Ana');
+  const left = folder(t, { 'a.js': 'Lena renamed', 'old.md': 'Lena was here', 'live.md': 'Lena is here' });
+  const ctx = ctxFor(left, ['Rename Lena to Mia everywhere but leave old.md alone.']);
+  const note = edit(ctx, 'a.js', 'Lena', 'Mia');
   assert.match(note, /live\.md/); assert.doesNotMatch(note, /old\.md/, 'the file the person said to leave is not listed');
-  const kept = folder(t, { 'a.js': 'x', 'b.md': 'Priya' });
-  assert.equal(edit(ctxFor(kept, ['x']), 'a.js', 'Priya', 'Priya Sharma'), undefined, 'the old value is still in the new text');
+  const kept = folder(t, { 'a.js': 'x', 'b.md': 'Lena' });
+  assert.equal(edit(ctxFor(kept, ['x']), 'a.js', 'Lena', 'Lena Okafor'), undefined, 'the old value is still in the new text');
 });
 
 test('a badge URL holds the old version', (t) => {
-  const root = folder(t, { 'package.json': '{ "version": "2.8.5" }', 'README.md': '![version](https://img.example.invalid/badge/version-2.8.4-blue)' });
-  assert.match(edit(ctxFor(root, ['Bump to 2.8.5 everywhere.']), 'package.json', '"version": "2.8.4"', '"version": "2.8.5"'), /README\.md/);
+  const root = folder(t, { 'package.json': '{ "version": "3.1.2" }', 'README.md': '![version](https://img.example.invalid/badge/version-3.1.1-blue)' });
+  assert.match(edit(ctxFor(root, ['Bump to 3.1.2 everywhere.']), 'package.json', '"version": "3.1.1"', '"version": "3.1.2"'), /README\.md/);
 });
 
 test('other words, another subject: a price in a shop, a function name in code; "leave X alone" and "do not touch X" are honoured, a changelog is not listed', (t) => {
@@ -121,10 +122,28 @@ test('limits: "notes.txt is old, leave it" is a wording no reader knows (neither
   assert.match(n, /leave a file the person said to leave, and a record of the past \(log, notes, archive\)/);
 });
 
+test('the workspace read gates are asked first: a hidden path and a protected folder are neither opened nor named; no gate means no search', (t) => {
+  const root = folder(t, { 'package.json': '{ "v": "5.0.0" }', 'README.md': 'v 5.0.0', 'notes/private.md': 'v 5.0.0', 'vault/data.txt': 'v 5.0.0' });
+  const asked = [];
+  const gate = (rel) => { asked.push(rel); return !/^notes\/private\.md$/.test(rel) && !/^vault(?:\/|$)/.test(rel); };
+  const c = { ...ctxFor(root, ['Move to 5.0.1 everywhere.']), canReadFile: gate };
+  const note = edit(c, 'package.json', '"v": "5.0.0"', '"v": "5.0.1"');
+  assert.match(note, /README\.md/); assert.doesNotMatch(note, /private|vault/);
+  assert.ok(asked.includes('vault'), 'a folder is asked before it is walked into'); assert.ok(!asked.includes('vault/data.txt'), 'nothing inside a refused folder is asked or opened');
+  const none = { ...ctxFor(root, ['Move to 5.0.1 everywhere.']), canReadFile: undefined };
+  assert.equal(edit(none, 'package.json', '"v": "5.0.0"', '"v": "5.0.1"'), undefined, 'no read gate: no search');
+});
+
+test('workspace.canRead is the same gate the tools use: a protected folder and a path the read rules hide are refused', (t) => {
+  const root = folder(t, { 'a.md': 'x', 'secret/k.txt': 'x', 'hid/h.md': 'x' });
+  const ws = createWorkspace(root, { protect: [join(root, 'secret')], hidden: (rel) => rel.startsWith('hid') });
+  assert.equal(ws.canRead('a.md'), true); assert.equal(ws.canRead('secret/k.txt'), false); assert.equal(ws.canRead('secret'), false); assert.equal(ws.canRead('hid/h.md'), false);
+});
+
 test('at most three notes in a reply, and a folder with too many hits says nothing', (t) => {
-  const files = {}; for (let i = 0; i < 15; i += 1) files[`f${i}.md`] = 'the Priya line';
+  const files = {}; for (let i = 0; i < 15; i += 1) files[`f${i}.md`] = 'the Lena line';
   const many = folder(t, files);
-  assert.equal(edit(ctxFor(many, ['Rename Priya to Ana.']), 'x.js', 'Priya', 'Ana'), undefined, 'more than 12 files: too common to be one value');
+  assert.equal(edit(ctxFor(many, ['Rename Lena to Mia.']), 'x.js', 'Lena', 'Mia'), undefined, 'more than 12 files: too common to be one value');
   const some = folder(t, { 'a.md': 'alpha-one beta-two gamma-three delta-four', 'b.md': 'alpha-one beta-two gamma-three delta-four' });
   const ctx = ctxFor(some, ['Rename things.']);
   const got = ['alpha-one', 'beta-two', 'gamma-three', 'delta-four'].map((w) => edit(ctx, 'c.js', w, `${w}-new`.replace(w, 'z')));

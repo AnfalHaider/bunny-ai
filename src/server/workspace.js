@@ -1034,6 +1034,8 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     writeFiles,
     fileUrlPath,
     canon,
+    /** May Bunny's tools read this path (relative to the folder)? Not a protected path, and not one the person's read rules hide: the same two checks read, list and search make. */
+    canRead: (rel) => { try { const abs = resolve(root, String(rel)); return !isProtected(abs) && !hidden?.(show(abs)); } catch { return false; } },
     run: (name, args, ctx) => tools[name](args ?? {}, ctx ?? {}),
     tidy,
   };
