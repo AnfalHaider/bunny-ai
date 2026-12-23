@@ -40,24 +40,36 @@ async function systemTextFor(t, setup) {
   return seen.flatMap((r) => r.messages ?? []).filter((m) => m.role === 'system').map((m) => String(m.content)).join('\n');
 }
 
-test('a folder with no progress file is told so, and is not told to read one', async (t) => {
-  const text = await systemTextFor(t, async () => {});
-  assert.match(text, /no progress file and no plan file/);
-  assert.match(text, /do not look for them/);
+const mk = (files) => async (dir) => { if (!files.length) return; await mkdir(join(dir, '.bunny')); for (const f of files) await writeFile(join(dir, '.bunny', f), 'x'); };
+
+test('neither file: told neither exists, not to look for them, nothing to read first', async (t) => {
+  const text = await systemTextFor(t, mk([]));
+  assert.match(text, /no \.bunny\/progress\.md and no \.bunny\/plan\.md: do not look for them/);
   assert.doesNotMatch(text, /read it first/);
 });
-
-test('a folder that has .bunny/progress.md is told to read it first', async (t) => {
-  const text = await systemTextFor(t, async (dir) => { await mkdir(join(dir, '.bunny')); await writeFile(join(dir, '.bunny', 'progress.md'), 'goal: x'); });
-  assert.match(text, /progress file at \.bunny\/progress\.md: read it first/);
-  assert.doesNotMatch(text, /do not look for them/);
+test('only progress.md: it is read first, only plan.md is not to be looked for', async (t) => {
+  const text = await systemTextFor(t, mk(['progress.md']));
+  assert.match(text, /has \.bunny\/progress\.md \(.*read it first/);
+  assert.match(text, /no \.bunny\/plan\.md: do not look for it/);
+  assert.doesNotMatch(text, /no \.bunny\/progress\.md/);
+});
+test('only plan.md (after Plan mode): the approved plan is read first, only progress.md is not to be looked for', async (t) => {
+  const text = await systemTextFor(t, mk(['plan.md']));
+  assert.match(text, /has \.bunny\/plan\.md \(the plan the person approved: read it first/);
+  assert.match(text, /no \.bunny\/progress\.md: do not look for it/);
+  assert.doesNotMatch(text, /no \.bunny\/plan\.md/);
+});
+test('both files: both are read first and nothing is "do not look for"', async (t) => {
+  const text = await systemTextFor(t, mk(['progress.md', 'plan.md']));
+  assert.match(text, /progress\.md \(.*read it first.*\) and \.bunny\/plan\.md/);
+  assert.doesNotMatch(text, /do not look for/);
 });
 
 test('a write to the path .bunny itself is refused, and the file inside it is fine', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'bunny-dotbunny-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const ws = createWorkspace(dir);
-  for (const p of ['.bunny', './.bunny', '.bunny/']) await assert.rejects(() => ws.run('write_file', { path: p, content: 'x' }), /no file can be named \.bunny.*\.bunny\/progress\.md/);
+  for (const p of ['.bunny', './.bunny', '.bunny/', '.BUNNY', '.Bunny\\']) await assert.rejects(() => ws.run('write_file', { path: p, content: 'x' }), /no file can be named \.bunny.*\.bunny\/progress\.md/);
   await ws.run('write_file', { path: '.bunny/progress.md', content: 'goal: x' });
   assert.equal(await readFile(join(dir, '.bunny', 'progress.md'), 'utf8'), 'goal: x');
 });

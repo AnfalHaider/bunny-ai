@@ -3112,9 +3112,13 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const reportOn = settings.summaryNextSteps !== false;
       const unrelatedTask = ['ask', 'new', 'here'].includes(settings.unrelatedTask) ? settings.unrelatedTask : 'ask';
       // A progress file is only mentioned as something to read when it exists: telling a model to "read it first" sent it looking for a file that was never there (and writing a file named .bunny).
-      const progressText = await stat(join(workspace?.root ?? '', '.bunny', 'progress.md')).then((s) => s.isFile(), () => false)
-        ? 'This folder has a progress file at .bunny/progress.md: read it first, and update it as you go. '
-        : 'This folder has no progress file and no plan file (.bunny/progress.md, .bunny/plan.md): do not look for them. For a job of several steps you may write a short progress file at .bunny/progress.md (writing it makes the folder), but you do not have to. ';
+      const isFile = (name) => stat(join(workspace?.root ?? '', '.bunny', name)).then((x) => x.isFile(), () => false);
+      const [hasProgress, hasPlan] = await Promise.all([isFile('progress.md'), isFile('plan.md')]);
+      const have = [hasProgress && '.bunny/progress.md (the job so far: read it first, and update it as you go)', hasPlan && '.bunny/plan.md (the plan the person approved: read it first)'].filter(Boolean);
+      const missing = [!hasProgress && '.bunny/progress.md', !hasPlan && '.bunny/plan.md'].filter(Boolean);
+      const progressText = (have.length ? 'This folder has ' + have.join(' and ') + '. ' : '')
+        + (missing.length ? 'This folder has no ' + missing.join(' and no ') + ': do not look for ' + (missing.length > 1 ? 'them' : 'it') + '. ' : '')
+        + (hasProgress ? '' : 'For a job of several steps you may write a short progress file at .bunny/progress.md (writing it makes the folder), but you do not have to. ');
       const modeTexts = {
         chat: 'Mode: Chat. Have a conversation. You can search and read the web and find, install and use plugins, skills and connectors. '
           + 'You cannot read or change files or run commands in Chat mode: if that is needed, call request_capability with code_mode straight away. '

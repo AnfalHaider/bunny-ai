@@ -678,7 +678,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return { body: run.lines.join('\n') + (rec.endsNl ? '\n' : ''), note: NUMBERS_LEFT_OUT };
   }
 
-  const notBunnyName = (p) => { if (/^(?:\.[\\/])?\.bunny[\\/]*$/.test(String(p ?? '').trim())) throw new Error('.bunny is the folder Bunny keeps notes in, so no file can be named .bunny. Write the file inside it, for example .bunny/progress.md (the folder is made for you).'); };
+  const notBunnyName = (p) => { if (/^(?:\.[\\/])?\.bunny[\\/]*$/i.test(String(p ?? '').trim())) throw new Error('.bunny is the folder Bunny keeps notes in, so no file can be named .bunny. Write the file inside it, for example .bunny/progress.md (the folder is made for you).'); };
   async function write_file({ path, content = '' } = {}, ctx = {}) {
     notBunnyName(path);
     const abs = await insideEdit(path, { mustExist: false });
