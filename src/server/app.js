@@ -5012,7 +5012,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                 return `Your task list still has ${open} open step${open === 1 ? '' : 's'}. Carry on with the first open step and finish them all; mark each done with update_tasks. If you are finished or blocked, say so plainly.`;
               }
               // RT4 (item 1): a file was changed after the last check (or the last check failed): one nudge to check, or to say plainly that it could not be checked.
-              if (workspace && workMode === 'code' && !checkNudged && !askedThisReply && editSeq > 0 && (editSeq > checkSeq || lastCheckFailed) && checkWorthAsking({ written: writtenPaths, root: workspace.root }) && !statesNotChecked(text)) {
+              if (workspace && workMode === 'code' && !checkNudged && !askedThisReply && editSeq > 0 && (editSeq > checkSeq || lastCheckFailed) && checkWorthAsking({ written: writtenPaths, root: workspace.root, typed: harnessCtx.typed }) && !statesNotChecked(text)) {
                 permissionNudges += 1;
                 checkNudged = true;
                 return lastCheckFailed && checkSeq > editSeq
