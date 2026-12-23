@@ -22,6 +22,12 @@ test('everything else stays a step (when in doubt it is a step): countable work,
   assert.equal(extractChecklist(typed2).filter((i) => i.kind === 'step').length >= 1, true);
 });
 
+test("the Tech Lead's seventeen phrases that must stay steps", () => {
+  for (const t of ['Make three pages for the shop', 'Make five tests for the parser', 'Make two versions of the logo', 'Make 3 variants of the logo', 'Make one page per product', 'Make one table per sprint',
+    'Make one chart for each region', 'Make every page responsive', 'Make each button bigger', 'Make only the header blue', 'Make at most five changes', 'Make Friday the release day',
+    'Make a table of the prices', 'Make a page per product', 'Make an index of every page', 'Make a folder per month', 'Make a copy of the old file']) assert.notEqual(stepKind(t), 'way', t);
+});
+
 test('a manner step is never reported "not done", even when the model wrote it itself and never ticked it', () => {
   const ctx = ctxFor(['Write the summary in out/s.md. Keep it short.'], [{ text: 'Write the summary in out/s.md', done: true, state: 'done' }, { text: 'Keep it short', done: false, state: 'todo' }]);
   assert.deepEqual(gaps(ctx).filter((g) => /Keep it short/.test(g)), []);
