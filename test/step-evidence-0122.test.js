@@ -260,3 +260,12 @@ test('an absolute path inside the folder counts as that file', (t) => {
   afterTool(ctx, 'append_file', { path: path.join(root, 'log.md'), text: 'x' }, ADDED('log.md'));
   assert.equal(ctx.state.tasks[0].done, true);
 });
+
+test('a plain word "for"/"while" in a command (git commit -m "fix for X") does not silence; loop shapes do', (t) => {
+  for (const [cmd, quiet] of [['git commit -m "fix for the login while testing"', false], ['for f in a b; do echo $f; done', true], ['for (\$i=0;\$i -lt 3;\$i++) { echo x }', true], ['foreach (\$f in ls) { echo \$f }', true], ['while (\$true) { echo x }', true], ['while read l; do echo $l; done', true]]) {
+    const root = folder(t, ['log.md']);
+    const ctx = mk(root, 'Add one line to the log.', 'Add one line to the log');
+    afterTool(ctx, 'run_command', { command: cmd }, '');
+    assert.equal(notDone(ctx).length, quiet ? 0 : 1, cmd);
+  }
+});

@@ -290,7 +290,7 @@ function targetNoun(text) {
 /** Could this command have written the file in question? Only when it names the target, has a wildcard or loop (target unknown), or redirects/tees/sets content with no readable file name. A redirect to another file does not count. */
 function cmdSilences(c, noun) {
   const lc = String(c).toLowerCase();
-  if (/\*|\b(?:for|foreach|while)\b/.test(lc)) return true;
+  if (/\*|\bfor\s*\(|\bfor\s+\S+\s+in\b|\bforeach\s*\(|\bforeach-object\b|\bwhile\s*(?:\(|\[|read\b|true\b)/.test(lc)) return true; // a loop shape (the file is unknown), not the plain word "for" in a message
   if (noun && lc.replace(/[^a-z0-9]+/g, ' ').split(' ').map(sing).includes(noun)) return true;
   const cleaned = lc.replace(/\d?>&\d?/g, ' ').replace(/\b\d?>\s*(?:\/dev\/null|nul)\b/g, ' ');
   for (const m of cleaned.matchAll(/(?:>>?|\btee\b(?:\s+-a)?|\b(?:set|add)-content\b|\bout-file\b)\s*([^\s|;&<>]*)/g)) if (!m[1] || /^[-$(]/.test(m[1])) return true;
