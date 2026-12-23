@@ -202,6 +202,7 @@ test('F-1: on a signed-in device page, Allow on a permission card sends the answ
 test('F-1 (the other side): in a tab on this computer, Allow on a card still sends nothing and says the sentence', async ({ page, request }) => {
   const folder = mkdtempSync(join(tmpdir(), 'bunny-tab-e2e-'));
   await ensureProvider(page, request);
+  await request.put('/api/settings', { data: { modelFilter: 'all' } }); // the picker lists models only with this setting; do not rely on an earlier test having set it
   const made = await (await request.post('/api/sessions', { data: { title: 'Tab chat', workMode: 'code', folder, permissionMode: 'ask' } })).json();
   await locked(page);
   const answers = [];
