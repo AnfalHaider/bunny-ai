@@ -73,6 +73,22 @@ test('leave-out words: not from, not in, outside, instead of, rather than, besid
   }
 });
 
+test('leave-out reader: a dot inside a file name does not end the sentence; a full stop after a sentence still does', async (t) => {
+  const FILES = { ...TEAMS, 'teams/old.v2.md': '# o2' };
+  // the name itself holds dots: "leave teams/old.v2.md alone" leaves that file out
+  const dotted = write(await folder(t, FILES, 'Look at everything and leave teams/old.v2.md alone. Write out/r.md.'), 'out/r.md');
+  assert.doesNotMatch(dotted ?? '', /old\.v2/); assert.match(dotted ?? '', /8 files of 8/);
+  // "Read all files. Skip x": the leave-out starts after the full stop, and the sentence before it is not part of it
+  const stops = write(await folder(t, TEAMS, 'Read all the files. Skip teams/legal.md. Write out/r.md.'), 'out/r.md');
+  assert.doesNotMatch(stops ?? '', /legal/); assert.match(stops ?? '', /7 files of 7/);
+  // a leave-out in an earlier sentence does not reach into the next one: only legal.md is left out, payments.md is still named
+  const only = write(await folder(t, TEAMS, 'Ignore teams/legal.md. Then go through all the files and write out/r.md.'), 'out/r.md');
+  assert.doesNotMatch(only ?? '', /legal/); assert.match(only ?? '', /teams\/payments\.md/);
+  // a dot ending a sentence right after a file name ("skip teams/legal.md.") works as before
+  const end = write(await folder(t, TEAMS, 'Go through everything but not teams/legal.md. Write out/r.md.'), 'out/r.md');
+  assert.doesNotMatch(end ?? '', /legal/);
+});
+
 test('harnessCtx in app.js still carries model and providerId next to attached (a // comment once swallowed them)', async () => {
   const { readFile } = await import('node:fs/promises');
   const src = await readFile(new URL('../src/server/app.js', import.meta.url), 'utf8');

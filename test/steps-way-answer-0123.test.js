@@ -12,11 +12,11 @@ test('a manner and nothing else is not a step: keep / stay / be, make it / them 
 
 test('everything else stays a step (when in doubt it is a step): countable work, real jobs, our own test-prompt phrases', () => {
   for (const t of ['Make three pages for the shop', 'Make five tests for the parser', 'Make every page responsive', 'Make at most five changes', 'Make Friday the release day',
-    'Make one name per day', 'Make Monday to Friday', 'Make the build', 'Make a backup copy', 'Make sure the tests pass', 'Make it responsive', 'Make it faster', 'Be sure to run the tests',
-    'Keep a note of it', 'Keep the old files', 'Keep what is there already', 'Stay in the repo folder', 'Write out/rota.md', 'Run the tests', 'Report in out/qa-report.md', 'Update the same file']) assert.notEqual(stepKind(t), 'way', t);
-  const typed = ["Make next week's on-call rota in out/rota.md, one name per day, Monday to Friday. Keep it fair."];
+    'Make seven rows', 'Make one row per day', 'Make Saturday the first day', 'Make the build', 'Make a backup copy', 'Make sure the tests pass', 'Make it responsive', 'Make it faster', 'Be sure to run the tests',
+    'Keep a note of it', 'Keep the old files', 'Keep what is there already', 'Stay in the repo folder', 'Write out/plan.md', 'Run the tests', 'Report in out/qa-report.md', 'Update the same file']) assert.notEqual(stepKind(t), 'way', t);
+  const typed = ["Make next month's cleaning plan in out/plan.md, one entry per room, kitchen to garage. Keep it fair."];
   const texts = extractChecklist(typed).map((i) => i.text);
-  assert.ok(texts.some((x) => /one name per day/.test(x)), 'the long step is kept whole: ' + JSON.stringify(texts));
+  assert.ok(texts.some((x) => /one entry per room/.test(x)), 'the long step is kept whole: ' + JSON.stringify(texts));
   assert.ok(!texts.some((x) => /^Keep it fair$/.test(x)), 'only the manner is dropped');
   const typed2 = ['Add the migration, the route and controller action, and a test for each rule'];
   assert.equal(extractChecklist(typed2).filter((i) => i.kind === 'step').length >= 1, true);
@@ -49,9 +49,29 @@ test('a "tell me / list" step: answered, left out, or cannot tell (no judgement)
   const list = '- login.js line 7: missing check\n- cart.js line 12: wrong total\n- app.js line 3: dead button';
   assert.equal(answeredBy(list, 'List every failure found (where, which kind)'), true);
   assert.equal(answeredBy('Found one problem: login.js line 7 is missing a check on the password, nothing else was wrong.', 'List every failure found (where, which kind)'), false, 'a list needs two or more items; no length way out');
-  assert.equal(answeredBy('Found some problems in the code, all described elsewhere in the project folder, as asked.', 'List every failure found'), null, 'three comma parts but nothing concrete in them: cannot tell, no judgement');
+  assert.equal(answeredBy('Found some problems in the code, all described elsewhere in the project folder, as asked.', 'List every failure found'), false, 'three comma parts with nothing concrete in them are not findings');
   assert.equal(answeredBy('Found some problems, all described elsewhere.', 'List every failure found'), false, 'one clause: not a list');
   assert.equal(answeredBy(undefined, 'tell me what changed'), null, 'no reply text given');
+});
+
+test('a file name in a "saved to / wrote / created" sentence is not an answer; list items must each hold something concrete', () => {
+  const only = 'Everything is finished and the work is complete as asked. The summary was saved to out/summary.md for you.';
+  assert.equal(answeredBy(only, 'tell me what changed'), null, 'the only concrete thing is where it was saved: cannot tell');
+  assert.equal(answeredBy('Changed: added the checkbox to settings.html and a test.\nSaved to out/summary.md.', 'tell me what changed'), true, 'a concrete item outside the saved-to sentence');
+  assert.equal(answeredBy('Wrote out/a.md and created out/b.md with the findings listed in them.', 'List every finding'), false, 'saved-to lines are not items');
+  assert.equal(answeredBy('- the login is slow\n- the form looks odd\n- the button is small', 'List every problem'), false, 'bullets with nothing concrete in them are not findings');
+  assert.equal(answeredBy('- login.js line 7 is slow\n- the form looks odd\n- cart.js line 3 is wrong', 'List every problem'), true, 'two bullets of three hold something concrete');
+  assert.equal(answeredBy('slow, odd and small', 'List every problem'), false, 'a short line of plain words');
+});
+
+test('a file name in a "saved to / wrote / created" sentence is not an answer; list items must each hold something concrete', () => {
+  const only = 'Everything is finished and the work is complete as asked. The summary was saved to out/summary.md for you.';
+  assert.equal(answeredBy(only, 'tell me what changed'), null, 'the only concrete thing is where it was saved: it does not count, so nothing can be told');
+  assert.equal(answeredBy('Changed: added the checkbox to settings.html and a test.\nSaved to out/summary.md.', 'tell me what changed'), true, 'a concrete item outside the saved-to sentence');
+  assert.equal(answeredBy('Wrote out/a.md and created out/b.md with the findings listed in them, as asked.', 'List every finding'), false, 'saved-to lines are not items');
+  assert.equal(answeredBy('- the login is slow\n- the form looks odd\n- the button is small', 'List every problem'), false, 'bullets with nothing concrete in them are not findings');
+  assert.equal(answeredBy('- login.js line 7 is slow\n- the form looks odd\n- cart.js line 3 is wrong', 'List every problem'), true, 'two of three bullets hold something concrete');
+  assert.equal(answeredBy('slow, odd and small', 'List every problem'), false, 'a short line of plain words');
 });
 
 test('a step with "if" is never judged: whether anything did not fit is a fact only the model knows', () => {

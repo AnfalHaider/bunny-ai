@@ -1,14 +1,17 @@
 /**
- * v0.1.23 C (cause 3 of the 0.1.22 round, "everywhere" jobs stopped early: 08e-3 never searched "2.8.4", 08b-1 missed src/version.js, 03c-1 edited the history file instead of the README):
+ * v0.1.23 C ("everywhere" jobs stopped early: the old value was never searched for in the other files):
  * after an edit that REPLACED a value, a note names the files where the old value still stands. It only names; it never edits, never refuses, never says the person wanted it everywhere.
  *   - the value is the changed token (what differs between old_text and new_text, widened to the whole word/number): "2.8.3", not the line around it;
  *   - too common or too short to mean anything: under 4 characters, or true/false/null/none/yes/no/on/off/undefined/default/..., or only digits and punctuation under 4 characters: never searched;
  *   - history files (changelogs, release notes, lock files, minified files) and files the person said to leave alone (the existing leave-out reader: "but not X", "leave X alone", "ignore X", "skip X") are not listed;
+ *   - a file isSecretPath() covers (credentials, keys, .env, .git and the like) is never opened, searched or named;
+ *   - a file the person said not to read or open ("don't read X") is covered by the same leave-out reader as "leave X alone";
  *   - a value found in more than 12 files is too common to be one thing: no note;
  *   - at most 3 notes in a reply, one per old value.
  */
 import { opendirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { isSecretPath } from './limits.js';
 
 const TEXT_FILE = /\.(?:md|markdown|txt|csv|tsv|json|ya?ml|toml|ini|html?|xml|rst|js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css|env\.example)$/i;
 const SKIP_DIR = /^(?:node_modules|dist|build|coverage|__pycache__|out-tsc|target|vendor)$/i;
@@ -69,7 +72,8 @@ export function staleNote({ root, typed, leftOut }, memo, edits) {
     if (String(e.new_text ?? '').includes(tok)) continue; // the old value is still meant to be there
     memo.noted.add(tok.toLowerCase());
     const found = walk(root); if (!found) return undefined; // a big folder is a repository: nothing is said
-    const { files, skippedDirs } = found;
+    const skippedDirs = found.skippedDirs;
+    const files = found.files.filter((f) => !isSecretPath(f)); // a secrets file is never opened, searched or named, whatever the request says
     const skip = leftOut ? leftOut((Array.isArray(typed) ? typed : []).join('\n'), [...files, ...skippedDirs]) : new Set();
     if (!skip) return undefined; // a leave-out that cannot be matched to files: no note (as the unread-files note)
     const re = new RegExp(`(?<![\\w.])${escapeRe(tok)}(?![\\w]|\\.\\d)`, /[a-z]/i.test(tok) ? 'gi' : 'g'); // a badge URL ("version-2.8.4-blue") counts; a longer number ("12.8.3") does not

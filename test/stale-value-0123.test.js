@@ -27,7 +27,7 @@ test('the changed value is the whole token, not the line around it; common and s
   for (const v of ['2.8.3', 'Priya', 'resetHours', 'v1.2.0', 'api_key_old']) assert.equal(searchable(v), true, v);
 });
 
-test('names the files where the old value still stands: the version in three places, not the changelog (08e-3, 08b-1)', (t) => {
+test('names the files where the old value still stands: the version in three places, not the changelog', (t) => {
   const root = folder(t, {
     'package.json': '{ "version": "2.8.4" }',
     'src/version.js': "export const VERSION = '2.8.3';",
@@ -59,7 +59,7 @@ test('stays silent: nothing else holds the value, a short common value, a file t
   assert.equal(edit(ctxFor(kept, ['x']), 'a.js', 'Priya', 'Priya Sharma'), undefined, 'the old value is still in the new text');
 });
 
-test('a badge URL holds the old version (08e README badge)', (t) => {
+test('a badge URL holds the old version', (t) => {
   const root = folder(t, { 'package.json': '{ "version": "2.8.5" }', 'README.md': '![version](https://img.example.invalid/badge/version-2.8.4-blue)' });
   assert.match(edit(ctxFor(root, ['Bump to 2.8.5 everywhere.']), 'package.json', '"version": "2.8.4"', '"version": "2.8.5"'), /README\.md/);
 });
@@ -72,6 +72,22 @@ test('other words, another subject: a price in a shop, a function name in code; 
   const code = folder(t, { 'src/user.js': 'export function loadUser() {}', 'src/page.js': 'fetchUser(1); fetchUser(2);', 'vendor/lib.js': 'fetchUser();' });
   const note2 = edit(ctxFor(code, ['Rename fetchUser to loadUser everywhere. Do not touch vendor.']), 'src/user.js', 'export function fetchUser() {}', 'export function loadUser() {}');
   assert.match(note2, /src\/page\.js \(2\u00d7\)/); assert.doesNotMatch(note2, /vendor/);
+});
+
+test('a secrets file is never opened or named, even when it holds the old value; neither is a file the person said not to read or leave alone', (t) => {
+  const root = folder(t, { 'package.json': '{ "version": "3.1.0" }', 'README.md': 'Version 3.1.0', 'credentials.json': '{ "note": "3.1.0" }', 'server.key.json': 'x', 'notes/private.txt': 'v 3.1.0', 'docs/guide.md': 'see 3.1.0', 'config/credentials.yml': 'v: 3.1.0' });
+  const note = edit(ctxFor(root, ['Bump the version to 3.1.1 everywhere. Do not read notes/private.txt. Leave docs/guide.md alone.']), 'package.json', '"version": "3.1.0"', '"version": "3.1.1"');
+  assert.match(note, /README\.md/);
+  for (const hidden of ['credentials', 'private', 'guide']) assert.doesNotMatch(note, new RegExp(hidden), `${hidden} must not be named`);
+  const plain = edit(ctxFor(root, ['Bump the version to 3.1.1 everywhere.']), 'package.json', '"version": "3.1.0"', '"version": "3.1.1"');
+  assert.doesNotMatch(plain, /credentials/, 'a secrets file is skipped with no leave-out words at all');
+  assert.match(plain, /private\.txt/); assert.match(plain, /guide\.md/);
+});
+
+test('a secrets file that cannot be opened is never even tried: a folder named like one is not walked into', (t) => {
+  const root = folder(t, { 'package.json': '{ "version": "4.0.0" }', 'app.js': 'const v = "4.0.0";', 'deploy/id_rsa.txt': 'x 4.0.0', 'deploy/.env.example': 'V=4.0.0', 'keys/server.pem': '4.0.0' });
+  const note = edit(ctxFor(root, ['Move to 4.0.1 everywhere.']), 'package.json', '"version": "4.0.0"', '"version": "4.0.1"');
+  assert.match(note, /app\.js/); assert.doesNotMatch(note, /id_rsa|\.env|\.pem/);
 });
 
 test('at most three notes in a reply, and a folder with too many hits says nothing', (t) => {

@@ -40,7 +40,7 @@ const bucket = (ctx) => (ctx.state.b ??= { tools: 0, written: [], readFiles: [],
 const norm = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /**
- * v0.1.23 B1 (cause 1 of the 0.1.22 round: 32 of 129 runs ended with "Bunny's check: not done: step not done: ..." for steps that were never a job of their own).
+ * v0.1.23 B1: runs ended with "Bunny's check: not done: step not done: ..." for steps that were never a job of their own.
  * A step is one of three kinds, decided from its words alone, and when in doubt it is a step:
  *   'way'    only asks for a manner: keep / stay / be, or make it / them / everything, followed by a quality word and nothing else ("Keep it fair", "Be brief", "Make it concise").
  *            Nothing to prove; never reported, not added to the plan. A countable thing ("Make three pages", "Make every page responsive") is never one;
@@ -58,12 +58,18 @@ export function stepKind(text) {
   if (ANSWER_START.test(t) && !REAL_JOB.test(t) && !pureProhibition(t) && !/^list\s+(?:the\s+)?(?:files?|folders?|director(?:y|ies)|contents?)\b/i.test(t)) return 'answer'; // "List files in repo/" is a tool action, not an answer
   return null;
 }
-const listItems = (reply) => {
+// a list is bullets, numbered lines, or lines/parts, and each item must itself hold something concrete (a number, a file name or path, an identifier, quoted text): "a, b and c" of plain words is not a list of findings
+const itemHolds = (x, step) => { const low = String(step).toLowerCase(); return (String(x).match(CONCRETE) ?? []).some((c) => !low.includes(c.toLowerCase())); };
+const listItems = (reply, step = '') => {
   const lines = String(reply).split(/\r?\n/);
-  const bullets = lines.filter((l) => /^\s*(?:[-*\u2022]|\d+[.)])\s+\S/.test(l)).length;
-  if (bullets) return bullets;
-  return Math.max(0, ...lines.map((l) => { const parts = l.replace(/^[^:]*:\s*/, '').split(/\s*(?:;|,|\band\b)\s*/).filter((x) => x.trim().length > 1).length; return parts >= 3 ? parts : 0; })); // a line of prose with one or two commas is not a list
+  const bullets = lines.filter((l) => /^\s*(?:[-*\u2022]|\d+[.)])\s+\S/.test(l));
+  if (bullets.length) return bullets.filter((l) => itemHolds(l, step)).length;
+  const plain = lines.filter((l) => l.trim().length > 1);
+  if (plain.length >= 2 && plain.every((l) => itemHolds(l, step))) return plain.length; // one finding per line
+  return Math.max(0, ...lines.map((l) => { const parts = l.replace(/^[^:]*:\s*/, '').split(/\s*(?:;|,|\band\b)\s*/).filter((x) => x.trim().length > 1); return parts.length >= 3 && parts.every((x) => itemHolds(x, step)) ? parts.length : 0; }));
 };
+// a sentence that says where the work was put ("saved to out/a.md", "wrote src/b.js", "created c.txt"): its file name is not an answer, whatever the step asks
+const SAVED_TO = /\b(?:saved?|wrote|written|created?|stored?|exported|put)\b[^.!?\n]*[\w-]+\.[a-z]{1,5}\b/i;
 const NOT_AN_ANSWER = /\b(?:could not|couldn't|can't|cannot|unable|not able|nothing was|nothing to|nothing has|no changes)\b/i;
 // something concrete: a number, a file name or path, an identifier (camelCase, snake_case, dotted), or text in quotes or backticks
 const CONCRETE = /\b\d+(?:[.,:]\d+)*\b|[\w-]+\.[a-z]{1,5}\b|[\w-]+\/[\w./-]+|\b[a-z]+[A-Z]\w*\b|\b\w+_\w+\b|`[^`]+`|"[^"]{2,}"|\u201c[^\u201d]{2,}\u201d/g;
@@ -83,9 +89,10 @@ export function answeredBy(replyText, stepText) {
     .split(/(?<=[.!?])\s+|\r?\n/).filter((x) => x.trim() && !NOT_AN_ANSWER.test(x)).join('\n').trim();
   if (body.length < 40) return false;
   const stepLow = step.toLowerCase();
-  const concrete = (body.match(CONCRETE) ?? []).filter((c) => !stepLow.includes(c.toLowerCase()));
+  const concreteBody = body.split('\n').filter((x) => !SAVED_TO.test(x)).join('\n');
+  const concrete = (concreteBody.match(CONCRETE) ?? []).filter((c) => !stepLow.includes(c.toLowerCase()));
   const isList = /^list\b/i.test(step.trim());
-  if (isList && listItems(body) < 2) return false;
+  if (isList && listItems(concreteBody, step) < 2) return false;
   if (concrete.length) return true;
   return null;
 }
@@ -589,8 +596,7 @@ export const PLAN_REPEAT_NOTE = 'Bunny: your plan is already shown and has not c
 export const passesPlanRepeat = (kind, signature, alreadyPassed) => kind === 'repeat' && !alreadyPassed && /^update_tasks\|/.test(String(signature ?? ''));
 
 /**
- * v0.1.23 B1: what update_tasks answers. In the 0.1.22 round the model sent one step, Bunny added the rest of the request to the plan, and the model was only told "0 of 4 done":
- * 02f-1 and 01g-1 spent their last turn (7 minutes in 02f-1) asking itself where the other three steps came from, and that thinking reached the person as the reply.
+ * v0.1.23 B1: what update_tasks answers. When the model sent one step and Bunny added the rest of the request to the plan, the model was only told "0 of 4 done" and spent its last turn asking itself where the other steps came from; that thinking could reach the person as the reply.
  * Now the answer names the steps Bunny added, so the model can tick them by their words.
  */
 export function planResult(tasks, sentCount) {

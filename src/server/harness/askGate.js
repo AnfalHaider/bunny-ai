@@ -29,7 +29,7 @@ const same = (a, b) => {
 };
 const base = (p) => String(p ?? '').replace(/\\/g, '/').split('/').pop().toLowerCase();
 /**
- * v0.1.23 D (cause 4: 04b-1 asked "iOS, Android, or both platforms?" and then "iOS only, Android only, or both iOS and Android?", and the three questions a reply may ask were gone before the audience or the scope were asked):
+ * v0.1.23 D: the same question in other words (same options, most of the question words shared) is refused with the answer already given; it does not use up one of the three questions of a reply.
  * the same question in other words has the same options. Two questions repeat each other when their words overlap by half AND they offer at least two of the same options ("iOS", "Android": "only", "app" and the like left out).
  */
 const FILLER = new Set(['only', 'app', 'apps', 'support', 'version', 'versions', 'option', 'just', 'the', 'a', 'an', 'both', 'all', 'none', 'other', 'neither', 'either', 'yes', 'no']);

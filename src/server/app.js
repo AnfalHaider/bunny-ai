@@ -4981,7 +4981,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               // The step and time caps from Settings still end it; a step repeated three times still asks.
               // The task list is the model's own words, so it never waives the spending card ('tokens'); it may waive the 'stalled' card up to stallWaivers times in one reply.
               // The person's own "don't ask again for this job" (longJobGo) is theirs: it waives both, for this message only. A step repeated three times always asks.
-              // v0.1.23 B2 (6 of 9 "stuck in a loop" cards in the 0.1.22 round were update_tasks sent three times): the plan is a list on the screen, nothing on the disk was repeated. Once per reply it goes on with a plain note to the model; the second time asks as before.
+              // v0.1.23 B2 (a plan sent three times is not a loop): the plan is a list on the screen, nothing on the disk was repeated. Once per reply it goes on with a plain note to the model; the second time asks as before.
               if (passesPlanRepeat(kind, signature, planRepeatPassed)) { planRepeatPassed = true; return { go: true, answer: PLAN_REPEAT_NOTE }; }
               if (kind !== 'repeat' && longJobGo.has(id)) return true;
               if (kind === 'stalled' && autoGo < stallWaivers && currentTasks.some((t) => !t.done)) { autoGo += 1; return true; }
