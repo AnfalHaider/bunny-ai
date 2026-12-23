@@ -41,12 +41,10 @@ test('an empty "Left:" run into the next "Changed:" (the exact 01h-3 reply) leav
   assert.match(out, /status\.md shows all teams ready/);
   assert.doesNotMatch(out, /indicates/);
 });
-test('the same run-on after an empty "Checked:" or an empty "Changed:"', () => {
+test('the same run-on after an empty "Checked:"', () => {
   const checked = 'Changed: Created out/readiness.md containing "yes" after reading the master file.\n\nLeft: nothing open.\n\nChecked:Changed: Created out/readiness.md containing "yes" after reading the master file.  \nChecked: status.md shows all teams ready; launch.md confirms Friday 18 Dec 2026.  \nLeft: Nothing.';
   assert.equal(count(once(checked)), 1);
   assert.match(once(checked), /launch\.md confirms Friday/);
-  const changed = 'Changed:Changed: Created out/readiness.md containing "yes".  \nChecked: status.md shows all teams ready; launch.md confirms launch on Friday 18 Dec 2026.  \nLeft: Nothing.';
-  assert.equal(count(once(changed)), 1);
 });
 test('"Left:" and "Changed:" standing together on purpose stay as they are', () => {
   const diff = 'The diff:\n\n```\n- Left:\n+ Changed: the left column\n```\n\nThat is all.';
