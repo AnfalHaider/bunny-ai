@@ -30,7 +30,7 @@ function readGroup(span) {
 function checkStart(span) { let j = span.indexOf("Bunny's check:"); if (j < 0) return -1; while (j > 0 && (span[j - 1] === ' ' || span[j - 1] === '\t')) j--; while (j > 0 && span[j - 1] === '\n') j--; return j; }
 function dropEarlierSummaries(raw) {
   const starts = [...new Set([...raw.matchAll(GROUP), ...raw.matchAll(GLUED)].map((m) => m.index))].sort((a, b) => a - b);
-  if (starts.length < 2) return raw;
+  if (starts.length < 2 || starts.length > 20) return raw; // the fold is for a summary written 2 to 4 times; thousands of groups would make the merge below quadratic
   if (/^[ \t]*(?:```|~~~)/m.test(raw.slice(starts[0]))) return raw; // a code block at or after the first group: leave the whole reply alone
   const spans = starts.map((s, i) => raw.slice(s, starts[i + 1]));
   const cut = checkStart(spans.at(-1)); const tail = cut >= 0 ? spans.at(-1).slice(cut).trim() : '';

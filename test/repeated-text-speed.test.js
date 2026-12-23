@@ -39,3 +39,8 @@ test('long file names and numbers are still recognised as signatures (same resul
   const out = dropRepeatedParagraphs(`${g1}\n\nAnd again.\n\nChanged: src/server/other.js.\n\nChecked: ran it.`);
   assert.match(out, /app\.js/); assert.match(out, /other\.js/);
 });
+
+test('thousands of distinct short groups are returned as they are, fast', () => {
+  let text = ''; for (let i = 0; i < 4000; i++) text += `Changed: item${i}.js was edited.\n\nChecked: ran it ${i}.\n\n`;
+  const { out, ms } = timed(text); assert.ok(ms < 800, `took ${ms} ms`); assert.equal(out.length > 0, true);
+});
