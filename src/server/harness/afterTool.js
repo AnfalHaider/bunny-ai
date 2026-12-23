@@ -4,6 +4,8 @@
  */
 import { sawSource } from './research.js';
 import { tickFromEvidence } from './checklist.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const URL_TOOLS = new Set(['read_url', 'browser_open', 'web_fetch']);
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'make_office_file', 'save_artifact_file', 'append_file', 'create_file']);
@@ -32,7 +34,50 @@ const FOR_BUNNY = /\b(?:rules|instructions|conventions|guidelines)\s+(?:file|for
 const wantsBunnyRules = (typed) => FOR_BUNNY.test((Array.isArray(typed) ? typed : []).join('\n'));
 const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}:${h}`; };
 
-const ADD_ANYWHERE = /\b(?:add|append|prepend|insert)\b/i;
+// v0.1.22: project facts at a code write. A note (never a refusal) when the text written does not fit how the project's package.json says its .js files work, and once for the first test file.
+const CODE_FILE = /\.(?:js|mjs|cjs)$/i;
+const TEST_FILE = /(?:[.\-_](?:test|spec)\.[cm]?js$|(?:^|\/)(?:tests?|__tests__)\/[^/]+\.[cm]?js$)/i;
+const USES_REQUIRE = /(?:^|[^\w.$])require\s*\(|\bmodule\.exports\b|(?:^|[^\w.$])exports\.\w+\s*=/m;
+const USES_IMPORT = /^\s*(?:import\s*(?:[\w${*]|['"])|export\s+(?:default|const|let|var|function|class|async|\{|\*))/m;
+/** The nearest package.json at or above the file's folder, inside the chat's folder: { dir, type, test } or null. Read once per folder per chat. */
+function projectFacts(ctx, b, path) {
+  const root = typeof ctx.root === 'string' ? ctx.root : '';
+  if (!root) return null;
+  try {
+    const cache = (b.pkgFacts ??= {});
+    const parts = String(path).split('/').filter((p) => p && p !== '.');
+    if (parts.some((p) => p === '..') || /^[a-z]:/i.test(path)) return null;
+    parts.pop();
+    for (let n = parts.length; n >= 0; n -= 1) {
+      const rel = parts.slice(0, n).join('/');
+      if (!(rel in cache)) {
+        let facts = null;
+        try { const pkg = JSON.parse(readFileSync(join(root, rel, 'package.json'), 'utf8')); facts = { dir: rel, type: pkg.type === 'module' ? 'module' : 'commonjs', test: typeof pkg.scripts?.test === 'string' ? pkg.scripts.test.slice(0, 120) : '' }; } catch { facts = null; }
+        cache[rel] = facts;
+      }
+      if (cache[rel]) return cache[rel];
+    }
+  } catch { /* a note is never worth a failure */ }
+  return null;
+}
+function factsNote(ctx, b, name, args, path) {
+  if (!CODE_FILE.test(path) || !['write_file', 'create_file', 'edit_file'].includes(name)) return undefined;
+  const facts = projectFacts(ctx, b, path);
+  if (!facts) return undefined;
+  const text = String(args?.content ?? args?.new_text ?? args?.text ?? '');
+  const ext = /\.(mjs|cjs|js)$/i.exec(path)[1].toLowerCase();
+  const esm = ext === 'mjs' || (ext === 'js' && facts.type === 'module');
+  const where = facts.dir ? `${facts.dir}/package.json` : 'package.json';
+  const run = facts.test ? ` Its test command is "${facts.test}".` : '';
+  let note;
+  if (esm && USES_REQUIRE.test(text) && !USES_IMPORT.test(text)) note = `(Note: ${path} is an ES module (${ext === 'mjs' ? 'a .mjs file' : `${where} has "type": "module"`}), where require and module.exports are not defined. Use import/export, or give the file a .cjs name if it must be CommonJS.${run})`;
+  else if (!esm && ext !== 'cjs' && USES_IMPORT.test(text) && !USES_REQUIRE.test(text)) note = `(Note: ${path} is CommonJS (${where} has no "type": "module"), where import and export fail. Use require/module.exports, or give the file a .mjs name.${run})`;
+  if (!note && TEST_FILE.test(path) && !b.testFactsNoted) note = `(Note: ${where} ${facts.type === 'module' ? 'has "type": "module", so .js files are ES modules' : 'has no "type": "module", so .js files are CommonJS'}.${run || ' It has no test command.'})`;
+  if (note && TEST_FILE.test(path)) b.testFactsNoted = true;
+  return note;
+}
+
+const ADD_ANYWHERE =/\b(?:add|append|prepend|insert)\b/i;
 // log, note, record and write count as adding only as a clause's first word ("Read the change log" and "Is there a log entry" are not adding)
 const ADD_FIRST = /^(?:please\s+|then\s+|now\s+|also\s+|and\s+|just\s+)*(?:(?:log|note|record|put)\b|write\s+(?:one |a |an |the |another )?(?:new |short )?(?:line|entry|row|bullet|item|note)s?\b)/i;
 const CHECKING = /\b(?:check|verify|confirm|see if|make sure|has|is there|does)\b/i;
@@ -115,5 +160,5 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
     // tool that does the job is named. The replacement is what the model gets; after "Keep going" the next identical read gets the same.
     if (again) return { replace: unchangedLine(ctx, path) };
   }
-  return rulesNote;
+  return [rulesNote, factsNote(ctx, b, name, args, path)].filter(Boolean).join(' ') || undefined;
 }
