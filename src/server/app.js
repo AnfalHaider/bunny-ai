@@ -120,7 +120,7 @@ import { dropRepeatedParagraphs } from './repeatedText.js';
 import { checkWorthAsking } from './checkNeeded.js';
 import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
 import { forgetReads } from './harness/afterTool.js';
-import { passesPlanRepeat, PLAN_REPEAT_NOTE } from './harness/checklist.js'; // v0.1.23 B2
+import { passesPlanRepeat, PLAN_REPEAT_NOTE, planResult } from './harness/checklist.js'; // v0.1.23 B2
 
 /** The repeated step in plain words for the card: "reading log.md, which has not changed", not "read_file". */
 function plainStep(signature, fallback) {
@@ -4482,13 +4482,14 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
         // The checklist changes quietly: no step line for each update.
         if (name === 'update_tasks') {
           if (agentScope.getStore()) return 'Noted.'; // a helper keeps its plan to itself
+          const sentCount = Array.isArray(parsed?.tasks) ? cleanTasks(parsed.tasks).length : undefined;
           const upd = harness.taskUpdate(harnessCtx, parsed);
           if (upd?.error) return upd.error;
           if (upd?.args) parsed = upd.args;
           currentTasks = cleanTasks(parsed.tasks);
           harnessCtx.state.tasks = currentTasks;
           send('tasks', { tasks: currentTasks });
-          return `The person now sees your plan: ${currentTasks.filter((t) => t.done).length} of ${currentTasks.length} done.`;
+          return planResult(currentTasks, sentCount); // v0.1.23 B1: names the steps Bunny added from the request
         }
         // One check for every path: a tool that was not offered to the model in this reply never runs, whatever
         // it is (a hallucinated call, or text in a file telling it to). Plan mode relies on this.

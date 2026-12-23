@@ -40,6 +40,57 @@ const bucket = (ctx) => (ctx.state.b ??= { tools: 0, written: [], readFiles: [],
 const norm = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /**
+ * v0.1.23 B1 (cause 1 of the 0.1.22 round: 32 of 129 runs ended with "Bunny's check: not done: step not done: ..." for steps that were never a job of their own).
+ * A step is one of three kinds, decided from its words alone, and when in doubt it is a step:
+ *   'way'    only asks for a manner: keep / stay / be, or make it / them / everything, followed by a quality word and nothing else ("Keep it fair", "Be brief", "Make it concise").
+ *            Nothing to prove; never reported, not added to the plan. A countable thing ("Make three pages", "Make every page responsive") is never one;
+ *   'answer' the reply IS the work (tell, explain, describe, say, answer, report, summarise, list: no file name in it): judged on the closing reply, see answeredBy();
+ *   null     an action: as before.
+ */
+const NO_PATH = (t) => !/(?:[\w.-]+\/)*[\w.-]+\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,6}\b/i.test(t);
+const QUALITY = '(?:fair|short|brief|simple|clear|concise|polite|neutral|balanced|friendly|plain|honest|consistent|readable|tidy|minimal|formal|informal|professional|kind|respectful|calm|careful)';
+const WAY = new RegExp(`^(?:(?:keep|stay|be)\\s+(?:(?:it|them|this|that|things|everything|the\\s+\\w+|your\\s+\\w+|my\\s+\\w+)\\s+)?|make\\s+(?:it|them|everything)\\s+)${QUALITY}(?:(?:\\s*,\\s*|\\s+and\\s+)${QUALITY})*\\s*$`, 'i');
+const ANSWER_START = /^(?:tell|explain|describe|say|answer|report|summari[sz]e|list)\b/i;
+export function stepKind(text) {
+  const t = String(text ?? '').trim().replace(/^(?:and|then|also|please|now|finally)\s+/i, '').replace(/[.!]+$/, '');
+  if (!t || !NO_PATH(t)) return null;
+  if (WAY.test(t)) return 'way';
+  if (ANSWER_START.test(t) && !REAL_JOB.test(t) && !pureProhibition(t) && !/^list\s+(?:the\s+)?(?:files?|folders?|director(?:y|ies)|contents?)\b/i.test(t)) return 'answer'; // "List files in repo/" is a tool action, not an answer
+  return null;
+}
+const listItems = (reply) => {
+  const lines = String(reply).split(/\r?\n/);
+  const bullets = lines.filter((l) => /^\s*(?:[-*\u2022]|\d+[.)])\s+\S/.test(l)).length;
+  if (bullets) return bullets;
+  return Math.max(0, ...lines.map((l) => { const parts = l.replace(/^[^:]*:\s*/, '').split(/\s*(?:;|,|\band\b)\s*/).filter((x) => x.trim().length > 1).length; return parts >= 3 ? parts : 0; })); // a line of prose with one or two commas is not a list
+};
+const NOT_AN_ANSWER = /\b(?:could not|couldn't|can't|cannot|unable|not able|nothing was|nothing to|nothing has|no changes)\b/i;
+// something concrete: a number, a file name or path, an identifier (camelCase, snake_case, dotted), or text in quotes or backticks
+const CONCRETE = /\b\d+(?:[.,:]\d+)*\b|[\w-]+\.[a-z]{1,5}\b|[\w-]+\/[\w./-]+|\b[a-z]+[A-Z]\w*\b|\b\w+_\w+\b|`[^`]+`|"[^"]{2,}"|\u201c[^\u201d]{2,}\u201d/g;
+/**
+ * Is an 'answer' step answered by the closing reply? Three answers: true (answered), false (left out), null (cannot tell: no judgement, nothing is reported, nothing is ticked).
+ *   - the Changed:/Checked:/Left: labels and Bunny's own lines are taken out first, and so is every sentence that says it could not, was unable, or that nothing was done or found: those are not an answer;
+ *   - what is left must hold 40 characters, or the step is left out (false);
+ *   - it must hold something concrete (a number, a file name or path, an identifier, quoted text) that the step's own words do not contain; a list step needs two or more items (bullets, numbers, or a line of three parts) as well, one item or none is left out;
+ *   - prose with nothing concrete in it ("The release word is the owner's") is null: a true short answer looks like that, and Bunny cannot tell it from a left-out one;
+ *   - a step with "if" in it is never judged: whether anything did not fit is a fact only the model knows, and a reply that says nothing about it may be right.
+ */
+export function answeredBy(replyText, stepText) {
+  if (replyText === undefined || replyText === null) return null;
+  const step = String(stepText ?? '');
+  if (/\bif\b/i.test(step)) return null;
+  const body = String(replyText).replace(/^\s*(?:Changed|Checked|Left|Need)\s*:\s*/gim, '').replace(/Bunny's check:[^\n]*/g, '')
+    .split(/(?<=[.!?])\s+|\r?\n/).filter((x) => x.trim() && !NOT_AN_ANSWER.test(x)).join('\n').trim();
+  if (body.length < 40) return false;
+  const stepLow = step.toLowerCase();
+  const concrete = (body.match(CONCRETE) ?? []).filter((c) => !stepLow.includes(c.toLowerCase()));
+  const isList = /^list\b/i.test(step.trim());
+  if (isList && listItems(body) < 2) return false;
+  if (concrete.length) return true;
+  return null;
+}
+
+/**
  * Items from the person's own typed words. `typed` is the messages, oldest first: steps and inventories come from the LATEST one (the current request); named outputs from all of them.
  * @returns {{ id: string, kind: 'step'|'inventory'|'test'|'screenshot'|'output', text: string, path?: string }[]}
  */
@@ -50,7 +101,7 @@ export function extractChecklist(typed) {
   if (asksNoTools(latest)) return [];
   const items = [];
   const seen = new Set();
-  const push = (item) => { const key = `${item.kind}:${norm(item.path ?? item.text)}`; if (!seen.has(key) && items.length < 12) { seen.add(key); items.push({ id: `c${items.length + 1}`, ...item }); } };
+  const push = (item) => { if (item.kind === 'step' && stepKind(item.text) === 'way') return; /* v0.1.23 B1: only says how the work is done: not a step */ const key = `${item.kind}:${norm(item.path ?? item.text)}`; if (!seen.has(key) && items.length < 12) { seen.add(key); items.push({ id: `c${items.length + 1}`, ...item }); } };
   const inventoryNoun = (text) => {
     const inv = INVENTORY.exec(text);
     if (!inv || QUANT_AFTER_PREP.test(text.slice(Math.max(0, inv.index - 12), inv.index + inv[0].length))) return null;
@@ -448,7 +499,7 @@ function everythingEvidenced(ctx, b, all) {
 }
 
 /** What is still missing, in plain words: named outputs on disk at the literal path, then the items the plan did not carry through. */
-export function gaps(ctx) {
+export function gaps(ctx, replyText) {
   tickFromEvidence(ctx); // nothing is reported missing that Bunny's own record shows done
   const out = [];
   const b = bucket(ctx);
@@ -474,6 +525,11 @@ export function gaps(ctx) {
     const wide = plannable(all).length >= 2 || all.some((i) => i.kind === 'inventory'); // a one-item request was not forced a plan: the model's own steps need not mirror it
     for (const item of plannable(all)) {
       const step = tasks.find((s) => covers(s, item));
+      // v0.1.23 B1: a way of working is never reported; an answer is judged on the closing reply: answered, left out, or (no reply text given, or an "if" in it) not judged
+      const kind = item.kind === 'step' || item.kind === 'inventory' ? stepKind(item.text) : null;
+      if (kind === 'way') continue;
+      // a step that is a real action covering it ("Write out/brief.md that gives every open task ...") is judged as before, not here
+      if (kind === 'answer' && !step?.done && (!step || stepKind(step.text) === 'answer')) { if (answeredBy(replyText, item.text) === false) out.push(`the reply does not answer "${clip(item.text, 60)}"`); continue; }
       if (!step && !wide) continue;
       if (!step) out.push(`no step for "${clip(item.text, 60)}"`);
       else if (!step.done) {
@@ -488,10 +544,10 @@ export function gaps(ctx) {
 }
 
 /** @returns {{ nudge?: string, note?: string }} nudge: sent back to the model once; note: appended to the visible reply */
-function checkGaps(ctx) {
+function checkGaps(ctx, replyText) {
   if (ctx.workMode !== 'code' || !(ctx.state.checklist ?? []).length) return {};
   const b = bucket(ctx);
-  const left = gaps(ctx);
+  const left = gaps(ctx, replyText);
   // the one nudge for a "write X that ..." step whose file exists: once per step, never in Plan mode or when no tools were asked for, never "not done"
   const soft = ctx.permissionMode === 'plan' || ctx.state.noTools ? [] : softWrites(ctx).filter((s) => !(b.softNudged ??= {})[s.key]);
   const softLine = () => { for (const s of soft) b.softNudged[s.key] = true; return soft.map((s) => `${s.path} is written; check it ${s.clause}, then finish.`).join(' '); };
@@ -516,7 +572,7 @@ function wordsLineWanted(ctx, names, replyText) {
 }
 
 export function finishCheck(ctx, replyText = '') {
-  const r = checkGaps(ctx);
+  const r = checkGaps(ctx, replyText);
   if (r.nudge) return r;
   // L4: pictures read as words only (the model cannot see pictures): one fixed line, once, naming the files
   { const b0 = bucket(ctx); const names = [...new Set(b0.wordsOnly ?? [])]; if (names.length && !b0.wordsShown && wordsLineWanted(ctx, names, replyText)) { b0.wordsShown = true; r.note = `${r.note ? `${r.note}\n` : ''}Bunny read only the words in ${names.join(', ')}; this model cannot see pictures.`; } }
@@ -531,3 +587,18 @@ export function finishCheck(ctx, replyText = '') {
 /** v0.1.23 B2: the same update_tasks three times in a row is not a loop worth asking the person about (the plan is only a list on the screen). Once per reply; the second time asks as before. */
 export const PLAN_REPEAT_NOTE = 'Bunny: your plan is already shown and has not changed. Do the next open step with a tool, or finish with your summary.';
 export const passesPlanRepeat = (kind, signature, alreadyPassed) => kind === 'repeat' && !alreadyPassed && /^update_tasks\|/.test(String(signature ?? ''));
+
+/**
+ * v0.1.23 B1: what update_tasks answers. In the 0.1.22 round the model sent one step, Bunny added the rest of the request to the plan, and the model was only told "0 of 4 done":
+ * 02f-1 and 01g-1 spent their last turn (7 minutes in 02f-1) asking itself where the other three steps came from, and that thinking reached the person as the reply.
+ * Now the answer names the steps Bunny added, so the model can tick them by their words.
+ */
+export function planResult(tasks, sentCount) {
+  const list = Array.isArray(tasks) ? tasks : [];
+  const done = list.filter((t) => t.done).length;
+  const base = `The person now sees your plan: ${done} of ${list.length} done.`;
+  const added = list.length - (Number.isInteger(sentCount) ? sentCount : list.length);
+  if (added <= 0) return base;
+  const names = list.slice(-added).map((t) => `"${clip(t.text, 70)}"`).join('; ');
+  return `${base} ${added === 1 ? 'Bunny added 1 step' : `Bunny added ${added} steps`} from the request that your list left out: ${names}. Mark ${added === 1 ? 'it' : 'them'} done with update_tasks when ${added === 1 ? 'it is' : 'they are'} done.`;
+}
