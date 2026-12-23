@@ -11,7 +11,7 @@ process.env.BUNNY_FAKE_UPSTREAM = '1'; process.env.BUNNY_CONFINE_DEFAULT = 'off'
 const root = process.cwd(); const imp = (p) => import(pathToFileURL(resolve(root, p)).href);
 const { createApp } = await imp('src/server/app.js'); const { memorySecretStore } = await imp('src/providers/connections.js');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const rows = []; const row = (id, expected, actual, ok) => { rows.push({ id, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}\n   expected: ${expected}\n   actual:   ${String(actual).slice(0, 900)}`); };
+const rows = []; const row = (id, expected, actual, ok) => { rows.push({ id, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}\n   expected: ${expected}\n   actual:   ${String(actual).slice(0, 3000)}`); };
 const j = { 'content-type': 'application/json' };
 const seen = []; let queue = []; const answers = [];
 // A step is: a string (plain text), { name, args } (one tool call), or { text, calls: [{ name, args }] } (text and tool calls in one round, as real models do).
@@ -45,7 +45,7 @@ const send = async (id, content, onQuestion = null) => {
   return events; };
 const cards = (events) => events.filter((e) => e.ev === 'question').map((e) => ({ q: String(e.data?.question ?? '').slice(0, 120), fixed: e.data?.fixed, choices: (e.data?.choices ?? []).map((c) => c.label ?? c) }));
 const toolText = () => JSON.stringify(seen.at(-1)?.messages ?? []); // everything the model last saw, tool results included
-const results = () => (seen.at(-1)?.messages ?? []).filter((m) => m.role === 'tool').map((m) => String(typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).replace(/\s+/g, ' ').slice(0, 170));
+const results = () => (seen.at(-1)?.messages ?? []).filter((m) => m.role === 'tool').map((m) => String(typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).replace(/\s+/g, ' ').slice(0, 330));
 const rd = (f, p) => { try { return readFileSync(join(f, p), 'utf8'); } catch { return null; } };
 const snippet = (re) => { const t = toolText(); const m = re.exec(t); return m ? t.slice(Math.max(0, m.index - 80), m.index + 160) : ''; };
 try {
