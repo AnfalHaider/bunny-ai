@@ -6,3 +6,5 @@ Only the two source files are needed per side: `git archive <sha> src/server/wri
 - `run2.mjs` / `diff2.mjs`: the same on `cases2.mjs` (files named after a colon).
 - `node res.mjs <folder>`: `resolveFor` on throw-away folders (the noun "the board").
 Results kept here: `<sha>-cases1.json`, `<sha>-cases2.json`.
+
+`redos.mjs`, `redos2.mjs`: timing of `dropRepeatedParagraphs` (repeatedText.js) on a newline run after "Not checked:" and on a long unbroken word (copy the file into `rel/src/server/`). `one.mjs`, `one2.mjs`: "Don't touch the board: update board.md later". Results for e6d32a67: `e6d32a67-cases*.json`.

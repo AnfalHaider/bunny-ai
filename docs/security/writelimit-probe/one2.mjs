@@ -1,0 +1,5 @@
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { pathToFileURL } from 'node:url';
+const wl = await import(pathToFileURL(join('n2', 'src/server/writeLimit.js')).href); const lim = await import(pathToFileURL(join('n2', 'src/server/harness/limits.js')).href);
+const mk = (files) => { const r = mkdtempSync(join(tmpdir(), 'sec-wl-')); for (const f of files) { const p = join(r, f); mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, 'x'); } return r; };
+const msg = "Don't touch the board: update board.md later";
+for (const [n, files] of [['top board.md', ['board.md']], ['docs/board.md only', ['docs/board.md']], ['two fits', ['board.md', 'board.txt']], ['no board file', ['notes.md']]]) { const rule = lim.resolveFor(wl.foldRule(null, [msg]), mk(files)); console.log(n.padEnd(20), ['board.md', 'docs/board.md', 'board.txt'].map((f) => `${f}:${rule && wl.writeRefusal(rule, f, f) ? 'R' : 'w'}`).join(' ')); }
