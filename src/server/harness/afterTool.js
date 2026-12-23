@@ -38,7 +38,7 @@ const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i += 1) h = 
 const CODE_FILE = /\.(?:js|mjs|cjs)$/i;
 const TEST_FILE = /(?:[.\-_](?:test|spec)\.[cm]?js$|(?:^|\/)(?:tests?|__tests__)\/[^/]+\.[cm]?js$)/i;
 const USES_REQUIRE = /(?:^|[^\w.$])require\s*\(|\bmodule\.exports\b|(?:^|[^\w.$])exports\.\w+\s*=/m;
-const USES_IMPORT = /^\s*(?:import\s*(?:[\w${*]|['"])|export\s+(?:default|const|let|var|function|class|async|\{|\*))/m;
+const USES_IMPORT = /^[ \t]*(?:import\s*(?:[\w${*]|['"])|export\s+(?:default|const|let|var|function|class|async|\{|\*))/m;
 /** The nearest package.json at or above the file's folder, inside the chat's folder: { dir, type, test } or null. Read once per folder per chat. */
 function projectFacts(ctx, b, path) {
   const root = typeof ctx.root === 'string' ? ctx.root : '';
@@ -61,10 +61,12 @@ function projectFacts(ctx, b, path) {
   return null;
 }
 function factsNote(ctx, b, name, args, path) {
+  if (WRITE_TOOLS.has(name) && /(?:^|\/)package\.json$/i.test(path)) delete b.pkgFacts; // a write to a package.json: the facts are read again next time
   if (!CODE_FILE.test(path) || !['write_file', 'create_file', 'edit_file'].includes(name)) return undefined;
   const facts = projectFacts(ctx, b, path);
   if (!facts) return undefined;
   const text = String(args?.content ?? args?.new_text ?? args?.text ?? '');
+  if (/\bcreateRequire\b/.test(text)) return undefined; // require is made by hand here: nothing to say
   const ext = /\.(mjs|cjs|js)$/i.exec(path)[1].toLowerCase();
   const esm = ext === 'mjs' || (ext === 'js' && facts.type === 'module');
   const where = facts.dir ? `${facts.dir}/package.json` : 'package.json';

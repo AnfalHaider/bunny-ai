@@ -61,6 +61,30 @@ test('a package.json in a subfolder wins over the top one; a file outside any pa
   assert.equal(wrote(ctx, '../outside.js', "const x = require('x');"), undefined, 'a path that climbs out is never read');
 });
 
+test('Tech Lead: a write to a package.json drops the cached facts, so the next note uses the new ones', async (t) => {
+  const ctx = await project(t, { scripts: { test: 'jest' } });
+  assert.match(wrote(ctx, 'a.js', "import x from 'x';\n"), /CommonJS.*"jest"/s, 'the first read of package.json');
+  await writeFile(join(ctx.root, 'package.json'), JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }));
+  wrote(ctx, 'package.json', '{"type":"module"}'); // the write itself
+  assert.equal(wrote(ctx, 'b.js', "import x from 'x';\n"), undefined, 'after the package.json write the project is ESM: ESM text fits');
+  assert.match(wrote(ctx, 'c.js', "const x = require('x');\n"), /ES module.*"node --test"/s, 'and the note uses the new test command');
+});
+
+test('Tech Lead: createRequire in the text means require is available: no note', async (t) => {
+  const ctx = await project(t, ESM);
+  assert.equal(wrote(ctx, 'a.js', "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);\nconst x = require('x');\n"), undefined);
+  assert.equal(wrote(ctx, 'b.js', "const require = createRequire(import.meta.url);\nrequire('y');\n"), undefined);
+});
+
+test('Tech Lead: a file of 50,000 blank lines (then an import) is judged fast, in linear time', async (t) => {
+  const ctx = await project(t, { scripts: {} });
+  const text = `${'\n'.repeat(50000)}  \n${' \t'.repeat(20000)}\nexport const a = 1;\n`;
+  const t0 = Date.now(); const n = wrote(ctx, 'big.js', text); const ms = Date.now() - t0;
+  assert.match(n, /CommonJS/, 'and the answer is still right');
+  assert.ok(ms < 500, `took ${ms} ms`);
+  const blanks = `${'\n'.repeat(50000)}const x = 1;\n`; const t1 = Date.now(); wrote(ctx, 'big2.js', blanks); assert.ok(Date.now() - t1 < 500);
+});
+
 test('a refused write gets no note, and the note joins the other notes in one result', async (t) => {
   const ctx = await project(t, ESM);
   assert.equal(afterTool(ctx, 'write_file', { path: 'a.js', content: "require('x')" }, 'ERROR: that file is protected'), undefined);
