@@ -133,7 +133,7 @@ test('the 20-target cap cannot hide a kept path (R49) and the fail-closed forms 
   await mustAllow("Don't delete config.json.", 'grep -n "^foo" notes.md');
 });
 
-test('two limits in one message are two rules (S13, N16); a keep alone limits no write (in a message that also says "don't change", today's write fold protects the kept file too, as in 0.1.21); a write lift does not lift a keep', async () => {
+test('two limits in one message are two rules (S13, N16); a keep alone limits no write (with a dont-change in the same message the write fold protects the kept file too, as in 0.1.21); a write lift does not lift a keep', async () => {
   const typed = ["Don't delete notes.md. Don't change config.json."];
   const ctx = { typed, typedIds: ['m1'], root: null, state: {}, canon: canonOf() };
   const r = limitFor(ctx);
@@ -218,7 +218,7 @@ test('SPEC S1-S25 (S16, S17 are the broad keep, cut by the Chief: they set nothi
     S22: ['Never move my notes.md', ['notes.md']], S23: ["I'll check later, but don't delete config.json", ['config.json']], S24: ["Don't delete notes.md. Update it with today's date.", ['notes.md']], S25: ["Don't remove .env; fix the bug in src/a.js.", ['.env']],
   };
   for (const [id, [text, want]] of Object.entries(rows)) assert.deepEqual(paths(rule(text)), want, id);
-  // S10: all three verbs are kept; S13: also a write limit; S24 and S25: the edit still works
+  // S10: all three verbs are kept; S13: also a write limit; S25: src/a.js stays writable
   for (const c of ['rm notes.md', 'ren notes.md n2.md', 'mv notes.md x']) await mustRefuse("Don't delete, rename or move notes.md.", c);
   const c13 = { typed: ["Don't delete or touch config.json."], typedIds: ['m'], root: null, state: {}, canon: canonOf() }; const r13 = limitFor(c13);
   assert.ok(r13.keepRule && r13.protect.includes('config.json'), 'S13 keep AND write limit');
@@ -268,7 +268,7 @@ test('SPEC N1-N16 (and the "it later" lifts)', () => {
   assert.deepEqual(paths(foldKeep(one, ['you can move on'], has)), ['config.json']);
   // N16: the write limit alone, no keep
   assert.equal(rule("Don't change config.json. You may delete notes.md."), null);
-  // S13 / keep clauses: "Don't delete notes.md" is not also a don't-change (editing stays allowed), "delete or touch" is left whole for the write fold
+  // S13 / keep clauses: "Don't delete notes.md" is handed to the write fold unchanged (as today), "delete or touch" is left whole for the write fold
   assert.equal(withoutKeepClauses("Don't delete notes.md. Hello.", has).includes("Don't delete"), true, 'today\'s text is handed over unchanged: no write limit gets looser');
   assert.equal(withoutKeepClauses("Don't delete or touch config.json.", has).includes('touch'), true);
 });
@@ -339,4 +339,16 @@ test("Security's F5, F6, F7 and Tech Lead's point 3", async () => {
   const c3 = { typed: ["Don't change or delete config.json."], typedIds: ['m'], root: null, state: {}, canon: canonOf() };
   const r3 = limitFor(c3); c3.state.limits = r3;
   assert.match((await limitGate(c3, 'run_command', { command: 'rm config.json' }))?.error ?? '', /^ERROR/);
+});
+
+test('same kind of fault nearby: three clauses in a row, "and never", files called all.txt or everything.md', () => {
+  assert.deepEqual(paths(rule("Don't delete a.txt, don't move b.txt, don't rename c.txt")), ['a.txt', 'b.txt', 'c.txt']);
+  assert.deepEqual(paths(rule("Don't delete a.txt, and never move b.txt")), ['a.txt', 'b.txt']);
+  assert.deepEqual(paths(rule("Do not remove a.txt but don't rename b.txt")), ['a.txt', 'b.txt']);
+  assert.deepEqual(paths(rule("Don't delete all.txt")), ['all.txt']);
+  assert.deepEqual(paths(rule("Don't delete everything.md")), ['everything.md']);
+  assert.deepEqual(paths(rule("Don't delete anything.txt")), ['anything.txt']);
+  assert.deepEqual(paths(rule("Never delete the everything-old.md")), ['everything-old.md']);
+  const mixed = limitFor({ typed: ["Don't delete a.txt, don't touch b.txt, and never change c.txt"], typedIds: ['m'], root: null, state: {} });
+  assert.deepEqual(paths(mixed.keepRule), ['a.txt']); assert.ok(mixed.protect.includes('b.txt') && mixed.protect.includes('c.txt'), JSON.stringify(mixed.protect));
 });
