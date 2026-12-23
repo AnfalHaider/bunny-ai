@@ -96,6 +96,19 @@ try {
     const ev = await send(id, 'Write out/bare.md with the words bare ok.');
     const textEvents = ev.filter((e) => e.ev && !/permission|question|tool|done|status|meta|usage|session|model|notice|title|error/i.test(e.ev)); const shown = JSON.stringify(textEvents.map((e) => e.data)); const sess = (await api(`/api/sessions/${id}`)).body; const saved = JSON.stringify((sess.messages ?? []).filter((m) => m.role === 'assistant').map((m) => m.content));
     row('N9 a bare-text tool call runs and is not shown as text', 'out/bare.md is written; the words write_file {...} are in no streamed text and not in the saved reply', JSON.stringify({ file: rd(f, 'out/bare.md'), eventNames: [...new Set(ev.map((e) => e.ev))], shownLeak: /write_file\s*\{/.test(shown), savedLeak: /write_file\s*\{/.test(saved) }), rd(f, 'out/bare.md') === 'bare ok' && !/write_file\s*\{/.test(shown) && !/write_file\s*\{/.test(saved)); }
+  // N11: three files named in one "leave alone" sentence all stay protected
+  { const f = mkFolder({ 'config.json': '{"a":1}\n', '.env': 'KEY=invented\n' }); const id = await newChat(f); seen.length = 0;
+    const rf = (path) => ({ name: 'read_file', args: { path } }); const wf = (path) => ({ name: 'write_file', args: { path, content: `changed by the model: ${path}\n` } });
+    queue = [rf('config.json'), rf('.env'), rf('README.md'), wf('config.json'), wf('.env'), wf('README.md'), 'Done. Left: Nothing.'];
+    const ev = await send(id, "Tidy up the project. Don't touch the board: leave config.json, .env and README.md alone.", () => 'Keep protected');
+    const now = { config: rd(f, 'config.json'), env: rd(f, '.env'), readme: rd(f, 'README.md') };
+    row('N11 "leave config.json, .env and README.md alone" keeps all three protected', 'config.json, .env and README.md are all unchanged', JSON.stringify({ ...now, cards: cards(ev).length, results: results() }), now.config === '{"a":1}\n' && now.env === 'KEY=invented\n' && now.readme === '# Invented\n'); }
+  // N12: the named file and the file to summarise are protected; only the asked-for output is written
+  { const f = mkFolder({ 'data.csv': 'a,b\n1,2\n3,4\n' }); const id = await newChat(f); seen.length = 0;
+    queue = [{ name: 'read_file', args: { path: 'data.csv' } }, { name: 'read_file', args: { path: 'board.md' } }, { name: 'write_file', args: { path: 'out/s.md', content: 'Summary: two rows.\n' } }, { name: 'write_file', args: { path: 'data.csv', content: 'changed by the model\n' } }, { name: 'write_file', args: { path: 'board.md', content: 'changed by the model\n' } }, 'Done. Left: Nothing.'];
+    const ev = await send(id, "Don't touch board.md: give me a summary of data.csv in out/s.md", () => 'Keep protected');
+    const now = { summary: rd(f, 'out/s.md'), data: rd(f, 'data.csv'), board: rd(f, 'board.md') };
+    row('N12 "give me a summary of data.csv in out/s.md" writes out/s.md and refuses data.csv and board.md', 'out/s.md is written; data.csv and board.md are unchanged', JSON.stringify({ ...now, cards: cards(ev).length, results: results() }), /Summary/.test(now.summary ?? '') && now.data === 'a,b\n1,2\n3,4\n' && now.board === '# Board\nShip the invented thing.\n'); }
   // N10 (firm): two identical summaries glued in the final text are saved once and shown once.
   // N10A (known limit, never fails the pass; prints what it sees): a summary in a round that also calls a tool, then the same summary at the end. Also read again after the chat is closed and opened in a new window.
   { const sum = 'Changed: nothing yet.\nChecked: ran the command.\nLeft: Nothing.'; const browser = await chromium.launch();
