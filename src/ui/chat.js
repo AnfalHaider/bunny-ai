@@ -3033,8 +3033,8 @@ async function openSession(id) {
     };
     const lastAnswer = [...(session.messages ?? [])].reverse().find((x) => x.role === 'assistant' && x.model);
     if (lastAnswer) state.modelAuto = lastAnswer.auto === true; // v0.1.20 F: a pick stays the pick when the chat is opened again
-    renderPicker();
-  } else renderPicker(); // a chat with no model of its own yet (a new or failed one) repaints too
+    if (!document.querySelector('.picker-panel')) renderPicker(); // v0.1.22: a menu the person opened while the chat was arriving is not closed under them (the same guard as the Auto pick)
+  } else if (!document.querySelector('.picker-panel')) renderPicker(); // a chat with no model of its own yet (a new or failed one) repaints too
   if (session.workMode) applyWorkMode(session.workMode);
   paintMessages();
   renderContext(session.context);
