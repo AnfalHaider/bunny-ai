@@ -259,21 +259,42 @@ function folderFiles(ctx, b) {
   b.fitCache = { at: b.tools, list };
   return list;
 }
+const CUT_AT = /\b(?:that|which|with|saying|stating|noting|including|containing|listing|describing|about|for|because|so that)\b|:|\s[-–—]\s/i;
+const ASKS_CONTENT = /\b(?:that|which|with|including|containing|listing|describing|about|so that)\b|:|\s[-–—]\s/i;
+const NOT_PLAIN = /\b(?:of|for|in|on|at|from|by|under|inside|into|to)\b|['’]s\b|[,;&]|\b(?:and|also|plus|then)\b/i;
+const NO_NOUN = new Set(['line', 'lines', 'it', 'this', 'that', 'one', 'file', 'entry', 'note', 'row', 'item']);
+/** The thing the step writes to: the last noun of the phrase after to/into/in/on (else after the verb), cut before a clause. null when the phrase is not plain ("the log of the board"). */
+function targetNoun(text) {
+  const head0 = text.replace(/^\s*(?:(?:then|now|please|also|finally)\s+)*/i, '');
+  const cut = CUT_AT.exec(head0);
+  const head = cut ? head0.slice(0, cut.index) : head0;
+  const m = /\b(?:to|into|in|on)\s+(.+)$/i.exec(head);
+  const phrase = m ? m[1] : head.replace(/^\s*\w+\s*/, '');
+  if (m) { if (NOT_PLAIN.test(phrase)) return { plain: false }; } else if (NOT_PLAIN.test(phrase)) return { plain: false };
+  const ws = (phrase.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((w) => w !== 'file');
+  const noun = ws.at(-1);
+  if (!noun || noun.length < 2 || NO_NOUN.has(noun)) return { plain: false };
+  return { plain: true, noun, rest: cut ? head0.slice(cut.index) : '' };
+}
 function pathlessWrite(ctx, b, step) {
   const text = String(step.text ?? '');
   if (!PATHLESS_WRITE.test(text) || [...text.matchAll(PATH_IN)].length) return null;
-  const head = text.split(/\b(?:saying|stating|noting|that says|which says)\b/i)[0].replace(/^\s*(?:(?:then|now|please|also|finally)\s+)*/i, '');
-  const padded = ` ${norm(head)} `;
-  const fits = folderFiles(ctx, b).filter((f) => { const stem = norm(f.split('/').pop().replace(/\.[^.]*$/, '')); return stem.length >= 2 && padded.includes(` ${stem} `); });
   const ok = b.okWrites ?? [];
   const cmds = b.rawCmds ?? [];
-  const stems = fits.map((f) => norm(f.split('/').pop().replace(/\.[^.]*$/, '')));
-  const cmdMayWrite = cmds.some((c) => CMD_MAY_WRITE.test(c) || stems.some((st) => st && norm(c).includes(st)));
-  const clean = !CLAUSE.test(head) && !COUNTED.test(head) && !REMOVE_VERB.test(head) && !/[,;&]|\b(?:and|also|plus|then)\b/i.test(head);
-  if (fits.length === 1 && clean && !cmdMayWrite && ok.some((w) => sameFile(w, fits[0]))) return 'done';
-  const logged = ctx.root && ctx.readLog && typeof ctx.readLog.has === 'function' && fits.some((f) => { const abs = resolve(join(ctx.root, f)); return ctx.readLog.has(process.platform === 'win32' ? abs.toLowerCase() : abs); });
-  if (ok.length > 0 || cmdMayWrite || logged) return 'silent';
-  return null;
+  const t = targetNoun(text);
+  const wordsOf = (f) => (f.split('/').pop().replace(/\.[^.]*$/, '').toLowerCase().match(/[a-z0-9]+/g) ?? []);
+  const cmdMayWrite = (noun) => cmds.some((c) => CMD_MAY_WRITE.test(c) || (noun && norm(c).split(' ').includes(noun)));
+  if (!t.plain) { // the target is unclear: never ticked; silent when something was written or a command may have, else the old "not done"
+    return ok.length > 0 || cmdMayWrite(null) ? 'silent' : null;
+  }
+  const files = [...new Set([...folderFiles(ctx, b), ...ok.map((w) => String(w).replace(/\\/g, '/').replace(/^\.\//, ''))])].filter((f) => TEXT_FILE.test(f) && wordsOf(f).includes(t.noun));
+  const rootN = ctx.root ? String(ctx.root).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase() : null;
+  const rel = (x) => { const y = String(x).replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase(); return rootN && y.startsWith(`${rootN}/`) ? y.slice(rootN.length + 1) : y; }; // the same path, not a file of the same name in another folder
+  const written = files.filter((f) => ok.some((w) => rel(w) === rel(f)));
+  const logged = ctx.root && ctx.readLog && typeof ctx.readLog.has === 'function' && files.some((f) => { const abs = resolve(join(ctx.root, f)); return ctx.readLog.has(process.platform === 'win32' ? abs.toLowerCase() : abs); });
+  if (!written.length) return cmdMayWrite(t.noun) || logged ? 'silent' : null; // no success for a file of that name: today's answer stands
+  const clean = !COUNTED.test(text) && !REMOVE_VERB.test(text) && !ASKS_CONTENT.test(t.rest) && !cmdMayWrite(t.noun);
+  return clean && written.length === files.length ? 'done' : 'silent';
 }
 
 /** Does Bunny's own record show this step is done? (a file it names was written and is on disk, or read; a command ran; a note was saved; the person was asked) */

@@ -34,12 +34,12 @@ test('a step "the log" with one fitting file and a success: ticked, no "not done
   assert.deepEqual(notDone(ctx), []);
 });
 
-test('"the board log" while board.md AND log.md exist: two files fit, so it is unclear: no tick, and silent (01c-1, 01c-3, 01h-1)', (t) => {
+test('"the board log" while board.md AND log.md exist: the head noun is log, log.md was written: ticked, no note (01c-1, 01c-3, 01h-1, 01-1, 01b-1)', (t) => {
   const root = folder(t);
   const ctx = mk(root, 'Add one line to the board log saying you wrote it.', 'Add one line to the board log saying you wrote it');
   afterTool(ctx, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
-  assert.equal(ctx.state.tasks[0].done, false, 'not ticked');
-  assert.deepEqual(notDone(ctx), [], 'and no false claim');
+  assert.equal(ctx.state.tasks[0].done, true);
+  assert.deepEqual(notDone(ctx), []);
 });
 
 test('"the board log" when only a log.md exists: one file fits, ticked', (t) => {
@@ -66,13 +66,53 @@ test('a refused or failed write is not a success: no tick, and "not done" stays'
   assert.equal(notDone(ctx).length, 1);
 });
 
-test('a write to a file with a similar name does not tick (blog.md, changelog.md, log-old.md): the step says "not done" only when nothing was written; with another success it is silent', (t) => {
+test('writes to blog.md and changelog.md only: not the log, so "not done" stays', (t) => {
   const root = folder(t, ['log.md', 'blog.md', 'changelog.md']);
   const ctx = mk(root, 'Add one line to the log.', 'Add one line to the log');
   afterTool(ctx, 'append_file', { path: 'changelog.md', text: 'x' }, ADDED('changelog.md'));
   afterTool(ctx, 'append_file', { path: 'blog.md', text: 'x' }, ADDED('blog.md'));
-  assert.equal(ctx.state.tasks[0].done, false, 'the log itself was never written');
-  assert.deepEqual(notDone(ctx), [], 'silent: the price of never claiming wrongly');
+  assert.equal(ctx.state.tasks[0].done, false);
+  assert.equal(notDone(ctx).length, 1);
+});
+
+test('board-log.md has the words board and log: a write to it counts for "the log"; notes-old.md does not count for "the log"', (t) => {
+  const root = folder(t, ['board-log.md', 'notes-old.md']);
+  const ctx = mk(root, 'Add one line to the log.', 'Add one line to the log');
+  afterTool(ctx, 'append_file', { path: 'board-log.md', text: 'x' }, ADDED('board-log.md'));
+  assert.equal(ctx.state.tasks[0].done, true);
+  const ctx2 = mk(root, 'Add one line to the log.', 'Add one line to the log');
+  afterTool(ctx2, 'append_file', { path: 'notes-old.md', text: 'x' }, ADDED('notes-old.md'));
+  assert.equal(notDone(ctx2).length, 1);
+});
+
+test('"the log of the board" / "the board\'s log": the last noun is not the target: never ticked, silent when something was written, "not done" when nothing was', (t) => {
+  for (const step of ['Add one line to the log of the board', "Update the board's log"]) {
+    const root = folder(t);
+    const ctx = mk(root, `${step}.`, step);
+    afterTool(ctx, 'append_file', { path: 'board.md', text: 'x' }, ADDED('board.md'));
+    assert.equal(ctx.state.tasks[0].done, false, step);
+    assert.deepEqual(notDone(ctx), [], step);
+    const ctx2 = mk(root, `${step}.`, step);
+    assert.equal(notDone(ctx2).length, 1, step + ' (nothing written)');
+  }
+});
+
+test('the same stem in another folder: out/log.md and log.md both exist; one written: silent; both written: ticked', (t) => {
+  const root = folder(t, ['log.md', 'out/log.md']);
+  const one = mk(root, 'Add one line to the log.', 'Add one line to the log');
+  afterTool(one, 'append_file', { path: 'out/log.md', text: 'x' }, ADDED('out/log.md'));
+  assert.equal(one.state.tasks[0].done, false);
+  assert.deepEqual(notDone(one), []);
+  afterTool(one, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
+  assert.equal(one.state.tasks[0].done, true);
+});
+
+test('a clause that asks for special content: written but not ticked, and silent', (t) => {
+  const root = folder(t, ['log.md']);
+  const ctx = mk(root, 'Add a line to the log listing the failures.', 'Add a line to the log listing the failures');
+  afterTool(ctx, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
+  assert.equal(ctx.state.tasks[0].done, false);
+  assert.deepEqual(notDone(ctx), []);
 });
 
 test('a counted step ("Add three lines to the log") with one append: not ticked', (t) => {
@@ -84,7 +124,7 @@ test('a counted step ("Add three lines to the log") with one append: not ticked'
 });
 
 test('a delete step or a step with a second part is never ticked from a write', (t) => {
-  for (const step of ['Remove the old line from the log', 'Add a line to the log and update the brief', 'Add a line to the log, then tidy up']) {
+  for (const step of ['Remove the old line from the log', 'Add a line to the log and update the board', 'Add a line to the log, then tidy up']) {
     const root = folder(t, ['log.md']);
     const ctx = mk(root, `${step}.`, step);
     afterTool(ctx, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
@@ -119,12 +159,13 @@ test('turn 2: the file was written in turn 1 (this reply has no success): the re
   assert.equal(notDone(ctx2).length, 1, 'with no record at all it is "not done"');
 });
 
-test('01d-1: only board.md was added to, log.md exists and was not written: silent (a board.md write fits "board log"), never ticked', (t) => {
+test('01d-1: only board.md was added to, no write to any log: "not done" stays, and nothing is ticked', (t) => {
   const root = folder(t);
   const ctx = mk(root, 'Add one line to the board log.', 'Add one line to the board log');
   afterTool(ctx, 'append_file', { path: 'board.md', text: 'x' }, ADDED('board.md'));
+  afterTool(ctx, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (5 lines)');
   assert.equal(ctx.state.tasks[0].done, false);
-  assert.deepEqual(notDone(ctx), []);
+  assert.equal(notDone(ctx).length, 1);
 });
 
 test('steps that are not file writes are unchanged: "Keep it fair" is still "not done" after a write elsewhere', (t) => {
@@ -139,5 +180,12 @@ test('a step with a path keeps the old rule (not touched)', (t) => {
   const root = folder(t, ['out/brief.md']);
   const ctx = mk(root, 'Write a brief in out/brief.md.', 'Write a brief in out/brief.md');
   afterTool(ctx, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (2 lines)');
+  assert.equal(ctx.state.tasks[0].done, true);
+});
+
+test('an absolute path inside the folder counts as that file', (t) => {
+  const root = folder(t, ['log.md']);
+  const ctx = mk(root, 'Add one line to the log.', 'Add one line to the log');
+  afterTool(ctx, 'append_file', { path: path.join(root, 'log.md'), text: 'x' }, ADDED('log.md'));
   assert.equal(ctx.state.tasks[0].done, true);
 });
