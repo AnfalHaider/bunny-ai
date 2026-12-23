@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MESSAGES, PROBES, makeRoot, result } from './support-write-limit-table.mjs';
-import { foldRule, commandRefusal, ruleChip } from '../src/server/writeLimit.js';
+import { foldRule, commandRefusal, ruleChip, writeRefusal } from '../src/server/writeLimit.js';
 import { resolveFor } from '../src/server/harness/limits.js';
 
 const OLD = {
@@ -93,7 +93,7 @@ test('A: a list after the colon is still protected: "these: a.js, b.js" and "the
 test('A: the board is board.md when exactly one file fits; none or several fit -> the "not enforced" chip as today', () => {
   const m = "Don't touch the board itself yet: put what you find and what you suggest in out/cleanup.md.";
   assert.equal(result(m, makeRoot()), 'board.md');
-  assert.equal(result(m, makeRoot({ several: true })), 'not-enforced');
+  { const rr = resolveFor(foldRule(null, [m]), makeRoot({ several: true })); for (const f of ['board.md', 'board.txt']) assert.notEqual(writeRefusal(rr, f), null, f); } // fails closed: all that fit are protected
 });
 test('A: with no board file the chip says it cannot be enforced, and nothing is locked', async () => {
   const fs = await import('node:fs'); const root = makeRoot(); fs.rmSync(root + '/board.md');
@@ -126,4 +126,28 @@ test('B: not a limit - "change nothing else" as before, "if you change nothing",
   for (const m of ['If you change nothing, say so.', 'Nothing changed after the run.', 'Why does it change nothing?', 'Please change nothing? Is that ok?']) assert.equal(result(m, root), '-', m);
   assert.equal(result('Change nothing else.', root), 'not-enforced');
   assert.equal(result("Don't touch a.js. Change nothing else.", root), 'a.js');
+});
+
+// Security's review of b3983101
+test('review: a list introducer ("the following", "these files") never turns the tail into an instruction; a noun-verb before a file is not one either', () => {
+  const root = makeRoot();
+  assert.equal(result("Don't touch the following: write b.js, c.js", root).split(' ').filter((p) => ['b.js'].includes(p)).length, 1);
+  assert.equal(result("Don't touch a.js: log b.js", root).includes('b.js'), true);
+  assert.equal(result("Don't touch these files: report a.js", root).includes('a.js'), true);
+});
+test('review: kinds and tests named after the colon stay protected as before', () => {
+  const r = foldRule(null, ["Don't touch the html: keep the css alone"]);
+  assert.deepEqual([...r.protectExt].sort(), ['css', 'htm', 'html', 'scss']);
+  assert.equal(foldRule(null, ["Don't touch a.js: leave the tests alone"]).protectTests, true);
+});
+test('review: no link command while a noun-protected file is on (a link makes a second name)', async () => {
+  const rule = resolveFor(foldRule(null, ["Don't touch the board: write the notes in out/n.md"]), makeRoot());
+  assert.match(String(await commandRefusal(rule, 'New-Item -ItemType HardLink -Path out/n.md -Target board.md', async (p) => p)), /link/i);
+});
+test('review: "Change nothing." does not open a file named only for reading', () => {
+  const rule = foldRule(null, ['Review src/config.json. Change nothing.']);
+  assert.match(String(writeRefusal(rule, 'src/config.json')), /protected|Files may only/);
+  const rule2 = foldRule(null, ['Compare src/config.json with the README and write the verdict in out/v.md. Change nothing.']);
+  assert.match(String(writeRefusal(rule2, 'src/config.json')), /protected|Files may only/);
+  assert.equal(writeRefusal(rule2, 'out/v.md'), null);
 });
