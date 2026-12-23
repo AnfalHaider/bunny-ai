@@ -51,12 +51,49 @@ const emptyOutputs = () => ({ folders: [], files: [] });
  * @returns {null | { broad: boolean, protect: string[], outputs: { folders: string[], files: string[] }, quote: string, noCode: boolean, noCommands: boolean }}
  */
 // Every "don't touch X" in the message protects X, wherever it comes (before or after a "don't touch anything else"): "Fix app.js, don't touch anything else, and don't touch config.json"
+// v0.1.21 (the owner's go, 2026-12-23, "Yes, fix both"): "Don't touch the board itself yet: put what you find in out/cleanup.md" - the colon (or a dash) ends the "don't" ONLY when what follows is an
+// instruction to write or do something. A list ("Don't touch these: a.js, b.js", "Don't change the following: src/x.js") is not cut. Files in the instruction part stay protected UNLESS the instruction asks to write them.
+const INSTRUCTION = /^(?:please\s+|just\s+|instead,?\s+|then\s+|also\s+)*(?:put|write|save|add|create|make|list|give|tell|show|report|summari[sz]e|note|record|log|run|check|read|use|leave|keep|say|send|explain|describe|look|find|do|ask|open|compare|review|produce|output|draft|append|store|collect|gather|reply|answer|print|update)\s+\S/i;
+const SEPARATOR = /:|\s[-\u2013\u2014]{1,2}\s|[\u2013\u2014]/g;
+function splitInstruction(part) {
+  for (const s of String(part).matchAll(SEPARATOR)) {
+    const tail = part.slice(s.index + s[0].length).trim();
+    if (INSTRUCTION.test(tail) && !new RegExp('^' + FILE_TOKEN.source, 'i').test(tail.split(/\s/)[0])) return { head: part.slice(0, s.index), tail };
+  }
+  return { head: part, tail: '' };
+}
+/** The files in the instruction part that are NOT asked to be written (a file only read, or left alone, stays protected). */
+function keptFromTail(tail) {
+  if (!tail) return [];
+  const ask = new Set(changeTargets('write ' + tail, []).files.map((f) => aliasFree(f).path));
+  // a file the instruction says to leave, keep, skip or avoid is never "asked to be written", whatever the verbs around it
+  const spared = (m) => /\b(?:leave|keep|skip|ignore|avoid|except|without|not|never|protect)\b[^.]{0,30}$/i.test(tail.slice(Math.max(0, m.index - 40), m.index)) || /^\s*(?:alone|untouched|unchanged|as\s+(?:it\s+is|is))\b/i.test(tail.slice(m.index + m[0].length));
+  return [...tail.matchAll(FILE_TOKEN)].map((f) => ({ r: safeRelative(f[0]), f })).filter(({ r, f }) => r && (!ask.has(aliasFree(r).path) || spared(f))).map(({ r }) => r);
+}
+/** "Don't touch the board itself yet: ..." -> the noun "board" (a file only when exactly one fits: limits.js). Only where the colon cut happened and the head names no file or kind. */
+function protectNounsOf(text) {
+  const t = String(text); const out = [];
+  for (const m of t.matchAll(DONT_VERB)) {
+    const { head, tail } = splitInstruction(t.slice(m.index + m[0].length, m.index + m[0].length + 160).split(/[\n;]|\.(?!\w)/)[0]);
+    if (!tail || [...head.matchAll(FILE_TOKEN)].length) continue;
+    const k = kinds(head); if (k.exts.length || k.tests || BROAD.test(k.residue)) continue;
+    const n = /\b(?:the|my|our)\s+([a-z][a-z-]{1,20})\b(?!\.\w)/i.exec(head); const noun = n?.[1].toLowerCase(); if (noun && !GENERIC_NOUN.has(noun)) out.push(noun);
+  }
+  return [...new Set(out)].slice(0, 6);
+}
+// B: "change / touch / modify / edit nothing" as an instruction of its own (not "nothing else", not "if you change nothing", "nothing changed", "why does it change nothing?")
+const CHANGE_NOTHING = /^(?:(?:please|and|but|just|then|so|also),?\s+)*(?:change|touch|modify|edit|alter)\s+nothing(?:\s+(?:at\s+all|here|yet|please))?[\s.!]*$/i;
+function changeNothing(text) {
+  for (const c of String(text).split(/(?<=[.!?])\s+|\n+|;\s*|,\s*(?=(?:and|but|then|so)\s+)/)) { const s = c.trim(); if (s && !/\?\s*$/.test(s) && CHANGE_NOTHING.test(s)) return [s]; }
+  return null;
+}
 const DONT_VERB = /\b(?:do\s*not|don'?t|dont|never|must\s*not|mustn'?t)\s+(?:touch|change|edit|modify|alter|overwrite|delete|remove|rewrite|update|write\s+to)\b/gi;
 function namedProtect(text) {
   const out = []; const t = String(text); const hits = [...t.matchAll(DONT_VERB)];
   hits.forEach((m, i) => { // each "don't touch" owns the words up to the next one (or the end of its sentence)
     const from = m.index + m[0].length; const to = Math.min(hits[i + 1]?.index ?? t.length, from + 160);
-    const part = t.slice(from, to).split(/[\n;]|\.(?!\w)/)[0];
+    const whole = t.slice(from, to).split(/[\n;]|\.(?!\w)/)[0]; const { head: part, tail } = splitInstruction(whole);
+    for (const r of keptFromTail(tail)) out.push(r);
     const cut = part.split(/,\s*(?:just|only|then|but|and|also|now|please|instead|so)\b|\s+(?:just|instead|but|except)\b|\b(?:except|apart\s+from|other\s+than|besides)\b/i)[0];
     for (const f of cut.matchAll(FILE_TOKEN)) { const r = safeRelative(f[0]); if (r) out.push(r); }
   });
@@ -68,36 +105,37 @@ export function foldRule(rule, typed) {
     const text = String(raw ?? '');
     if (LIFT.test(text) && !NO_CHANGE.test(text)) { r = null; continue; }
     const ms = [...text.matchAll(new RegExp(NO_CHANGE.source, 'gi'))]; const m = ms[0] ?? null;
-    const extra = EXTRA_ELSE.exec(text); const code = NO_CODE.exec(text); const ro = READ_ONLY.exec(text); const nc = NO_COMMANDS.exec(text);
-    if (!m && !extra && !code && !ro && !nc) { if (r) r.outputs = mergeOutputs(r.outputs, namedOutputs(text)); continue; }
+    const nothing = changeNothing(text); const extra = EXTRA_ELSE.exec(text); const code = NO_CODE.exec(text); const ro = READ_ONLY.exec(text); const nc = NO_COMMANDS.exec(text);
+    if (!m && !extra && !code && !ro && !nc && !nothing) { if (r) r.outputs = mergeOutputs(r.outputs, namedOutputs(text)); continue; }
     // each "don't change X": is X "everything", or "anything else" (everything except what was asked to change), a kind of file ("the html", "the tests"), or named files?
     const per = ms.map((x) => {
-      const object = x[2].split(/,\s*(?:just|only|then|but|and|also|now|please|instead|so)\b|\s+(?:just|instead)\s+/i)[0];
+      const { head: objHead, tail: objTail } = splitInstruction(x[2]);
+      const object = objHead.split(/,\s*(?:just|only|then|but|and|also|now|please|instead|so)\b|\s+(?:just|instead)\s+/i)[0];
       const hasElse = new RegExp(ELSE_PHRASE.source, 'i').test(object); const rest = object.replace(ELSE_PHRASE, ' ');
       const ex = hasElse ? EXCEPT.exec(rest) : null; const base = ex ? rest.slice(0, ex.index) : (hasElse ? rest : object);
       // "the .env file", "the file config.json": "file" right next to a name belongs to that name. Any other "file(s)" ("any file", "all files") still reads as everything.
       const named = base.replace(new RegExp(`(${FILE_TOKEN.source})\\s+files?\\b`, 'gi'), '$1').replace(new RegExp(`\\bfiles?\\s+(${FILE_TOKEN.source})`, 'gi'), '$1');
       const k = kinds(named);
-      const tokens = [...base.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean);
+      const tokens = [...base.matchAll(FILE_TOKEN)].map((t) => safeRelative(t[0])).filter(Boolean).concat(keptFromTail(objTail));
       const residue = k.residue;
       return { hasElse, strict: BROAD.test(residue) || (!hasElse && !object.trim()), tokens, exts: k.exts, tests: k.tests };
     });
     const strict = Boolean(code || ro || per.some((x) => x.strict));
     const explicitElse = per.some((x) => x.hasElse);
     const named = [...new Set([...per.flatMap((x) => x.tokens), ...namedProtect(text)])];
-    const asked = !strict && (explicitElse || extra) ? changeTargets(text, named) : { files: [], nouns: [] };
+    const asked = !strict && (explicitElse || extra || nothing) ? changeTargets(text, named) : { files: [], nouns: [] };
     // "nothing else" / "only that" alone (no "don't") is a limit only when the message names something to change: "I need nothing else" is not one
-    const elseHit = !strict && (explicitElse || (Boolean(extra) && (asked.files.length > 0 || asked.nouns.length > 0)));
+    const elseHit = !strict && (explicitElse || Boolean(nothing) || (Boolean(extra) && (asked.files.length > 0 || asked.nouns.length > 0)));
     const broad = strict || elseHit;
-    const protect = named;
+    const protect = named; const protectNouns = protectNounsOf(text);
     const exts = [...new Set(per.flatMap((x) => x.exts))]; const tests = per.some((x) => x.tests);
     const noCommands = Boolean(nc);
     if (!m && !code && !ro && !nc && !elseHit && !(extra && POSITIVE.test(text) && !protect.length)) continue; // a bare "nothing else" with nothing named
     // "do not touch the colours": nothing a write can be checked against. It is kept, and the chip says it is not enforced (never dropped in silence)
     const unapplied = (Boolean(m) || Boolean(extra)) && !broad && !protect.length && !noCommands && !exts.length && !tests;
-    const quote = clean((m ?? extra ?? code ?? ro ?? nc)[0], 100);
+    const quote = clean((m ?? extra ?? code ?? ro ?? nc ?? nothing)[0], 100);
     const part = PART_RE.exec(text)?.[1]?.trim() ?? '';
-    const next = { broad, allowMode: elseHit, allow: elseHit ? asked.files : [], allowNouns: elseHit ? asked.nouns : [], lifted: [], protect: strict ? [] : protect.slice(0, 12), protectExt: strict ? [] : exts, protectTests: strict ? false : tests, unapplied: unapplied ? [quote] : [], partial: /^(?:file|files|code|text|whole|entire)$/i.test(part) ? '' : part.slice(0, 40), outputs: mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
+    const next = { broad, allowMode: elseHit, allow: elseHit ? asked.files : [], allowNouns: elseHit ? asked.nouns : [], lifted: [], protect: strict ? [] : protect.slice(0, 12), protectNouns: strict ? [] : protectNouns, protectExt: strict ? [] : exts, protectTests: strict ? false : tests, unapplied: unapplied ? [quote] : [], partial: /^(?:file|files|code|text|whole|entire)$/i.test(part) ? '' : part.slice(0, 40), outputs: mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
     r = r ? tightenWith(r, next) : next; // a second limit only adds to the first
   }
   return r;
@@ -147,7 +185,7 @@ function tightenWith(a, b) {
   else outputs = a.broad ? a.outputs : b.broad ? b.outputs : mergeOutputs(a.outputs, b.outputs);
   // L6: a "don't touch anything else" belongs to the message it was said in: a newer one of the same kind names its own files; a "read only" or "don't change anything" on either side leaves no file open
   const pick = a.broad && b.broad ? (a.allowMode && b.allowMode ? b : null) : a.broad ? (a.allowMode ? a : null) : b.broad ? (b.allowMode ? b : null) : null;
-  return { broad, allowMode: Boolean(pick), allow: pick?.allow ?? [], allowNouns: pick?.allowNouns ?? [], lifted: [], protect: [...new Set([...a.protect, ...b.protect])].slice(0, 12), protectExt: [...new Set([...(a.protectExt ?? []), ...(b.protectExt ?? [])])], protectTests: Boolean(a.protectTests || b.protectTests), unapplied: [...new Set([...(a.unapplied ?? []), ...(b.unapplied ?? [])])].slice(0, 4), partial: b.partial || a.partial || '', outputs, quote: a.quote, noCode: a.noCode || b.noCode, noCommands: a.noCommands || b.noCommands };
+  return { broad, allowMode: Boolean(pick), allow: pick?.allow ?? [], allowNouns: pick?.allowNouns ?? [], lifted: [], protect: [...new Set([...a.protect, ...b.protect])].slice(0, 12), protectNouns: [...new Set([...(a.protectNouns ?? []), ...(b.protectNouns ?? [])])].slice(0, 6), protectExt: [...new Set([...(a.protectExt ?? []), ...(b.protectExt ?? [])])], protectTests: Boolean(a.protectTests || b.protectTests), unapplied: [...new Set([...(a.unapplied ?? []), ...(b.unapplied ?? [])])].slice(0, 4), partial: b.partial || a.partial || '', outputs, quote: a.quote, noCode: a.noCode || b.noCode, noCommands: a.noCommands || b.noCommands };
 }
 const within = (child, parent) => { const c = norm(child); const p = norm(parent); return c === p || c.startsWith(`${p}/`); };
 
@@ -160,7 +198,7 @@ export function applySetLimits(rule, args, typed) {
   const said = (Array.isArray(typed) ? typed : []).join('\n').toLowerCase();
   if (!quote || !said.includes(quote.toLowerCase())) return { error: 'set_limits needs "quote": the words the person typed that state the limit, copied exactly. Nothing was set.' };
   const list = (v) => (Array.isArray(v) ? v : []).map((p) => safeRelative(p)).filter(Boolean).slice(0, 12);
-  const next = { broad: false, allowMode: false, allow: [], allowNouns: [], lifted: [], protectExt: [], protectTests: false, unapplied: [], partial: '', protect: list(args?.read_only), outputs: emptyOutputs(), quote, noCode: args?.no_code === true, noCommands: args?.no_commands === true };
+  const next = { broad: false, allowMode: false, allow: [], allowNouns: [], lifted: [], protectNouns: [], protectExt: [], protectTests: false, unapplied: [], partial: '', protect: list(args?.read_only), outputs: emptyOutputs(), quote, noCode: args?.no_code === true, noCommands: args?.no_commands === true };
   const writeOnly = list(args?.write_only);
   if (writeOnly.length) { next.broad = true; for (const p of writeOnly) (/\.[a-z0-9]{1,5}$/i.test(p) ? next.outputs.files : next.outputs.folders).push(p); }
   if (!next.broad && !next.protect.length && !next.noCode && !next.noCommands) return { error: 'set_limits had nothing to set: give read_only, write_only, no_code or no_commands. Nothing was set.' };
@@ -207,7 +245,7 @@ export function writeRefusal(rule, canonRel, spelled = '') {
 /** A file the person protected by name, or a whole kind of file ("the html", "the tests"): never offered on a card, never opened by one. */
 export function protectedByName(rule, p, ext = '') {
   const listedIn = (list) => list.some((f) => { const n = aliasFree(f).path; return p === n || p.startsWith(`${n}/`); });
-  return Boolean((rule.protect?.length && listedIn(rule.protect)) || ((rule.protectExt ?? []).length && (rule.protectExt ?? []).includes(ext || ((p.split('/').pop() ?? '').split('.').slice(1).pop() ?? ''))) || (rule.protectTests && isTestPath(p)));
+  return Boolean((rule.protect?.length && listedIn(rule.protect)) || (rule.resolved?.protectFiles?.length && listedIn(rule.resolved.protectFiles)) || ((rule.protectExt ?? []).length && (rule.protectExt ?? []).includes(ext || ((p.split('/').pop() ?? '').split('.').slice(1).pop() ?? ''))) || (rule.protectTests && isTestPath(p)));
 }
 const allowFiles = (rule) => [...(rule.allow ?? []), ...(rule.resolved?.files ?? [])];
 const allowedList = (rule) => [...new Set([...rule.outputs.folders.map((f) => `${f}/`), ...rule.outputs.files, ...allowFiles(rule), ...(rule.lifted ?? [])])].join(', ');
@@ -257,7 +295,7 @@ export function ruleChip(rule) {
   if (!rule) return '';
   const where = allowedList(rule);
   const unclear = (rule.resolved?.unclear ?? []).map((u) => `"the ${u.noun}" fits ${u.count === 0 ? 'no file' : `${u.count} files`}: Bunny will ask which`).join('; ');
-  const bits = [...rule.protect, ...((rule.protectExt ?? []).length ? [`${[...new Set(rule.protectExt)].map((e) => `.${e}`).join(' ')} files`] : []), ...(rule.protectTests ? ['test files'] : [])];
+  const bits = [...rule.protect, ...(rule.resolved?.protectFiles ?? []), ...((rule.protectExt ?? []).length ? [`${[...new Set(rule.protectExt)].map((e) => `.${e}`).join(' ')} files`] : []), ...(rule.protectTests ? ['test files'] : [])];
   let what;
   if (rule.broad && rule.allowMode) what = `Bunny edits only ${where || 'the files you named'}${unclear ? ` (${unclear})` : ''}; every other file is protected`;
   else if (rule.broad) what = `Bunny writes files only in ${where || 'nowhere'}`;

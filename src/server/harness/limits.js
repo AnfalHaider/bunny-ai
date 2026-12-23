@@ -55,17 +55,20 @@ function filesIn(root) {
 }
 /** The rule with "the log" worked out: a noun is a file only when exactly one file in the folder fits; otherwise it is listed as unclear (the model is told to ask). Never saved. */
 export function resolveFor(rule, root) {
-  if (!rule?.allowMode || !rule.allowNouns?.length) return rule;
-  const names = filesIn(root); const files = []; const unclear = [];
-  for (const noun of rule.allowNouns) {
-    // W5: a noun is a file only by its WHOLE name (log -> log.md, logs.txt) with ONE document/text extension, in the top folder; a script, an executable or a name that only contains the word (log-utils.js, log.md.exe) is never "the log"
+  const allowNouns = rule?.allowMode ? (rule.allowNouns ?? []) : []; const protectNouns = rule?.protectNouns ?? [];
+  if (!allowNouns.length && !protectNouns.length) return rule;
+  const names = filesIn(root); const files = []; const unclear = []; const protectFiles = [];
+  // W5: a noun is a file only by its WHOLE name (log -> log.md, logs.txt) with ONE document/text extension, in the top folder; a script, an executable or a name that only contains the word (log-utils.js, log.md.exe) is never "the log"
+  const lookup = (noun) => {
     const forms = new Set([noun, noun.replace(/s$/, ''), `${noun}s`]);
     const fits = (f) => { const base = f.split('/').pop().toLowerCase(); const dot = base.lastIndexOf('.'); return dot > 0 && TEXT_EXT.has(base.slice(dot + 1)) && forms.has(base.slice(0, dot)); };
     const top = names.filter((f) => !f.includes('/') && fits(f));
-    if (top.length === 1) files.push(top[0]);
-    else { const deeper = top.length ? top : names.filter(fits); unclear.push({ noun, count: deeper.length, files: deeper.slice(0, 5) }); } // none at the top, or more than one: ask (deeper ones are named, never opened)
-  }
-  return { ...rule, resolved: { files, unclear } };
+    return top.length === 1 ? { one: top[0] } : { deeper: top.length ? top : names.filter(fits) };
+  };
+  for (const noun of allowNouns) { const r = lookup(noun); if (r.one) files.push(r.one); else unclear.push({ noun, count: r.deeper.length, files: r.deeper.slice(0, 5) }); } // none at the top, or more than one: ask (deeper ones are named, never opened)
+  // "Don't touch the board: ...": the board is protected only when exactly one file fits; otherwise the chip says it is not enforced
+  for (const noun of protectNouns) { const r = lookup(noun); if (r.one) protectFiles.push(r.one); }
+  return { ...rule, resolved: { files, unclear, protectFiles } };
 }
 
 /**

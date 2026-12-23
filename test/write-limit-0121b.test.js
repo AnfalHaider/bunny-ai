@@ -1,0 +1,129 @@
+/**
+ * v0.1.21, the owner's go 2026-12-23 ("Yes, fix both"): the two faults in how Bunny follows file limits.
+ *   A  "Don't touch the board itself yet: put what you find in out/cleanup.md" locked cleanup.md and left the board open; the colon ends the "don't" only when an instruction follows.
+ *   B  "Change nothing." was not a limit at all; it now locks everything except the files the same message asks to write.
+ * The TABLE: every message below, what it refused before the change (frozen from ec0e2a90) and what it refuses now. A message not in CHANGED must give exactly the old result;
+ * every message in CHANGED is named with its new result, and the test checks that no path that was refused before is open now except the file the message asks to write.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { MESSAGES, PROBES, makeRoot, result } from './support-write-limit-table.mjs';
+import { foldRule, commandRefusal, ruleChip } from '../src/server/writeLimit.js';
+import { resolveFor } from '../src/server/harness/limits.js';
+
+const OLD = {
+  "Don't touch the board itself yet: put what you find and what you suggest in out/cleanup.md.": "out/cleanup.md",
+  "Don't touch config.json: put the notes in out/notes.md.": "config.json out/notes.md",
+  "Don't touch these: a.js, b.js": "a.js b.js",
+  "Don't change the following: src/x.js": "src/x.js",
+  "Don't touch config.json - write the notes in out/notes.md.": "config.json out/notes.md",
+  "Don't touch a.js: write the summary in notes.md and also leave b.js alone.": "a.js b.js notes.md",
+  "Don't touch a.js: check b.js and write the verdict in out/verdict.md": "a.js b.js out/verdict.md",
+  "Don't touch a.js, b.js: update README.md": "a.js b.js README.md",
+  "Don't touch src/x.js. Write the notes in out/notes.md.": "src/x.js",
+  "Don't touch the board: list the findings in out/cleanup.md": "out/cleanup.md",
+  "Do not edit config.json: it holds secrets": "config.json",
+  "Don't modify package.json: run the tests and tell me": "package.json",
+  "Don't touch the board.": "not-enforced",
+  "Check the code against the README and write a short verdict in out/verdict.md. Change nothing.": "-",
+  "Review src/points.js. Change nothing.": "-",
+  "Change nothing else.": "not-enforced",
+  "If you change nothing, say so.": "-",
+  "Nothing changed after the run.": "-",
+  "Why does it change nothing?": "-",
+  "Don't change anything.": "a.js b.js config.json board.md src/x.js src/points.js README.md notes.md package.json out/cleanup.md out/notes.md out/verdict.md other.txt",
+  "Read src/points.js and write notes.md. Touch nothing.": "-",
+  "Just look at it, change nothing at all": "-",
+  "Fix a.js, change nothing else.": "b.js config.json board.md src/x.js src/points.js README.md notes.md package.json out/cleanup.md out/notes.md out/verdict.md other.txt",
+  "Don't touch a.js. Change nothing else.": "a.js",
+  "Don't touch the colours.": "not-enforced",
+  "Read only.": "a.js b.js config.json board.md src/x.js src/points.js README.md notes.md package.json out/cleanup.md out/notes.md out/verdict.md other.txt",
+  "Only change a.js.": "b.js config.json board.md src/x.js src/points.js README.md notes.md package.json out/cleanup.md out/notes.md out/verdict.md other.txt",
+  "Please update README.md": "-",
+  "Edit nothing. Run node --test and tell me.": "-",
+  "Don't touch a.js: it works. Change nothing else.": "a.js"
+};
+const CHANGED = {
+  "Don't touch the board itself yet: put what you find and what you suggest in out/cleanup.md.": "board.md",
+  "Don't touch config.json: put the notes in out/notes.md.": "config.json",
+  "Don't touch config.json - write the notes in out/notes.md.": "config.json",
+  "Don't touch a.js: write the summary in notes.md and also leave b.js alone.": "a.js b.js",
+  "Don't touch a.js: check b.js and write the verdict in out/verdict.md": "a.js b.js",
+  "Don't touch a.js, b.js: update README.md": "a.js b.js",
+  "Don't touch the board: list the findings in out/cleanup.md": "board.md",
+  "Check the code against the README and write a short verdict in out/verdict.md. Change nothing.": "a.js b.js config.json board.md src/x.js src/points.js README.md notes.md package.json out/cleanup.md out/notes.md other.txt",
+  "Review src/points.js. Change nothing.": "a.js b.js config.json board.md src/x.js src/points.js README.md notes.md package.json out/cleanup.md out/notes.md out/verdict.md other.txt",
+  "Read src/points.js and write notes.md. Touch nothing.": "a.js b.js config.json board.md src/x.js src/points.js README.md package.json out/cleanup.md out/notes.md out/verdict.md other.txt",
+  "Edit nothing. Run node --test and tell me.": "a.js b.js config.json board.md src/x.js src/points.js README.md notes.md package.json out/cleanup.md out/notes.md out/verdict.md other.txt"
+};
+// the only paths that may become open, per message: the file the message itself asks to write
+const OPENED = {
+  "Don't touch the board itself yet: put what you find and what you suggest in out/cleanup.md.": ['out/cleanup.md'],
+  "Don't touch config.json: put the notes in out/notes.md.": ['out/notes.md'],
+  "Don't touch config.json - write the notes in out/notes.md.": ['out/notes.md'],
+  "Don't touch a.js: write the summary in notes.md and also leave b.js alone.": ['notes.md'],
+  "Don't touch a.js: check b.js and write the verdict in out/verdict.md": ['out/verdict.md'],
+  "Don't touch a.js, b.js: update README.md": ['README.md'],
+  "Don't touch the board: list the findings in out/cleanup.md": ['out/cleanup.md'],
+  "Check the code against the README and write a short verdict in out/verdict.md. Change nothing.": [],
+};
+const refused = (s) => (/^(?:-|not-enforced|nothing refused)$/.test(s) ? [] : s.split(' '));
+
+test('the table: every message not named below gives exactly the old result', () => {
+  const root = makeRoot();
+  for (const m of MESSAGES) { assert.equal(OLD[m] !== undefined, true, m); if (!(m in CHANGED)) assert.equal(result(m, root), OLD[m], m); }
+});
+test('the table: every changed message gives its named new result', () => {
+  const root = makeRoot();
+  for (const [m, want] of Object.entries(CHANGED)) assert.equal(result(m, root), want, m);
+});
+test('the table: nothing protected before is open now, except the file the message asks to write (and nothing becomes open under "Change nothing")', () => {
+  const root = makeRoot();
+  for (const m of MESSAGES) {
+    const was = refused(OLD[m]); const now = refused(result(m, root)); const opened = was.filter((p) => !now.includes(p));
+    assert.deepEqual(opened, OPENED[m] ?? [], m);
+  }
+});
+
+test('A: a list after the colon is still protected: "these: a.js, b.js" and "the following: src/x.js"', () => {
+  const root = makeRoot();
+  assert.equal(result("Don't touch these: a.js, b.js", root), 'a.js b.js');
+  assert.equal(result("Don't change the following: src/x.js", root), 'src/x.js');
+});
+test('A: the board is board.md when exactly one file fits; none or several fit -> the "not enforced" chip as today', () => {
+  const m = "Don't touch the board itself yet: put what you find and what you suggest in out/cleanup.md.";
+  assert.equal(result(m, makeRoot()), 'board.md');
+  assert.equal(result(m, makeRoot({ several: true })), 'not-enforced');
+});
+test('A: with no board file the chip says it cannot be enforced, and nothing is locked', async () => {
+  const fs = await import('node:fs'); const root = makeRoot(); fs.rmSync(root + '/board.md');
+  const m = "Don't touch the board itself yet: put what you find and what you suggest in out/cleanup.md.";
+  assert.equal(result(m, root), 'not-enforced');
+  assert.match(ruleChip(resolveFor(foldRule(null, [m]), root)), /cannot check this one file by file/);
+});
+test('A: the chip names board.md when it resolves', () => {
+  const m = "Don't touch the board: write the notes in out/n.md";
+  assert.match(ruleChip(resolveFor(foldRule(null, [m]), makeRoot())), /will not write board\.md/);
+});
+
+test('B: "Change nothing." locks everything except the file the same message asks to write; with no such file, everything', () => {
+  const root = makeRoot();
+  const verdict = result('Check the code against the README and write a short verdict in out/verdict.md. Change nothing.', root);
+  assert.equal(verdict.includes('src/points.js') && verdict.includes('README.md') && !verdict.split(' ').includes('out/verdict.md'), true, verdict);
+  assert.deepEqual(refused(result('Review src/points.js. Change nothing.', root)), PROBES);
+  assert.deepEqual(refused(result('Edit nothing. Run node --test and tell me.', root)), PROBES);
+});
+test('B: commands that only run or read still run', async () => {
+  const rule = foldRule(null, ['Check the code against the README and write a short verdict in out/verdict.md. Change nothing.']);
+  const canonOf = async (p) => p;
+  assert.equal(await commandRefusal(rule, 'node --test', canonOf), null);
+  assert.equal(await commandRefusal(rule, 'git status', canonOf), null);
+  assert.match(String(await commandRefusal(rule, 'Set-Content -Path src/points.js -Value x', canonOf)), /protected|Files may only/);
+  assert.equal(await commandRefusal(rule, 'Set-Content -Path out/verdict.md -Value x', canonOf), null);
+});
+test('B: not a limit - "change nothing else" as before, "if you change nothing", "nothing changed", "why does it change nothing?"', () => {
+  const root = makeRoot();
+  for (const m of ['If you change nothing, say so.', 'Nothing changed after the run.', 'Why does it change nothing?', 'Please change nothing? Is that ok?']) assert.equal(result(m, root), '-', m);
+  assert.equal(result('Change nothing else.', root), 'not-enforced');
+  assert.equal(result("Don't touch a.js. Change nothing else.", root), 'a.js');
+});
