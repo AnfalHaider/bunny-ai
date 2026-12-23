@@ -11,7 +11,10 @@ const GLUED = /(?<=[a-z])Changed\s*:/g;
 const PART = /(?<![^\n.!?)"'’`*_])[ \t]*(Not checked|Changed|Checked|Left)\s*:/gi;
 const EMPTYISH = /^(?:nothing|none(?! of)|n\/a|no (?:further|more|other|open|remaining|pending)\b)/i;
 const words = (t) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 || /\d/.test(w));
-const covered = (t, ref, need) => { const w = words(t); const have = new Set(words(ref)); return !w.length || w.filter((x) => have.has(x)).length / w.length >= need; };
+// a file name, a number, an amount: kept whatever the percentage
+const SIG = /[\p{L}\p{N}]+(?:[._/-][\p{L}\p{N}]+)+|[\p{L}]*\p{N}[\p{L}\p{N}]*/gu;
+const sig = (t) => t.toLowerCase().match(SIG) ?? [];
+const covered = (t, ref, need) => { const have2 = new Set(sig(ref)); if (sig(t).some((x) => !have2.has(x))) return false; const w = words(t); const have = new Set(words(ref)); return !w.length || w.filter((x) => have.has(x)).length / w.length >= need; };
 function readGroup(span) {
   const g = { 'Not checked': '', Changed: '', Checked: '', Left: '' }; const stray = [];
   const heads = [...span.matchAll(PART)];
@@ -31,6 +34,7 @@ function dropEarlierSummaries(raw) {
   if (cut >= 0) spans[spans.length - 1] = spans.at(-1).slice(0, cut);
   const groups = spans.map(readGroup);
   if (groups.filter((x) => Object.values(x.g).filter(Boolean).length >= 2).length < 2) return raw;
+  if (groups.slice(0, -1).some((x) => x.stray.some((p) => /^[\p{L}\p{N}][^\n]{2,59}$/u.test(p) && !/[.!?:)"}]$/.test(p)))) return raw; // a short heading before the next group ("File b.js"): different items, not repeats
   const last = groups.at(-1);
   for (const { g } of groups.slice(0, -1)) {
     for (const [key, t] of Object.entries(g)) {
