@@ -15,8 +15,14 @@ export function folderHasProject(root) {
   } catch { return true; }
 }
 
+// v0.1.22: a document the person asked for BY NAME (their words hold its file name) is the job itself, not a change to check: no "run the project's check" after it, even in a folder with a project.
+// A code, config or test file, or a document they did not name, keeps the check; Bunny's own .bunny/ notes do not count as written.
+const namedDocument = (p, typedText) => DOCUMENTS.has(extname(String(p)).toLowerCase()) && typedText.includes(String(p).replace(/\\/g, '/').split('/').pop().toLowerCase());
 /** written: the paths of the files saved in this reply. True when a check is worth asking for. */
-export function checkWorthAsking({ written = [], root = null } = {}) {
+export function checkWorthAsking({ written = [], root = null, typed = [] } = {}) {
+  const typedText = (Array.isArray(typed) ? typed : [typed]).join('\n').toLowerCase();
+  const mine = written.filter((p) => !/^\.bunny[\\/]/i.test(String(p)));
+  if (typedText && mine.length && mine.every((p) => namedDocument(p, typedText))) return false;
   if (!written.length || written.some((p) => !DOCUMENTS.has(extname(String(p)).toLowerCase()))) return true; // nothing recorded: ask, to be safe
   return folderHasProject(root);
 }

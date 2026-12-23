@@ -409,6 +409,28 @@ function softWrites(ctx) {
   return out;
 }
 
+/** v0.1.22: with no plan, are all the items of the request shown done by Bunny's own record? Anything unknown says no (the plan line stays). */
+function everythingEvidenced(ctx, b, all) {
+  try {
+    const root = ctx.root;
+    if (!root) return false;
+    const inside = (rel) => { const full = normalize(join(root, rel)); return full === root || full.startsWith(root.endsWith(sep) ? root : root + sep) ? full : null; };
+    const outputs = all.filter((i) => i.kind === 'output');
+    // an output counts only when it is really there now: a non-empty file, or a folder with a file in it (never skipped, as the output check above may do)
+    const there = (item) => { const full = inside(item.path); if (!full) return false; return item.folder ? existsSync(full) && filesUnder(full) > 0 : nonEmptyFile(full); };
+    if (outputs.some((o) => !there(o))) return false;
+    for (const item of plannable(all)) {
+      if (item.kind === 'inventory') { if (!outputs.length) return false; continue; } // an inventory has no record of its own: it counts only beside a real output file
+      if (item.kind === 'test') { if (!((b.tests ?? 0) > (b.testsAtPlan ?? 0))) return false; continue; } // a test runner whose output shows tests ran, not any command
+      if (item.kind === 'screenshot') { if (!(b.shots > 0)) return false; continue; }
+      if (evidenceDone(ctx, b, { text: item.text })) continue;
+      if (outputs.length && all.some((i) => i.kind === 'inventory' && covers({ text: item.text }, i))) continue; // "List every open task" is the inventory said again: it is done by the same real file
+      return false;
+    }
+    return true;
+  } catch { return false; }
+}
+
 /** What is still missing, in plain words: named outputs on disk at the literal path, then the items the plan did not carry through. */
 export function gaps(ctx) {
   tickFromEvidence(ctx); // nothing is reported missing that Bunny's own record shows done
@@ -430,7 +452,8 @@ export function gaps(ctx) {
   const tasks = ctx.state.tasks ?? [];
   const softKeys = new Set(softWrites(ctx).map((s) => s.key));
   // no provider forces the tool (toolChoice false), or the model ignored it: the plan is still required, and asked for once here
-  if (!tasks.length && ctx.permissionMode !== 'plan' && (plannable(all).length >= 2 || all.some((i) => i.kind === 'inventory'))) out.push('no plan was shown (call update_tasks with a step for each thing asked)');
+  // v0.1.22: no plan alone is not a gap when nothing else is: every named output is on disk (out is empty) and every other item has evidence of its own with no plan
+  if (!tasks.length && ctx.permissionMode !== 'plan' && (plannable(all).length >= 2 || all.some((i) => i.kind === 'inventory')) && !(out.length === 0 && everythingEvidenced(ctx, b, all))) out.push('no plan was shown (call update_tasks with a step for each thing asked)');
   if (tasks.length) {
     const wide = plannable(all).length >= 2 || all.some((i) => i.kind === 'inventory'); // a one-item request was not forced a plan: the model's own steps need not mirror it
     for (const item of plannable(all)) {
