@@ -58,7 +58,7 @@ const LIST_INTRODUCER = /\b(?:these|those|following|below|listed)(?:\s+(?:files?
 const AMBIGUOUS = /^(?:list|log|note|record|report|store|output|reply|answer|print)$/i;
 const SEPARATOR = /:|,|\s[-\u2013\u2014]{1,2}\s|[\u2013\u2014]/g;
 // ---- the instruction part of a "don't" (after the colon / dash / comma): EVERY file in it stays protected, except one that is plainly the place to write ----
-const SPARE = "(?:leave|keep|skip|ignore|avoid|except|without|preserve|protect|never|not|no|nothing|none|don['\\u2019]?t|dont|do\\s+not)";
+const SPARE = "(?:leave|keep|skip|ignore|avoid|except|without|preserve|protect|never|not|no|nothing|none|cannot|cant|wont|refuse|stop|refrain|\\w+n['\\u2019]t|don['\\u2019]?t|dont|do\\s+not)";
 const WRITE_V = "(?:put|write|save|create|update|edit|append|add|list|note|record|summari[sz]e|report|store|log|print|output|draft|give|send|make|fix|change|modify|rewrite|replace|delete|remove|rename|insert)";
 const CLAUSE_AT = new RegExp(`;|(?:,|\\band\\b|\\bbut\\b|\\bthen\\b)\\s*(?=(?:also\\s+|please\\s+|then\\s+)*(?:${WRITE_V}|${SPARE})\\b)`, 'i');
 const SPARE_RE = new RegExp(`\\b${SPARE}\\b|\\b(?:alone|untouched|unchanged)\\b|\\bas\\s+is\\b`, 'i');
@@ -70,7 +70,8 @@ function clausesOf(tail) { return String(tail).split(CLAUSE_AT).map((c) => c.tri
 /** The files of ONE clause that are plainly the place to write: the object of a write verb, or the destination after "in / into / to / as". Never one in a sparing or put-off clause. */
 function openIn(clause) {
   if (SPARE_RE.test(clause) || DEFER.test(clause)) return [];
-  return [...clause.matchAll(FILE_TOKEN)].filter((m) => { const before = clause.slice(0, m.index); return WRITE_OBJ.test(before) || DEST.test(before); }).map((m) => safeRelative(m[0])).filter(Boolean);
+  const ms = [...clause.matchAll(FILE_TOKEN)]; const last = ms.at(-1); // at most ONE destination per clause: the last file, with nothing after it ("write a summary of the keys in .env to out/s.md" opens out/s.md only)
+  return ms.filter((m) => { const before = clause.slice(0, m.index); return WRITE_OBJ.test(before) || (m === last && DEST.test(before) && /^[\s.,;!)"']*(?:(?:and|then|please|now|too|instead)[\s.,;!)"']*)*$/i.test(clause.slice(m.index + m[0].length))); }).map((m) => safeRelative(m[0])).filter(Boolean);
 }
 /** The text of the instruction part that can still limit a kind of file ("the css", "the tests", "any file"): every clause EXCEPT a plain write clause ("put the code in out/a.js"). Fails closed. */
 function sparedPart(tail) { return clausesOf(tail).filter((c) => !openIn(c).length).join(' '); }
@@ -78,6 +79,7 @@ function splitInstruction(part) {
   for (const s of String(part).matchAll(SEPARATOR)) {
     const tail = part.slice(s.index + s[0].length).trim();
     const words = tail.split(/\s+/); const head = part.slice(0, s.index);
+    if (s[0] === ',' && /\b(?:or|nor)\b/i.test(tail)) continue; // "Don't edit a.js, update b.js, or write to c.js": a list of things not to do, not an instruction
     if (LIST_INTRODUCER.test(head)) return { head: part, tail: '' }; // "these:", "the following:", "these files -": what follows is a list, never an instruction
     if (INSTRUCTION.test(tail) && !new RegExp('^' + FILE_TOKEN.source, 'i').test(words[0]) && !(AMBIGUOUS.test(words[0]) && new RegExp('^' + FILE_TOKEN.source, 'i').test(words[1] ?? ''))) return { head, tail };
   }
@@ -158,7 +160,7 @@ export function foldRule(rule, typed) {
     const unapplied = (Boolean(m) || Boolean(extra)) && !broad && !protect.length && !noCommands && !exts.length && !tests;
     const quote = clean((m ?? extra ?? code ?? ro ?? nc ?? nothing)[0], 100);
     const part = PART_RE.exec(text)?.[1]?.trim() ?? '';
-    const next = { broad, allowMode: elseHit, allow: elseHit ? asked.files : [], allowNouns: elseHit ? asked.nouns : [], lifted: [], protect: protect.slice(0, 12), protectNouns: strict ? [] : protectNouns, protectExt: strict ? [] : exts, protectTests: strict ? false : tests, unapplied: unapplied ? [quote] : [], partial: /^(?:file|files|code|text|whole|entire)$/i.test(part) ? '' : part.slice(0, 40), outputs: nothing ? onlyAsked(namedOutputs(text), asked.files) : mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
+    const next = { broad, allowMode: elseHit, allow: elseHit ? asked.files : [], allowNouns: elseHit ? asked.nouns : [], lifted: [], protect: protect.slice(0, 12), protectNouns, protectExt: exts, protectTests: tests, unapplied: unapplied ? [quote] : [], partial: /^(?:file|files|code|text|whole|entire)$/i.test(part) ? '' : part.slice(0, 40), outputs: nothing ? onlyAsked(namedOutputs(text), asked.files) : mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
     r = r ? tightenWith(r, next) : next; // a second limit only adds to the first
   }
   return r;
@@ -169,6 +171,8 @@ export function stripResolved(rule) { if (rule && typeof rule === 'object') dele
 const isFile = (p) => /\.[a-z0-9]{1,5}$/i.test(String(p ?? ''));
 /** The files (and "the log"-style nouns) the message asks to change or create. A file only named to be read ("from ...", "using ..."), or named with its own "don't", is not one. */
 function changeTargets(text, protect = []) {
+  // "Don't take the tests' word for it: check the code ... and write a verdict in out/verdict.md": a "don't" with no change verb owns nothing after its colon, so the write request after it still counts
+  text = String(text).replace(/\b(?:don['\u2019]?t|do\s+not|never)\s+(?!(?:go\s+and\s+|try\s+to\s+|ever\s+)?(?:change|modify|edit|fix|touch|rewrite|alter|overwrite|refactor|write|update|delete|remove|create|add|run|execute|use)\b)[^:.\n]{0,60}:/gi, ' ');
   const files = []; const nouns = []; const hard = new Set(protect.map((f) => aliasFree(f).path));
   for (const clause of String(text).split(CLAUSE_SPLIT)) {
     if (!clause) continue;
@@ -266,9 +270,12 @@ export function writeRefusal(rule, canonRel, spelled = '') {
   return null;
 }
 /** A file the person protected by name, or a whole kind of file ("the html", "the tests"): never offered on a card, never opened by one. */
+/** "the board" fits a file by its WHOLE base name (board.md, boards.txt) with a document/text extension, at any depth, whether or not the file exists yet. */
+const TEXT_EXT = new Set(['md', 'markdown', 'txt', 'text', 'csv', 'tsv', 'log', 'rst', 'adoc', 'json', 'rtf']);
+export function nounFits(noun, p) { const base = String(p).split('/').pop().toLowerCase(); const dot = base.lastIndexOf('.'); return dot > 0 && TEXT_EXT.has(base.slice(dot + 1)) && new Set([noun, noun.replace(/s$/, ''), `${noun}s`]).has(base.slice(0, dot)); }
 export function protectedByName(rule, p, ext = '') {
   const listedIn = (list) => list.some((f) => { const n = aliasFree(f).path; return p === n || p.startsWith(`${n}/`); });
-  return Boolean((rule.protect?.length && listedIn(rule.protect)) || (rule.resolved?.protectFiles?.length && listedIn(rule.resolved.protectFiles)) || ((rule.protectExt ?? []).length && (rule.protectExt ?? []).includes(ext || ((p.split('/').pop() ?? '').split('.').slice(1).pop() ?? ''))) || (rule.protectTests && isTestPath(p)));
+  return Boolean((rule.protect?.length && listedIn(rule.protect)) || (rule.protectNouns ?? []).some((n) => nounFits(n, p)) || (rule.resolved?.protectFiles?.length && listedIn(rule.resolved.protectFiles)) || ((rule.protectExt ?? []).length && (rule.protectExt ?? []).includes(ext || ((p.split('/').pop() ?? '').split('.').slice(1).pop() ?? ''))) || (rule.protectTests && isTestPath(p)));
 }
 const allowFiles = (rule) => [...(rule.allow ?? []), ...(rule.resolved?.files ?? [])];
 const allowedList = (rule) => [...new Set([...rule.outputs.folders.map((f) => `${f}/`), ...rule.outputs.files, ...allowFiles(rule), ...(rule.lifted ?? [])])].join(', ');
@@ -318,7 +325,7 @@ export function ruleChip(rule) {
   if (!rule) return '';
   const where = allowedList(rule);
   const unclear = (rule.resolved?.unclear ?? []).map((u) => `"the ${u.noun}" fits ${u.count === 0 ? 'no file' : `${u.count} files`}: Bunny will ask which`).join('; ');
-  const bits = [...rule.protect, ...(rule.resolved?.protectFiles ?? []), ...((rule.protectExt ?? []).length ? [`${[...new Set(rule.protectExt)].map((e) => `.${e}`).join(' ')} files`] : []), ...(rule.protectTests ? ['test files'] : [])];
+  const bits = [...rule.protect, ...(rule.resolved?.protectFiles ?? []), ...(rule.protectNouns ?? []).map((n) => `any file named "${n}"`), ...((rule.protectExt ?? []).length ? [`${[...new Set(rule.protectExt)].map((e) => `.${e}`).join(' ')} files`] : []), ...(rule.protectTests ? ['test files'] : [])];
   let what;
   if (rule.broad && rule.allowMode) what = `Bunny edits only ${where || 'the files you named'}${unclear ? ` (${unclear})` : ''}; every other file is protected`;
   else if (rule.broad) what = `Bunny writes files only in ${where || 'nowhere'}`;

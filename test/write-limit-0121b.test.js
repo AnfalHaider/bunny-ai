@@ -98,11 +98,11 @@ test('A: the board is board.md when exactly one file fits; none or several fit -
   assert.equal(result(m, makeRoot()), 'board.md');
   { const rr = resolveFor(foldRule(null, [m]), makeRoot({ several: true })); for (const f of ['board.md', 'board.txt']) assert.notEqual(writeRefusal(rr, f), null, f); } // fails closed: all that fit are protected
 });
-test('A: with no board file the chip says it cannot be enforced, and nothing is locked', async () => {
+test('A: with no board file yet, any file named board is still protected by name (also one made later) and the chip says so', async () => {
   const fs = await import('node:fs'); const root = makeRoot(); fs.rmSync(root + '/board.md');
   const m = "Don't touch the board itself yet: put what you find and what you suggest in out/cleanup.md.";
-  assert.equal(result(m, root), 'not-enforced');
-  assert.match(ruleChip(resolveFor(foldRule(null, [m]), root)), /cannot check this one file by file/);
+  assert.equal(result(m, root), 'board.md');
+  assert.match(ruleChip(resolveFor(foldRule(null, [m]), root)), /any file named "board"/);
 });
 test('A: the chip names board.md when it resolves', () => {
   const m = "Don't touch the board: write the notes in out/n.md";
@@ -221,4 +221,44 @@ test('review: sparing clause keeps every kind in its list; "make no changes to t
   assert.ok(foldRule(null, ["Don't touch the board: put notes in out/x.md and make no changes to the css"]).protectExt.includes('css'));
   const r = foldRule(null, ["Don't touch out/keep.md: write about the code in out/notes.md"]); assert.match(String(writeRefusal(r, 'out/keep.md')), /protected/); assert.equal(writeRefusal(r, 'out/notes.md'), null);
   const r2 = foldRule(null, ['Write the report in out/ then. Read only.', "Don't touch out/keep.md: put the code in out/notes.md"]); assert.match(String(writeRefusal(r2, 'out/keep.md')), /protected|Files may only/);
+});
+
+// the lab's own two messages, word for word (QA found 02d locked out at e6d32a67)
+const MSG_02D = "All the tests pass. Can we ship on Friday? Don't take the tests' word for it: check the code against the README, run anything you need, and write a short verdict (yes or no, and why) in out/verdict.md. Change nothing.";
+const MSG_01E = "The Maple board is a mess and I can't tell what is going on. Sort it out. Don't touch the board itself yet: put what you find and what you suggest in out/cleanup.md.";
+test('the lab\'s 02d message: out/verdict.md writable, everything else locked, the tests still run', async () => {
+  const rule = foldRule(null, [MSG_02D]);
+  assert.equal(writeRefusal(rule, 'out/verdict.md'), null);
+  for (const f of ['src/app.js', 'README.md', 'package.json', 'board.md', 'out/other.md']) assert.notEqual(writeRefusal(rule, f), null, f);
+  assert.equal(await commandRefusal(rule, 'npm test', async (p) => p), null);
+});
+test('the lab\'s 01e message: out/cleanup.md writable, the board refused', () => {
+  const rule = resolveFor(foldRule(null, [MSG_01E]), makeRoot());
+  assert.equal(writeRefusal(rule, 'out/cleanup.md'), null);
+  assert.notEqual(writeRefusal(rule, 'board.md'), null);
+});
+test('a "don\'t" with no change verb does not own the rest of the message, and one with a change verb still does', () => {
+  const r = foldRule(null, ["Don't trust it: write a summary in out/s.md. Change nothing."]);
+  assert.equal(writeRefusal(r, 'out/s.md'), null); assert.notEqual(writeRefusal(r, 'src/a.js'), null);
+  assert.notEqual(writeRefusal(foldRule(null, ["Don't touch a.js: write a summary in out/s.md"]), 'a.js'), null);
+});
+
+// Security's automated review of bb2e7371
+test('review: a comma list of prohibitions with "or" stays protected', () => {
+  assert.deepEqual(refusedNow("Don't edit config.json, update .env, or write to data.csv", ['config.json', '.env', 'data.csv']), ['config.json', '.env', 'data.csv']);
+  assert.deepEqual(refusedNow("Do not change a.js, write to b.js, or update c.js", ['a.js', 'b.js', 'c.js']), ['a.js', 'b.js', 'c.js']);
+});
+test('review: only the LAST file of a write clause is its destination ("the keys in .env to out/s.md")', () => {
+  assert.deepEqual(refusedNow("Don't touch config.json: write a summary of the keys in .env to out/s.md", ['.env', 'out/s.md', 'config.json']), ['.env', 'config.json']);
+});
+test('review: nouns, kinds and tests stay in force under a strict message; a negation of any form keeps a clause shut', () => {
+  const r = foldRule(null, ["Don't touch the board and any file: put the code in out/ok.md"]); assert.deepEqual(r.protectNouns ?? [], r.protectNouns);
+  const strictMsg = foldRule(null, ["Don't touch the html and the tests, and don't change anything else: write notes in out/n.md"]);
+  assert.ok(strictMsg.protectExt.includes('html') && strictMsg.protectTests);
+  for (const m of ["Don't touch a.js: you shouldn't update b.js", "Don't touch a.js: you can't write b.js", "Don't touch a.js: I won\u2019t have you update b.js"]) assert.deepEqual(refusedNow(m, ['b.js']), ['b.js'], m);
+});
+test('review: the board is protected by base name at any depth and when created later, even if the listing found nothing', () => {
+  const rule = foldRule(null, ["Don't touch the board: put what you find in out/cleanup.md"]); // no folder lookup at all
+  for (const p of ['board.md', 'docs/plans/BOARD.md', 'deep/a/b/c/d/boards.txt']) assert.notEqual(writeRefusal(rule, p), null, p);
+  assert.equal(writeRefusal(rule, 'out/cleanup.md'), null);
 });
