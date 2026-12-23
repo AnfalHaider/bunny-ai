@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { resetProfile, connectAndChat } from './helpers.js';
+import { resetProfile, connectAndChat, dialogTrapped } from './helpers.js';
 
 // UX-AUDIT 0.1.19 (Design's audit, items 3, 4, 5, 6, 8, 10, 11), on an invented profile.
 
@@ -15,6 +15,7 @@ test('5 + 11: Ctrl+/ opens the shortcuts list; Tab stays inside it, the page beh
   await expect(dialog).toContainText('Keyboard shortcuts');
   await expect(dialog).toContainText('Open the command palette');
   await expect(dialog).toContainText('Save and resend, while editing a message');
+  await dialogTrapped(page, '#shortcuts-backdrop'); // the trap holds it from the next frame: no Tab before that
   for (let i = 0; i < 6; i += 1) {
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => Boolean(document.activeElement?.closest('#shortcuts-backdrop')))).toBe(true);
@@ -40,6 +41,7 @@ test('5: Settings keeps focus inside, and Esc closes it and gives focus back to 
   await page.locator('#input').focus();
   await page.keyboard.press('Control+,');
   await expect(page.locator('#settings-backdrop')).toBeVisible();
+  await dialogTrapped(page, '#settings-backdrop');
   expect(await page.evaluate(() => document.getElementById('input').closest('[inert]') !== null)).toBe(true);
   for (let i = 0; i < 4; i += 1) await page.keyboard.press('Tab');
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest('#settings-backdrop')))).toBe(true);
