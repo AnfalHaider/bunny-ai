@@ -7,6 +7,7 @@ import { tickFromEvidence } from './checklist.js';
 import { readFileSync, opendirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isSecretPath } from './limits.js';
+import { staleNote } from './staleValue.js'; // v0.1.23 C
 
 const URL_TOOLS = new Set(['read_url', 'browser_open', 'web_fetch']);
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'make_office_file', 'save_artifact_file', 'append_file', 'create_file']);
@@ -41,7 +42,7 @@ const CODE_EXT = /\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css|htm
 const SKIP_DIR = /^(?:node_modules|dist|build|coverage|__pycache__|out-tsc|target|vendor)$/i;
 const RULE_FILES = /^(?:agents|claude|gemini)\.md$/i; // Bunny itself puts a folder's rules file before the model
 // words that take a file or folder out of the request: from the word to the end of its sentence is the excluded part
-const EXCLUDER = /\b(?:but not|not from|not in|except(?: for)?|apart from|other than|excluding|exclude|outside|instead of|rather than|besides|avoid|omit|ignoring|ignore|skipping|skip|without|do(?:n'?t| not) include|leave\b[^.;!?\n]{0,60}?\balone|(?:don'?t|do not|never|no need to)\s+(?:open|read|look at|look in|touch|check|use|go into))\b/i;
+const EXCLUDER = /\b(?:but not|not from|not in|except(?: for)?|apart from|other than|excluding|exclude|outside|instead of|rather than|besides|avoid|omit|ignoring|ignore|skipping|skip|without|do(?:n'?t| not) include|leave\b[^;!?\n]{0,60}?\balone|(?:don'?t|do not|never|no need to)\s+(?:open|read|look at|look in|touch|check|use|go into))\b/i;
 const READER = /\b(?:cat|type|get-content|gc|head|tail|more|less|grep|rg|select-string|sls|findstr|sed|awk|python3?|node|bash|sh|pwsh|powershell|cmd|ruby|perl|xargs)\b/i;
 const MAX_FILES = 30; // a small folder: a person can ask for "everything" in it and mean it; a bigger one is a repository, where nothing is said
 const slash = (p) => String(p ?? '').replace(/\\/g, '/').replace(/[\u2018\u2019]/g, "'"); // a phone types the curly apostrophe
@@ -67,7 +68,7 @@ function textFilesOf(root) {
 /** Which files the person left out ("but not payments/", "ignore old.md", "skip the archive"): { out: Set of files } or null when a leave-out cannot be matched to anything (then no note). */
 function leftOut(typed, files) {
   const out = new Set();
-  for (const sentence of slash(typed).toLowerCase().split(/[.;!?\n]+/)) {
+  for (const sentence of slash(typed).toLowerCase().split(/[.;!?]+(?=\s|$)|[;\n]+/)) { // v0.1.23: a dot inside a file name ("leave old.md alone") does not end the sentence
     const at = EXCLUDER.exec(sentence); if (!at) continue;
     const span = sentence.slice(at.index); let hit = false;
     for (const f of files) {
@@ -282,5 +283,13 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
     // tool that does the job is named. The replacement is what the model gets; after "Keep going" the next identical read gets the same.
     if (again) return { replace: unchangedLine(ctx, path) };
   }
-  return [rulesNote, addNote, factsNote(ctx, b, name, args, path), unread].filter(Boolean).join(' ') || undefined; // fixed order: rules, add, facts, unread
+  // v0.1.23 C: after an edit that replaced a value, the files where the old value still stands (a note only; never an edit, never a refusal)
+  let stale;
+  if ((name === 'edit_file' || name === 'multi_edit') && /^Edited\b/.test(text)) {
+    try {
+      const edits = name === 'multi_edit' ? (Array.isArray(args?.edits) ? args.edits : []) : [args];
+      stale = staleNote({ root: typeof ctx.root === 'string' ? ctx.root : '', typed: ctx.typed, leftOut }, (b.stale ??= { noted: new Set(), count: 0 }), edits);
+    } catch { /* a note is never worth a failure */ }
+  }
+  return [rulesNote, addNote, factsNote(ctx, b, name, args, path), unread, stale].filter(Boolean).join(' ') || undefined; // fixed order: rules, add, facts, unread, stale
 }

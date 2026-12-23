@@ -1,0 +1,91 @@
+/**
+ * v0.1.23 C (cause 3 of the 0.1.22 round, "everywhere" jobs stopped early: 08e-3 never searched "2.8.4", 08b-1 missed src/version.js, 03c-1 edited the history file instead of the README):
+ * after an edit that REPLACED a value, a note names the files where the old value still stands. It only names; it never edits, never refuses, never says the person wanted it everywhere.
+ *   - the value is the changed token (what differs between old_text and new_text, widened to the whole word/number): "2.8.3", not the line around it;
+ *   - too common or too short to mean anything: under 4 characters, or true/false/null/none/yes/no/on/off/undefined/default/..., or only digits and punctuation under 4 characters: never searched;
+ *   - history files (changelogs, release notes, lock files, minified files) and files the person said to leave alone (the existing leave-out reader: "but not X", "leave X alone", "ignore X", "skip X") are not listed;
+ *   - a value found in more than 12 files is too common to be one thing: no note;
+ *   - at most 3 notes in a reply, one per old value.
+ */
+import { opendirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+const TEXT_FILE = /\.(?:md|markdown|txt|csv|tsv|json|ya?ml|toml|ini|html?|xml|rst|js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css|env\.example)$/i;
+const SKIP_DIR = /^(?:node_modules|dist|build|coverage|__pycache__|out-tsc|target|vendor)$/i;
+const HISTORY = /(?:^|\/)(?:changelog|changes|history|release[-_ .]?notes?|releases|news|migrations?)(?:\.[a-z]+)?$|(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json)$|\.min\.(?:js|css)$|\.lock$/i;
+const COMMON = new Set(['true', 'false', 'null', 'none', 'yes', 'no', 'on', 'off', 'undefined', 'default', 'name', 'type', 'text', 'data', 'value', 'item', 'items', 'list', 'file', 'test', 'tests', 'this', 'that', 'with', 'from', 'null', 'void', 'main', 'node', 'html', 'body', 'json', 'self', 'args', 'size', 'time', 'date', 'user', 'id', 'key']);
+const MAX_FILES = 300, MAX_FILE_BYTES = 300_000, MAX_TOTAL_BYTES = 4_000_000, MAX_LISTED = 6, MAX_HITS = 12, MAX_NOTES = 3;
+
+const isWordChar = (c) => /[\w.\-]/.test(c);
+/** The old value of a replacement: the part of old_text that differs from new_text, widened to the whole word or number. '' when there is none (an insertion, no change). */
+export function changedToken(oldText, newText) {
+  const a = String(oldText ?? ''), b = String(newText ?? '');
+  if (!a || a === b) return '';
+  let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p += 1;
+  let s = 0; while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s += 1;
+  let from = p, to = a.length - s;
+  if (to <= from) return ''; // nothing of the old text is gone
+  while (from > 0 && isWordChar(a[from - 1])) from -= 1;
+  while (to < a.length && isWordChar(a[to])) to += 1;
+  const tok = a.slice(from, to).replace(/^[.\-]+|[.\-]+$/g, '');
+  return /\n/.test(tok) ? '' : tok;
+}
+/** Is this value worth searching for? */
+export function searchable(tok) {
+  const t = String(tok ?? '');
+  if (t.length < 4 || t.length > 80) return false;
+  if (COMMON.has(t.toLowerCase())) return false;
+  if (/^[\d.\-_]+$/.test(t) && t.replace(/[^\d]/g, '').length < 2) return false; // "1.0": digits and dots, two digits or fewer
+  if (!/[a-z0-9]/i.test(t)) return false;
+  return true;
+}
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function walk(root) {
+  const out = []; let seen = 0; const skippedDirs = []; // folders never read (node_modules, vendor...): the person may still name one to leave alone, so they are shown to the leave-out reader
+  const go = (dir, rel, depth) => {
+    let d; try { d = opendirSync(dir); } catch { return true; }
+    try {
+      for (let e = d.readSync(); e; e = d.readSync()) {
+        if ((seen += 1) > 3000) return false;
+        if (e.name.startsWith('.')) continue;
+        if (e.isDirectory()) { if (SKIP_DIR.test(e.name)) skippedDirs.push(`${rel}${e.name}/x`); else if (depth < 4 && go(join(dir, e.name), `${rel}${e.name}/`, depth + 1) === false) return false; }
+        else if (e.isFile() && TEXT_FILE.test(e.name)) { out.push(`${rel}${e.name}`); if (out.length > MAX_FILES) return false; }
+      }
+    } finally { d.closeSync(); }
+    return true;
+  };
+  try { return go(root, '', 0) === false ? null : { files: out, skippedDirs }; } catch { return null; }
+}
+/**
+ * @param {{ root: string, typed?: string[], leftOut?: (typed: string, files: string[]) => Set<string>|null }} ctx
+ * @param {{ noted: Set<string>, count: number }} memo  per reply (ctx.state.b)
+ * @returns {string|undefined} the note
+ */
+export function staleNote({ root, typed, leftOut }, memo, edits) {
+  if (!root || memo.count >= MAX_NOTES) return undefined;
+  for (const e of edits) {
+    const tok = changedToken(e.old_text, e.new_text);
+    if (!searchable(tok) || memo.noted.has(tok.toLowerCase())) continue;
+    if (String(e.new_text ?? '').includes(tok)) continue; // the old value is still meant to be there
+    memo.noted.add(tok.toLowerCase());
+    const found = walk(root); if (!found) return undefined; // a big folder is a repository: nothing is said
+    const { files, skippedDirs } = found;
+    const skip = leftOut ? leftOut((Array.isArray(typed) ? typed : []).join('\n'), [...files, ...skippedDirs]) : new Set();
+    if (!skip) return undefined; // a leave-out that cannot be matched to files: no note (as the unread-files note)
+    const re = new RegExp(`(?<![\\w.])${escapeRe(tok)}(?![\\w]|\\.\\d)`, /[a-z]/i.test(tok) ? 'gi' : 'g'); // a badge URL ("version-2.8.4-blue") counts; a longer number ("12.8.3") does not
+    const hits = []; let bytes = 0;
+    for (const f of files) {
+      if (HISTORY.test(f) || skip.has(f.toLowerCase())) continue;
+      let size = 0; try { size = statSync(join(root, f)).size; } catch { continue; }
+      if (size > MAX_FILE_BYTES || (bytes += size) > MAX_TOTAL_BYTES) continue;
+      let text; try { text = readFileSync(join(root, f), 'utf8'); } catch { continue; }
+      const n = (text.match(re) ?? []).length;
+      if (n) hits.push({ f, n });
+    }
+    if (!hits.length || hits.length > MAX_HITS) continue;
+    memo.count += 1;
+    const shown = hits.slice(0, MAX_LISTED).map((h) => `${h.f}${h.n > 1 ? ` (${h.n}×)` : ''}`).join(', ');
+    return `(Note: the text you just replaced, "${tok}", still appears in: ${shown}${hits.length > MAX_LISTED ? ` and ${hits.length - MAX_LISTED} more` : ''}. Bunny changed nothing there. If the request covers them, change them too; if it leaves them alone, carry on.)`;
+  }
+  return undefined;
+}
