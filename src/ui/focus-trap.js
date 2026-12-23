@@ -64,7 +64,9 @@ export function installFocusTrap(doc = document) {
   };
 
   let queued = false;
-  const observer = new win.MutationObserver(() => { if (queued) return; queued = true; win.requestAnimationFrame(() => { queued = false; sync(); }); }); // once per frame, however many changes a streaming reply makes
+  // v0.1.22: a dialog that appears (added, or shown) is trapped in the same task, not a frame later; every other change still waits for the frame
+  const isDialogChange = (m) => m.type === 'childList' ? [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches?.(BACKDROP) || n.querySelector?.(BACKDROP))) : Boolean(m.target.matches?.(BACKDROP));
+  const observer = new win.MutationObserver((records) => { if (records.some(isDialogChange)) { sync(); return; } if (queued) return; queued = true; win.requestAnimationFrame(() => { queued = false; sync(); }); }); // the rest: once per frame, however many changes a streaming reply makes
   observer.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
 
   const onKey = (e) => {
