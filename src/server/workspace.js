@@ -754,7 +754,10 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     await writeFile(abs, next, 'utf8');
     await noteSeen(abs);
     const n = added.split(/\r?\n/).length;
-    return `Added ${n} line${n === 1 ? '' : 's'} to ${show(abs)} (${where_}). It now has ${next.split(/\r?\n/).length - (/\n$/.test(next) ? 1 : 0)} line${next.split(/\r?\n/).length - (/\n$/.test(next) ? 1 : 0) === 1 ? '' : 's'}.`;
+    // v0.1.22: the result shows what was added (the first line, cut at 100 characters), so a later turn can tell its own line from the file's
+    const first = added.split(/\r?\n/)[0].trim();
+    const shown = `${first.slice(0, 100)}${first.length > 100 ? '…' : ''}${n > 1 ? ' …' : ''}`;
+    return `Added ${n} line${n === 1 ? '' : 's'} to ${show(abs)} (${where_}). It now has ${next.split(/\r?\n/).length - (/\n$/.test(next) ? 1 : 0)} line${next.split(/\r?\n/).length - (/\n$/.test(next) ? 1 : 0) === 1 ? '' : 's'}. What was added: "${shown}"`;
   }
 
   /** OFFICE-MAKE: one new Word, Excel or PowerPoint file. Same write path as write_file: the path is inside the folder (never .git, no .., no absolute path), the checkpoint is taken before the write, one writeFile. */

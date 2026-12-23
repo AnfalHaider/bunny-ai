@@ -79,6 +79,15 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   const path = String(args?.path ?? args?.file ?? args?.file_path ?? '').replace(/\\/g, '/');
   let rulesNote;
   if (WRITE_TOOLS.has(name) && path && RULES_FILE.test(path) && wantsBunnyRules(ctx.typed)) rulesNote = `(Note: Bunny loads a folder's rules from AGENTS.md at the top of the folder, so ${path} is not read by itself. If these are rules for Bunny to follow, put them in AGENTS.md too (edit the existing one, keep what is there).)`;
+  // v0.1.22: a second append to the same file in one task gets a note. It states what happened and leaves the decision to the model; it never claims what the person asked for.
+  let addNote;
+  if (name === 'append_file' && path) {
+    const key = path.replace(/^\.\//, '').toLowerCase();
+    const before = ((b.appended ??= {})[key] ??= []);
+    const line = String(args?.text ?? '').split(/\r?\n/).find((l) => l.trim())?.trim() ?? '';
+    if (before.length) addNote = `(Note: You already added this to ${path} in this task: ${before[0].slice(0, 100)}. Add again only if a second line is wanted.)`;
+    before.push(line);
+  }
   if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
   if (READ_TOOLS.has(name) && path) b.readFiles.push(path);
   { const w = /^Words read from the picture \(([^,)]+)/.exec(text); if (READ_TOOLS.has(name) && w) (b.wordsOnly ??= []).push(w[1].trim()); } // a picture read as words only: this model cannot see pictures
@@ -115,5 +124,5 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
     // tool that does the job is named. The replacement is what the model gets; after "Keep going" the next identical read gets the same.
     if (again) return { replace: unchangedLine(ctx, path) };
   }
-  return rulesNote;
+  return [rulesNote, addNote].filter(Boolean).join(' ') || undefined;
 }
