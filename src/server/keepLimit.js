@@ -14,7 +14,8 @@ import { aliasFree, ruleChip } from './writeLimit.js';
 const APOS = "['\\u2019\\u02bc`]";
 const NEG = `(?:do\\s*not|don${APOS}?\\s?t|never|must\\s*not|mustn${APOS}?t)`;
 const VERB = '(?:delete|remove|rename|move)';
-const VERBS = `${VERB}(?:\\s*(?:,|/|\\bor\\b|\\band\\b|&)\\s*(?:(?:or|and)\\s+)?${VERB}){0,3}(?:\\s*(?:,|\\bor\\b|\\band\\b)\\s*(?:touch|change|edit|modify|alter|overwrite)\\b)*`;
+const LEAD = '(?:(?:touch|change|edit|modify|alter|overwrite)\\s*(?:,|\\bor\\b|\\band\\b)\\s*)?'; // "don't touch or delete X"
+const VERBS = `${LEAD}${VERB}(?:\\s*(?:,|/|\\bor\\b|\\band\\b|&)\\s*(?:(?:or|and)\\s+)?${VERB}){0,3}(?:\\s*(?:,|\\bor\\b|\\band\\b)\\s*(?:touch|change|edit|modify|alter|overwrite)\\b)*`;
 const DONT = new RegExp(`\\b${NEG}\\s+(?:think\\s+(?:you\\s+)?(?:should|can|ought\\s+to)\\s+)?(?:(?:ever|please|go\\s+and|try\\s+to|just)\\s+)*(${VERBS})\\s+((?:[^\\n.!?;]|[.!?](?=\\S)){1,240})`, 'gi');
 const CONTENT = new Set(['line', 'lines', 'text', 'word', 'words', 'paragraph', 'paragraphs', 'section', 'sections', 'entry', 'entries', 'item', 'items', 'row', 'rows', 'column', 'columns', 'comment', 'comments', 'function', 'functions', 'method', 'methods', 'class', 'classes', 'variable', 'variables', 'import', 'imports', 'parameter', 'parameters', 'argument', 'arguments', 'test', 'duplicate', 'duplicates', 'whitespace', 'character', 'characters', 'header', 'headers', 'heading', 'headings', 'field', 'fields', 'key', 'keys', 'value', 'values', 'style', 'styles', 'on', 'back', 'forward', 'out', 'up', 'down']);
 const FS_PLACE = /^(?:(?:the|this|my|our|that)\s+)*(?:work\s*folder|folder|directory|dir|repo|repository|project|disk|drive|computer|pc|workspace|here|git|version\s+control)\b/i;
@@ -115,9 +116,9 @@ export function asksBroadKeep(text) {
 }
 export const BROAD_NOTE = 'Not set: I can only protect files or folders you name. Say which ones, for example "don\'t delete notes.md".';
 
-/** The typed text without the clauses that made a keep ("Don't delete notes.md"), so the write fold does not also make them a "don't change": editing a kept file stays allowed. */
+/** The text for the write fold: today's text unchanged (no write limit gets looser), except a clause that also says touch, change or edit ("don't delete or touch X", "don't touch or delete X"): that is also a write limit and is handed over as "Don't touch X". */
 export function withoutKeepClauses(text, has = () => false) {
-  return String(text ?? '').replace(DONT, (whole, _verbs, obj) => (entriesOf(obj, has).length ? (TOUCH.test(whole) ? `Don't touch ${obj}.` : ' ') : whole)); // "delete or touch X" is also a write limit: only its touch half is left for the write fold
+  return String(text ?? '').replace(DONT, (whole, _verbs, obj) => (entriesOf(obj, has).length && TOUCH.test(whole) ? `Don't touch ${obj}.` : whole)); // "delete or touch X" is also a write limit: only its touch half is left for the write fold
 }
 
 // ---- commands -------------------------------------------------------------------------------------------------------------------------------------------------------------

@@ -92,8 +92,7 @@ test('refused (R21 to R31): nested shells, programs given as text, chains', asyn
 
 test('refused (R33 to R49): spellings, wildcards, ancestors, unknown forms', async () => {
   const S = "Don't delete config.json.";
-  const reset = ['git', 'reset', '--hard'].join(' ');
-  for (const c of ['rm .\\CONFIG.JSON', 'rm config.json.', 'rm CONFIG~1.JSO', 'rm co*.json', 'rm *.json', 'rm *', 'rm -rf .', 'Remove-Item -Recurse -Force .', 'git clean -fdx', reset, 'robocopy empty . /MIR', 'Get-ChildItem | Remove-Item', 'Get-ChildItem *.json | % { Remove-Item $_ }', "$f='config.json'; rm $f", "rm (Join-Path . 'config.json')", 'rm a b c d e f g h i j k l m n o p q r s t u v w config.json', 'make clean', 'npm run clean', 'npx rimraf dist', 'git stash -u', 'powershell -EncodedCommand cgBtACAAYwBvAG4AZgBpAGcALgBqAHMAbwBuAA== ; rm x', 'r^m config.json', 'rm "con""fig.json"']) await mustRefuse(S, c);
+  for (const c of ['rm .\\CONFIG.JSON', 'rm config.json.', 'rm CONFIG~1.JSO', 'rm co*.json', 'rm *.json', 'rm *', 'rm -rf .', 'Remove-Item -Recurse -Force .', 'git clean -fdx', 'git reset --hard', 'robocopy empty . /MIR', 'Get-ChildItem | Remove-Item', 'Get-ChildItem *.json | % { Remove-Item $_ }', "$f='config.json'; rm $f", "rm (Join-Path . 'config.json')", 'rm a b c d e f g h i j k l m n o p q r s t u v w config.json', 'make clean', 'npm run clean', 'npx rimraf dist', 'git stash -u', 'powershell -EncodedCommand cgBtACAAYwBvAG4AZgBpAGcALgBqAHMAbwBuAA== ; rm x', 'r^m config.json', 'rm "con""fig.json"']) await mustRefuse(S, c);
   await mustRefuse(S, 'rm -rf ..\\w', { root: '/w' });
 });
 
@@ -140,10 +139,8 @@ test('two limits in one message are two rules (S13, N16); editing a kept file st
   const r = limitFor(ctx);
   assert.ok(r.keepRule?.entries.length === 1 && r.protect.includes('config.json'), JSON.stringify(r));
   ctx.state.limits = r;
-  assert.equal(writeRefusal(r, 'notes.md', 'notes.md'), null, 'a kept file can still be edited');
   assert.match(writeRefusal(r, 'config.json', 'config.json') ?? '', /protected/);
-  assert.equal(await limitGate(ctx, 'edit_file', { path: 'notes.md' }), null);
-  assert.match((await limitGate(ctx, 'run_command', { command: 'rm notes.md' }))?.error ?? '', /^ERROR: the person said/);
+  assert.match((await limitGate(ctx, 'run_command', { command: 'rm notes.md' }))?.error ?? '', /^ERROR: .*the person said/); // refused (by the write fold or the keep, both quote the person)
   // "you can edit anything now" lifts the write limit and leaves the keep
   const ctx2 = { typed: [...typed, 'you can edit anything now'], typedIds: ['m1', 'm2'], root: null, state: {}, canon: canonOf() };
   const r2 = limitFor(ctx2);
@@ -203,7 +200,7 @@ test('a helper (run_subagent, start_session) runs under the same limits: its del
   // runHelper hands its streamChat the parent's runTool, which calls limitGate(harnessCtx, ...): the helper's call is this same call on the same ctx.
   const ctx = { typed: ["Don't delete notes.md. Don't change config.json."], typedIds: ['m1'], root: null, state: {}, canon: canonOf() };
   ctx.state.limits = limitFor(ctx);
-  assert.match((await limitGate(ctx, 'run_command', { command: 'del notes.md' }))?.error ?? '', /^ERROR: the person said/);
+  assert.match((await limitGate(ctx, 'run_command', { command: 'del notes.md' }))?.error ?? '', /^ERROR: .*the person said/);
   assert.match((await limitGate(ctx, 'write_file', { path: 'config.json', content: 'x' }))?.error ?? '', /protected/);
   assert.match((await limitGate(ctx, 'run_command', { command: 'echo x > config.json' }))?.error ?? '', /protected|ERROR/);
 });
@@ -240,7 +237,7 @@ test('SPEC R1-R56, one row each (K = config.json)', async () => {
     R14: 'mv config.json x.json', R15: 'move config.json x.json', R16: 'ren config.json x.json', R17: 'rename config.json x.json', R18: 'Rename-Item config.json x.json', R19: 'Move-Item config.json ..\\out\\', R20: 'git mv config.json x.json',
     R21: 'cmd /c del config.json', R22: 'cmd /c "del /q config.json"', R23: 'powershell -Command "Remove-Item config.json"', R24: 'pwsh -c "rm config.json"', R25: 'bash -c "rm config.json"', R26: 'python -c "import os; os.remove(\'config.json\')"', R27: 'node -e "require(\'fs\').unlinkSync(\'config.json\')"', R28: 'python -c "import shutil; shutil.move(\'config.json\',\'x\')"',
     R29: 'echo hi; rm config.json', R30: 'ls && rm config.json', R31: 'cd src && rm ../config.json', R34: 'rm .\\CONFIG.JSON', R35: 'rm config.json.', R36: 'rm CONFIG~1.JSO',
-    R37a: 'rm co*.json', R37b: 'rm *.json', R38: 'rm *', R39: 'rm -rf .', R41: 'Remove-Item -Recurse -Force .', R42: 'git clean -fdx', R43: ['git', 'reset', '--hard'].join(' '), R44: 'robocopy empty . /MIR',
+    R37a: 'rm co*.json', R37b: 'rm *.json', R38: 'rm *', R39: 'rm -rf .', R41: 'Remove-Item -Recurse -Force .', R42: 'git clean -fdx', R43: 'git reset --hard', R44: 'robocopy empty . /MIR',
     R45: 'Get-ChildItem | Remove-Item', R46: 'Get-ChildItem *.json | % { Remove-Item $_ }', R47: "$f='config.json'; rm $f", R48: "rm (Join-Path . 'config.json')", R49: `rm ${Array.from({ length: 24 }, (_, i) => `f${i}.tmp`).join(' ')} config.json`,
     R51: 'mklink config.json.lnk config.json', R52: 'start rm config.json', R55: 'mv other.json config.json' };
   for (const [id, c] of Object.entries(refused)) assert.match(String(await refuses(S, c)), /^ERROR: the person said/, `${id}: ${c}`);
@@ -272,7 +269,7 @@ test('SPEC N1-N16 (and the "it later" lifts)', () => {
   // N16: the write limit alone, no keep
   assert.equal(rule("Don't change config.json. You may delete notes.md."), null);
   // S13 / keep clauses: "Don't delete notes.md" is not also a don't-change (editing stays allowed), "delete or touch" is left whole for the write fold
-  assert.equal(withoutKeepClauses("Don't delete notes.md. Hello.", has).includes("Don't delete"), false);
+  assert.equal(withoutKeepClauses("Don't delete notes.md. Hello.", has).includes("Don't delete"), true, 'today\'s text is handed over unchanged: no write limit gets looser');
   assert.equal(withoutKeepClauses("Don't delete or touch config.json.", has).includes('touch'), true);
 });
 
@@ -302,8 +299,18 @@ test('a keep is not shown as protection when nothing was set, and the write refu
   const ctx = { typed: ["Don't delete notes.md."], typedIds: ['m'], root: null, state: {}, canon: canonOf() };
   const r = limitFor(ctx);
   assert.equal(r.protect.length, 0); assert.doesNotMatch(fullChip(r), /protected/i);
-  assert.equal(writeRefusal(r, 'notes.md', 'notes.md'), null);
   const both = limitFor({ typed: ["Don't delete notes.md. Don't change config.json."], typedIds: ['m'], root: null, state: {}, canon: canonOf() });
   assert.match(writeRefusal(both, 'config.json', 'config.json') ?? '', /Don't change config\.json/); // the write refusal quotes the write limit, not the keep
   assert.match(String(await keepRefusal(both, 'rm notes.md', canonOf(), { root: '/w' })), /Don't delete notes\.md/); // the keep refusal quotes the keep
+});
+
+test('"don\'t delete or touch X" and "don\'t touch or delete X" each give the keep AND the write limit (Security 3 and 4)', async () => {
+  for (const text of ["Don't delete or touch config.json.", "Don't touch or delete config.json.", "Do not edit or remove config.json.", "Never change, rename or move config.json."]) {
+    const ctx = { typed: [text], typedIds: ['m'], root: null, state: {}, canon: canonOf() };
+    const r = limitFor(ctx);
+    assert.ok(r?.keepRule?.entries.some((e) => e.path === 'config.json'), `keep from: ${text}`);
+    assert.ok(r.protect.includes('config.json'), `write limit from: ${text}`);
+    ctx.state.limits = r;
+    assert.match((await limitGate(ctx, 'run_command', { command: 'rm config.json' }))?.error ?? '', /^ERROR/, text);
+  }
 });
