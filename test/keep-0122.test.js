@@ -198,3 +198,12 @@ test('end to end in a real folder: the same ruling through limitGate', async () 
     assert.equal(await limitGate(ctx, 'run_command', { command: 'rm src/a.js' }), null);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a helper (run_subagent, start_session) runs under the same limits: its delete or write of a protected file is refused', async () => {
+  // runHelper hands its streamChat the parent's runTool, which calls limitGate(harnessCtx, ...): the helper's call is this same call on the same ctx.
+  const ctx = { typed: ["Don't delete notes.md. Don't change config.json."], typedIds: ['m1'], root: null, state: {}, canon: canonOf() };
+  ctx.state.limits = limitFor(ctx);
+  assert.match((await limitGate(ctx, 'run_command', { command: 'del notes.md' }))?.error ?? '', /^ERROR: the person said/);
+  assert.match((await limitGate(ctx, 'write_file', { path: 'config.json', content: 'x' }))?.error ?? '', /protected/);
+  assert.match((await limitGate(ctx, 'run_command', { command: 'echo x > config.json' }))?.error ?? '', /protected|ERROR/);
+});
