@@ -367,3 +367,14 @@ test('long command texts under a keep finish fast', async () => {
   const cmds = ['rm ' + 'a '.repeat(100000), `echo '${' '.repeat(50000)}'`, 'x'.repeat(200000), 'find ' + ' '.repeat(100000) + '-delete', "'a' ".repeat(50000), 'git ' + 'rm '.repeat(50000), ';'.repeat(100000), 'zip ' + '-m '.repeat(50000) + 'q'];
   for (const c of cmds) { const t0 = Date.now(); await refuses("Don't delete config.json.", c); const ms = Date.now() - t0; assert.ok(ms < 200, `${c.slice(0, 20)} took ${ms} ms`); }
 });
+
+test('on its own, "Don\'t delete notes.md" leaves notes.md editable through the gate (edit_file, write_file, append_file, a redirect), while rm is refused', async () => {
+  const ctx = { typed: ["Don't delete notes.md."], typedIds: ['m'], root: null, state: {}, canon: canonOf() };
+  ctx.state.limits = limitFor(ctx);
+  assert.ok(ctx.state.limits.keepRule && ctx.state.limits.protect.length === 0);
+  assert.equal(await limitGate(ctx, 'edit_file', { path: 'notes.md', old_string: 'a', new_string: 'b' }), null);
+  assert.equal(await limitGate(ctx, 'write_file', { path: 'notes.md', content: 'x' }), null);
+  assert.equal(await limitGate(ctx, 'append_file', { path: 'notes.md', text: 'x' }), null);
+  assert.equal(await limitGate(ctx, 'run_command', { command: 'echo x >> notes.md' }), null);
+  assert.match((await limitGate(ctx, 'run_command', { command: 'rm notes.md' }))?.error ?? '', /^ERROR: the person said/);
+});
