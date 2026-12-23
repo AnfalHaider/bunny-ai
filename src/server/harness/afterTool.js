@@ -39,6 +39,7 @@ const CODE_FILE = /\.(?:js|mjs|cjs)$/i;
 const TEST_FILE = /(?:[.\-_](?:test|spec)\.[cm]?js$|(?:^|\/)(?:tests?|__tests__)\/[^/]+\.[cm]?js$)/i;
 const USES_REQUIRE = /(?:^|[^\w.$])require\s*\(|\bmodule\.exports\b|(?:^|[^\w.$])exports\.\w+\s*=/m;
 const USES_IMPORT = /^[ \t]*(?:import\s*(?:[\w${*]|['"])|export\s+(?:default|const|let|var|function|class|async|\{|\*))/m;
+const BUNDLER = /^(?:next|react|react-dom|preact|vite|webpack|rollup|esbuild|parcel|vue|nuxt|svelte|@sveltejs\/.+|astro|solid-js|gatsby|@remix-run\/.+|expo|react-native|@angular\/core)$/;
 /** The nearest package.json at or above the file's folder, inside the chat's folder: { dir, type, test } or null. Read once per folder per chat. */
 function projectFacts(ctx, b, path) {
   const root = typeof ctx.root === 'string' ? ctx.root : '';
@@ -52,7 +53,12 @@ function projectFacts(ctx, b, path) {
       const rel = parts.slice(0, n).join('/');
       if (!(rel in cache)) {
         let facts = null;
-        try { const pkg = JSON.parse(readFileSync(join(root, rel, 'package.json'), 'utf8')); facts = { dir: rel, type: pkg.type === 'module' ? 'module' : 'commonjs', test: typeof pkg.scripts?.test === 'string' ? pkg.scripts.test.slice(0, 120) : '' }; } catch { facts = null; }
+        try {
+          const pkg = JSON.parse(readFileSync(join(root, rel, 'package.json'), 'utf8'));
+          const names = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies });
+          // type: only what is WRITTEN ("module" or "commonjs"); a missing "type" says nothing (bundled code and current Node both run import in .js files without it)
+          facts = { dir: rel, type: pkg.type === 'module' || pkg.type === 'commonjs' ? pkg.type : null, test: typeof pkg.scripts?.test === 'string' ? pkg.scripts.test.slice(0, 120) : '', bundler: names.some((n) => BUNDLER.test(n)) || typeof pkg.scripts?.build === 'string' };
+        } catch { facts = null; }
         cache[rel] = facts;
       }
       if (cache[rel]) return cache[rel];
@@ -72,9 +78,14 @@ function factsNote(ctx, b, name, args, path) {
   const where = facts.dir ? `${facts.dir}/package.json` : 'package.json';
   const run = facts.test ? ` Its test command is "${facts.test}".` : '';
   let note;
-  if (esm && USES_REQUIRE.test(text) && !USES_IMPORT.test(text)) note = `(Note: ${path} is an ES module (${ext === 'mjs' ? 'a .mjs file' : `${where} has "type": "module"`}), where require and module.exports are not defined. Use import/export, or give the file a .cjs name if it must be CommonJS.${run})`;
-  else if (!esm && ext !== 'cjs' && USES_IMPORT.test(text) && !USES_REQUIRE.test(text)) note = `(Note: ${path} is CommonJS (${where} has no "type": "module"), where import and export fail. Use require/module.exports, or give the file a .mjs name.${run})`;
-  if (!note && TEST_FILE.test(path) && !b.testFactsNoted) note = `(Note: ${where} ${facts.type === 'module' ? 'has "type": "module", so .js files are ES modules' : 'has no "type": "module", so .js files are CommonJS'}.${run || ' It has no test command.'})`;
+  // A bundler or framework in the project (a dependency such as next, react, vite, webpack, vue, svelte, or a build script) means .js files may be checked by it, not by Node: no note about them. If in doubt, no note.
+  const quiet = ext === 'js' && facts.bundler;
+  if (esm && !quiet && USES_REQUIRE.test(text) && !USES_IMPORT.test(text)) note = `(Note: ${path} is an ES module (${ext === 'mjs' ? 'a .mjs file' : `${where} has "type": "module"`}), where require and module.exports are not defined. Use import/export, or give the file a .cjs name if it must be CommonJS.${run})`;
+  else if (ext === 'js' && facts.type === 'commonjs' && !quiet && USES_IMPORT.test(text) && !USES_REQUIRE.test(text)) note = `(Note: ${path} is CommonJS (${where} has "type": "commonjs"), where import and export fail. Use require/module.exports, or give the file a .mjs name.${run})`;
+  if (!note && TEST_FILE.test(path) && !b.testFactsNoted) {
+    const kind = facts.type === 'module' ? `has "type": "module", so .js files are ES modules` : facts.type === 'commonjs' ? `has "type": "commonjs", so .js files are CommonJS` : '';
+    if (kind) note = `(Note: ${where} ${kind}.${run})`; else if (facts.test) note = `(Note: ${where}:${run.replace(/^ Its/, ' its')})`;
+  }
   if (note && TEST_FILE.test(path)) b.testFactsNoted = true;
   return note;
 }

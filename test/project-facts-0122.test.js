@@ -28,8 +28,8 @@ test('CommonJS text in an ES-module project: a note with the fact and the test c
 });
 
 test('ES-module text in a CommonJS project, and in a project with no package.json', async (t) => {
-  const cjs = await project(t, { name: 'x', scripts: { test: 'jest' } });
-  assert.match(wrote(cjs, 'src/a.js', "import fs from 'fs';\nexport const a = 1;\n"), /CommonJS.*no "type": "module".*\.mjs.*"jest"/s);
+  const cjs = await project(t, { name: 'x', type: 'commonjs', scripts: { test: 'jest' } });
+  assert.match(wrote(cjs, 'src/a.js', "import fs from 'fs';\nexport const a = 1;\n"), /CommonJS.*has "type": "commonjs".*\.mjs.*"jest"/s);
   const none = await project(t, null);
   assert.equal(wrote(none, 'a.js', "import fs from 'fs';\n"), undefined, 'no package.json: nothing to say');
 });
@@ -55,14 +55,14 @@ test('the first test file gets the facts once; the second does not; a disagreeme
 });
 
 test('a package.json in a subfolder wins over the top one; a file outside any package.json says nothing; no folder, no note', async (t) => {
-  const ctx = await project(t, { type: 'module' }, { 'sub/package.json': JSON.stringify({ scripts: { test: 'mocha' } }) });
-  assert.match(wrote(ctx, 'sub/x.js', "import a from 'a';\n"), /sub\/package\.json has no "type": "module".*\.mjs.*"mocha"/s);
+  const ctx = await project(t, { type: 'module' }, { 'sub/package.json': JSON.stringify({ type: 'commonjs', scripts: { test: 'mocha' } }) });
+  assert.match(wrote(ctx, 'sub/x.js', "import a from 'a';\n"), /sub\/package\.json has "type": "commonjs".*\.mjs.*"mocha"/s);
   assert.equal(afterTool({ ...ctx, root: null }, 'write_file', { path: 'a.js', content: "import a from 'a';" }, 'Wrote a.js'), undefined);
   assert.equal(wrote(ctx, '../outside.js', "const x = require('x');"), undefined, 'a path that climbs out is never read');
 });
 
 test('Tech Lead: a write to a package.json drops the cached facts, so the next note uses the new ones', async (t) => {
-  const ctx = await project(t, { scripts: { test: 'jest' } });
+  const ctx = await project(t, { type: 'commonjs', scripts: { test: 'jest' } });
   assert.match(wrote(ctx, 'a.js', "import x from 'x';\n"), /CommonJS.*"jest"/s, 'the first read of package.json');
   await writeFile(join(ctx.root, 'package.json'), JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }));
   wrote(ctx, 'package.json', '{"type":"module"}'); // the write itself
@@ -77,12 +77,42 @@ test('Tech Lead: createRequire in the text means require is available: no note',
 });
 
 test('Tech Lead: a file of 50,000 blank lines (then an import) is judged fast, in linear time', async (t) => {
-  const ctx = await project(t, { scripts: {} });
+  const ctx = await project(t, { type: 'commonjs', scripts: {} });
   const text = `${'\n'.repeat(50000)}  \n${' \t'.repeat(20000)}\nexport const a = 1;\n`;
   const t0 = Date.now(); const n = wrote(ctx, 'big.js', text); const ms = Date.now() - t0;
   assert.match(n, /CommonJS/, 'and the answer is still right');
   assert.ok(ms < 500, `took ${ms} ms`);
   const blanks = `${'\n'.repeat(50000)}const x = 1;\n`; const t1 = Date.now(); wrote(ctx, 'big2.js', blanks); assert.ok(Date.now() - t1 < 500);
+});
+
+test('Chief: a package.json with no "type" is NOT proof that import fails (Next.js-like project: import in a .js file, no note)', async (t) => {
+  const next = await project(t, { name: 'site', private: true, scripts: { dev: 'next dev', build: 'next build', test: 'jest' }, dependencies: { next: '14.0.0', react: '18.2.0' } });
+  assert.equal(wrote(next, 'app/page.js', "import React from 'react';\nexport default function Page() { return null; }\n"), undefined);
+  assert.equal(wrote(next, 'lib/util.js', "export const a = 1;\n"), undefined);
+  const plain = await project(t, { name: 'x', scripts: { test: 'node --test' } });
+  assert.equal(wrote(plain, 'src/a.js', "import fs from 'fs';\nexport const a = 1;\n"), undefined, 'no "type" at all: nothing is said about import (current Node detects ES syntax itself)');
+});
+
+test('Chief: a bundler or framework (a dependency, or a build script) silences both halves for .js files; "type": "commonjs" says so in so many words', async (t) => {
+  for (const pkg of [{ type: 'commonjs', dependencies: { vite: '5' } }, { type: 'commonjs', devDependencies: { webpack: '5' } }, { type: 'commonjs', dependencies: { vue: '3' } }, { type: 'commonjs', dependencies: { svelte: '4' } }, { type: 'commonjs', dependencies: { react: '18' } }, { type: 'commonjs', scripts: { build: 'tsc' } }]) {
+    assert.equal(wrote(await project(t, pkg), 'src/a.js', "import a from 'a';\nexport const b = 1;\n"), undefined, JSON.stringify(pkg));
+  }
+  assert.equal(wrote(await project(t, { type: 'module', dependencies: { vite: '5' } }), 'src/a.js', "const x = require('x');\nmodule.exports = x;\n"), undefined, 'the ES module half: a .js file that a bundler checks');
+  assert.match(wrote(await project(t, { type: 'module', dependencies: { vite: '5' } }), 'src/b.mjs', "const x = require('x');\n"), /\.mjs file/, 'a .mjs file is still an ES module');
+  assert.match(wrote(await project(t, { type: 'commonjs' }), 'src/a.js', "import a from 'a';\nexport const b = 1;\n"), /CommonJS.*"type": "commonjs"/s, 'written in so many words, no bundler: the note');
+});
+
+test('Chief: the first-test-file note states the module type only when "type" is written, the test command when there is one, nothing when neither', async (t) => {
+  const none = await project(t, { name: 'x' });
+  assert.equal(wrote(none, 'out/a.test.js', "import test from 'node:test';\n"), undefined, 'neither type nor test command: nothing');
+  const cmdOnly = await project(t, { scripts: { test: 'node --test' } });
+  const n1 = wrote(cmdOnly, 'out/a.test.js', "import test from 'node:test';\n");
+  assert.match(n1, /test command is "node --test"/); assert.doesNotMatch(n1, /CommonJS|ES module|"type"/);
+  const typeOnly = await project(t, { type: 'module' });
+  const n2 = wrote(typeOnly, 'out/a.test.js', "import test from 'node:test';\n");
+  assert.match(n2, /"type": "module", so \.js files are ES modules/); assert.doesNotMatch(n2, /test command/);
+  const cj = await project(t, { type: 'commonjs', scripts: { test: 'mocha' } });
+  assert.match(wrote(cj, 'test/a.test.js', "const t = require('node:test');\n"), /"type": "commonjs", so \.js files are CommonJS.*"mocha"/s);
 });
 
 test('a refused write gets no note, and the note joins the other notes in one result', async (t) => {
