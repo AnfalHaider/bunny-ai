@@ -63,11 +63,11 @@ export function resolveFor(rule, root) {
     const forms = new Set([noun, noun.replace(/s$/, ''), `${noun}s`]);
     const fits = (f) => { const base = f.split('/').pop().toLowerCase(); const dot = base.lastIndexOf('.'); return dot > 0 && TEXT_EXT.has(base.slice(dot + 1)) && forms.has(base.slice(0, dot)); };
     const top = names.filter((f) => !f.includes('/') && fits(f));
-    return top.length === 1 ? { one: top[0] } : { top, deeper: top.length ? top : names.filter(fits) };
+    return { all: names.filter(fits), ...(top.length === 1 ? { one: top[0] } : { top, deeper: top.length ? top : names.filter(fits) }) };
   };
   for (const noun of allowNouns) { const r = lookup(noun); if (r.one) files.push(r.one); else unclear.push({ noun, count: r.deeper.length, files: r.deeper.slice(0, 5) }); } // none at the top, or more than one: ask (deeper ones are named, never opened)
   // "Don't touch the board: ...": the board is protected only when exactly one file fits; otherwise the chip says it is not enforced
-  for (const noun of protectNouns) { const r = lookup(noun); if (r.one) protectFiles.push(r.one); else protectFiles.push(...(r.top ?? [])); } // fails closed: if a second file that fits appears later, ALL of them are protected (never fewer)
+  for (const noun of protectNouns) protectFiles.push(...lookup(noun).all); // EVERY file that fits, at any depth (docs/plans/BOARD.md, nested copies): only the allow list needs a single match // fails closed: if a second file that fits appears later, ALL of them are protected (never fewer)
   return { ...rule, resolved: { files, unclear, protectFiles } };
 }
 

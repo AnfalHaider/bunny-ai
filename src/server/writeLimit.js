@@ -54,11 +54,26 @@ const emptyOutputs = () => ({ folders: [], files: [] });
 // v0.1.21 (the owner's go, 2026-12-23, "Yes, fix both"): "Don't touch the board itself yet: put what you find in out/cleanup.md" - the colon (or a dash) ends the "don't" ONLY when what follows is an
 // instruction to write or do something. A list ("Don't touch these: a.js, b.js", "Don't change the following: src/x.js") is not cut. Files in the instruction part stay protected UNLESS the instruction asks to write them.
 const INSTRUCTION = /^(?:please\s+|just\s+|instead,?\s+|then\s+|also\s+)*(?:put|write|save|add|create|make|list|give|tell|show|report|summari[sz]e|note|record|log|run|check|read|use|leave|keep|say|send|explain|describe|look|find|do|ask|open|compare|review|produce|output|draft|append|store|collect|gather|reply|answer|print|update)\s+\S/i;
-const LIST_INTRODUCER = /\b(?:these|those|the\s+following|following|below|next|listed|folders?|files?)\s*$/i;
+const LIST_INTRODUCER = /\b(?:these|those|following|below|listed)(?:\s+(?:files?|folders?|ones?|things?))?\s*$/i;
 const AMBIGUOUS = /^(?:list|log|note|record|report|store|output|reply|answer|print)$/i;
-const SEPARATOR = /:|\s[-\u2013\u2014]{1,2}\s|[\u2013\u2014]/g;
-/** The parts of an instruction that spare something ("keep the css alone", "leave the tests", "not the code"): the only parts that can limit a kind of file. */
-function sparedPart(tail) { return String(tail).split(/,|;|\band\b|\bbut\b/i).filter((x) => /\b(?:leave|keep|skip|ignore|avoid|except|without|not|never|protect|alone|untouched|unchanged|don'?t|dont|do\s+not)\b|\bas\s+is\b/i.test(x)).join(' '); }
+const SEPARATOR = /:|,|\s[-\u2013\u2014]{1,2}\s|[\u2013\u2014]/g;
+// ---- the instruction part of a "don't" (after the colon / dash / comma): EVERY file in it stays protected, except one that is plainly the place to write ----
+const SPARE = "(?:leave|keep|skip|ignore|avoid|except|without|preserve|protect|never|not|no|nothing|none|don['\\u2019]?t|dont|do\\s+not)";
+const WRITE_V = "(?:put|write|save|create|update|edit|append|add|list|note|record|summari[sz]e|report|store|log|print|output|draft|give|send|make|fix|change|modify|rewrite|replace|delete|remove|rename|insert)";
+const CLAUSE_AT = new RegExp(`;|(?:,|\\band\\b|\\bbut\\b|\\bthen\\b)\\s*(?=(?:also\\s+|please\\s+|then\\s+)*(?:${WRITE_V}|${SPARE})\\b)`, 'i');
+const SPARE_RE = new RegExp(`\\b${SPARE}\\b|\\b(?:alone|untouched|unchanged)\\b|\\bas\\s+is\\b`, 'i');
+const DEFER = /\b(?:later|after|once|until|tomorrow|tonight|next|soon|when|whenever|if|unless|before|eventually|someday|not\s+yet|for\s+now)\b/i;
+const WRITE_OBJ = /\b(?:write|create|save|update|edit|append|add)\s+(?:(?:to|into)\s+)?(?:(?:the|a|an|new|file|my|our)\s+)*$/i; // "update README.md": the object of a write verb
+const DEST = /\b(?:put|write|save|list|note|record|summari[sz]e|report|store|add|log|print|output|draft|give|send|append)\b[^\n]*\b(?:in|into|to|as|at)\s+(?:(?:the|a|an|file|folder)\s+)*$/i; // "put ... in out/x.md": the destination
+/** The clauses of an instruction part. A leave/keep/skip/don't clause covers every file in it (up to the next verb); a clause that is put off ("later", "after I say so") opens nothing. */
+function clausesOf(tail) { return String(tail).split(CLAUSE_AT).map((c) => c.trim()).filter(Boolean); }
+/** The files of ONE clause that are plainly the place to write: the object of a write verb, or the destination after "in / into / to / as". Never one in a sparing or put-off clause. */
+function openIn(clause) {
+  if (SPARE_RE.test(clause) || DEFER.test(clause)) return [];
+  return [...clause.matchAll(FILE_TOKEN)].filter((m) => { const before = clause.slice(0, m.index); return WRITE_OBJ.test(before) || DEST.test(before); }).map((m) => safeRelative(m[0])).filter(Boolean);
+}
+/** The text of the instruction part that can still limit a kind of file ("the css", "the tests", "any file"): every clause EXCEPT a plain write clause ("put the code in out/a.js"). Fails closed. */
+function sparedPart(tail) { return clausesOf(tail).filter((c) => !openIn(c).length).join(' '); }
 function splitInstruction(part) {
   for (const s of String(part).matchAll(SEPARATOR)) {
     const tail = part.slice(s.index + s[0].length).trim();
@@ -68,13 +83,11 @@ function splitInstruction(part) {
   }
   return { head: part, tail: '' };
 }
-/** The files in the instruction part that are NOT asked to be written (a file only read, or left alone, stays protected). */
+/** The files in the instruction part that stay protected: all of them, except those a plain write clause opens (see openIn). */
 function keptFromTail(tail) {
-  if (!tail) return [];
-  const ask = new Set(changeTargets('write ' + tail, []).files.map((f) => aliasFree(f).path));
-  // a file the instruction says to leave, keep, skip or avoid is never "asked to be written", whatever the verbs around it
-  const spared = (m) => /\b(?:leave|keep|skip|ignore|avoid|except|without|not|never|protect)\b[^.]{0,30}$/i.test(tail.slice(Math.max(0, m.index - 40), m.index)) || /^\s*(?:alone|untouched|unchanged|as\s+(?:it\s+is|is))\b/i.test(tail.slice(m.index + m[0].length));
-  return [...tail.matchAll(FILE_TOKEN)].map((f) => ({ r: safeRelative(f[0]), f })).filter(({ r, f }) => r && (!ask.has(aliasFree(r).path) || spared(f))).map(({ r }) => r);
+  const shut = new Set();
+  for (const c of clausesOf(tail ?? '')) { const open = new Set(openIn(c).map((f) => aliasFree(f).path)); for (const m of c.matchAll(FILE_TOKEN)) { const r = safeRelative(m[0]); if (r && !open.has(aliasFree(r).path)) shut.add(r); } }
+  return [...shut];
 }
 /** "Don't touch the board itself yet: ..." -> the noun "board" (a file only when exactly one fits: limits.js). Only where the colon cut happened and the head names no file or kind. */
 function protectNounsOf(text) {
@@ -88,10 +101,8 @@ function protectNounsOf(text) {
   return [...new Set(out)].slice(0, 6);
 }
 // B: "change / touch / modify / edit nothing" as an instruction of its own (not "nothing else", not "if you change nothing", "nothing changed", "why does it change nothing?")
-const CHANGE_NOTHING = /^(?:(?:please|and|but|just|then|so|also),?\s+)*(?:change|touch|modify|edit|alter)\s+nothing(?:\s+(?:at\s+all|here|yet|please))?[\s.!]*$/i;
+const CHANGE_NOTHING = /^(?:(?:please|and|but|just|then|so|also),?\s+)*(?:change|touch|modify|edit|alter)\s+nothing(?:\s+(?:at\s+all|here|yet|please))?(?:\s*[:,\u2013\u2014-]\s*|\s+)?(?:(?:no|zero|not\s+any)\s+(?:new\s+)?(?:edits?|changes?|code|writes?|writing|modifications?|files?)\b[,\s]*(?:and\s+)?)*[\s.!]*$/i;
 /** Under "Change nothing" a path that is merely written in the message ("Review src/config.json") is not a place to write: only the files the message asks to write, and folders named with a save verb. */
-// when everything is locked (strict), a file the person protected by name is never offered as a place to write
-const withoutNamed = (o, named) => (named.length ? { folders: o.folders, files: o.files.filter((f) => !named.some((n) => aliasFree(n).path === aliasFree(f).path)) } : o);
 const onlyAsked = (o, askedFiles) => ({ folders: o.folders, files: o.files.filter((f) => askedFiles.some((g) => aliasFree(g).path === aliasFree(f).path)) });
 function changeNothing(text) {
   for (const c of String(text).split(/(?<=[.!?])\s+|\n+|;\s*|,\s*(?=(?:and|but|then|so)\s+)/)) { const s = c.trim(); if (s && !/\?\s*$/.test(s) && CHANGE_NOTHING.test(s)) return [s]; }
@@ -147,7 +158,7 @@ export function foldRule(rule, typed) {
     const unapplied = (Boolean(m) || Boolean(extra)) && !broad && !protect.length && !noCommands && !exts.length && !tests;
     const quote = clean((m ?? extra ?? code ?? ro ?? nc ?? nothing)[0], 100);
     const part = PART_RE.exec(text)?.[1]?.trim() ?? '';
-    const next = { broad, allowMode: elseHit, allow: elseHit ? asked.files : [], allowNouns: elseHit ? asked.nouns : [], lifted: [], protect: strict ? [] : protect.slice(0, 12), protectNouns: strict ? [] : protectNouns, protectExt: strict ? [] : exts, protectTests: strict ? false : tests, unapplied: unapplied ? [quote] : [], partial: /^(?:file|files|code|text|whole|entire)$/i.test(part) ? '' : part.slice(0, 40), outputs: withoutNamed(nothing ? onlyAsked(namedOutputs(text), asked.files) : mergeOutputs(emptyOutputs(), namedOutputs(text)), strict ? named : []), quote, noCode: Boolean(code), noCommands };
+    const next = { broad, allowMode: elseHit, allow: elseHit ? asked.files : [], allowNouns: elseHit ? asked.nouns : [], lifted: [], protect: protect.slice(0, 12), protectNouns: strict ? [] : protectNouns, protectExt: strict ? [] : exts, protectTests: strict ? false : tests, unapplied: unapplied ? [quote] : [], partial: /^(?:file|files|code|text|whole|entire)$/i.test(part) ? '' : part.slice(0, 40), outputs: nothing ? onlyAsked(namedOutputs(text), asked.files) : mergeOutputs(emptyOutputs(), namedOutputs(text)), quote, noCode: Boolean(code), noCommands };
     r = r ? tightenWith(r, next) : next; // a second limit only adds to the first
   }
   return r;

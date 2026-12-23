@@ -9,6 +9,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MESSAGES, PROBES, makeRoot, result } from './support-write-limit-table.mjs';
 import { foldRule, commandRefusal, ruleChip, writeRefusal } from '../src/server/writeLimit.js';
+import { readFileSync } from 'node:fs';
+import { CASES as C1, FILES as F1 } from './fixtures/writelimit-probe-cases1.mjs';
+import { CASES as C2, FILES as F2 } from './fixtures/writelimit-probe-cases2.mjs';
 import { resolveFor } from '../src/server/harness/limits.js';
 
 const OLD = {
@@ -178,4 +181,44 @@ test('review: named files stay protected when the instruction makes the rule str
   assert.match(String(writeRefusal(both, 'src/config.json')), /protected|Files may only/); assert.match(String(writeRefusal(both, 'a.js')), /protected|Files may only/);
   const list = foldRule(null, ["Don't touch these: a.js - update script, b.js - create script"]);
   assert.ok(list.protect.includes('a.js') && list.protect.includes('b.js'));
+});
+
+// ---- Security's FAIL at b3983101: the rule turned round - in the instruction part EVERY file stays protected, except one that is plainly the place to write
+const refusedNow = (msg, files, root) => { const rule = resolveFor(foldRule(null, [msg]), root ?? makeRoot()); return files.filter((f) => rule && writeRefusal(rule, f, f)); };
+test('floor: over Security\'s cases, nothing refused at ec0e2a90 is writable now except the file asked for (the list is printed)', () => {
+  const base = JSON.parse(readFileSync(new URL('./fixtures/writelimit-base-ec0e2a90.json', import.meta.url), 'utf8')); const opened = [];
+  for (const [set, cases, files] of [['cases1', C1, F1], ['cases2', C2, F2]]) for (const c of cases) {
+    const now = refusedNow(c.msg, files);
+    for (const f of files) if (base[set][c.id][f] === 'R' && !now.includes(f)) { opened.push(c.id + ' ' + f); assert.ok(c.open.includes(f), c.id + ': ' + f + ' was refused at ec0e2a90, is writable now, and was not asked for: ' + c.msg); }
+  }
+  console.log('floor: refused at ec0e2a90, writable now (all asked for): ' + opened.join(', '));
+});
+test('fault 1: a list after "leave" keeps every file protected', () => {
+  const r = refusedNow("Don't touch the board: leave config.json, .env, package.json, README.md and data.csv alone", ['config.json', '.env', 'package.json', 'README.md', 'data.csv']); assert.equal(r.length, 5);
+});
+test('fault 2: files only read, compared or summarised stay protected; the destination opens', () => {
+  const m = "Don't touch config.json: give me a summary of .env and data.csv in out/s.md";
+  assert.deepEqual(refusedNow(m, ['config.json', '.env', 'data.csv', 'out/s.md']), ['config.json', '.env', 'data.csv']);
+  assert.deepEqual(refusedNow("Don't touch config.json: compare .env with data.csv and write the differences in out/d.md", ['.env', 'data.csv', 'out/d.md']), ['.env', 'data.csv']);
+});
+test('fault 3: "the board" protects every file that fits, at any depth', async () => {
+  const fs = await import('node:fs'); const root = makeRoot(); fs.rmSync(root + '/board.md'); fs.mkdirSync(root + '/docs/plans', { recursive: true }); fs.writeFileSync(root + '/docs/plans/BOARD.md', 'x'); fs.mkdirSync(root + '/old', { recursive: true }); fs.writeFileSync(root + '/old/board.md', 'x');
+  const r = refusedNow("Don't touch the board: put what you find in out/cleanup.md", ['docs/plans/BOARD.md', 'old/board.md', 'out/cleanup.md'], root);
+  assert.deepEqual(r, ['docs/plans/BOARD.md', 'old/board.md']);
+});
+test('fault 4: a comma before a write instruction counts like the colon', () => {
+  assert.deepEqual(refusedNow("Don't touch board.md yet, put what you find in out/cleanup.md", ['board.md', 'out/cleanup.md']), ['board.md']);
+});
+test('fault 5: "Change nothing: no edits, no new code." still sets the limit', () => {
+  assert.deepEqual(refusedNow('Write a short verdict in out/verdict.md. Change nothing: no edits, no new code.', ['src/app.js', 'out/verdict.md']), ['src/app.js']);
+});
+test('put off or conditional write instructions stay protected', () => {
+  for (const m of ["Don't touch the board: update board.md later", "Don't touch a.js: update b.js after I say so", "Don't touch a.js: update b.js once I have checked it", "Don't touch a.js: update b.js tomorrow"]) assert.equal(refusedNow(m, ['b.js', 'board.md'].filter((f) => m.includes(f))).length, 1, m);
+});
+test('review: sparing clause keeps every kind in its list; "make no changes to the css"; a named file inside an allowed output folder stays protected', () => {
+  assert.deepEqual([...foldRule(null, ["Don't touch the board: put notes in out/x.md, leave the css, html and tests alone"]).protectExt].sort(), ['css', 'htm', 'html', 'scss']);
+  assert.equal(foldRule(null, ["Don't touch the board: put notes in out/x.md, leave the css, html and tests alone"]).protectTests, true);
+  assert.ok(foldRule(null, ["Don't touch the board: put notes in out/x.md and make no changes to the css"]).protectExt.includes('css'));
+  const r = foldRule(null, ["Don't touch out/keep.md: write about the code in out/notes.md"]); assert.match(String(writeRefusal(r, 'out/keep.md')), /protected/); assert.equal(writeRefusal(r, 'out/notes.md'), null);
+  const r2 = foldRule(null, ['Write the report in out/ then. Read only.', "Don't touch out/keep.md: put the code in out/notes.md"]); assert.match(String(writeRefusal(r2, 'out/keep.md')), /protected|Files may only/);
 });
