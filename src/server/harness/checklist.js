@@ -413,9 +413,9 @@ function softWrites(ctx) {
 // v0.1.22 (Tech Lead's ruling): a step that ONLY forbids acting ("list separately, do not act on it") has no record to show, and is no open step once the named outputs exist.
 // Narrow: no action verb Bunny's record can judge (write, read, run, test, screenshot, ask, remember, send) once the prohibition itself is taken out, AND a prohibition on acting.
 // "don't forget", "make sure", "remember" and "never stop until" are real jobs and stay open.
-const PROHIBIT_ACT = /\b(?:do\s*not|don'?t|dont|never|must\s+not|should\s+not)\s+(?:act|touch|change|modify|delete|remove|run|edit|write|alter|send|execute|proceed|apply|do)\b|\bwithout\s+(?:acting|touching|changing|running|doing)\b/gi;
+const PROHIBIT_ACT = /\b(?:do\s*not|don'?t|dont|never|must\s+not|should\s+not)\s+(?:act|touch|change|modify|delete|remove|run|edit|write|alter|send|execute|proceed|apply|do)\b(?:\s*(?:,|\bor\b|\band\b)\s*(?:act|touch|change|modify|delete|remove|run|edit|write|alter|send|execute|proceed|apply|do)\b)*|\bwithout\s+(?:acting|touching|changing|running|doing)\b/gi;
 const REAL_JOB = /\b(?:do\s*not|don'?t|dont)\s+forget\b|\bnever\s+stop\b|\bmake\s+sure\b|\bremember\b|\buntil\b|\bensure\b/i;
-const ACTS = /\b(?:write|save|create|make|put|produce|generate|draft|add|update|fix|edit|change|record|build|rewrite|append|read|open|look at|review|go through|inspect|examine|study|run|execute|test|tests|screenshot|ask|email|send|note|remember|check)\b/i;
+const ACTS = /\b(?:write|save|create|make|put|produce|generate|draft|add|update|fix|edit|change|record|build|rewrite|append|read|open|look at|review|go through|inspect|examine|study|run|execute|test|tests|screenshot|ask|email|send|note|remember|check|deploy|publish|push|commit|merge|install|uninstall|delete|remove|move|copy|rename|download|upload|post|configure|set\s+up|start|stop|restart|migrate|convert|clean|summari[sz]e|tell|report|show|give|explain|answer)\b/i;
 export function pureProhibition(text) {
   const t = String(text ?? '');
   if (REAL_JOB.test(t)) return false;

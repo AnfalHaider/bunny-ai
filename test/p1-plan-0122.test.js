@@ -121,7 +121,7 @@ test('check nudge: a code, config or test file written, or a document not named:
 import { pureProhibition } from '../src/server/harness/checklist.js';
 test('P1: pureProhibition: only a pure ban counts; mixed, "don\'t forget", "never stop until" stay open', () => {
   for (const s of ['Anything that needs the owner\'s approval, list separately and do not act on it', 'Do not touch the config', "Don't change or delete anything", 'Work on the list without acting on it']) assert.equal(pureProhibition(s), true, s);
-  for (const s of ['Write X and do not touch Y', "Don't forget to email Bob", 'Make sure the tests pass', 'Remember to save the notes', 'Never stop until the tests pass', 'Run the tests and do not edit src', 'Take a screenshot, do not change the page', 'Read board.md', 'List the files']) assert.equal(pureProhibition(s), false, s);
+  for (const s of ['Write X and do not touch Y', "Don't forget to email Bob", 'Make sure the tests pass', 'Remember to save the notes', 'Never stop until the tests pass', 'Run the tests and do not edit src', 'Take a screenshot, do not change the page', 'Read board.md', 'List the files', "Don't touch prod, deploy to staging", "Don't change the config, publish the report"]) assert.equal(pureProhibition(s), false, s);
 });
 
 test('P1: the real shape: outputs there + a pure-ban step: the plan line is dropped; a test item beside it is still hard; a missing output keeps it', async (t) => {
