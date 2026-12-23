@@ -7,7 +7,7 @@
 const MIN = 80;
 // v0.1.21: a closing summary written 2 to 4 times in one reply keeps one group, the last; nothing only an earlier group says is lost.
 const GROUP = /(?:(?<![^\n.!?)"'’`*_])|(?=Not checked\s*:[^\n]*\n\s*Changed\s*:))[ \t]*(?:Not checked\s*:[^\n]*\n\s*)?Changed\s*:/gi; // `\n\s*` (not `\n+\s*`): the two both match a newline, which made a run of newlines quadratic
-const GLUED = /(?<=[a-z])Changed\s*:/g;
+const GLUED = /(?<=[a-z]|(?<![^\n.!?)"'’`*_ \t])(?:Left|Checked|Changed)[ \t]*:)Changed\s*:/g; // also an EMPTY heading running straight into the next group ("Left:Changed:"); a heading only at a line start counts
 const PART = /(?<![^\n.!?)"'’`*_])[ \t]*(Not checked|Changed|Checked|Left)\s*:/gi;
 const EMPTYISH = /^(?:nothing|none(?! of)|n\/a|no (?:further|more|other|open|remaining|pending)\b)/i;
 const words = (t) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 || /\d/.test(w));
