@@ -49,16 +49,51 @@ test('the typed words do not cover the whole, and the folder was not listed: sil
   assert.equal(write(ctx, 'out/s.md'), undefined);
 });
 
-test('a folder listed and under half of it opened: a note, even without "everything"', async (t) => {
-  const ctx = await folder(t, TEAMS, 'Sort out the Maple board and put what you find in out/cleanup.md.');
-  list(ctx); read(ctx, 'status.md');
-  assert.match(write(ctx, 'out/cleanup.md'), /Not opened yet:/);
+test('an ordinary task in a big-enough folder ("write report.md from a.md"), even after a listing: silent', async (t) => {
+  const ctx = await folder(t, TEAMS, 'Write report.md from status.md.'); list(ctx); read(ctx, 'status.md');
+  assert.equal(write(ctx, 'report.md'), undefined);
+  const ctx2 = await folder(t, TEAMS, 'Sort out the Maple board and put what you find in out/cleanup.md.'); list(ctx2); read(ctx2, 'status.md');
+  assert.equal(write(ctx2, 'out/cleanup.md'), undefined, 'a listing is not a trigger');
 });
 
-test('a folder listed and half or more opened: silent', async (t) => {
-  const ctx = await folder(t, TEAMS, 'Sort out the Maple board and put what you find in out/cleanup.md.');
-  list(ctx); for (const f of ['status.md', 'launch.md', 'teams/backend.md', 'teams/payments.md']) read(ctx, f);
-  assert.equal(write(ctx, 'out/cleanup.md'), undefined);
+test('a folder the request names narrows the note to that folder (and a destination folder does not count)', async (t) => {
+  const ctx = await folder(t, TEAMS, 'Summarise the teams folder in summary.md.'); read(ctx, 'teams/backend.md');
+  const n = write(ctx, 'summary.md');
+  assert.match(n, /teams\/payments\.md/); assert.doesNotMatch(n, /status\.md|launch\.md/); assert.match(n, /5 files of 6/);
+  const ctx2 = await folder(t, TEAMS, 'Put a short summary of status.md in teams/summary.md.'); read(ctx2, 'status.md');
+  assert.equal(write(ctx2, 'teams/summary.md'), undefined, 'teams/ is where the file goes, not what to read');
+  const ctx3 = await folder(t, TEAMS, 'Read teams/payments.md and write summary.md.');
+  assert.equal(write(ctx3, 'summary.md'), undefined, 'a file in a folder is not the folder');
+});
+
+test('files read in an EARLIER message of the chat count as opened (the chat\'s read log, earlier attachments)', async (t) => {
+  const ctx = await folder(t, TEAMS, 'Now write summary.md from all of it.');
+  ctx.readLog = new Map(Object.keys(TEAMS).filter((f) => f !== 'teams/ops.md').map((f) => [join(ctx.root, f).toLowerCase(), 1])); // the read log: absolute path -> time
+  const n = write(ctx, 'summary.md');
+  assert.match(n, /teams\/ops\.md/); assert.match(n, /1 files of 8/);
+  const ctx2 = await folder(t, TEAMS, 'Now write summary.md from all of it.');
+  ctx2.readLog = new Map(Object.keys(TEAMS).map((f) => [join(ctx2.root, f).toLowerCase(), 1]));
+  assert.equal(write(ctx2, 'summary.md'), undefined, 'turn 1 read everything: no note in turn 2');
+  const ctx3 = await folder(t, TEAMS, 'Now write summary.md from all of it.');
+  ctx3.attached = ['status.md', 'launch.md', 'backend.md', 'payments.md', 'legal.md', 'ops.md', 'docs.md', 'mobile.md']; // attached earlier
+  assert.equal(write(ctx3, 'summary.md'), undefined);
+});
+
+test('the folder is walked once, at the write: commands and searches only record text', async (t) => {
+  const ctx = await folder(t, TEAMS, ASK);
+  const t0 = Date.now();
+  for (let i = 0; i < 300; i += 1) { afterTool(ctx, 'run_command', { command: `git status ${i}` }, 'clean'); afterTool(ctx, 'search_files', { query: 'x' }, 'teams/payments.md:1: x'); }
+  assert.ok(Date.now() - t0 < 1500, 'no folder walk per command or search');
+  assert.match(write(ctx), /Not opened yet/);
+  assert.doesNotMatch(write(ctx, 'out/b.md') ?? '', /./);
+});
+
+test('a huge folder is stopped at the cap, not read whole', async (t) => {
+  const big = {}; for (let i = 0; i < 2500; i += 1) big[`f${i}.md`] = 'x';
+  const ctx = await folder(t, big, ASK);
+  const t0 = Date.now();
+  assert.equal(write(ctx), undefined);
+  assert.ok(Date.now() - t0 < 2000);
 });
 
 test('everything already read: silent', async (t) => {

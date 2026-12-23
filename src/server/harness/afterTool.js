@@ -4,8 +4,8 @@
  */
 import { sawSource } from './research.js';
 import { tickFromEvidence } from './checklist.js';
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { opendirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { isSecretPath } from './limits.js';
 
 const URL_TOOLS = new Set(['read_url', 'browser_open', 'web_fetch']);
@@ -35,7 +35,7 @@ const FOR_BUNNY = /\b(?:rules|instructions|conventions|guidelines)\s+(?:file|for
 const wantsBunnyRules = (typed) => FOR_BUNNY.test((Array.isArray(typed) ? typed : []).join('\n'));
 // v0.1.22 fix 4: at the first write of a file the request asks for, a note naming the files of a small folder that were never opened (never a refusal, once).
 const NOUN = '(?:files?|notes?|teams?|docs?|documents?|pages?|items?|tasks?|folders?|ones?|of them)';
-const WHOLE = new RegExp(`\\beverything\\b|\\b(?:each|every|all(?: the| of the| my| our)?|the whole|the entire|whole|entire)\\s+(?:single\\s+)?${NOUN}\\b|\\bgo(?:ing)? through\\b|\\blook(?:ing)? (?:through|at the folder)\\b|\\bread (?:through|the (?:whole |entire )?folder)\\b`, 'i');
+const WHOLE = new RegExp(`\\beverything\\b|\\b(?:each|every|all(?: the| of the| my| our)?|the whole|the entire|whole|entire)\\s+(?:single\\s+)?${NOUN}\\b|\\bgo(?:ing)? through\\b|\\blook(?:ing)? (?:through|at the folder)\\b|\\bread (?:through|the (?:whole |entire )?folder)\\b|\\ball of (?:it|them)\\b`, 'i');
 const TEXT_FILE = /\.(?:md|markdown|txt|csv|tsv|json|ya?ml|toml|ini|html?|xml|log|rst|js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css)$/i;
 const CODE_EXT = /\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css|html?)$/i;
 const SKIP_DIR = /^(?:node_modules|dist|build|coverage|__pycache__|out-tsc|target|vendor)$/i;
@@ -51,12 +51,15 @@ const nameHit = (text, f) => { const lf = f.toLowerCase(); const base = lf.split
 function textFilesOf(root) {
   const out = []; let seen = 0;
   const walk = (dir, rel, depth) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      if ((seen += 1) > 2000) return false;
-      if (e.name.startsWith('.')) continue;
-      if (e.isDirectory()) { if (depth < 3 && !SKIP_DIR.test(e.name) && walk(join(dir, e.name), `${rel}${e.name}/`, depth + 1) === false) return false; }
-      else if (e.isFile() && TEXT_FILE.test(e.name)) { out.push(`${rel}${e.name}`); if (out.length > MAX_FILES) return false; }
-    }
+    const d = opendirSync(dir); // entry by entry: a huge folder is stopped at the cap, never read whole
+    try {
+      for (let e = d.readSync(); e; e = d.readSync()) {
+        if ((seen += 1) > 2000) return false;
+        if (e.name.startsWith('.')) continue;
+        if (e.isDirectory()) { if (depth < 3 && !SKIP_DIR.test(e.name) && walk(join(dir, e.name), `${rel}${e.name}/`, depth + 1) === false) return false; }
+        else if (e.isFile() && TEXT_FILE.test(e.name)) { out.push(`${rel}${e.name}`); if (out.length > MAX_FILES) return false; }
+      }
+    } finally { d.closeSync(); }
     return true;
   };
   try { return walk(root, '', 0) === false ? null : out; } catch { return null; }
@@ -76,17 +79,13 @@ function leftOut(typed, files) {
   }
   return out;
 }
-/** Evidence of files opened some other way than read_file: a command that names them, a content search that found them. Says "unclear" for a command that may read anything. */
-function openedBy(ctx, b, name, args, result) {
-  const root = typeof ctx.root === 'string' ? ctx.root : '';
+/** Records (no folder work here) what may have opened files other than read_file: the command text, the content search's result. The matching is done once, at the write. */
+function openedBy(b, name, args, result) {
   if (name === 'run_command' || name === 'start_process') {
-    const cmd = slash(args?.command).toLowerCase(); const files = textFilesOf(root) ?? [];
-    for (const f of files) if (nameHit(cmd, f)) (b.openedBy ??= []).push(f.toLowerCase());
-    if (READER.test(cmd) || /[*?]/.test(cmd) || /\b(?:for|foreach|forEach-object|while|xargs)\b|%\s*\{/i.test(cmd)) b.readUnclear = true; // cannot tell what such a command read
-  } else if (name === 'search_files') {
-    const text = slash(result).toLowerCase();
-    for (const f of textFilesOf(root) ?? []) if (text.includes(f.toLowerCase())) (b.openedBy ??= []).push(f.toLowerCase());
-  }
+    const cmd = slash(args?.command).toLowerCase().slice(0, 4000);
+    if (READER.test(cmd) || /[*?]/.test(cmd) || /\b(?:for|foreach|foreach-object|while|xargs)\b|%\s*\{/.test(cmd)) b.readUnclear = true; // cannot tell what such a command read
+    if ((b.cmdTexts ??= []).length < 200) b.cmdTexts.push(cmd);
+  } else if (name === 'search_files' && (b.searchTexts ??= []).length < 50) b.searchTexts.push(slash(result).toLowerCase().slice(0, 50000));
 }
 function unreadNote(ctx, b, path) {
   const root = typeof ctx.root === 'string' ? ctx.root : '';
@@ -97,17 +96,24 @@ function unreadNote(ctx, b, path) {
   if (!rel || !(lowTyped.includes(rel) || lowTyped.includes(rel.split('/').pop()))) return undefined; // not a file the request names
   b.unreadNoted = true; // once, at the first write of a named file
   if (b.readUnclear) return undefined;
-  const files = textFilesOf(root); if (!files?.length) return undefined;
+  const files = textFilesOf(root); if (!files?.length) return undefined; // the only folder walk of the reply: here, at the first write of a named file
   const skip = leftOut(typed, files); if (!skip) return undefined; // a leave-out that cannot be matched to files: no note
   const written = new Set([...b.written, path].map((p) => relPath(root, p)));
-  const all = files.filter((f) => { const l = f.toLowerCase(); return !written.has(l) && !skip.has(l) && !isSecretPath(f); });
+  // a folder the request names ("the teams folder", "teams/") narrows the note to that folder's files, unless the file is being written into it
+  const dirs = [...new Set(files.flatMap((f) => { const ps = f.toLowerCase().split('/').slice(0, -1); return ps.map((_, i) => ps.slice(0, i + 1).join('/')); }))].filter((d) => d.split('/').at(-1).length >= 3 && !rel.startsWith(`${d}/`));
+  const keptTyped = slash(typed).toLowerCase().split(/[.;!?\n]+/).filter((x) => !EXCLUDER.test(x)).join('. '); // a folder named only in a leave-out is not asked for
+  const named = dirs.filter((d) => new RegExp(`(?:^|[^\\w])${d.split('/').at(-1).replace(/[^\w]/g, '\\$&')}(?:/(?![\\w-]|\\.\\w)|\\s+(?:folder|directory))`).test(keptTyped));
+  const all = files.filter((f) => { const l = f.toLowerCase(); return !written.has(l) && !skip.has(l) && !isSecretPath(f) && (!named.length || named.some((d) => l.startsWith(`${d}/`))); });
   if (!all.length) return undefined;
   const attached = (Array.isArray(ctx.attached) ? ctx.attached : []).map((n) => slash(n).toLowerCase());
-  const opened = new Set([...b.readFiles.map((p) => relPath(root, p)), ...(b.openedBy ?? [])]);
-  const isOpened = (f) => { const l = f.toLowerCase(); return opened.has(l) || RULE_FILES.test(l.split('/').pop()) || attached.some((a) => a === l || a === l.split('/').pop()); };
+  const opened = new Set(b.readFiles.map((p) => relPath(root, p)));
+  for (const f of all) { const l = f.toLowerCase(); if ((b.cmdTexts ?? []).some((c) => nameHit(c, l)) || (b.searchTexts ?? []).some((c) => c.includes(l))) opened.add(l); }
+  const logged = new Set([...(ctx.readLog?.keys?.() ?? [])].map((k) => String(k).toLowerCase())); // what the chat read or wrote in earlier messages
+  const key = (f) => resolve(join(root, f)).toLowerCase();
+  const isOpened = (f) => { const l = f.toLowerCase(); return opened.has(l) || logged.has(key(f)) || RULE_FILES.test(l.split('/').pop()) || attached.some((a) => a === l || a === l.split('/').pop()); };
   const unread = all.filter((f) => !isOpened(f));
   if (!unread.length) return undefined;
-  if (!(WHOLE.test(lowTyped) || (b.listed && all.length - unread.length < all.length / 2))) return undefined;
+  if (!(WHOLE.test(lowTyped) || named.length)) return undefined; // only the words for the whole, or a folder the request names
   const shown = unread.slice(0, 8).join(', ');
   return `(Note: Not opened yet: ${shown}${unread.length > 8 ? ` and ${unread.length - 8} more` : ''} (${unread.length} files of ${all.length} in this folder). Read the ones that matter for this request before you finish.)`;
 }
@@ -162,8 +168,7 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   if (WRITE_TOOLS.has(name) && path && RULES_FILE.test(path) && wantsBunnyRules(ctx.typed)) rulesNote = `(Note: Bunny loads a folder's rules from AGENTS.md at the top of the folder, so ${path} is not read by itself. If these are rules for Bunny to follow, put them in AGENTS.md too (edit the existing one, keep what is there).)`;
   if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
   if (READ_TOOLS.has(name) && path) b.readFiles.push(path);
-  if (name === 'list_files') b.listed = true;
-  try { openedBy(ctx, b, name, args, text); } catch { b.readUnclear = true; }
+  try { openedBy(b, name, args, text); } catch { b.readUnclear = true; }
   if (['write_file', 'append_file', 'create_file', 'make_office_file', 'save_artifact_file'].includes(name) && path) { try { const u = unreadNote(ctx, b, path); if (u) rulesNote = [rulesNote, u].filter(Boolean).join(' '); } catch { /* a note is never worth a failure */ } }
   { const w = /^Words read from the picture \(([^,)]+)/.exec(text); if (READ_TOOLS.has(name) && w) (b.wordsOnly ??= []).push(w[1].trim()); } // a picture read as words only: this model cannot see pictures
   if (name === 'run_command' || name === 'start_process') {
