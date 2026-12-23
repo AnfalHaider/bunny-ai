@@ -22,7 +22,10 @@ Newest entry on top. Only this session writes this file.
 - **0.1.22 fixes ready to score:** d4f8f74d, cd336598, 132196e2 (Tech Lead's last look pending). Being written: unread-files note, closing summary twice when "Left:" is empty.
 - **10:59 PM: gate on 8644d8b5 passed 13/13**, 755 end-to-end tests. QA repeated its 13 rows on it. Six sign-offs at 8644d8b5, release record d1f5bd52 and later; main pushed from branch rel-0121, then Release Ops builds and publishes v0.1.21.
 - **0.1.22 fixes, all PASS by Tech Lead, not yet scored:** d4f8f74d (add once), cd336598 (rules file), 132196e2 (project facts), bbc8c927 (unread files), 16a3ae4d (closing summary once).
-- **Training plan:** first 0.1.21 itself on 01e, 01h, 02d, 01i, 01c x3 against the saved runs on ec0e2a90; then three fixes one by one (96939cf0 "Add to", 454cacd6 project facts, a rules file in a subfolder); then the full round. No-harm set 02, 02c, 02e, 03b.
+- **11:05 PM: v0.1.21 built at de4353e5, NOT published.** The permission check refused `npm run release` in Release Ops's session; it needs the owner's own words typed there. Dry run clean, no tag yet.
+- **11:31 PM: 0.1.21 scored on five weak tests (3 runs against 3 on ec0e2a90, middle score):** 01e 0 to 4 of 8 (outside the wobble); 02d 1 to 4 of 8, 01c 2 to 3 of 7, 01i 3 to 2 of 8, 01h 0 to 0 (all inside the wobble). No no-harm runs (focused.mjs refused test "03").
+- **Plan changed, 11:32 PM:** with a wobble of up to 5 points, three runs per single fix prove little. So all five fixes went in together (claude/train-1 = ca41ccc5) and the full round started: 48 open and 8 hidden tests x3 = 168 runs, 2 lanes. The old 61 runs stay as the baseline of ec0e2a90.
+- **Training plan (replaced by the line above):** first 0.1.21 itself on 01e, 01h, 02d, 01i, 01c x3 against the saved runs on ec0e2a90; then three fixes one by one (96939cf0 "Add to", 454cacd6 project facts, a rules file in a subfolder); then the full round. No-harm set 02, 02c, 02e, 03b.
 
 ## 2026-12-23 (4:35 PM) - Restart before the final gate; where to resume
 
