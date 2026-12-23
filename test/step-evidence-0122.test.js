@@ -85,15 +85,86 @@ test('board-log.md has the words board and log: a write to it counts for "the lo
   assert.equal(notDone(ctx2).length, 1);
 });
 
-test('"the log of the board" / "the board\'s log": the last noun is not the target: never ticked, silent when something was written, "not done" when nothing was', (t) => {
-  for (const step of ['Add one line to the log of the board', "Update the board's log"]) {
-    const root = folder(t);
+test('"the log of the board": the word before "of" is the target (log): with only board.md written it stays "not done"; with log.md written it ticks', (t) => {
+  const root = folder(t);
+  const a = mk(root, 'Add one line to the log of the board.', 'Add one line to the log of the board');
+  afterTool(a, 'append_file', { path: 'board.md', text: 'x' }, ADDED('board.md'));
+  assert.equal(a.state.tasks[0].done, false);
+  assert.equal(notDone(a).length, 1);
+  const b = mk(root, 'Add one line to the log of the board.', 'Add one line to the log of the board');
+  afterTool(b, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
+  assert.equal(b.state.tasks[0].done, true);
+});
+
+test('"the board\'s log" (not a plain phrase): never ticked; silent when something was written, "not done" when nothing was', (t) => {
+  const root = folder(t);
+  const a = mk(root, "Update the board's log.", "Update the board's log");
+  afterTool(a, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
+  assert.equal(a.state.tasks[0].done, false);
+  assert.deepEqual(notDone(a), []);
+  const b = mk(root, "Update the board's log.", "Update the board's log");
+  assert.equal(notDone(b).length, 1);
+});
+
+test('"the end of the log" is log (end is a structural word); "a summary of the log" is summary: a log.md write does not tick it', (t) => {
+  const root = folder(t);
+  const a = mk(root, 'Add a line to the end of the log.', 'Add a line to the end of the log');
+  afterTool(a, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
+  assert.equal(a.state.tasks[0].done, true);
+  const b = mk(root, 'Write a summary of the log.', 'Write a summary of the log');
+  afterTool(b, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
+  assert.equal(b.state.tasks[0].done, false);
+  assert.equal(notDone(b).length, 1, 'nothing was written to a summary');
+  afterTool(b, 'write_file', { path: 'summary.md', content: 'x' }, 'Wrote summary.md (3 lines)');
+  assert.equal(b.state.tasks[0].done, true);
+});
+
+test('singular and plural match both ways, hyphen/underscore are spaces, case is ignored; a multi-word name matches', (t) => {
+  for (const [step, file] of [['Add a line to the logs', 'log.md'], ['Add a line to the log', 'LOGS.md'], ['Write the QA report', 'qa-report.md'], ['Write the report', 'qa_report.md']]) {
+    const root = folder(t, [file]);
     const ctx = mk(root, `${step}.`, step);
-    afterTool(ctx, 'append_file', { path: 'board.md', text: 'x' }, ADDED('board.md'));
-    assert.equal(ctx.state.tasks[0].done, false, step);
-    assert.deepEqual(notDone(ctx), [], step);
-    const ctx2 = mk(root, `${step}.`, step);
-    assert.equal(notDone(ctx2).length, 1, step + ' (nothing written)');
+    afterTool(ctx, 'write_file', { path: file, content: 'x' }, `Wrote ${file} (3 lines)`);
+    assert.equal(ctx.state.tasks[0].done, true, `${step} / ${file}`);
+  }
+});
+
+test('"Write the report" with report.docx made by make_office_file counts; the same step with no write stays "not done"', (t) => {
+  const root = folder(t, ['report.docx']);
+  const a = mk(root, 'Write the report.', 'Write the report');
+  afterTool(a, 'make_office_file', { path: 'report.docx' }, 'Created report.docx');
+  assert.equal(a.state.tasks[0].done, true);
+  const b = mk(root, 'Write the report.', 'Write the report');
+  assert.equal(notDone(b).length, 1);
+});
+
+test('a redirect to another visible file does not silence; a redirect with no readable name, a wildcard, a loop and a command naming the log do', (t) => {
+  for (const [cmd, quiet] of [['echo hi > out.txt', false], ['npm test 2>&1', false], ['echo hi >> log.md', true], ['echo hi >> $f', true], ['for f in *.md; do echo x; done', true], ['type notes.txt | tee -a', true], ['Add-Content -Path x.txt "a"', true]]) {
+    const root = folder(t, ['log.md']);
+    const ctx = mk(root, 'Add one line to the log.', 'Add one line to the log');
+    afterTool(ctx, 'run_command', { command: cmd }, '');
+    assert.equal(notDone(ctx).length, quiet ? 0 : 1, cmd);
+  }
+});
+
+test('"Add a line to it" / "Add one line" (no usable noun): unchanged, still "not done" even after a write elsewhere', (t) => {
+  for (const step of ['Add a line to it', 'Add one line', 'Write to the file']) {
+    const root = folder(t);
+    const a = mk(root, `${step}.`, step);
+    const b = mk(root, `${step}.`, step);
+    afterTool(b, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
+    assert.deepEqual(notDone(b), notDone(a), step);
+    assert.equal(b.state.tasks[0].done, false, step);
+  }
+});
+
+test('steps the rule does not apply to give the same answer with and without a write (the unchanged cases of the baseline)', (t) => {
+  for (const step of ['Make one name per day', 'Keep it fair', 'List each failure with the steps to reproduce it', 'Tell me which ones fail and why', 'Add the rules from rules-source.md to repo/AGENTS.md', 'Keep what is there already']) {
+    const root = folder(t, ['repo/AGENTS.md', 'rules-source.md']);
+    const a = mk(root, `${step}.`, step);
+    const b = mk(root, `${step}.`, step);
+    afterTool(b, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
+    afterTool(b, 'write_file', { path: 'out/rota.md', content: 'x' }, 'Wrote out/rota.md (3 lines)');
+    assert.deepEqual(notDone(b), notDone(a), step);
   }
 });
 
@@ -149,7 +220,7 @@ test('path in another case or with backslashes still counts as that file', (t) =
   }
 });
 
-test('turn 2: the file was written in turn 1 (this reply has no success): the readLog makes the step silent, not "not done"', (t) => {
+test('turn 2: the file was written (or only READ: the readLog holds both) in an earlier turn, this reply has no success: silent, not "not done"', (t) => {
   const root = folder(t, ['log.md']);
   const abs = path.resolve(path.join(root, 'log.md'));
   const readLog = new Map([[process.platform === 'win32' ? abs.toLowerCase() : abs, 1]]);

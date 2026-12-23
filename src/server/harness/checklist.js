@@ -4,7 +4,7 @@
  *
  * Scratch for this piece lives in ctx.state.b: { tools, written, readFiles, ran, shots, doingAt, refused, forced, nudged }.
  */
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, opendirSync } from 'node:fs';
 import { join, normalize, resolve, sep } from 'node:path';
 import { cleanTasks, MAX_TASKS } from '../agentTools.js';
 import { findElsewhere, namedOutputs } from '../namedOutputs.js';
@@ -240,61 +240,81 @@ const PATHLESS_WRITE = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:add|appen
 const REMOVE_VERB = /\b(?:delete|remove|drop|clear|erase|undo|revert|take out|strip|wipe)\b/i;
 const COUNTED = /\b(?:two|three|four|five|six|seven|eight|nine|ten|\d+|several|multiple|many|both|all|every|each)\s+(?:\w+\s+){0,2}(?:lines?|entries|entry|rows?|items?|notes?|bullets?|tasks?|names?)\b/i;
 const TEXT_FILE = /\.(?:md|markdown|txt|csv|tsv|json|html?|ya?ml|rst|log)$/i;
-const CMD_MAY_WRITE = /(?:>>?|\btee\b|set-content|add-content|out-file|\bsed\s+-i|\b(?:cp|mv|copy|move|ren|rename)\b|\bfor(?:each)?\b|\bwhile\b|\*)/i;
-function folderFiles(ctx, b) {
+const OFFICE_FILE = /\.(?:docx|xlsx|pptx|pdf)$/i; // only a file Bunny itself made (make_office_file) counts: it is looked for among the successful writes, never in the folder
+const sing = (w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
+const wordsOf = (f) => (String(f).split('/').pop().replace(/\.[^.]*$/, '').toLowerCase().match(/[a-z0-9]+/g) ?? []).map(sing);
+function folderFiles(ctx, b) { // only when a write to a file of the target's name exists; entry by entry, capped, no dot folders or node_modules, once per tool count
   if (!ctx.root) return [];
   if (b.fitCache?.at === b.tools) return b.fitCache.list;
   const list = []; let seen = 0;
   const walk = (dir, rel, depth) => {
-    let entries = [];
-    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (++seen > 2000) return;
-      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
-      if (e.isFile() && TEXT_FILE.test(e.name)) list.push(rel ? `${rel}/${e.name}` : e.name);
-      else if (e.isDirectory() && depth < 3) walk(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1);
-    }
+    let d;
+    try { d = opendirSync(dir); } catch { return true; }
+    try {
+      for (let e = d.readSync(); e; e = d.readSync()) {
+        if ((seen += 1) > 2000) return false;
+        if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+        if (e.isDirectory()) { if (depth < 3 && walk(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1) === false) return false; }
+        else if (e.isFile() && TEXT_FILE.test(e.name)) list.push(rel ? `${rel}/${e.name}` : e.name);
+      }
+    } finally { d.closeSync(); }
+    return true;
   };
-  walk(ctx.root, '', 0);
+  try { walk(ctx.root, '', 0); } catch { /* a partial list is only a shorter list */ }
   b.fitCache = { at: b.tools, list };
   return list;
 }
 const CUT_AT = /\b(?:that|which|with|saying|stating|noting|including|containing|listing|describing|about|for|because|so that)\b|:|\s[-–—]\s/i;
-const ASKS_CONTENT = /\b(?:that|which|with|including|containing|listing|describing|about|so that)\b|:|\s[-–—]\s/i;
-const NOT_PLAIN = /\b(?:of|for|in|on|at|from|by|under|inside|into|to)\b|['’]s\b|[,;&]|\b(?:and|also|plus|then)\b/i;
-const NO_NOUN = new Set(['line', 'lines', 'it', 'this', 'that', 'one', 'file', 'entry', 'note', 'row', 'item']);
-/** The thing the step writes to: the last noun of the phrase after to/into/in/on (else after the verb), cut before a clause. null when the phrase is not plain ("the log of the board"). */
+const ASKS_CONTENT = /\b(?:that|which|with|including|containing|listing|showing|giving|describing|about|so that)\b|:|\s[-–—]\s/i;
+const NOT_PLAIN = /\b(?:at|by|under|inside|to|in|on|into)\b|['’]s\b|[,;&]|\b(?:and|also|plus|then)\b/i;
+const GENERIC = new Set(['file', 'files', 'line', 'lines', 'it', 'them', 'this', 'that', 'one', 'folder', 'thing', 'things', 'item', 'items', 'entry', 'entries', 'row', 'rows', 'note', 'notes']);
+const STRUCTURAL = new Set(['end', 'top', 'bottom', 'start', 'beginning', 'section', 'page', 'rest', 'middle']);
+/**
+ * The thing the step writes to: the word before of/from in the phrase after to/into/in/on (else after the verb), cut before a clause. "the end of the log" is log, "a summary of the log" is summary.
+ * @returns {{ generic?: true, plain?: boolean, noun?: string, rest?: string }} generic: no usable noun (the rule does not apply); plain false: the phrase is not simple (never ticked)
+ */
 function targetNoun(text) {
   const head0 = text.replace(/^\s*(?:(?:then|now|please|also|finally)\s+)*/i, '');
   const cut = CUT_AT.exec(head0);
   const head = cut ? head0.slice(0, cut.index) : head0;
   const m = /\b(?:to|into|in|on)\s+(.+)$/i.exec(head);
   const phrase = m ? m[1] : head.replace(/^\s*\w+\s*/, '');
-  if (m) { if (NOT_PLAIN.test(phrase)) return { plain: false }; } else if (NOT_PLAIN.test(phrase)) return { plain: false };
-  const ws = (phrase.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((w) => w !== 'file');
-  const noun = ws.at(-1);
-  if (!noun || noun.length < 2 || NO_NOUN.has(noun)) return { plain: false };
-  return { plain: true, noun, rest: cut ? head0.slice(cut.index) : '' };
+  if (NOT_PLAIN.test(phrase)) return { plain: false };
+  const last = (t) => (t.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((w) => w !== 'file' && w !== 'files').at(-1);
+  const [before, after] = phrase.split(/\b(?:of|from)\b/i);
+  let noun = last(before ?? '');
+  if (noun && STRUCTURAL.has(noun) && after) noun = last(after);
+  if (!noun || noun.length < 2 || GENERIC.has(noun)) return { generic: true };
+  return { plain: true, noun: sing(noun), rest: cut ? head0.slice(cut.index) : '' };
+}
+/** Could this command have written the file in question? Only when it names the target, has a wildcard or loop (target unknown), or redirects/tees/sets content with no readable file name. A redirect to another file does not count. */
+function cmdSilences(c, noun) {
+  const lc = String(c).toLowerCase();
+  if (/\*|\b(?:for|foreach|while)\b/.test(lc)) return true;
+  if (noun && lc.replace(/[^a-z0-9]+/g, ' ').split(' ').map(sing).includes(noun)) return true;
+  const cleaned = lc.replace(/\d?>&\d?/g, ' ').replace(/\b\d?>\s*(?:\/dev\/null|nul)\b/g, ' ');
+  for (const m of cleaned.matchAll(/(?:>>?|\btee\b(?:\s+-a)?|\b(?:set|add)-content\b|\bout-file\b)\s*([^\s|;&<>]*)/g)) if (!m[1] || /^[-$(]/.test(m[1])) return true;
+  return false;
 }
 function pathlessWrite(ctx, b, step) {
   const text = String(step.text ?? '');
   if (!PATHLESS_WRITE.test(text) || [...text.matchAll(PATH_IN)].length) return null;
+  const t = targetNoun(text);
+  if (t.generic) return null; // no noun to go by: today's answer, unchanged
   const ok = b.okWrites ?? [];
   const cmds = b.rawCmds ?? [];
-  const t = targetNoun(text);
-  const wordsOf = (f) => (f.split('/').pop().replace(/\.[^.]*$/, '').toLowerCase().match(/[a-z0-9]+/g) ?? []);
-  const cmdMayWrite = (noun) => cmds.some((c) => CMD_MAY_WRITE.test(c) || (noun && norm(c).split(' ').includes(noun)));
-  if (!t.plain) { // the target is unclear: never ticked; silent when something was written or a command may have, else the old "not done"
-    return ok.length > 0 || cmdMayWrite(null) ? 'silent' : null;
-  }
-  const files = [...new Set([...folderFiles(ctx, b), ...ok.map((w) => String(w).replace(/\\/g, '/').replace(/^\.\//, ''))])].filter((f) => TEXT_FILE.test(f) && wordsOf(f).includes(t.noun));
+  if (!t.plain) return ok.length > 0 || cmds.some((c) => cmdSilences(c, null)) ? 'silent' : null; // never ticked
   const rootN = ctx.root ? String(ctx.root).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase() : null;
   const rel = (x) => { const y = String(x).replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase(); return rootN && y.startsWith(`${rootN}/`) ? y.slice(rootN.length + 1) : y; }; // the same path, not a file of the same name in another folder
-  const written = files.filter((f) => ok.some((w) => rel(w) === rel(f)));
-  const logged = ctx.root && ctx.readLog && typeof ctx.readLog.has === 'function' && files.some((f) => { const abs = resolve(join(ctx.root, f)); return ctx.readLog.has(process.platform === 'win32' ? abs.toLowerCase() : abs); });
-  if (!written.length) return cmdMayWrite(t.noun) || logged ? 'silent' : null; // no success for a file of that name: today's answer stands
-  const clean = !COUNTED.test(text) && !REMOVE_VERB.test(text) && !ASKS_CONTENT.test(t.rest) && !cmdMayWrite(t.noun);
-  return clean && written.length === files.length ? 'done' : 'silent';
+  const matches = (f) => wordsOf(f).includes(t.noun);
+  const okFiles = [...new Set(ok.map(rel).filter((f) => (TEXT_FILE.test(f) || OFFICE_FILE.test(f)) && matches(f)))];
+  // readLog holds files READ as well as written: a file only read in an earlier turn also makes the step silent (fail-safe)
+  const logged = rootN && ctx.readLog && typeof ctx.readLog.keys === 'function' && [...ctx.readLog.keys()].some((k) => { const y = String(k).replace(/\\/g, '/').toLowerCase(); return y.startsWith(`${rootN}/`) && matches(y); });
+  const cmdS = cmds.some((c) => cmdSilences(c, t.noun));
+  if (!okFiles.length) return cmdS || logged ? 'silent' : null; // no success for a file of that name: today's answer stands
+  const same = new Set([...folderFiles(ctx, b).map(rel).filter(matches), ...okFiles]);
+  const clean = !COUNTED.test(text) && !REMOVE_VERB.test(text) && !ASKS_CONTENT.test(t.rest) && !cmdS;
+  return clean && same.size === okFiles.length ? 'done' : 'silent';
 }
 
 /** Does Bunny's own record show this step is done? (a file it names was written and is on disk, or read; a command ran; a note was saved; the person was asked) */
