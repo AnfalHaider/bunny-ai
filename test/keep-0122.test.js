@@ -314,3 +314,29 @@ test('"don\'t delete or touch X" and "don\'t touch or delete X" each give the ke
     assert.match((await limitGate(ctx, 'run_command', { command: 'rm config.json' }))?.error ?? '', /^ERROR/, text);
   }
 });
+
+test("Security's F5, F6, F7 and Tech Lead's point 3", async () => {
+  // F5: two don'ts in one sentence are two clauses: a keep on a, a write limit on b, in either order, and both kept when both are deletes
+  const f5 = limitFor({ typed: ["Don't delete a.txt, don't touch b.txt"], typedIds: ['m'], root: null, state: {} });
+  assert.deepEqual(paths(f5.keepRule), ['a.txt']); assert.ok(f5.protect.includes('b.txt'), JSON.stringify(f5));
+  const f5b = limitFor({ typed: ["Don't change config.json and don't delete notes.md"], typedIds: ['m'], root: null, state: {} });
+  assert.deepEqual(paths(f5b.keepRule), ['notes.md']); assert.ok(f5b.protect.includes('config.json'));
+  const f5c = limitFor({ typed: ["Don't delete notes.md and don't change config.json"], typedIds: ['m'], root: null, state: {} });
+  assert.deepEqual(paths(f5c.keepRule), ['notes.md']); assert.ok(f5c.protect.includes('config.json'));
+  assert.deepEqual(paths(rule("Don't delete a.txt, don't delete b.txt")), ['a.txt', 'b.txt']);
+  assert.deepEqual(paths(rule("Don't delete config.json and don't rename notes.md")), ['config.json', 'notes.md']);
+  assert.deepEqual(paths(rule("Don't delete config.json; never move data.csv")), ['config.json', 'data.csv']);
+  // F6: a file called app.js / project.json is a file, not "the app" or "the project"
+  const ctxs = [];
+  for (const t of ["Don't delete the app.js", "Don't delete the project.json", "Don't delete the folder.txt", "Don't delete the repo.md"]) { const r = rule(t); assert.ok(r?.entries.length === 1, t); assert.equal(asksBroadKeep(t), false, t); ctxs.push(r); }
+  assert.equal(asksBroadKeep("Don't delete the project."), true);
+  assert.equal(rule("Don't delete the project."), null);
+  // F7: harmless find -exec runs, destructive ones do not
+  await mustAllow("Don't delete config.json.", 'find . -name "*.js" -exec grep foo {} +');
+  await mustAllow("Don't delete config.json.", 'find . -name "*.js" -ok grep foo {} ;');
+  for (const c of ['find . -name x -exec rm {} ;', 'find . -name x -execdir mv {} y ;', 'find . -name x -delete', 'find . -name x -ok rm {} ;']) await mustRefuse("Don't delete config.json.", c);
+  // Tech Lead's point 3: "don't change or delete X" starts with a non-delete verb: a write limit; `rm X` is refused by the write limit through the same gate
+  const c3 = { typed: ["Don't change or delete config.json."], typedIds: ['m'], root: null, state: {}, canon: canonOf() };
+  const r3 = limitFor(c3); c3.state.limits = r3;
+  assert.match((await limitGate(c3, 'run_command', { command: 'rm config.json' }))?.error ?? '', /^ERROR/);
+});

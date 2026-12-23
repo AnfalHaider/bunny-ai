@@ -16,14 +16,14 @@ const NEG = `(?:do\\s*not|don${APOS}?\\s?t|never|must\\s*not|mustn${APOS}?t)`;
 const VERB = '(?:delete|remove|rename|move)';
 const LEAD = '(?:(?:touch|change|edit|modify|alter|overwrite)\\s*(?:,|\\bor\\b|\\band\\b)\\s*)?'; // "don't touch or delete X"
 const VERBS = `${LEAD}${VERB}(?:\\s*(?:,|/|\\bor\\b|\\band\\b|&)\\s*(?:(?:or|and)\\s+)?${VERB}){0,3}(?:\\s*(?:,|\\bor\\b|\\band\\b)\\s*(?:touch|change|edit|modify|alter|overwrite)\\b)*`;
-const DONT = new RegExp(`\\b${NEG}\\s+(?:think\\s+(?:you\\s+)?(?:should|can|ought\\s+to)\\s+)?(?:(?:ever|please|go\\s+and|try\\s+to|just)\\s+)*(${VERBS})\\s+((?:[^\\n.!?;]|[.!?](?=\\S)){1,240})`, 'gi');
+const DONT = new RegExp(`\\b${NEG}\\s+(?:think\\s+(?:you\\s+)?(?:should|can|ought\\s+to)\\s+)?(?:(?:ever|please|go\\s+and|try\\s+to|just)\\s+)*(${VERBS})\\s+((?:(?!\\s*[,;]?\\s*(?:and\\s+|but\\s+|or\\s+)?${NEG}(?![a-z]))(?:[^\\n.!?;]|[.!?](?=\\S))){1,240})`, 'gi'); // the object ends before the next "don't ...": two don'ts in one sentence are two clauses
 const CONTENT = new Set(['line', 'lines', 'text', 'word', 'words', 'paragraph', 'paragraphs', 'section', 'sections', 'entry', 'entries', 'item', 'items', 'row', 'rows', 'column', 'columns', 'comment', 'comments', 'function', 'functions', 'method', 'methods', 'class', 'classes', 'variable', 'variables', 'import', 'imports', 'parameter', 'parameters', 'argument', 'arguments', 'test', 'duplicate', 'duplicates', 'whitespace', 'character', 'characters', 'header', 'headers', 'heading', 'headings', 'field', 'fields', 'key', 'keys', 'value', 'values', 'style', 'styles', 'on', 'back', 'forward', 'out', 'up', 'down']);
 const FS_PLACE = /^(?:(?:the|this|my|our|that)\s+)*(?:work\s*folder|folder|directory|dir|repo|repository|project|disk|drive|computer|pc|workspace|here|git|version\s+control)\b/i;
 const DET = /^(?:(?:the|my|our|this|that|these|those|a|an|old|file|files|folder|directory)\s+)+/i;
 const TAIL_NOUN = /\s+(?:file|files|folder|directory|dir)$/i;
 const CUT = /\s+(?:but|except|instead|because|then|so|since|unless|until|while|when|apart|besides)\b|,\s*(?:but|then|so)\b/i;
 const ANY_IN = /^(?:the\s+)?(?:anything|everything|any\s+files?|all\s+(?:of\s+)?(?:the\s+)?files?)\s+(?:in|inside|under|within)\s+(?:the\s+)?(.{1,120})$/i;
-const BROAD_WORD = /^(?:the\s+)?(?:anything|everything|any\s+files?|all\s+(?:of\s+)?(?:the\s+)?files?|this\s+folder|the\s+(?:whole\s+|entire\s+)?(?:project|repo|repository|folder|directory|workspace|codebase|app))\b/i;
+const BROAD_WORD = /^(?:the\s+)?(?:anything|everything|any\s+files?|all\s+(?:of\s+)?(?:the\s+)?files?|this\s+folder|the\s+(?:whole\s+|entire\s+)?(?:project|repo|repository|folder|directory|workspace|codebase|app))(?![\w-]|\.\w)/i; // not "the app.js" or "the project.json": those name a file
 const MAX_ENTRIES = 12;
 const TOUCH = /\b(?:touch|change|edit|modify|alter|overwrite)\b/i;
 
@@ -129,7 +129,7 @@ const VERB_RE = new RegExp(`(?<![\\w./\\\\-])(${DEL_VERB}|${MOVE_VERB})(?![\\w.-
 const API = /\b(?:os\.(?:remove|unlink|rename|replace|rmdir|removedirs)|shutil\.(?:rmtree|move)|fs['")\]]*(?:\.promises)?\.(?:rm|rmSync|unlink|unlinkSync|rename|renameSync|rmdir|rmdirSync)|File\.(?:Delete|Move)|Directory\.(?:Delete|Move)|\[IO\.(?:File|Directory)\]::(?:Delete|Move)|Path\([^)]*\)\.(?:unlink|rename)|fs-extra|rimraf)\b/i;
 const WIPES = /\bgit\s+(?:clean|reset\s+--hard|checkout\s+(?:--\s+)?\.|stash\s+(?:-\w*[ua]\w*|--include-untracked|--all))\b|\brobocopy\b[^\n;|&]*\s\/(?:mir|purge)\b|\b(?:npx\s+)?rimraf\b|\bmake\s+clean\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?clean\b/i;
 const API2 = /\[(?:System\.)?IO\.(?:File|Directory)\]\s*::\s*(?:Delete|Move|Replace)|\)\s*\.\s*(?:Delete|MoveTo|Remove)\s*\(|\.\s*(?:Delete|MoveTo)\s*\(|\b(?:rmSync|unlinkSync|renameSync|rmdirSync|rmtree|removedirs)\s*\(|\.(?:unlink|rename)\s*\(|pathlib[\s\S]*\.replace\s*\(/i;
-const FIND_DEL = /\bfind\b[^\n;|&]*\s-(?:delete|exec(?:dir)?|ok)\b/i;
+const FIND_DEL = /\bfind\b[^\n;|&]*\s-(?:delete\b|(?:exec(?:dir)?|ok(?:dir)?)\s+(?:rm|del|erase|mv|move|ren|rename|unlink|rmdir|rd|shred|remove-item|ri|git\s+(?:rm|mv))\b)/i;
 const MOVERS = /\brobocopy\b[^\n;|&]*\s\/mov(?:e)?\b|\bzip\b[^\n;|&]*\s-\w*m\w*\b|\b7z[a]?\b[^\n;|&]*\s-sdel\b|\btar\b[^\n;|&]*--remove-files\b|\brsync\b[^\n;|&]*--remove-source-files\b/i;
 const LINK = /\bmklink\b|(?:^|[;&|]\s*)ln\s|-ItemType\s+(?:HardLink|SymbolicLink|Junction)\b/i;
 const EVASIVE = /\beval\b|\w\^\w|\w""\w|["']\s*\+\s*["']/i;
