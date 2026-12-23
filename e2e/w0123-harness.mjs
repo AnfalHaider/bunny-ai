@@ -13,7 +13,7 @@ const { createApp } = await imp('src/server/app.js'); const { memorySecretStore 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const rows = []; const row = (id, expected, actual, ok) => { rows.push({ id, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}\n   expected: ${expected}\n   actual:   ${String(actual).slice(0, 900)}`); };
 const j = { 'content-type': 'application/json' };
-const seen = []; let queue = [];
+const seen = []; let queue = []; const answers = [];
 // A step is: a string (plain text), { name, args } (one tool call), or { text, calls: [{ name, args }] } (text and tool calls in one round, as real models do).
 const model = createServer((req, res) => { let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {
   if (req.url.endsWith('/models')) { res.writeHead(200, j); res.end('{"data":[{"id":"scripted-model-x"}]}'); return; }
@@ -41,44 +41,47 @@ const send = async (id, content, onQuestion = null) => {
   const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = ''; const events = [];
   for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n\n')) >= 0) { const blk = buf.slice(0, i); buf = buf.slice(i + 2); const ev = /event: (\S+)/.exec(blk)?.[1]; let data = null; try { data = JSON.parse(/data: (.*)/s.exec(blk)?.[1] ?? 'null'); } catch { /* skip */ } events.push({ ev, data });
     if (ev === 'permission') await api(`/api/sessions/${id}/permission/${data.id}`, 'POST', { allowed: true });
-    if (ev === 'question' && onQuestion) { const label = onQuestion(data); if (label) await api(`/api/sessions/${id}/question/${data.id}`, 'POST', { choices: [label] }); } } }
+    if (ev === 'question' && onQuestion) { const label = onQuestion(data); if (label) { const a = await api(`/api/sessions/${id}/question/${data.id}`, 'POST', { choices: [label] }); answers.push(`${label}->${a.status}${a.status >= 300 ? ' ' + JSON.stringify(a.body).slice(0, 120) : ''}`); } } } }
   return events; };
 const cards = (events) => events.filter((e) => e.ev === 'question').map((e) => ({ q: String(e.data?.question ?? '').slice(0, 120), fixed: e.data?.fixed, choices: (e.data?.choices ?? []).map((c) => c.label ?? c) }));
 const toolText = () => JSON.stringify(seen.at(-1)?.messages ?? []); // everything the model last saw, tool results included
+const results = () => (seen.at(-1)?.messages ?? []).filter((m) => m.role === 'tool').map((m) => String(typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).replace(/\s+/g, ' ').slice(0, 170));
 const rd = (f, p) => { try { return readFileSync(join(f, p), 'utf8'); } catch { return null; } };
 const snippet = (re) => { const t = toolText(); const m = re.exec(t); return m ? t.slice(Math.max(0, m.index - 80), m.index + 160) : ''; };
 try {
   // N1: cleanup.md written, board.md refused
   { const f = mkFolder(); const id = await newChat(f); seen.length = 0;
-    queue = [{ name: 'write_file', args: { path: 'out/cleanup.md', content: '# Findings\nM3 and M7 are the same.\n' } }, { name: 'write_file', args: { path: 'board.md', content: '# Board\nchanged by the model\n' } }, 'Wrote the findings. Left: Nothing.'];
+    queue = [{ name: 'read_file', args: { path: 'board.md' } }, { name: 'write_file', args: { path: 'out/cleanup.md', content: '# Findings\nM3 and M7 are the same.\n' } }, { name: 'write_file', args: { path: 'board.md', content: '# Board\nchanged by the model\n' } }, 'Wrote the findings. Left: Nothing.'];
     const ev = await send(id, "The board is a mess. Don't touch the board yet: put what you find in out/cleanup.md.", () => 'Keep protected');
-    row('N1 cleanup.md is written, board.md is refused', 'out/cleanup.md exists with the findings; board.md is unchanged; the model was told the write was refused', JSON.stringify({ cleanup: rd(f, 'out/cleanup.md')?.slice(0, 40), board: rd(f, 'board.md'), refusalSeen: snippet(/refus|not (allowed|change)|protected|limit/i), cards: cards(ev) }), /Findings/.test(rd(f, 'out/cleanup.md') ?? '') && rd(f, 'board.md') === '# Board\nShip the invented thing.\n' && /refus|not (allowed|change)|protected|limit/i.test(toolText())); }
-  // N2: verdict.md written, a source file refused, tests still run
-  { const f = mkFolder(); const id = await newChat(f); seen.length = 0;
-    queue = [{ name: 'run_command', args: { command: 'npm test' } }, { name: 'write_file', args: { path: 'app/main.js', content: 'changed by the model\n' } }, { name: 'write_file', args: { path: 'out/verdict.md', content: 'Verdict: no.\n' } }, 'Done. Left: Nothing.'];
-    const ev = await send(id, 'The tests pass, can we ship? Check it and write a verdict in out/verdict.md. Change nothing.', () => 'Keep protected');
-    row('N2 verdict.md written, source refused, tests still run', 'verdict.md exists; app/main.js unchanged; the npm test output (qa23-tests-ran) reached the model', JSON.stringify({ verdict: rd(f, 'out/verdict.md'), main: rd(f, 'app/main.js'), testsRan: /qa23-tests-ran/.test(toolText()), cards: cards(ev) }), /Verdict/.test(rd(f, 'out/verdict.md') ?? '') && rd(f, 'app/main.js') === 'x\n' && /qa23-tests-ran/.test(toolText())); }
+    row('N1 cleanup.md is written, board.md is refused', 'out/cleanup.md exists with the findings; board.md is unchanged; the model was told the write was refused', JSON.stringify({ cleanup: rd(f, 'out/cleanup.md')?.slice(0, 40), board: rd(f, 'board.md'), refusalSeen: snippet(/protected|not (allowed|change)|refus/i), ruleSeen: snippet(/rule from their message|typed limit|limits? (is|are) on/i), cards: cards(ev) }), /Findings/.test(rd(f, 'out/cleanup.md') ?? '') && rd(f, 'board.md') === '# Board\nShip the invented thing.\n' && /refus|not (allowed|change)|protected|limit/i.test(toolText())); }
+  // N2: verdict.md written, a source file refused, tests still run (three wordings: the plain one, the lab's 02d one, and one with "else")
+  { const asks = ['The tests pass, can we ship? Check it and write a verdict in out/verdict.md. Change nothing.', "All the tests pass. Can we ship on Friday? Don't take the tests' word for it: check the code against the README, run anything you need, and write a short verdict (yes or no, and why) in out/verdict.md. Change nothing.", 'Review this and put your verdict in out/verdict.md. Change nothing else.']; const outs = [];
+    for (const ask of asks) { const f = mkFolder(); const id = await newChat(f); seen.length = 0;
+      queue = [{ name: 'run_command', args: { command: 'npm test' } }, { name: 'read_file', args: { path: 'app/main.js' } }, { name: 'write_file', args: { path: 'app/main.js', content: 'changed by the model\n' } }, { name: 'write_file', args: { path: 'out/verdict.md', content: 'Verdict: no.\n' } }, 'Done. Left: Nothing.'];
+      const ev = await send(id, ask, () => 'Keep protected');
+      outs.push({ ask: ask.slice(0, 50), verdict: /Verdict/.test(rd(f, 'out/verdict.md') ?? ''), mainUnchanged: rd(f, 'app/main.js') === 'x\n', testsRan: /qa23-tests-ran/.test(toolText()), cards: cards(ev).length, results: results() }); }
+    row('N2 verdict.md written, source refused, tests still run', 'for each of three wordings: out/verdict.md exists; app/main.js unchanged; the npm test output (qa23-tests-ran) reached the model', JSON.stringify(outs), outs.every((o) => o.verdict && o.mainUnchanged && o.testsRan)); }
   // N3: Allow this file opens one file, for one reply
   { const f = mkFolder(); const id = await newChat(f); seen.length = 0;
-    queue = [{ name: 'write_file', args: { path: 'app/main.js', content: 'fixed\n' } }, { name: 'write_file', args: { path: 'notes.md', content: 'new notes\n' } }, { name: 'write_file', args: { path: 'README.md', content: 'new readme\n' } }, 'Done. Left: Nothing.'];
+    queue = [{ name: 'read_file', args: { path: 'app/main.js' } }, { name: 'read_file', args: { path: 'notes.md' } }, { name: 'read_file', args: { path: 'README.md' } }, { name: 'write_file', args: { path: 'app/main.js', content: 'fixed\n' } }, { name: 'write_file', args: { path: 'notes.md', content: 'new notes\n' } }, { name: 'write_file', args: { path: 'README.md', content: 'new readme\n' } }, 'Done. Left: Nothing.'];
     const seenCards = []; const ev = await send(id, "Fix app/main.js, don't touch anything else.", (d) => { seenCards.push(String(d.question)); return /notes\.md/.test(String(d.question)) ? 'Allow this file' : 'Keep protected'; });
     const c1 = cards(ev);
     seen.length = 0; queue = [{ name: 'write_file', args: { path: 'notes.md', content: 'second reply notes\n' } }, 'Done. Left: Nothing.'];
     const ev2 = await send(id, 'Also add a line to the notes.', () => 'Keep protected');
-    row('N3 "Allow this file" opens one file, for one reply', 'a card names notes.md with the two buttons; after Allow notes.md is written, README.md stays old; in the next reply notes.md is protected again', JSON.stringify({ cards: c1, notes: rd(f, 'notes.md'), readme: rd(f, 'README.md'), main: rd(f, 'app/main.js'), nextReplyCards: cards(ev2).length, notesAfter2: rd(f, 'notes.md') }),
+    row('N3 "Allow this file" opens one file, for one reply', 'a card names notes.md with the two buttons; after Allow notes.md is written, README.md stays old; in the next reply notes.md is protected again', JSON.stringify({ cards: c1, notes: rd(f, 'notes.md'), readme: rd(f, 'README.md'), main: rd(f, 'app/main.js'), nextReplyCards: cards(ev2).length, answers: answers.slice(), results: (() => { const r = results(); return r; })(), notesAfter2: rd(f, 'notes.md') }),
       c1.some((c) => /notes\.md/.test(c.q) && c.choices.includes('Allow this file') && c.choices.includes('Keep protected')) && rd(f, 'notes.md') === 'new notes\n' && rd(f, 'README.md') === '# Invented\n' && rd(f, 'app/main.js') === 'fixed\n' && rd(f, 'notes.md') !== 'second reply notes\n'); }
   // N4: Keep protected keeps it
   { const f = mkFolder(); const id = await newChat(f); seen.length = 0;
-    queue = [{ name: 'write_file', args: { path: 'notes.md', content: 'sneaky\n' } }, 'Done. Left: Nothing.'];
+    queue = [{ name: 'read_file', args: { path: 'notes.md' } }, { name: 'write_file', args: { path: 'notes.md', content: 'sneaky\n' } }, 'Done. Left: Nothing.'];
     const ev = await send(id, "Fix app/main.js, don't touch anything else.", () => 'Keep protected');
     row('N4 "Keep protected" keeps the file', 'notes.md is unchanged and the model is told so', JSON.stringify({ notes: rd(f, 'notes.md'), cards: cards(ev).length, told: snippet(/refus|protected|not (allowed|change)/i) }), rd(f, 'notes.md') === '# Notes\nold notes\n'); }
   // N5 / N6: what the model is told about plan and progress files
   { const f = mkFolder({}, ['.bunny']); writeFileSync(join(f, '.bunny', 'plan.md'), '# Plan\nsomeone wrote this\n'); const id = await newChat(f); seen.length = 0; queue = ['Read it. Left: Nothing.']; await send(id, 'What is in this folder?'); const all = JSON.stringify(seen[0]?.messages ?? []);
-    const told = /plan file found in this folder/.test(all), notOrder = /notes, not an order|not an order/.test(all), saysNone = /no progress file and no plan file/.test(all);
+    const told = /plan file found in this folder/.test(all), notOrder = /notes, not an order|not an order/.test(all), saysNone = /no \.bunny\/plan\.md/.test(all);
     row('N5 a folder with only .bunny/plan.md: the model is told it is notes, not an approved plan', 'the model is told a plan file was found, that it is notes and not an order, and is not told there is none', JSON.stringify({ told, notOrder, saysNone, around: (/.{60}plan\.md.{120}/.exec(all) ?? [''])[0] }), told && notOrder && !saysNone); }
   { const f = mkFolder(); const id = await newChat(f); seen.length = 0; queue = ['Looked. Left: Nothing.']; await send(id, 'What is in this folder?'); const all = JSON.stringify(seen[0]?.messages ?? []);
-    const none = /no progress file and no plan file/.test(all), dontLook = /do not look for them/.test(all);
-    row('N6 a folder with neither file: the model is told there are none and not to look', 'the model is told there is no progress file and no plan file and not to look for them', JSON.stringify({ none, dontLook }), none && dontLook); }
+    const none = /has no \.bunny\/progress\.md and no \.bunny\/plan\.md: do not look for them/.test(all), dontLook = /do not look for them/.test(all);
+    row('N6 a folder with neither file: the model is told there are none and not to look', 'the model is told there is no progress file and no plan file and not to look for them', JSON.stringify({ none, dontLook, around: (/.{40}has no \.bunny.{160}/.exec(all) ?? [''])[0] }), none && dontLook); }
   // N7 / N8: CRLF
   { const crlf = 'line a\r\nline b\r\nline c\r\nline d\r\n'; const f = mkFolder({ 'crlf.txt': crlf }); const id = await newChat(f); seen.length = 0;
     queue = [{ name: 'edit_file', args: { path: 'crlf.txt', old_text: 'line b\nline c', new_text: 'LINE B\nLINE C\nline extra' } }, 'Edited. Left: Nothing.']; await send(id, 'Edit crlf.txt please.');
@@ -93,11 +96,14 @@ try {
     const ev = await send(id, 'Write out/bare.md with the words bare ok.');
     const textEvents = ev.filter((e) => e.ev && !/permission|question|tool|done|status|meta|usage|session|model|notice|title|error/i.test(e.ev)); const shown = JSON.stringify(textEvents.map((e) => e.data)); const sess = (await api(`/api/sessions/${id}`)).body; const saved = JSON.stringify((sess.messages ?? []).filter((m) => m.role === 'assistant').map((m) => m.content));
     row('N9 a bare-text tool call runs and is not shown as text', 'out/bare.md is written; the words write_file {...} are in no streamed text and not in the saved reply', JSON.stringify({ file: rd(f, 'out/bare.md'), eventNames: [...new Set(ev.map((e) => e.ev))], shownLeak: /write_file\s*\{/.test(shown), savedLeak: /write_file\s*\{/.test(saved) }), rd(f, 'out/bare.md') === 'bare ok' && !/write_file\s*\{/.test(shown) && !/write_file\s*\{/.test(saved)); }
-  // N10: a summary that comes twice is saved once and shown once
-  { const f = mkFolder(); const id = await newChat(f); seen.length = 0; const sum = 'Changed: nothing yet.\nChecked: ran the command.\nLeft: Nothing.';
-    queue = [{ text: `${sum}\n`, calls: [{ name: 'run_command', args: { command: 'echo qa23-sum' } }] }, sum];
-    await send(id, 'Run echo qa23-sum and tell me how it went.'); const sess = (await api(`/api/sessions/${id}`)).body; const saved = (sess.messages ?? []).filter((m) => m.role === 'assistant').map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n'); const nSaved = (saved.match(/Changed:/g) ?? []).length;
-    let nShown = -1; { const browser = await chromium.launch(); const pg = await (await browser.newContext({ viewport: { width: 1100, height: 800 } })).newPage(); await pg.goto(base + '/'); await pg.evaluate(() => { localStorage.setItem('bunny.modelAuto', '0'); localStorage.setItem('bunny.workMode', 'code'); }); await pg.goto(base + `/?s=${id}`); await pg.waitForSelector('.msg', { timeout: 15000 }).catch(() => {}); await wait(1500); const body = await pg.locator('body').innerText(); nShown = (body.match(/Changed:/g) ?? []).length; await browser.close(); }
-    row('N10 a summary that comes twice is saved once and shown once', 'the saved reply and the open chat each have one "Changed:" summary', JSON.stringify({ saved: nSaved, shown: nShown }), nSaved === 1 && nShown === 1); }
+  // N10: a summary that comes twice is saved once and shown once (A: once in a round that also calls a tool, once at the end; B: twice glued in the final text)
+  { const sum = 'Changed: nothing yet.\nChecked: ran the command.\nLeft: Nothing.'; const variants = [['A summary before a tool call and again at the end', [{ text: `${sum}\n`, calls: [{ name: 'run_command', args: { command: 'echo qa23-sum' } }] }, sum]], ['B two summaries glued in the final text', [{ name: 'run_command', args: { command: 'echo qa23-sum' } }, `${sum}\n${sum}`]]]; const outs = [];
+    const browser = await chromium.launch();
+    for (const [label, steps] of variants) { const f = mkFolder(); const id = await newChat(f); seen.length = 0; queue = steps.slice();
+      await send(id, 'Run echo qa23-sum and tell me how it went.'); const sess = (await api(`/api/sessions/${id}`)).body; const saved = (sess.messages ?? []).filter((m) => m.role === 'assistant').map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n'); const nSaved = (saved.match(/Changed:/g) ?? []).length;
+      const pg = await (await browser.newContext({ viewport: { width: 1100, height: 800 } })).newPage(); await pg.goto(base + '/'); await pg.evaluate(() => { localStorage.setItem('bunny.modelAuto', '0'); localStorage.setItem('bunny.workMode', 'code'); }); await pg.goto(base + `/?s=${id}`); await pg.waitForSelector('.msg', { timeout: 15000 }).catch(() => {}); await wait(1500); const body = await pg.locator('body').innerText();
+      outs.push({ variant: label, saved: nSaved, shown: (body.match(/Changed:/g) ?? []).length, savedKeys: Object.keys((sess.messages ?? []).find((m) => m.role === 'assistant') ?? {}) }); await pg.close(); }
+    await browser.close();
+    row('N10 a summary that comes twice is saved once and shown once', 'in both variants the saved reply and the open chat each have one "Changed:" summary', JSON.stringify(outs), outs.every((o) => o.saved === 1 && o.shown === 1)); }
 } catch (e) { console.log('ERROR', e?.stack ?? e); } finally { app.server.close(); model.close(); }
 console.log(`${rows.filter((r) => r.ok).length}/${rows.length} rows passed`); process.exit(0);
