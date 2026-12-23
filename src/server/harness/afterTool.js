@@ -4,6 +4,8 @@
  */
 import { sawSource } from './research.js';
 import { tickFromEvidence } from './checklist.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const URL_TOOLS = new Set(['read_url', 'browser_open', 'web_fetch']);
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'make_office_file', 'save_artifact_file', 'append_file', 'create_file']);
@@ -32,7 +34,74 @@ const FOR_BUNNY = /\b(?:rules|instructions|conventions|guidelines)\s+(?:file|for
 const wantsBunnyRules = (typed) => FOR_BUNNY.test((Array.isArray(typed) ? typed : []).join('\n'));
 const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}:${h}`; };
 
-const ADD_ANYWHERE = /\b(?:add|append|prepend|insert)\b/i;
+// v0.1.22: project facts at a code write. A note (never a refusal) when the text written does not fit how the project's package.json says its .js files work, and once for the first test file.
+const CODE_FILE = /\.(?:js|mjs|cjs)$/i;
+const TEST_FILE = /(?:[.\-_](?:test|spec)\.[cm]?js$|(?:^|\/)(?:tests?|__tests__)\/[^/]+\.[cm]?js$)/i;
+/** The text without block comments and whole-line // comments (linear: no backtracking over an unterminated comment). */
+function withoutComments(text) {
+  let out = '', i = 0; const s = String(text);
+  for (;;) { const a = s.indexOf('/*', i); if (a < 0) { out += s.slice(i); break; } out += s.slice(i, a); const z = s.indexOf('*/', a + 2); if (z < 0) break; i = z + 2; }
+  return out.replace(/^[ \t]*\/\/.*$/gm, '');
+}
+/** CommonJS in use: a require( call outside comments, or module.exports / exports.x ASSIGNED. Code guarded with "typeof module" (written for the browser and Node) is not judged. If in doubt: no. */
+function usesRequire(text) {
+  const code = withoutComments(text);
+  if (/\btypeof\s+(?:module|exports|require)\b/.test(code)) return false;
+  return /(?:^|[^\w.$])require\s*\(/.test(code) || /(?:^|[^\w.$])module\.exports\s*=(?!=)/.test(code) || /(?:^|[^\w.$])exports\.\w+\s*=(?!=)/.test(code);
+}
+const USES_IMPORT = /^[ \t]*(?:import\s*(?:[\w${*]|['"])|export\s+(?:default|const|let|var|function|class|async|\{|\*))/m;
+const BUNDLER = /^(?:next|react|react-dom|preact|vite|webpack|rollup|esbuild|parcel|vue|nuxt|svelte|@sveltejs\/.+|astro|solid-js|gatsby|@remix-run\/.+|expo|react-native|@angular\/core|jest|@babel\/core|ts-node|tsx|bun|@types\/bun)$/; // bundlers, frameworks and transformers: they check or rewrite the file themselves, or allow require in an ES module
+/** The nearest package.json at or above the file's folder, inside the chat's folder: { dir, type, test } or null. Read once per folder per chat. */
+function projectFacts(ctx, b, path) {
+  const root = typeof ctx.root === 'string' ? ctx.root : '';
+  if (!root) return null;
+  try {
+    const cache = (b.pkgFacts ??= {});
+    const parts = String(path).split('/').filter((p) => p && p !== '.');
+    if (parts.some((p) => p === '..') || /^[a-z]:/i.test(path)) return null;
+    parts.pop();
+    for (let n = parts.length; n >= 0; n -= 1) {
+      const rel = parts.slice(0, n).join('/');
+      if (!(rel in cache)) {
+        let facts = null;
+        try {
+          const pkg = JSON.parse(readFileSync(join(root, rel, 'package.json'), 'utf8'));
+          const names = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies });
+          // type: only what is WRITTEN ("module" or "commonjs"); a missing "type" says nothing (bundled code and current Node both run import in .js files without it)
+          facts = { dir: rel, type: pkg.type === 'module' || pkg.type === 'commonjs' ? pkg.type : null, test: typeof pkg.scripts?.test === 'string' ? pkg.scripts.test.slice(0, 120) : '', bundler: names.some((n) => BUNDLER.test(n)) || typeof pkg.scripts?.build === 'string' };
+        } catch { facts = null; }
+        cache[rel] = facts;
+      }
+      if (cache[rel]) return cache[rel];
+    }
+  } catch { /* a note is never worth a failure */ }
+  return null;
+}
+function factsNote(ctx, b, name, args, path) {
+  if (WRITE_TOOLS.has(name) && /(?:^|\/)package\.json$/i.test(path)) delete b.pkgFacts; // a write to a package.json: the facts are read again next time
+  if (!CODE_FILE.test(path) || !['write_file', 'create_file', 'edit_file'].includes(name)) return undefined;
+  const facts = projectFacts(ctx, b, path);
+  if (!facts) return undefined;
+  const text = String(args?.content ?? args?.new_text ?? args?.text ?? '');
+  if (/\bcreateRequire\b/.test(text)) return undefined; // require is made by hand here: nothing to say
+  const ext = /\.(mjs|cjs|js)$/i.exec(path)[1].toLowerCase();
+  const esm = ext === 'mjs' || (ext === 'js' && facts.type === 'module');
+  const where = facts.dir ? `${facts.dir}/package.json` : 'package.json';
+  const run = facts.test ? ` Its test command is "${facts.test}".` : '';
+  let note;
+  // A bundler or framework in the project (a dependency such as next, react, vite, webpack, vue, svelte, or a build script) means .js files may be checked by it, not by Node: no note about them. If in doubt, no note.
+  const quiet = ext === 'js' && facts.bundler;
+  if (esm && !quiet && usesRequire(text) && !USES_IMPORT.test(text)) note = `(Note: ${path} is an ES module (${ext === 'mjs' ? 'a .mjs file' : `${where} has "type": "module"`}), where require and module.exports are not defined. Use import/export, or give the file a .cjs name if it must be CommonJS.${run})`;
+  else if (ext === 'js' && facts.type === 'commonjs' && !quiet && USES_IMPORT.test(text) && !usesRequire(text)) note = `(Note: ${path} is CommonJS (${where} has "type": "commonjs"), where import and export fail. Use require/module.exports, or give the file a .mjs name.${run})`;
+  if (!note && TEST_FILE.test(path) && !b.testFactsNoted) {
+    const kind = facts.type === 'module' ? `has "type": "module", so .js files are ES modules` : facts.type === 'commonjs' ? `has "type": "commonjs", so .js files are CommonJS` : '';
+    if (kind) note = `(Note: ${where} ${kind}.${run})`; else if (facts.test) note = `(Note: ${where}:${run.replace(/^ Its/, ' its')})`;
+  }
+  if (note && TEST_FILE.test(path)) b.testFactsNoted = true;
+  return note;
+}
+
+const ADD_ANYWHERE =/\b(?:add|append|prepend|insert)\b/i;
 // log, note, record and write count as adding only as a clause's first word ("Read the change log" and "Is there a log entry" are not adding)
 const ADD_FIRST = /^(?:please\s+|then\s+|now\s+|also\s+|and\s+|just\s+)*(?:(?:log|note|record|put)\b|write\s+(?:one |a |an |the |another )?(?:new |short )?(?:line|entry|row|bullet|item|note)s?\b)/i;
 const CHECKING = /\b(?:check|verify|confirm|see if|make sure|has|is there|does)\b/i;
@@ -126,5 +195,5 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
     // tool that does the job is named. The replacement is what the model gets; after "Keep going" the next identical read gets the same.
     if (again) return { replace: unchangedLine(ctx, path) };
   }
-  return [rulesNote, addNote].filter(Boolean).join(' ') || undefined;
+  return [rulesNote, addNote, factsNote(ctx, b, name, args, path)].filter(Boolean).join(' ') || undefined; // fixed order: rules, add, facts
 }
