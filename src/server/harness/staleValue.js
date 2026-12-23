@@ -6,6 +6,7 @@
  *   - history files (changelogs, release notes, lock files, minified files) and files the person said to leave alone (the existing leave-out reader: "but not X", "leave X alone", "ignore X", "skip X") are not listed;
  *   - a file isSecretPath() covers (credentials, keys, .env, .git and the like) is never opened, searched or named;
  *   - a file the person said not to read or open ("don't read X") is covered by the same leave-out reader as "leave X alone";
+ *   - a file that any standing limit of the chat covers (don't change / touch, only change X, don't delete / rename / move: asked of the code that enforces them, never read from the person's words here) is never opened, searched or named; a doubt means not listed;
  *   - a value found in more than 12 files is too common to be one thing: no note;
  *   - at most 3 notes in a reply, one per old value.
  */
@@ -60,11 +61,11 @@ function walk(root) {
   try { return go(root, '', 0) === false ? null : { files: out, skippedDirs }; } catch { return null; }
 }
 /**
- * @param {{ root: string, typed?: string[], leftOut?: (typed: string, files: string[]) => Set<string>|null }} ctx
+ * @param {{ root: string, typed?: string[], leftOut?: (typed: string, files: string[]) => Set<string>|null, mayList?: (rel: string) => boolean }} ctx
  * @param {{ noted: Set<string>, count: number }} memo  per reply (ctx.state.b)
  * @returns {string|undefined} the note
  */
-export function staleNote({ root, typed, leftOut }, memo, edits) {
+export function staleNote({ root, typed, leftOut, mayList }, memo, edits) {
   if (!root || memo.count >= MAX_NOTES) return undefined;
   for (const e of edits) {
     const tok = changedToken(e.old_text, e.new_text);
@@ -73,12 +74,13 @@ export function staleNote({ root, typed, leftOut }, memo, edits) {
     memo.noted.add(tok.toLowerCase());
     const found = walk(root); if (!found) return undefined; // a big folder is a repository: nothing is said
     const skippedDirs = found.skippedDirs;
-    const files = found.files.filter((f) => !isSecretPath(f)); // a secrets file is never opened, searched or named, whatever the request says
-    const skip = leftOut ? leftOut((Array.isArray(typed) ? typed : []).join('\n'), [...files, ...skippedDirs]) : new Set();
+    const all = found.files; // the leave-out reader sees every file, so a leave-out that names a limited or secret file still matches
+    const skip = leftOut ? leftOut((Array.isArray(typed) ? typed : []).join('\n'), [...all, ...skippedDirs]) : new Set();
     if (!skip) return undefined; // a leave-out that cannot be matched to files: no note (as the unread-files note)
     const re = new RegExp(`(?<![\\w.])${escapeRe(tok)}(?![\\w]|\\.\\d)`, /[a-z]/i.test(tok) ? 'gi' : 'g'); // a badge URL ("version-2.8.4-blue") counts; a longer number ("12.8.3") does not
     const hits = []; let bytes = 0;
-    for (const f of files) {
+    for (const f of all) {
+      if (isSecretPath(f) || (mayList && !mayList(f))) continue; // a secrets file, or a file a standing limit of the chat covers (asked of the limit code), is never opened, searched or named
       if (HISTORY.test(f) || skip.has(f.toLowerCase())) continue;
       let size = 0; try { size = statSync(join(root, f)).size; } catch { continue; }
       if (size > MAX_FILE_BYTES || (bytes += size) > MAX_TOTAL_BYTES) continue;
@@ -89,7 +91,7 @@ export function staleNote({ root, typed, leftOut }, memo, edits) {
     if (!hits.length || hits.length > MAX_HITS) continue;
     memo.count += 1;
     const shown = hits.slice(0, MAX_LISTED).map((h) => `${h.f}${h.n > 1 ? ` (${h.n}×)` : ''}`).join(', ');
-    return `(Note: the text you just replaced, "${tok}", still appears in: ${shown}${hits.length > MAX_LISTED ? ` and ${hits.length - MAX_LISTED} more` : ''}. Bunny changed nothing there. If the request covers them, change them too; if it leaves them alone, carry on.)`;
+    return `(Note: the text you just replaced, "${tok}", still appears in: ${shown}${hits.length > MAX_LISTED ? ` and ${hits.length - MAX_LISTED} more` : ''}. Bunny changed nothing there. Change one only if the request covers it; leave a file the person said to leave, and a record of the past (log, notes, archive).)`;
   }
   return undefined;
 }

@@ -8,6 +8,8 @@ import { readFileSync, opendirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isSecretPath } from './limits.js';
 import { staleNote } from './staleValue.js'; // v0.1.23 C
+import { writeRefusal } from '../writeLimit.js';
+import { keepsPath } from '../keepLimit.js';
 
 const URL_TOOLS = new Set(['read_url', 'browser_open', 'web_fetch']);
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'make_office_file', 'save_artifact_file', 'append_file', 'create_file']);
@@ -79,6 +81,11 @@ function leftOut(typed, files) {
     if (!hit) return null;
   }
   return out;
+}
+/** v0.1.23 C: may this file be NAMED in the stale-value note? Not when any standing limit of the chat covers it: asked of the code that enforces the limits (writeRefusal for don't change / don't touch / only change X, keepsPath for delete / rename / move). A refusal or any doubt: not listed. */
+function listableUnderLimits(rule) {
+  if (!rule) return () => true;
+  return (rel) => { try { return !writeRefusal(rule, rel, rel) && !keepsPath(rule, rel); } catch { return false; } };
 }
 /** Records (no folder work here) what may have opened files other than read_file: the command text, the content search's result. The matching is done once, at the write. */
 function openedBy(b, name, args, result) {
@@ -288,7 +295,7 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   if ((name === 'edit_file' || name === 'multi_edit') && /^Edited\b/.test(text)) {
     try {
       const edits = name === 'multi_edit' ? (Array.isArray(args?.edits) ? args.edits : []) : [args];
-      stale = staleNote({ root: typeof ctx.root === 'string' ? ctx.root : '', typed: ctx.typed, leftOut }, (b.stale ??= { noted: new Set(), count: 0 }), edits);
+      stale = staleNote({ root: typeof ctx.root === 'string' ? ctx.root : '', typed: ctx.typed, leftOut, mayList: listableUnderLimits(ctx.state?.limits ?? null) }, (b.stale ??= { noted: new Set(), count: 0 }), edits);
     } catch { /* a note is never worth a failure */ }
   }
   return [rulesNote, addNote, factsNote(ctx, b, name, args, path), unread, stale].filter(Boolean).join(' ') || undefined; // fixed order: rules, add, facts, unread, stale

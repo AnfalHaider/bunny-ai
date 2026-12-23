@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { changedToken, searchable } from '../src/server/harness/staleValue.js';
 import { afterTool } from '../src/server/harness/afterTool.js';
 import { emptyState } from '../src/server/harness/index.js';
+import { limitFor } from '../src/server/harness/limits.js';
 
 // v0.1.23 C: after an edit that replaced a value, a note names the files where the old value still stands. Names only; never edits.
 function folder(t, files) {
@@ -88,6 +89,36 @@ test('a secrets file that cannot be opened is never even tried: a folder named l
   const root = folder(t, { 'package.json': '{ "version": "4.0.0" }', 'app.js': 'const v = "4.0.0";', 'deploy/id_rsa.txt': 'x 4.0.0', 'deploy/.env.example': 'V=4.0.0', 'keys/server.pem': '4.0.0' });
   const note = edit(ctxFor(root, ['Move to 4.0.1 everywhere.']), 'package.json', '"version": "4.0.0"', '"version": "4.0.1"');
   assert.match(note, /app\.js/); assert.doesNotMatch(note, /id_rsa|\.env|\.pem/);
+});
+
+// a file that a standing limit covers is never named: the answer comes from the code that enforces the limits
+const limited = (root, typed, ...earlier) => { const c = ctxFor(root, [...earlier, ...typed]); c.typedIds = c.typed.map((_, i) => `m${i}`); c.state.limits = limitFor({ ...c, saved: null, save: () => {} }); return c; };
+const LIM = { 'config.json': '{ "mode": "alpha-7" }', 'notes.txt': 'mode alpha-7', 'readme.md': 'mode alpha-7', 'settings.ini': 'mode=alpha-7' };
+
+test('limits: "don\'t change notes.txt" and "only change config.json" keep those files out of the note; a limit from an earlier message does too', (t) => {
+  const root = folder(t, LIM);
+  const e = (c) => edit(c, 'config.json', '"mode": "alpha-7"', '"mode": "beta-8"');
+  const dont = e(limited(root, ["Rename the mode alpha-7 to beta-8 everywhere, but don't change notes.txt."]));
+  assert.match(dont, /readme\.md/); assert.doesNotMatch(dont, /notes\.txt/);
+  const only = e(limited(root, ['Only change config.json: alpha-7 becomes beta-8.']));
+  assert.doesNotMatch(only ?? '', /notes\.txt|readme\.md|settings\.ini/, 'every other file is covered by the limit: none is named (config.json itself still holds the value only because this test edits nothing on disk)');
+  const earlier = e(limited(root, ['Now alpha-7 becomes beta-8 in the other files too.'], "Please don't touch readme.md."));
+  assert.doesNotMatch(earlier ?? '', /readme\.md/); assert.match(earlier ?? '', /notes\.txt/);
+});
+
+test('limits: a keep limit (delete / rename / move) covers a file too; no limit at all names it', (t) => {
+  const root = folder(t, LIM);
+  const kept = edit(limited(root, ["Change alpha-7 to beta-8 where it matters. Don't delete notes.txt."]), 'config.json', '"mode": "alpha-7"', '"mode": "beta-8"');
+  assert.doesNotMatch(kept ?? '', /notes\.txt/); assert.match(kept ?? '', /readme\.md/);
+  const none = edit(limited(root, ['Change alpha-7 to beta-8 everywhere.']), 'config.json', '"mode": "alpha-7"', '"mode": "beta-8"');
+  assert.match(none, /notes\.txt/);
+});
+
+test('limits: "notes.txt is old, leave it" is a wording no reader knows (neither the limit code nor the leave-out reader matches "leave it"): the file IS named, and the note says to leave a record of the past', (t) => {
+  const root = folder(t, LIM);
+  const n = edit(limited(root, ['Change alpha-7 to beta-8. notes.txt is old, leave it.']), 'config.json', '"mode": "alpha-7"', '"mode": "beta-8"');
+  assert.match(n ?? '', /notes\.txt/);
+  assert.match(n, /leave a file the person said to leave, and a record of the past \(log, notes, archive\)/);
 });
 
 test('at most three notes in a reply, and a folder with too many hits says nothing', (t) => {
