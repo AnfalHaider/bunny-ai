@@ -267,7 +267,7 @@ Object.assign(AGENT_TOOL_RISK, PLAN_TOOL_RISK);
 export function planToolDefinition() {
   return fn('update_tasks', 'Show the person your plan as a checklist under your reply, and keep it current: call it at the start of a job with several steps, '
     + 'then again as each step is done. Send the whole list each time. A step shown stays: change its state, add steps; to remove or reword one give a "reason". A step is done only after work was done for it.',
-  { reason: { type: 'string', description: 'Only when you remove or reword a step the person already sees: why.' }, tasks: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['todo', 'doing', 'done'], description: 'todo, doing (the one step you are on now) or done. Exactly one step is doing while work is open.' }, done: { type: 'boolean' } }, required: ['text'] } } }, ['tasks']);
+  { reason: { type: 'string', description: 'Only when you remove or reword a step the person already sees: why.' }, tasks: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['todo', 'doing', 'done'], description: 'todo, doing (the one step you are on now) or done. Exactly one step is doing while work is open.' } }, required: ['text'] } } }, ['tasks']); // v0.1.22: ONE form is offered (state); `done: true` from habit, old chats and old history is still taken silently by cleanTasks and checkArgs
 }
 
 /** The list as stored: short steps, each todo, doing or done. From three steps, exactly one open step is "doing". */
