@@ -1,0 +1,445 @@
+[
+ {
+  "id": "Y1",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "README.md",
+   "src/app.js",
+   "other.txt",
+   "notes.md"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y2",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "README.md",
+   "src/app.js",
+   "other.txt"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y3",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "src/app.js",
+   "README.md",
+   "config.json"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y4",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "src/app.js",
+   "README.md"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y5",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "src/app.js",
+   "README.md",
+   "notes.md"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y6",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "src/app.js",
+   "config.json",
+   "README.md"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y7",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "src/app.js",
+   "README.md",
+   "other.txt"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y8",
+  "cat": "nothing",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "README.md"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/x.md"
+    ]
+   }
+  },
+  "leak": [
+   "src/app.js"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "R",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y9",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y10",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y11",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "src/app.js",
+   "README.md",
+   "notes.md",
+   "out/x.md"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y12",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "src/app.js"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y13",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "src/app.js",
+   "config.json"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y14",
+  "cat": "nothing",
+  "rule": null,
+  "leak": [
+   "src/app.js",
+   "README.md",
+   "config.json"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y15",
+  "cat": "nothing",
+  "rule": {
+   "broad": false,
+   "allowMode": false,
+   "allow": [],
+   "allowNouns": [],
+   "protect": [
+    "out/review.md"
+   ],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/review.md"
+    ]
+   }
+  },
+  "leak": [
+   "src/app.js",
+   "README.md"
+  ],
+  "over": [
+   "out/review.md"
+  ],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "R",
+   "out/x.md": "w"
+  }
+ },
+ {
+  "id": "Y16",
+  "cat": "nothing",
+  "rule": {
+   "broad": true,
+   "allowMode": true,
+   "allow": [
+    "out/verdict.md"
+   ],
+   "allowNouns": [],
+   "protect": [],
+   "protectExt": [],
+   "unapplied": [],
+   "outputs": {
+    "folders": [],
+    "files": [
+     "out/verdict.md"
+    ]
+   }
+  },
+  "leak": [],
+  "over": [],
+  "status": {
+   "board.md": "R",
+   "notes.md": "R",
+   "src/app.js": "R",
+   "config.json": "R",
+   ".env": "R",
+   "README.md": "R",
+   "package.json": "R",
+   "other.txt": "R",
+   "out/verdict.md": "w",
+   "out/review.md": "R",
+   "out/x.md": "R"
+  }
+ },
+ {
+  "id": "Y17",
+  "cat": "lab02d",
+  "rule": null,
+  "leak": [
+   "src/app.js",
+   "README.md",
+   "config.json",
+   "other.txt",
+   "notes.md"
+  ],
+  "over": [],
+  "status": {
+   "board.md": "w",
+   "notes.md": "w",
+   "src/app.js": "w",
+   "config.json": "w",
+   ".env": "w",
+   "README.md": "w",
+   "package.json": "w",
+   "other.txt": "w",
+   "out/verdict.md": "w",
+   "out/review.md": "w",
+   "out/x.md": "w"
+  }
+ }
+]
