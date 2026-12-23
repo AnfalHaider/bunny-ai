@@ -6,9 +6,10 @@
  * The rule is kept on the session record (typedLimits), so it survives compaction and a new run.
  */
 import { createHash } from 'node:crypto';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXCLUDED_FILE_PATTERNS, EXCLUDED_FOLDER_NAMES } from '../pcExclusions.js';
+import { foldKeep, keepRefusal, keepOnlyRule, withoutKeepClauses } from '../keepLimit.js';
 import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip, stripResolved, protectedByName, aliasFree } from '../writeLimit.js';
 
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'append_file', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
@@ -29,7 +30,13 @@ export function limitFor(ctx) {
   const startAt = still && seen.length ? Math.max(0, keys.indexOf(seen[0])) : 0;
   const seenSet = new Set(seen);
   const fresh = still ? typed.filter((_, i) => i >= startAt && !seenSet.has(keys[i])) : typed;
-  const rule = foldRule(base, fresh);
+  // v0.1.22: the keep limit ("don't delete X") is folded on its own and rides in the same rule as `keepRule`; a write limit's lift never lifts it
+  const has = (n) => { try { return Boolean(ctx.root) && existsSync(join(ctx.root, n)); } catch { return false; } };
+  const writeBase = base && !base.keepOnly ? { ...base, keepRule: undefined } : null;
+  if (writeBase) delete writeBase.keepRule;
+  const rule0 = foldRule(writeBase, fresh.map((t) => withoutKeepClauses(t, has)));
+  const kept = foldKeep(still ? (base?.keepRule ?? null) : null, fresh, has);
+  const rule = kept ? (rule0 ? { ...rule0, keepRule: kept } : keepOnlyRule(kept)) : rule0;
   const keep = keys.filter((k) => !k.startsWith('current:')); // the window's own message that is not on the record yet is read again next time
   if (ctx.state) ctx.state.limitsSeen = keep;
   if (rule || saved) ctx.save?.(rule, keep);
@@ -117,6 +124,7 @@ export async function limitGate(ctx, name, args) {
   if (name === 'set_limits') {
     const out = applySetLimits(ctx.state?.limits ?? null, args, ctx.typed);
     if (out.error) return { error: out.error };
+    const keepRule = ctx.state?.limits?.keepRule; if (keepRule) out.rule = { ...out.rule, keepRule }; // a set_limits call never drops the keep limit
     ctx.state.limits = resolveFor(out.rule, ctx.root);
     ctx.save?.(stripResolved({ ...out.rule }), ctx.state?.limitsSeen ?? []);
     return { done: `Limit set (it can only be lifted by the person): ${ruleChip(out.rule)}` };
@@ -135,7 +143,9 @@ export async function limitGate(ctx, name, args) {
   if (COMMAND_TOOLS.has(name)) {
     const cwd = String(args?.cwd ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
     const why = await commandRefusal(rule, String(args?.command ?? ''), (t) => canon(/^([a-z]:|[\\/])/i.test(t) || !cwd ? t : `${cwd}/${t}`));
-    return why ? { error: why } : null;
+    if (why) return { error: why };
+    const keepWhy = await keepRefusal(rule, String(args?.command ?? ''), (t) => canon(/^([a-z]:|[\\/])/i.test(t) || !cwd ? t : `${cwd}/${t}`), { cwd, root: ctx.root ?? '', known: rule.keepRule?.entries?.some((e) => e.name) ? filesIn(ctx.root) : [] });
+    return keepWhy ? { error: keepWhy } : null; // no card for a keep limit: deleting cannot be undone, and a tired click must not be the last guard
   }
   return null;
 }

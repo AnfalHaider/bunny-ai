@@ -135,6 +135,7 @@ function plainStep(signature, fallback) {
   return String(fallback ?? tool).slice(0, 60);
 }
 import { writeRefusal, ruleChip, leftAloneNote } from './writeLimit.js';
+import { fullChip } from './keepLimit.js';
 import { hooks as harness, emptyState } from './harness/index.js'; // v0.1.20 P0: the harness seam (one hook per file, owned by one piece)
 import { createScreenGuard, COMPUTER_RULES, BANNER_RULES, TRY_FIRST_RULES, INVENTORY_RULES, STAY_ON_TASK_RULES, SAVE_WHERE_ASKED_RULE, WALL_ROUTE_RULE, MAX_FAILED_STEPS } from './screenSafety.js'; // LT-3: look before acting; no clicks or typing on a CAPTCHA or sign-in wall
 import { freeKindOf } from '../providers/freeAllowance.js';
@@ -2979,7 +2980,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       {
         writeRule = harness.limitFor(harnessCtx);
         harnessCtx.state.limits = writeRule;
-        if (writeRule && session.writeRuleShown !== writeRule.quote) { sessions.update(id, { writeRuleShown: writeRule.quote }).catch(() => {}); send('notice', { text: ruleChip(writeRule) }); }
+        { const shownKey = writeRule ? `${writeRule.quote}|${writeRule.keepRule?.quote ?? ''}`.slice(0, 120) : ''; if (writeRule && session.writeRuleShown !== shownKey) { sessions.update(id, { writeRuleShown: shownKey }).catch(() => {}); send('notice', { text: fullChip(writeRule) }); } }
         const scoped = settings.memoryEnabled !== false && !session.incognito && !req.bunnyRemote && !req.bunnyDevice ? await harness.loadScoped(harnessCtx) : ''; // the same gates as the global memory: off, incognito and a device get none
         if (scoped) history.unshift({ role: 'system', content: scoped });
       }
