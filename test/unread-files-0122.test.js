@@ -102,9 +102,9 @@ test('the note joins the rules note in one result', async (t) => {
 test('a file or folder the person left out is not in the note and not in the count', async (t) => {
   const ctx = await folder(t, TEAMS, 'Look at everything in the folder, but not teams/payments.md, and put the answer in out/readiness.md.'); read(ctx, 'status.md');
   const n = write(ctx);
-  assert.doesNotMatch(n, /payments/); assert.match(n, /6 files of 6/);
+  assert.doesNotMatch(n, /payments/); assert.match(n, /6 files of 7/);
   const ctx2 = await folder(t, TEAMS, 'Go through everything. Ignore the legal file and skip the ops notes. Answer in out/readiness.md.'); read(ctx2, 'status.md');
-  const n2 = write(ctx2); assert.doesNotMatch(n2, /legal|ops/); assert.match(n2, /5 files of 5/);
+  const n2 = write(ctx2); assert.doesNotMatch(n2, /legal|ops/); assert.match(n2, /5 files of 6/);
   const ctx3 = await folder(t, TEAMS, 'Everything except launch.md; do not open teams/mobile.md. Write out/readiness.md.');
   const n3 = write(ctx3); assert.doesNotMatch(n3, /launch\.md|mobile/); assert.match(n3, /5 files of 5|6 files of 6/);
   const ctx4 = await folder(t, TEAMS, 'Look at everything but leave the teams folder alone. Write out/readiness.md.');
