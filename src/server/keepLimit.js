@@ -1,6 +1,6 @@
 /**
  * v0.1.22 (the owner's go, 2026-12-24: "Yes, include it"; Security's rules in docs/security/2026-12-24-delete-limit-spec.md): "don't delete / remove / rename / move X" is a hard limit.
- * It is a SEPARATE field of the rule (`keepRule`), never `protect`: editing a kept file still works, and no limit that exists today changes.
+ * It is a SEPARATE field of the rule (`keepRule`), never `protect`, and no limit that exists today changes. The keep itself limits no write. BUT today's write fold (writeLimit.js DONT_VERB) already reads "don't delete/remove X" as a don't-change when the same message holds a "don't change" clause, so in such a message X is also write-protected, as in 0.1.21 (release notes say so).
  *   - set only by the person's own typed words (foldKeep reads what limitFor hands it: origin 'person'), lifted only by their typed words, per file; no card, no model call can lift or set it;
  *   - checked on commands only (Bunny has no delete or move tool): a delete, rename or move verb on the file, on a folder that holds it, or on a wildcard that can match it, a move onto it, a link over it,
  *     a delete or move API in a program given as text, and a delete or move form whose target cannot be worked out (fail closed);

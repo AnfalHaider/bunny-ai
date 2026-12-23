@@ -133,7 +133,7 @@ test('the 20-target cap cannot hide a kept path (R49) and the fail-closed forms 
   await mustAllow("Don't delete config.json.", 'grep -n "^foo" notes.md');
 });
 
-test('two limits in one message are two rules (S13, N16); editing a kept file still works; a write lift does not lift a keep', async () => {
+test('two limits in one message are two rules (S13, N16); a keep alone limits no write (in a message that also says "don't change", today's write fold protects the kept file too, as in 0.1.21); a write lift does not lift a keep', async () => {
   const typed = ["Don't delete notes.md. Don't change config.json."];
   const ctx = { typed, typedIds: ['m1'], root: null, state: {}, canon: canonOf() };
   const r = limitFor(ctx);
