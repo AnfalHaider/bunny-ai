@@ -3111,6 +3111,10 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const helpersOn = settings.helpersEnabled !== false;
       const reportOn = settings.summaryNextSteps !== false;
       const unrelatedTask = ['ask', 'new', 'here'].includes(settings.unrelatedTask) ? settings.unrelatedTask : 'ask';
+      // A progress file is only mentioned as something to read when it exists: telling a model to "read it first" sent it looking for a file that was never there (and writing a file named .bunny).
+      const progressText = await stat(join(workspace?.root ?? '', '.bunny', 'progress.md')).then((s) => s.isFile(), () => false)
+        ? 'This folder has a progress file at .bunny/progress.md: read it first, and update it as you go. '
+        : 'This folder has no progress file and no plan file (.bunny/progress.md, .bunny/plan.md): do not look for them. For a job of several steps you may write a short progress file at .bunny/progress.md (writing it makes the folder), but you do not have to. ';
       const modeTexts = {
         chat: 'Mode: Chat. Have a conversation. You can search and read the web and find, install and use plugins, skills and connectors. '
           + 'You cannot read or change files or run commands in Chat mode: if that is needed, call request_capability with code_mode straight away. '
@@ -3118,8 +3122,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         code: 'Mode: Code. You are working on the project in the workspace folder. Look before you change: list and read the files you need, '
           + 'make focused edits, and after your last change run the project\'s own checks (its tests, build or lint, or look at the result) before you say it is done. '
           + 'Before installing a project\'s packages, call check_environment once. '
-          + 'For a job of several steps, keep a short progress file at .bunny/progress.md in the workspace (the goal, what is done, what is next) '
-          + 'and update it as you go; when you continue a job, read it first. '
+          + progressText
           + '%RUN% '
           + 'Finish the whole task you were given. Never stop to ask permission for work the person already asked for ("Please confirm that you would like me to..." is wrong): just do it. '
           + 'Ask only a real decision, one that changes what you would build or that you cannot choose yourself, and ask it with ask_user (the card waits for the answer); then carry on. '
