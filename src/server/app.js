@@ -120,6 +120,7 @@ import { dropRepeatedParagraphs } from './repeatedText.js';
 import { checkWorthAsking } from './checkNeeded.js';
 import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
 import { forgetReads } from './harness/afterTool.js';
+import { passesPlanRepeat, PLAN_REPEAT_NOTE } from './harness/checklist.js'; // v0.1.23 B2
 
 /** The repeated step in plain words for the card: "reading log.md, which has not changed", not "read_file". */
 function plainStep(signature, fallback) {
@@ -2990,6 +2991,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         const scoped = settings.memoryEnabled !== false && !session.incognito && !req.bunnyRemote && !req.bunnyDevice ? await harness.loadScoped(harnessCtx) : ''; // the same gates as the global memory: off, incognito and a device get none
         if (scoped) history.unshift({ role: 'system', content: scoped });
       }
+      let planRepeatPassed = false; // v0.1.23 B2: the same plan sent three times in a row goes on once per reply without asking the person
       let autoGo = 0; // RT4 (item 6): times a limit card was waived because task steps were open (capped at 3 per reply)
       let failedSteps = 0; // RT3: failed tool steps in this reply
       const writtenPaths = []; let editSeq = 0; let checkSeq = 0; let stepNo = 0; let lastCheckFailed = false; let checkNudged = false; // RT4 (item 1): when a file last changed, when a check last ran
@@ -4978,6 +4980,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               // The step and time caps from Settings still end it; a step repeated three times still asks.
               // The task list is the model's own words, so it never waives the spending card ('tokens'); it may waive the 'stalled' card up to stallWaivers times in one reply.
               // The person's own "don't ask again for this job" (longJobGo) is theirs: it waives both, for this message only. A step repeated three times always asks.
+              // v0.1.23 B2 (6 of 9 "stuck in a loop" cards in the 0.1.22 round were update_tasks sent three times): the plan is a list on the screen, nothing on the disk was repeated. Once per reply it goes on with a plain note to the model; the second time asks as before.
+              if (passesPlanRepeat(kind, signature, planRepeatPassed)) { planRepeatPassed = true; return { go: true, answer: PLAN_REPEAT_NOTE }; }
               if (kind !== 'repeat' && longJobGo.has(id)) return true;
               if (kind === 'stalled' && autoGo < stallWaivers && currentTasks.some((t) => !t.done)) { autoGo += 1; return true; }
               const minutes = Math.max(1, Math.round((Date.now() - replyStartedAt) / 60_000));

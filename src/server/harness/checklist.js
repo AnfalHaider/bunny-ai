@@ -527,3 +527,7 @@ export function finishCheck(ctx, replyText = '') {
   b.sourcesShown = true;
   return { ...r, note: r.note ? `${r.note}\n${line}` : line };
 }
+
+/** v0.1.23 B2: the same update_tasks three times in a row is not a loop worth asking the person about (the plan is only a list on the screen). Once per reply; the second time asks as before. */
+export const PLAN_REPEAT_NOTE = 'Bunny: your plan is already shown and has not changed. Do the next open step with a tool, or finish with your summary.';
+export const passesPlanRepeat = (kind, signature, alreadyPassed) => kind === 'repeat' && !alreadyPassed && /^update_tasks\|/.test(String(signature ?? ''));
