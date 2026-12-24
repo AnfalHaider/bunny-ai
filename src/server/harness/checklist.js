@@ -264,7 +264,7 @@ const WRITE_VERB = /\b(?:write|save|create|make|put|produce|generate|draft|add|u
 // v0.1.23: a DELIVERY verb opens the step ("Report in out/r.md", "Summarise the failures in out/r.md"): a file it names that Bunny wrote counts like a write. Only as the step's verb (at its start), never a noun ("the log", "the list", "a note").
 const DELIVERY_VERB = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:report|write up|document|summari[sz]e|log|note|list|record|output|deliver|publish|export)\b/i;
 const DELIVERY_DEMAND = /\b(?:every|each|all|per)\s+\S/i; // "Report every failure ...": what the file holds is asked for, the file existing is not proof
-const writesFile = (text) => WRITE_VERB.test(text) || DELIVERY_VERB.test(text);
+const writesFile = (text) => WRITE_VERB.test(text) || (DELIVERY_VERB.test(text) && !READ_VERB.test(text)); // a delivery verb counts only with no read verb in the step: "List the files you read in out/x.md" is a read step as before
 const demandIn = (text) => CLAUSE.exec(text) ?? (DELIVERY_VERB.test(text) && !WRITE_VERB.test(text) ? DELIVERY_DEMAND.exec(text) : null);
 const READ_VERB = /\b(?:read|open|look at|review|go through|inspect|examine|study|check out)\b/i;
 const RUN_STEP = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:run|execute|re-?run)\b/i;

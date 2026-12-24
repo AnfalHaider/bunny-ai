@@ -78,3 +78,14 @@ test('other delivery verbs at the start: "Summarise the results in out/r.md", "D
     assert.equal(ctx.state.tasks[0].done, true, step);
   }
 });
+
+// the write branch needs a write verb, or a delivery verb with no read verb in the step
+test('a delivery verb with a read verb in the same step ("List the files you read in out/l.md") is the read branch as before: a write does not tick it', (t) => {
+  for (const step of ['List the files you read in out/l.md', 'Summarise what you looked at and review it in out/l.md']) {
+    const root = folder(t, ['out/seed.md']);
+    const ctx = mk(root, `${step}.`, step);
+    fs.writeFileSync(path.join(root, 'out/l.md'), 'x\n');
+    afterTool(ctx, 'write_file', { path: 'out/l.md', content: 'x' }, WROTE('out/l.md'));
+    assert.equal(ctx.state.tasks[0].done, false, step);
+  }
+});
