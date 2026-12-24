@@ -27,7 +27,7 @@ test('a closing "please confirm" is recognised; a finished report and a real que
 });
 
 /** One Code chat against a scripted provider: each entry is a tool call ({ name, args }) or a text reply. */
-async function run(t, script) {
+async function run(t, script, request = 'build the site') {
   const folder = await mkdtemp(join(tmpdir(), 'bunny-ask-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const seen = [];
@@ -54,7 +54,7 @@ async function run(t, script) {
   await patch('folder', folder);
   await fetch(`${base}/api/sessions/${session.id}/messages`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ content: 'build the site', providerId: 'openai', model: 'gpt-4o', workMode: 'code' }),
+    body: JSON.stringify({ content: request, providerId: 'openai', model: 'gpt-4o', workMode: 'code' }),
   }).then((r) => r.text());
   return seen;
 }
@@ -118,4 +118,15 @@ test('both open-step nudges carry the "only what the person asked for counts" se
   assert.match(text, /If you are finished or blocked, say so plainly/);
   const finished = await run(t, [{ name: 'update_tasks', args: { tasks: [{ text: 'Phase 1', done: true }] } }, 'Everything is done.']);
   assert.equal(finished.length, 2, 'a finished plan gets no nudge, so no such sentence');
+});
+
+// v0.1.23: the list in a file IS the job ("do the open tasks in todo.md"): both nudges still tell the model to carry on with the open steps, and the added sentence names that a request that says to do the tasks makes them its own.
+test('"do the open tasks in todo.md": both nudges still say carry on, and the sentence leaves room for a request that says to do them', async (t) => {
+  const plan = { name: 'update_tasks', args: { tasks: [{ text: 'Task A from todo.md', done: true }, { text: 'Task B from todo.md' }] } };
+  const permission = await run(t, [plan, ASK, 'Both tasks are done.'], 'do the open tasks in todo.md');
+  const first = permission[2].messages.at(-1).content;
+  assert.match(first, /Carry on and finish the job/); assert.match(first, /unless the request says to do it/);
+  const plain = await run(t, [plan, 'المرحلة الأولى انتهت.', 'Done.'], 'do the open tasks in todo.md');
+  const second = plain.map((b) => String(b.messages.at(-1)?.content ?? '')).find((c) => /task list still has/.test(c)) ?? '';
+  assert.match(second, /Carry on with the first open step and finish them all/); assert.match(second, /unless the request says to do it/);
 });
