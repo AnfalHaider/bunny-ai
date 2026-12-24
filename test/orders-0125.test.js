@@ -119,12 +119,12 @@ test('a test asked for is said when no test run was seen, even if other commands
 test('an asked run of a script or build that never happened is said; run, it is silent', (t) => {
   const root = folder(t, ['a.md']);
   const c = mk(root, 'Run the build script.');
-  assert.ok(gaps(c, 'ok').some((g) => /that command was not run/.test(g)), JSON.stringify(gaps(c, 'ok')));
+  assert.ok(gaps(c, 'ok').some((g) => /no command that runs anything was seen/.test(g)), JSON.stringify(gaps(c, 'ok')));
   afterTool(c, 'run_command', { command: 'npm run build' }, 'built ok');
   assert.ok(!gaps(c, 'ok').some((g) => /not run/.test(g)), JSON.stringify(gaps(c, 'ok')));
   const d = mk(root, 'Run the build script.');
   afterTool(d, 'run_command', { command: 'dir' }, 'a.md');
-  assert.ok(gaps(d, 'ok').some((g) => /that command was not run/.test(g)), 'another command does not stand for it');
+  assert.ok(gaps(d, 'ok').some((g) => /no command that runs anything was seen/.test(g)), 'another command does not stand for it');
 });
 
 test('a named file to be added to or changed, with no successful write, is said (also when it already exists); written is silent; a read-only file is not one', (t) => {
@@ -157,4 +157,44 @@ test('the REAL read gate and the "was not changed" gap: a file still to be creat
   assert.ok(gaps(c).some((g) => /notes\/new\.md/.test(g)), JSON.stringify(gaps(c)));
   const h = mk(root, 'Add one line to out/secret.md.', [], { canReadFile: (p) => ws.canRead(p) });
   assert.ok(!gaps(h).some((g) => /secret/.test(g)), JSON.stringify(gaps(h)));
+});
+
+test('"was not changed" only in the plainest case: ONE file under a change verb; sources and anything else stay silent', (t) => {
+  const root = folder(t, ['board.md', 'notes.md', 'docs/usage.md', 'spec.md', 'log.md']);
+  const said = (typed) => gaps(mk(root, typed), 'ok').filter((g) => /was not changed/.test(g));
+  for (const typed of ['Write out/brief.md from board.md.', 'Fix the bug described in notes.md.', 'Update out/report.md using the numbers in docs/usage.md.', 'Put a summary of spec.md in out/s.md.', 'Read board.md and update the date in log.md.', 'Compare notes.md with spec.md.'])
+    assert.deepEqual(said(typed).filter((g) => /board|notes|usage|spec/.test(g)), [], typed);
+  for (const [typed, file] of [['Add one line to log.md.', 'log.md'], ['Update notes.md.', 'notes.md'], ['Fix the date in notes.md.', 'notes.md']])
+    assert.ok(said(typed).some((g) => g.startsWith(file)), typed);
+});
+
+test('"was not changed" is silenced only by a command that could have written the file; a test run does not', (t) => {
+  const root = folder(t, ['log.md']);
+  const c = mk(root, 'Add one line to log.md.');
+  afterTool(c, 'run_command', { command: 'node --test' }, 'ℹ tests 3\nℹ pass 3\nℹ fail 0');
+  assert.ok(gaps(c, 'ok').some((g) => /log\.md was not changed/.test(g)), 'a test run does not write log.md');
+  const d = mk(root, 'Add one line to log.md.');
+  afterTool(d, 'run_command', { command: 'echo hi >> log.md' }, '');
+  assert.ok(!gaps(d, 'ok').some((g) => /log\.md/.test(g)), 'a command that names it may have written it');
+});
+
+test('an asked run is judged on every command of the reply, not only those after the plan; said only when nothing that runs anything ran', (t) => {
+  const root = folder(t, ['a.md']);
+  const c = mk(root, 'Run the build script.');
+  afterTool(c, 'run_command', { command: 'npm run build' }, 'built ok');
+  c.state.tasks = [{ text: 'Run the build script', done: false, state: 'todo' }];
+  c.state.b.cmdsAtPlan = 1; // the plan came after the build
+  assert.ok(!gaps(c, 'ok').some((g) => /no command that runs/.test(g)), JSON.stringify(gaps(c, 'ok')));
+  const s = mk(root, 'Run the server.');
+  afterTool(s, 'run_command', { command: 'node tools/other.js' }, 'ok');
+  assert.ok(!gaps(s, 'ok').some((g) => /no command that runs/.test(g)), 'another command ran: silent, not judged by words');
+});
+
+test('the newer findings are said as findings, never as orders; the model is not told to do them', async (t) => {
+  const { finishCheck } = await import('../src/server/harness/checklist.js');
+  const root = folder(t, ['log.md']);
+  const c = mk(root, 'Add one line to log.md.');
+  const r = finishCheck(c, 'Done.');
+  assert.match(String(r.nudge), /If this was asked for, do it or say why not; if not, change nothing/);
+  assert.doesNotMatch(String(r.nudge), /Do them now/);
 });

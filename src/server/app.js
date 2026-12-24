@@ -5057,7 +5057,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               if (textOnly || noToolsAsked || permissionMode === 'plan' || permissionNudges >= 3) return null; // A4: the open-steps nudge runs in every chat, with the same cap of 3
               // RT4 (item 2): the trigger is structural: the task list has open steps and the reply asked no question with a card. The wording of the reply
               // (statesDoneOrBlocked, a closing "?") can only hold the nudge back, never cause one, so a reply in any language is read the same way.
-              if (open && !askedThisReply && workspace && asksPermissionToContinue(text)) {
+              const orderedNoWrite = editSeq === 0 && !writtenPaths.length && requestOrders(harnessCtx.typed).change; // a change was ordered and no file was written: as good as an open step
+              if ((open || orderedNoWrite) && !askedThisReply && workspace && asksPermissionToContinue(text)) {
                 // a plain-text "shall I carry on?" with steps still open: the person already asked for this job; a real decision is asked with ask_user (a card)
                 permissionNudges += 1;
                 return 'Do not stop to ask permission: the person already asked for this. '

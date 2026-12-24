@@ -528,6 +528,17 @@ export function requestOrders(typed) {
   return { forbids, change, fix };
 }
 
+/** The ONE file a step plainly changes: exactly one file name, a change verb right before it ("Add one line to log.md", "Update notes.md", "Fix the date in notes.md"), and no word that makes it a source ("from", "using", "based on", "read", "compare", "described"). Anything else: null (silent). */
+const SOURCE_WORDS = /\b(?:from|using|based on|according to|described|read|reads|compare|per|with|by|via|given|listed|see|and|then|into|against)\b|[,;:]/i;
+export function plainTarget(text) {
+  const t = String(text ?? '').trim().replace(/[.!]+$/, '');
+  const paths = [...new Set([...t.matchAll(PATH_IN)].map((m) => m[1]))];
+  if (paths.length !== 1 || SOURCE_WORDS.test(t) || FORBIDS.test(t)) return null;
+  if (/\.(?:com|org|net|io|dev|ai|app|co|uk|edu|gov)$/i.test(paths[0])) return null;
+  const shape = t.replace(paths[0], 'FILE');
+  return /^(?:(?:then|also|please|now)\s+)*(?:(?:add|append)\s+(?:[\w'-]+\s+){0,5}?to\s+|(?:update|edit|change|correct|fix)\s+(?:(?:[\w'-]+\s+){0,4}?(?:in|of|to)\s+)?)(?:the\s+)?(?:file\s+)?FILE$/i.test(shape) ? paths[0] : null;
+}
+
 /** The read gate hides this path AND something is there: it cannot be judged. A path with nothing at it is not hidden (the real canRead says false for a missing file), so a missing file is still reported. */
 const hiddenHere = (ctx, rel) => { try { return !!ctx.root && typeof ctx.canReadFile === 'function' && existsSync(join(ctx.root, rel)) && !ctx.canReadFile(rel); } catch { return false; } };
 
@@ -588,18 +599,10 @@ export function gaps(ctx, replyText) {
     if (step && !step.done && askedFix && failedRunFor(b, step)) out.push(`"${clip(step.text, 60)}" was run and failed (exit code ${failedRunFor(b, step).code}): read the output, fix it and run it again`);
     else if (item.kind === 'test' && (b.tests ?? 0) === 0) out.push(`"${clip(item.text, 60)}": ${b.ran ? 'no test run was seen (other commands ran, none was a test run)' : 'no command was run'}`); // a test runner whose output shows tests ran, not any command
     else if (item.kind === 'screenshot' && b.shots === 0) out.push(`"${clip(item.text, 60)}": no screenshot was taken`);
-    else if (item.kind === 'step' && RUN_STEP.test(item.text) && !TESTS_STEP.test(item.text) && !FORBIDS.test(item.text) && !failedRunFor(b, item) && !evidenceDone(ctx, b, { text: item.text })) out.push(`"${clip(item.text, 60)}": that command was not run`);
-    else if (item.kind === 'step' && !noWrites && WRITE_VERB.test(item.text) && !FORBIDS.test(item.text)) { // a named file to be changed or added to: a successful write of it, also when it already existed
-      const lastAt = (re, str) => { let at = -1; for (const m of str.matchAll(new RegExp(re.source, 'gi'))) at = m.index; return at; };
-      for (const m of String(item.text).matchAll(PATH_IN)) {
-        const p = m[1];
-        if (/\.(?:com|org|net|io|dev|ai|app|co|uk|edu|gov)$/i.test(p)) continue; // an address, not a file
-        if (hiddenHere(ctx, p)) continue; // it is there and the read gate hides it: cannot be judged
-        const pre = String(item.text).slice(0, m.index);
-        if (!(lastAt(WRITE_VERB, pre) > lastAt(READ_VERB, pre))) continue; // a file the step only reads ("Read plan.md and update the date") is not one to be changed
-        if ((b.okWrites ?? []).some((w) => sameFile(w, p)) || out.some((o) => o.includes(p)) || (b.ran ?? 0) > 0) continue; // written, already said, or a command ran that may have changed it
-        out.push(`${p} was not changed (no successful write of it)`);
-      }
+    else if (item.kind === 'step' && RUN_STEP.test(item.text) && !TESTS_STEP.test(item.text) && !FORBIDS.test(item.text) && !(b.cmds ?? []).length && !(b.failedCmds ?? []).length) out.push(`"${clip(item.text, 60)}": no command that runs anything was seen`); // findings, not orders; only when nothing that runs anything ran in the whole reply
+    else if (item.kind === 'step' && !noWrites) { // v0.1.23 A3 review: ONE file, plainly the target of a change verb ("add ... to X", "update X", "fix ... in X"); anything else is silent
+      const p = plainTarget(item.text);
+      if (p && !hiddenHere(ctx, p) && !(b.okWrites ?? []).some((w) => sameFile(w, p)) && !out.some((o) => o.includes(p)) && !(b.rawCmds ?? []).some((c) => cmdSilences(c, sing(stem(p).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').pop() ?? '')))) out.push(`${p} was not changed (no successful write of it)`);
     }
   }
   return [...new Set(out)];
@@ -616,9 +619,20 @@ function checkGaps(ctx, replyText) {
   if (!left.length) return soft.length ? { nudge: softLine() } : {};
   // a file that is simply not there was already demanded once by the named-outputs check in app.js: it is not asked for twice, it is said in the note
   const askable = left.filter((g) => !/ (?:does not exist|is empty)$| has no file in it$/.test(g));
-  if (!askable.length) return { note: `Bunny's check: not done: ${left.slice(0, 6).join('; ')}.` };
-  if (!b.nudged) { b.nudged = true; return { nudge: `Before you finish, these from the request are not done: ${left.slice(0, 6).join('; ')}. Do them now, or say plainly under "Left:" what you could not do and why.${soft.length ? ` ${softLine()}` : ''}` }; }
-  return { note: `Bunny's check: not done: ${left.slice(0, 6).join('; ')}.` };
+  // v0.1.23 A3 review: the lines from the newer detections are findings, never orders: "If this was asked for, do it or say why not; if not, change nothing."
+  const FINDING = / was not changed \(|no command that runs anything was seen|no test run was seen/;
+  const orders = left.filter((g) => !FINDING.test(g)); const finds = left.filter((g) => FINDING.test(g));
+  const noteText = () => `Bunny's check:${orders.length ? ` not done: ${orders.slice(0, 6).join('; ')}.` : ''}${finds.length ? ` not seen: ${finds.slice(0, 6).join('; ')}.` : ''}`;
+  if (!askable.length) return { note: noteText() };
+  if (!b.nudged) {
+    b.nudged = true;
+    const askOrders = orders;
+    const parts = [];
+    if (askOrders.length) parts.push(`Before you finish, these from the request are not done: ${askOrders.slice(0, 6).join('; ')}. Do them now, or say plainly under "Left:" what you could not do and why.`);
+    if (finds.length) parts.push(`Bunny's check did not see: ${finds.slice(0, 6).join('; ')}. If this was asked for, do it or say why not; if not, change nothing.`);
+    return { nudge: `${parts.join(' ')}${soft.length ? ` ${softLine()}` : ''}` };
+  }
+  return { note: noteText() };
 }
 
 /** The end check, then (piece G) the line saying which addresses were really read, once, with the note. */
