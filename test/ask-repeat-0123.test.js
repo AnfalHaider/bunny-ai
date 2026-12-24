@@ -50,3 +50,29 @@ test('a number or a file name that differs makes a different question; other cas
   assert.equal(differsInSubject('Which database should the API use?', 'Which database should the API use?'), false);
   assert.equal(differsInSubject('Which database should the API use for orders?', 'Which database should the API use for the orders?'), false, 'only a filler word added');
 });
+
+// review (LOW): a near-duplicate is refused once per reply; asked again in changed words it goes to the person; the same text stays refused; the limit of three still counts
+test('delete first / move last: refused once, then asked; the same text twice stays refused; the fourth question of a reply is still refused', (t) => {
+  const c = ctx('d-once'); t.after(() => forgetAnswers('d-once'));
+  const o = opts('Archive', 'Drafts', 'Old');
+  assert.equal(ask(c, 'Which folder should I delete first: archive, drafts or old?', o, 'Archive.'), null);
+  const moveLast = 'Which folder should I move last: archive, drafts or old?';
+  const r1 = ask(c, moveLast, o);
+  assert.match(r1?.error ?? '', /Use that answer only if yours is the same question\. If it is about another action or thing, ask it again and name what is different/);
+  assert.equal(c.state.b.asks.count, 1, 'the refusal did not use up one of the three');
+  assert.match(ask(c, moveLast, o)?.error ?? '', /already asked this, and the person answered/, 'the very same text stays refused');
+  assert.equal(ask(c, 'This is about moving, not deleting. Which folder should I move last: archive, drafts or old?', o, 'Drafts.'), null, 'changed wording: asked');
+  assert.equal(c.state.b.asks.count, 2);
+  assert.equal(ask(c, 'Who owns the backup disk after the move, and where is it kept?', opts('Me', 'Ops', 'Vendor'), 'Ops.'), null, 'third question');
+  assert.match(ask(c, 'Which colour should the label on the backup disk be?', opts('Red', 'Blue'))?.error ?? '', /asked enough in this reply/, 'the fourth is refused');
+});
+
+test('the memory of refused texts belongs to one reply: a new reply refuses a near-duplicate once again', (t) => {
+  const first = ctx('d-reply'); t.after(() => forgetAnswers('d-reply'));
+  const o = opts('Archive', 'Drafts', 'Old');
+  assert.equal(ask(first, 'Which folder should I delete first: archive, drafts or old?', o, 'Archive.'), null);
+  const q = 'Which folder should I move last: archive, drafts or old?';
+  assert.ok(ask(first, q, o)?.error);
+  const next = ctx('d-reply'); // same chat, a new reply: fresh state
+  assert.ok(ask(next, q, o)?.error, 'refused once again in the new reply');
+});

@@ -80,7 +80,15 @@ export function askGate(ctx, args) {
   }
   // 2. never twice
   for (const prior of answeredByChat.get(ctx.chatId) ?? []) if (same(question, prior.q)) return { error: `The person already answered: "${prior.a}". Use it.` };
-  for (const prior of answeredByChat.get(ctx.chatId) ?? []) if (prior.keys && near(question, prior.q) && sameOptions(args?.choices, prior.keys) && !differsInSubject(question, prior.q)) return { error: `ERROR: you already asked this in other words, and the person answered: "${prior.a}". Next step: use that answer, or decide it yourself and say what you assumed. Ask about something you do not know yet.` }; // v0.1.23 D
+  // v0.1.23 D, narrowed (review): a near-duplicate is refused ONCE per reply; asked again in changed words, it goes to the person (their answer then decides). The very same text stays refused. Only this reply remembers what was refused.
+  for (const prior of answeredByChat.get(ctx.chatId) ?? []) {
+    if (!(prior.keys && near(question, prior.q) && sameOptions(args?.choices, prior.keys) && !differsInSubject(question, prior.q))) continue;
+    const refused = (b.asks.refusedNear ??= []); // [{ p: the answered question, t: the refused text }]
+    if (refused.some((r) => r.t === norm(question))) return { error: `ERROR: you already asked this, and the person answered: "${prior.a}". Next step: use that answer, or decide it yourself and say what you assumed.` };
+    if (refused.some((r) => r.p === prior.q)) continue; // this answered question was already refused once: the changed wording goes to the person
+    if (refused.length < 20) refused.push({ p: prior.q, t: norm(question) });
+    return { error: `ERROR: you already asked this in other words, and the person answered: "${prior.a}". Use that answer only if yours is the same question. If it is about another action or thing, ask it again and name what is different.` };
+  }
   // 2b. the person was not sure about this: asking again in other words only repeats the question
   for (const prior of unsureByChat.get(ctx.chatId) ?? []) if (near(question, prior)) return { error: 'ERROR: the person already said they are not sure about this, so do not ask it again in other words. Next step: move to another topic, or decide it yourself and say what you assumed.' };
   // 3. one question per call, three per reply
