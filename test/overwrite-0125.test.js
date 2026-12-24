@@ -37,3 +37,14 @@ test('no refusal when its text is in front of the model, or there is nothing to 
   assert.equal(overwriteGate(ctx(root, {}, { canReadFile: (p) => !/hidden/.test(p) }), 'write_file', { path: 'hidden.md', content: 'x' }), null, 'hidden by the read rules: not shown');
   assert.equal(overwriteGate(ctx(root, {}, { workMode: 'chat' }), 'write_file', { path: 'a.md', content: 'x' }), null);
 });
+
+test('a secrets file (.env, keys) is never shown; a huge file is not read whole; a long text is cut at 20000 characters', (t) => {
+  const root = folder(t, { '.env': 'API_KEY=sk-live-123', 'config/credentials.json': '{"token":"x"}', 'notes.md': 'x'.repeat(30000) });
+  assert.equal(overwriteGate(ctx(root), 'write_file', { path: '.env', content: 'x' }), null, '.env: nothing shown');
+  assert.equal(overwriteGate(ctx(root), 'write_file', { path: 'config/credentials.json', content: 'x' }), null);
+  const r = overwriteGate(ctx(root), 'write_file', { path: 'notes.md', content: 'x' });
+  assert.match(r.error, /the first 20000 characters of 30000 bytes/);
+  assert.ok(r.error.length < 21000 + 900, r.error.length);
+  fs.writeFileSync(path.join(root, 'big.txt'), Buffer.alloc(6 * 1024 * 1024, 97));
+  assert.equal(overwriteGate(ctx(root), 'write_file', { path: 'big.txt', content: 'x' }), null, 'over 5 MB: nothing shown');
+});
