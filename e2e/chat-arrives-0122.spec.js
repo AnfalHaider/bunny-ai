@@ -19,7 +19,7 @@ test.beforeAll(async () => {
       const body = JSON.parse(raw);
       const asked = String([...body.messages].reverse().find((m) => m.role === 'user')?.content ?? '');
       const told = body.messages.filter((m) => m.role === 'tool').at(-1)?.content;
-      const answer = /pick a colour/.test(asked) ? (told ? frame({ content: `Painting it. (${told})` }) : call('ask_user', { question: 'Which colour?', choices: [{ label: 'Blue' }, { label: 'Green' }] })) : frame({ content: 'hello there' });
+      const answer = /pick a colour/.test(asked) ? (told ? frame({ content: `Painting it. (${told})` }) : frame({ content: 'Choosing now. ' }) + call('ask_user', { question: 'Which colour?', choices: [{ label: 'Blue' }, { label: 'Green' }] })) : frame({ content: 'hello there' });
       const go = () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(`${answer}data: [DONE]\n\n`); };
       if (/pick a colour/.test(asked) && !told && askDelayMs) setTimeout(go, askDelayMs); else go();
     });
@@ -79,11 +79,18 @@ test('a message sent while the chat is on its way, the chat released BEFORE the 
   await expect(page.locator('.msg.user', { hasText: 'alpha words' })).toBeVisible(); // the older messages are shown
   const card = page.locator('.question-card');
   await expect(card.locator('h4')).toHaveText('Which colour?', { timeout: 15_000 });
+  await expect(page.locator('#messages')).toContainText('Choosing now.'); // the streamed text is on the page while it runs
+  expect(await countUser(page, 'pick a colour for the shop'), 'the person\'s message once, while it runs').toBe(1);
   await card.getByRole('button', { name: 'Green' }).click();
   await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
   await expect(page.locator('.msg.assistant .body').last()).toContainText('The person answered: Green');
   expect(await countUser(page, 'pick a colour for the shop'), 'the person\'s message once').toBe(1);
   expect(await countUser(page, 'alpha words')).toBe(1);
+  await page.reload(); // after a reload: the same, nothing double
+  await expect(page.locator('.msg.user', { hasText: 'alpha words' })).toBeVisible();
+  expect(await countUser(page, 'pick a colour for the shop')).toBe(1);
+  expect(await page.locator('.question-card').count()).toBe(1);
+  expect(await page.locator('.msg.assistant .body', { hasText: 'The person answered: Green' }).count()).toBe(1);
 });
 
 test('the same with the card already on screen when the chat arrives: it stays and can be answered', async ({ page, request }) => {
@@ -97,10 +104,16 @@ test('the same with the card already on screen when the chat arrives: it stays a
   release();
   await expect(page.locator('.msg.user', { hasText: 'alpha words' })).toBeVisible();
   await expect(card.locator('h4')).toHaveText('Which colour?'); // not wiped by the chat arriving
+  await expect(page.locator('#messages')).toContainText('Choosing now.');
+  expect(await countUser(page, 'pick a colour for the shop'), 'the person\'s message once, while it runs').toBe(1);
   await card.getByRole('button', { name: 'Blue' }).click();
   await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
   await expect(page.locator('.msg.assistant .body').last()).toContainText('The person answered: Blue');
   expect(await countUser(page, 'pick a colour for the shop')).toBe(1);
+  await page.reload();
+  await expect(page.locator('.msg.user', { hasText: 'alpha words' })).toBeVisible();
+  expect(await countUser(page, 'pick a colour for the shop')).toBe(1);
+  expect(await page.locator('.question-card').count()).toBe(1);
 });
 
 test('the person went to another chat meanwhile: nothing of the first one is drawn', async ({ page, request }) => {
@@ -129,4 +142,60 @@ test('the chat arrives after the reply already ended: everything once, nothing l
   expect(await countUser(page, 'say hello')).toBe(1);
   expect(await countUser(page, 'alpha words')).toBe(1);
   expect(await page.locator('.msg.assistant .body', { hasText: 'hello there' }).count()).toBe(2); // the first answer and the new one
+});
+
+const openAndCloseSettings = async (page) => {
+  await page.locator('#settings-open').click();
+  await expect(page.locator('#settings-backdrop')).toBeVisible();
+  await page.locator('#settings-backdrop').click({ position: { x: 2, y: 2 } });
+  await expect(page.locator('#settings-backdrop')).toBeHidden();
+};
+
+test('Settings opened and closed while a card is on screen: the card is still there and can be answered', async ({ page }) => {
+  await page.locator('#input').fill('pick a colour for the shop');
+  await page.locator('#send').click();
+  const card = page.locator('.question-card');
+  await expect(card.locator('h4')).toHaveText('Which colour?', { timeout: 15_000 });
+  await openAndCloseSettings(page);
+  await page.waitForTimeout(600); // the redraw after closing needs a moment
+  await expect(card.locator('h4')).toHaveText('Which colour?');
+  await card.getByRole('button', { name: 'Green' }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('.msg.assistant .body').last()).toContainText('The person answered: Green');
+  expect(await countUser(page, 'pick a colour for the shop')).toBe(1);
+});
+
+test('Settings opened and closed BEFORE the card comes: the card still arrives on the page and can be answered', async ({ page }) => {
+  askDelayMs = 2500;
+  await page.locator('#input').fill('pick a colour for the shop');
+  await page.locator('#send').click();
+  await openAndCloseSettings(page);
+  const card = page.locator('.question-card');
+  await expect(card.locator('h4')).toHaveText('Which colour?', { timeout: 15_000 });
+  await card.getByRole('button', { name: 'Blue' }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('.msg.assistant .body').last()).toContainText('The person answered: Blue');
+  expect(await countUser(page, 'pick a colour for the shop')).toBe(1);
+});
+
+test('an old local line of the chat being left (a /help answer) is not drawn into the chat that arrives', async ({ page, request }) => {
+  const ids = await twoChats(page, request);
+  await openRow(page, 'alpha words');
+  await expect(page.locator('.msg.user', { hasText: 'alpha words' })).toBeVisible();
+  await page.locator('#input').fill('/help');
+  await page.locator('#send').click();
+  await expect(page.locator('.msg.assistant', { hasText: 'Commands' })).toBeVisible();
+  const release = await hold(page, ids.b);
+  await openRow(page, 'beta words');
+  await page.locator('#input').fill('pick a colour for the shop');
+  await page.locator('#send').click();
+  release();
+  await expect(page.locator('.msg.user', { hasText: 'beta words' })).toBeVisible();
+  const card = page.locator('.question-card');
+  await expect(card.locator('h4')).toHaveText('Which colour?', { timeout: 15_000 });
+  expect(await page.locator('.msg.assistant', { hasText: 'Commands' }).count(), 'nothing of chat A in chat B').toBe(0);
+  expect(await countUser(page, 'alpha words')).toBe(0);
+  expect(await countUser(page, 'pick a colour for the shop')).toBe(1);
+  await card.getByRole('button', { name: 'Green' }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
 });

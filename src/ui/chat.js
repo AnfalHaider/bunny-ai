@@ -3026,7 +3026,8 @@ async function openSession(id) {
   const session = await getJSON(`/api/sessions/${id}?seen=1`);
   if (state.sessionId !== id) return; // another chat was opened while this one was on its way: nothing of this one is drawn
   // a message sent while the chat was arriving: its reply is already streaming into the page. The live part (the person's message, the reply, its steps, cards and plan) stays; only what the server holds before it is drawn.
-  const localTail = state.streaming ? state.messages.filter((m) => m.local) : [];
+  const lastLocalUser = state.streaming ? state.messages.findLastIndex((m) => m.local && m.role === 'user') : -1; // only the message sent while this chat was on its way and what follows it: an old local line of the chat being left stays out
+  const localTail = lastLocalUser >= 0 ? state.messages.slice(lastLocalUser).filter((m) => m.local) : [];
   let liveNodes = [];
   if (localTail.length) {
     const kids = [...$('messages').children];
@@ -4640,7 +4641,7 @@ async function closeSettings() {
     state.models = visibleModels(await getJSON('/api/models'));
     refreshAutoPreview(); // Auto's pick is read again from the new list (a provider connected in Settings can answer at once); it redraws the picker
     renderComposerHeader();
-    paintMessages();
+    if (!state.streaming) paintMessages(); // a reply that is running keeps its page: the redraw at its end (refreshSession) brings the changed settings in
     paintFirstRun(); // a provider may have been connected in Settings: the card moves to its next step
     renderSidebar(); // "Label chats by status" and the like are read when the list is drawn
   } catch { /* the chat keeps working with what it had */ }
@@ -5196,7 +5197,7 @@ async function boot() {
   await loadMcpServers();
   await loadAbilities();
   if (state.sessionId) await openSession(state.sessionId);
-  else { paintMessages(); renderContext(null); }
+  else { if (!state.streaming) paintMessages(); renderContext(null); } // a message sent while the page was starting keeps its live reply
   paintFirstRun();
   renderMode();
   renderRail();
