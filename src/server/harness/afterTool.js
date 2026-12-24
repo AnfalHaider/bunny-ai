@@ -70,6 +70,9 @@ function textFilesOf(root, canRead) {
 // a swap ("instead of", "rather than"), or "don't touch" speaking of the REST in general: nothing about what to read. "Don't touch the private notes" is a leave-out like any other.
 const SWAP = /^(?:instead of|rather than)$/i;
 const DONT_TOUCH = /^(?:don['’]?t|do not|never|no need to)\s+touch$/i;
+// what is left of a "don't touch" sentence once the verb and the words for the rest are taken out: a content word left = something specific is named (and matched no file): the silence stays
+const REST_FILLER = new Set(['the', 'and', 'for', 'but', 'just', 'please', 'else', 'other', 'rest', 'files', 'file', 'things', 'thing', 'documents', 'document', 'here', 'there', 'this', 'that', 'folder', 'project', 'now', 'all', 'any', 'anything', 'everything', 'not', 'only']);
+const namesSomethingSpecific = (span, verb) => span.slice(verb.length).replace(new RegExp(THE_REST.source, 'gi'), ' ').split(/[^a-z0-9]+/).some((w) => w.length >= 3 && !REST_FILLER.has(w));
 const THE_REST = /\b(?:anything|everything) else\b|\bthe rest\b|\bany other (?:files?|things?|documents?)\b|\bother files\b/i;
 /** Which files the person left out ("but not payments/", "ignore old.md", "skip the archive"): { out: Set of files } or null when a leave-out cannot be matched to anything (then no note). */
 function leftOut(typed, files, loose = false) { // loose: only the "not opened yet" note passes over a swap or a general "don't touch the rest"; every other reader (the stale-value note) is strict
@@ -82,7 +85,7 @@ function leftOut(typed, files, loose = false) { // loose: only the "not opened y
       const dirs = parts.slice(0, -1).filter((d) => d.length >= 3);
       if (nameHit(span, lf) || (stem.length >= 3 && new RegExp(`\\b${stem.replace(/[^\w]/g, '\\$&')}\\b`).test(span)) || dirs.some((d) => new RegExp(`\\b${d.replace(/[^\w]/g, '\\$&')}\\b(?!/[\\w.-])`).test(span))) { out.add(lf); hit = true; }
     }
-    if (!hit) { if (loose && (SWAP.test(at[0]) || (DONT_TOUCH.test(at[0]) && THE_REST.test(span)))) continue; return null; } // v0.1.23: "don't touch anything else" and "instead of ..." say nothing about what to read; a leave-out of reading (skip, ignore, without ...) that matches no file keeps the silence
+    if (!hit) { if (loose && (SWAP.test(at[0]) || (DONT_TOUCH.test(at[0]) && THE_REST.test(span) && !namesSomethingSpecific(span, at[0])))) continue; return null; } // v0.1.23: "don't touch anything else" and "instead of ..." say nothing about what to read; a leave-out of reading (skip, ignore, without ...) that matches no file keeps the silence
   }
   return out;
 }
@@ -132,7 +135,7 @@ function unreadNote(ctx, b, path) {
     listed = all.length <= 8 ? unread : unread.filter((f) => openedDirs.has(dirOf(f)));
     const named = [...new Set(all.map(dirOf).filter((d) => d && d.split('/').at(-1).length >= 3))].filter((d) => new RegExp(`\\b${d.split('/').at(-1).replace(/[^\w]/g, '\\$&')}\\b`).test(lowTyped));
     if (named.length) listed = listed.filter((f) => named.some((d) => dirOf(f) === d || dirOf(f).startsWith(`${d}/`))); // a folder named in the request: only what is in it
-    if (!listed.length || ![...opened].some((o) => !written.has(o))) return undefined; // nothing opened besides what is written ("add a line to todo.md"), or nothing at all: not work that read other files
+    if (!listed.length || ![...opened].some((o) => !written.has(o) && !RULE_FILES.test(o.split('/').pop()))) return undefined; // nothing opened besides what is written ("add a line to todo.md"), or nothing at all: not work that read other files
   }
   const shown = listed.slice(0, 8).join(', ');
   return `(Note: Not opened yet: ${shown}${listed.length > 8 ? ` and ${listed.length - 8} more` : ''} (${listed.length} files of ${all.length} in this folder). Read the ones that matter for this request before you finish.)`;

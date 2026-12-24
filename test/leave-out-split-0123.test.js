@@ -26,7 +26,7 @@ test('"Don\'t touch anything else" / "the rest" / "any other files" and "instead
 });
 
 test('a leave-out of reading that matches no file keeps the silence (skip, ignore, without, do not read)', async (t) => {
-  for (const extra of ['Skip the archive.', 'Ignore the old stuff.', 'Do it without the drafts.', "Don't read the archive.", 'Leave the old notes alone.', "Don't touch the private notes.", 'Never touch the archive.']) {
+  for (const extra of ['Skip the archive.', 'Ignore the old stuff.', 'Do it without the drafts.', "Don't read the archive.", 'Leave the old notes alone.', "Don't touch the private notes.", 'Never touch the archive.', "Don't touch the budget file or anything else.", "Don't touch the budget or the rest.", 'Do not touch the old notes and any other files.']) {
     assert.equal(write(await folder(t, `${BASE} ${extra}`)), undefined, extra);
   }
 });
@@ -46,4 +46,16 @@ test('the file Bunny wrote does not count as opened: only a file written, nothin
   const other = { chatId: 'c-leave-w2', root: dir, canReadFile: () => true, typed: ['Add a line about milk to todo.md, using the other notes.'], state: { tasks: [] } };
   afterTool(other, 'read_file', { path: 'todo.md' }, '1: x'); afterTool(other, 'read_file', { path: 'history.md' }, '1: x');
   assert.match(afterTool(other, 'write_file', { path: 'todo.md', content: 'x' }, 'Wrote todo.md (2 lines)') ?? '', /people\.md/, 'a second file was read: the note applies');
+});
+
+test('a rules file Bunny read does not count as "opened besides the written file" ("add a line to todo.md" stays silent)', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-leave-r-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  for (const n of ['todo.md', 'AGENTS.md', 'history.md']) await writeFile(join(dir, n), '# x');
+  const ctx = { chatId: 'c-leave-r', root: dir, canReadFile: () => true, typed: ['Add a line about milk to todo.md.'], state: { tasks: [] } };
+  afterTool(ctx, 'read_file', { path: 'AGENTS.md' }, '1: x'); afterTool(ctx, 'read_file', { path: 'todo.md' }, '1: x');
+  assert.equal(afterTool(ctx, 'write_file', { path: 'todo.md', content: 'x' }, 'Wrote todo.md (2 lines)'), undefined);
+  const real = { chatId: 'c-leave-r2', root: dir, canReadFile: () => true, typed: ['Add a line about milk to todo.md.'], state: { tasks: [] } };
+  afterTool(real, 'read_file', { path: 'AGENTS.md' }, '1: x'); afterTool(real, 'read_file', { path: 'history.md' }, '1: x');
+  assert.doesNotMatch(afterTool(real, 'write_file', { path: 'todo.md', content: 'x' }, 'Wrote todo.md (2 lines)') ?? '', /AGENTS/, 'the rules file is never named; a real second file is what counts');
 });
