@@ -1,0 +1,80 @@
+/**
+ * v0.1.23: a DELIVERY verb at the start of a step ("Report in out/r.md") counts like a write for a file Bunny wrote.
+ * A step that also asks for content ("every failure", "with its cause") is not proved by the file: no tick and no "not done" (the one nudge that exists).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildChecklist, gaps } from '../src/server/harness/checklist.js';
+import { afterTool } from '../src/server/harness/afterTool.js';
+
+const folder = (t, files = ['board.md', 'log.md']) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bunny-fix6-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const f of files) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), '# x\n'); }
+  return root;
+};
+const mk = (root, typed, stepText, extra = {}) => {
+  const ctx = { chatId: `chat-${Math.random()}`, workMode: 'code', permissionMode: 'smart', root, canReadFile: () => true, typed: [typed], state: { checklist: [], tasks: [], asked: [], sources: [], limits: null }, ...extra };
+  ctx.state.checklist = buildChecklist(ctx);
+  ctx.state.tasks = [{ text: stepText, done: false, state: 'doing' }];
+  return ctx;
+};
+const notDone = (ctx) => gaps(ctx).filter((g) => /step not done/.test(g));
+const WROTE = (f) => `Wrote ${f} (26 lines)`;
+
+test('"Report in out/r.md" and the file is written: ticked, no "not done"', (t) => {
+  const root = folder(t, ['out/seed.md']);
+  const ctx = mk(root, 'Run the tests. Report in out/r.md.', 'Report in out/r.md');
+  fs.writeFileSync(path.join(root, 'out/r.md'), 'x\n');
+  afterTool(ctx, 'write_file', { path: 'out/r.md', content: 'x' }, WROTE('out/r.md'));
+  assert.equal(ctx.state.tasks[0].done, true);
+  assert.deepEqual(notDone(ctx), []);
+});
+
+test('"Report in out/r.md" and nothing was written: "not done" stays', (t) => {
+  const root = folder(t, ['out/seed.md']);
+  const ctx = mk(root, 'Report in out/r.md.', 'Report in out/r.md');
+  afterTool(ctx, 'read_file', { path: 'out/seed.md' }, '1: x');
+  assert.equal(notDone(ctx).length, 1);
+});
+
+test('"Report every failure with its cause in out/r.md": the file is not proof: no tick, no "not done"', (t) => {
+  const root = folder(t, ['out/seed.md']);
+  const ctx = mk(root, 'Report every failure with its cause in out/r.md.', 'Report every failure with its cause in out/r.md');
+  fs.writeFileSync(path.join(root, 'out/r.md'), 'x\n');
+  afterTool(ctx, 'write_file', { path: 'out/r.md', content: 'x' }, WROTE('out/r.md'));
+  assert.equal(ctx.state.tasks[0].done, false);
+  assert.deepEqual(notDone(ctx), []);
+});
+
+test('"every" without a clause word is a demand too ("Summarise each failure in out/r.md")', (t) => {
+  const root = folder(t, ['out/seed.md']);
+  const ctx = mk(root, 'Summarise each failure in out/r.md.', 'Summarise each failure in out/r.md');
+  fs.writeFileSync(path.join(root, 'out/r.md'), 'x\n');
+  afterTool(ctx, 'write_file', { path: 'out/r.md', content: 'x' }, WROTE('out/r.md'));
+  assert.equal(ctx.state.tasks[0].done, false);
+  assert.deepEqual(notDone(ctx), []);
+});
+
+test('the words as nouns are not delivery verbs: "Check the list in out/l.md" and "The log is in out/l.md" are not ticked by a write', (t) => {
+  for (const step of ['Check the list in out/l.md', 'The log goes in out/l.md', 'A note about out/l.md']) {
+    const root = folder(t, ['out/seed.md']);
+    const ctx = mk(root, `${step}.`, step);
+    fs.writeFileSync(path.join(root, 'out/l.md'), 'x\n');
+    afterTool(ctx, 'write_file', { path: 'out/l.md', content: 'x' }, WROTE('out/l.md'));
+    assert.equal(ctx.state.tasks[0].done, false, step);
+  }
+});
+
+test('other delivery verbs at the start: "Summarise the results in out/r.md", "Document the setup in out/r.md" are ticked by the write', (t) => {
+  for (const step of ['Summarise the results in out/r.md', 'Document the setup in out/r.md', 'Then list the open items in out/r.md']) {
+    const root = folder(t, ['out/seed.md']);
+    const ctx = mk(root, `${step}.`, step);
+    fs.writeFileSync(path.join(root, 'out/r.md'), 'x\n');
+    afterTool(ctx, 'write_file', { path: 'out/r.md', content: 'x' }, WROTE('out/r.md'));
+    assert.equal(ctx.state.tasks[0].done, true, step);
+  }
+});

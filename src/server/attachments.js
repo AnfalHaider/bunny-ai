@@ -174,7 +174,7 @@ export function toModelMessage(message, { vision = true, blocked = false } = {})
       });
     } else if (file.kind === 'image') {
       if (!vision) content += `\n\n[image attached: ${file.name}. This model cannot see pictures.${words(file.ocr)}]`;
-      else if (blocked) content += `\n\n[picture attached: ${file.name}. It could not be sent, so you have not seen it. Do not describe it or guess what is in it.${words(file.ocr)}]`;
+      else if (blocked === true || blocked === 'marked') content += `\n\n[picture attached: ${file.name}. It could not be sent, so you have not seen it. Do not describe it or guess what is in it.${words(file.ocr)}]`;
       else if (file.ocr) content += `\n\n[words read from the image ${file.name}: ${file.ocr}]`;
       look(file.data);
     }

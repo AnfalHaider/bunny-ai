@@ -37,6 +37,7 @@ import { createProjectStore } from './projects.js';
 import { assemble as assembleProjectContext, recentWorkPart } from './projectContext.js';
 import { createArtifactStore } from './artifacts.js';
 import { normaliseAttachments, prepareAttachments, safeName, toModelMessage } from './attachments.js';
+import { createPictureBlocks, blockMode } from './pictureBlock.js';
 import { parseImport } from './import.js';
 import { createUsageStore } from './usage.js';
 import { createUnavailableStore, modelSpecificFailure, affordableTokens, smallerTokens, notProvisioned, failureKind, cooldownFor } from './unavailable.js';
@@ -563,9 +564,10 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   // Questions the model asked, waiting for the person's answer.
   const pendingQuestions = new Map();
   // PV-1: a model (on a provider, in a chat) that refused tools is not asked with them again in that chat
-  // picture fallback: chat id -> { until, model }. In memory only: a restart, a model switch or ten minutes ends it, and the next picture is sent once again.
-  const pictureBlocks = new Map(); const PICTURE_BLOCK_MS = 10 * 60_000;
-  const pictureBlockFor = (chatId, model) => { const b = pictureBlocks.get(chatId); if (!b) return false; if (b.model !== model || Date.now() >= b.until) { pictureBlocks.delete(chatId); return false; } return true; };
+  // picture fallback: the block is kept per chat + provider address + model, in memory only (pictureBlock.js)
+  const pictureBlocks = createPictureBlocks();
+  const holdsPicture = (m) => (m?.attachments ?? []).some((a) => a?.kind === 'image' || (a?.kind === 'document' && (a.pictures ?? []).length));
+  const pictureWordsOf = (m) => (m?.attachments ?? []).some((a) => (a?.kind === 'image' && a.ocr) || (a?.kind === 'document' && (a.pictures ?? []).some((p) => p?.ocr)));
   const toolsRefused = new Map(); // WEB-ACCESS: chat|provider|model -> 'connectors' (answers with Bunny's own tools only) or 'all' (no tools)
   // How each chat's reply is going: working, needs you (a card is waiting), ready (finished,
   // not opened yet) or failed. Kept in memory: it describes this run of the app only.
@@ -2799,8 +2801,11 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // What the model reads: the chat since the latest summary, with the steps it took,
       // so it remembers what it already did (vision: whether this model can see pictures).
       // a picture that got no answer lately stays out of this chat's requests for 10 minutes (kept in memory only), so each message does not wait for it again
-      const pictureBlocked = pictureBlockFor(id, model);
-      const { history, interrupted, pictures } = buildHistory(session.messages, (m) => toModelMessage(m, { vision: body.vision !== false, blocked: pictureBlocked }));
+      const pictureBlock = pictureBlocks.get(id, provider.baseUrl, model);
+      const pictureBlocked = Boolean(pictureBlock);
+      const lastUserMessage = [...session.messages].reverse().find((m) => m.role === 'user');
+      const { history, interrupted, pictures } = buildHistory(session.messages, (m) => toModelMessage(m, { vision: body.vision !== false, blocked: blockMode(pictureBlock, session.messages.indexOf(m)) }));
+      const pictureHeldBack = pictureBlocked && body.vision !== false && holdsPicture(lastUserMessage) && session.messages.indexOf(lastUserMessage) >= pictureBlock.from; // this message's picture is left out: the person is told, every time
       // W6-18: the latest pictures of work that was cut off (screenshots the model took) go back in, if this model can see.
       if (pictures.length && body.vision !== false && !pictureBlocked) {
         const urls = [];
@@ -4939,6 +4944,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       if (refusedLevel) history.splice(Math.max(0, history.findIndex((m) => m.role === 'system' && String(m.content).includes('You are Bunny AI')) + 1), 0, { role: 'system', content: refusedLevel === 'all' ? 'Your tools were turned off for this model, so answer without them and say what you could not do.' : "This model refused the connectors' tools, so only Bunny's own tools are on; say so if the task needs a connector." });
       const NO_TOOLS_NOTE = 'No tools are available in this reply (this model does not accept them), so you cannot search the web, read pages or use connectors, whatever was said before. If asked, say so plainly; never claim you did.';
       if (refusedLevel === 'all') history.unshift({ role: 'system', content: NO_TOOLS_NOTE });
+      if (pictureHeldBack) send('notice', { text: 'The picture could not be sent, so Bunny went on without it.' }); // a later message inside the block: told again, never a silent loss
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         try {
           if (attempt === 1 && compacted) send('compacted', { before: compacted.before, after: compacted.after });
@@ -4971,8 +4977,9 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // A1: a busy provider after the first step is asked again (up to 3 times); the person sees one quiet line
             onRetry: ({ attempt, of, waitMs }) => send('tool', { tool: 'Provider busy, trying again…', status: 'done', result: `The provider was busy or did not answer. Trying again in ${Math.max(1, Math.round(waitMs / 1000))} s (${attempt} of ${of}).` }),
             // picture fallback: a picture request that got no answer is sent again without it; the person is told once, and later messages leave the picture out for a while
+            pictureBlocked: pictureHeldBack, pictureWords: pictureWordsOf(lastUserMessage), // a blocked picture of this very message: the reply ends with the line too
             onPictureFailed: () => {
-              pictureBlocks.set(id, { until: Date.now() + PICTURE_BLOCK_MS, model });
+              pictureBlocks.set(id, provider.baseUrl, model, session.messages.indexOf(lastUserMessage));
               harnessCtx.state.pictureFailed = true;
               send('notice', { text: 'The picture could not be sent, so Bunny went on without it.' });
             },
