@@ -85,7 +85,7 @@ test('a step cannot be done without work behind it; after a tool ran it can; a s
   assert.ok(apply(c, plan(['Run the tests', 'doing'], ['Write the summary', 'todo'])).args);
   const early = apply(c, plan(['Run the tests', 'done'], ['Write the summary', 'doing']));
   assert.match(early.error, /ERROR: step "Run the tests" has no work behind it yet/);
-  afterTool(c, 'run_command', { command: 'npm test' }, 'ok');
+  afterTool(c, 'run_command', { command: 'npm test' }, 'ℹ tests 1\nℹ pass 1\nℹ fail 0');
   assert.ok(apply(c, plan(['Run the tests', 'done'], ['Write the summary', 'doing'])).args, 'after a command ran');
   // a step that needs no tool: refused twice, then accepted
   assert.ok(apply(c, plan(['Run the tests', 'done'], ['Write the summary', 'doing'])).args);
@@ -159,7 +159,7 @@ test('end check: a missing named file, a wrong path and an empty file are each r
   // once it is all there, nothing is said
   await mkdir(join(root, 'site'), { recursive: true });
   await writeFile(join(root, 'site', 'index.html'), '<p>x</p>'); await writeFile(join(root, 'out', 'notes.txt'), 'n'); await writeFile(join(root, 'out', 'report.md'), 'r');
-  const done = ctxFor({ root, typed: c.typed }); done.state.tasks = done.state.checklist.filter((i) => i.kind !== "output").map((i) => ({ text: i.text, done: true, state: "done" }));
+  const done = ctxFor({ root, typed: c.typed }); for (const f of ['site/index.html', 'out/notes.txt', 'out/report.md']) afterTool(done, 'write_file', { path: f, content: 'x' }, `Wrote ${f} (1 line)`); done.state.tasks = done.state.checklist.filter((i) => i.kind !== "output").map((i) => ({ text: i.text, done: true, state: "done" }));
   assert.deepEqual(finishCheck(done), {});
   const noPlan = ctxFor({ root, typed: c.typed });
   assert.doesNotMatch(String(finishCheck(noPlan).nudge ?? ''), /no plan was shown/, "v0.1.23 A3: a missing list is never a gap");
@@ -172,7 +172,7 @@ test('end check: a plan step that was dropped or left open is a gap; "no command
   const left = gaps(c);
   assert.ok(!left.some((g) => /no step for|step not done/.test(g)), 'v0.1.23 A3: a missing or unticked step is not reported: ' + JSON.stringify(left));
   assert.ok(left.some((g) => /no command was run/.test(g)), JSON.stringify(left));
-  afterTool(c, 'run_command', { command: 'npm test' }, 'ok');
+  afterTool(c, 'run_command', { command: 'npm test' }, 'ℹ tests 1\nℹ pass 1\nℹ fail 0');
   c.state.tasks.push({ text: 'Bump the version to 2.0.0', done: false, state: 'doing' });
   assert.deepEqual(gaps(c), [], 'v0.1.23 A3: an unticked step is never called not done');
 });

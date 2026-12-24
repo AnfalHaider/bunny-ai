@@ -74,3 +74,61 @@ test('a path the read gate hides can not be judged: not ticked from the disk, no
   assert.ok(!gaps(m).some((g) => /missing-secret/.test(g)), JSON.stringify(gaps(m)));
   assert.ok(gaps(m).some((g) => /out\/b\.md does not exist/.test(g)), JSON.stringify(gaps(m)));
 });
+
+// ---- review round 2: evidence for each action of a step, tests vs any command, a named file to change, no list upkeep text ----
+const TESTOUT = 'ℹ tests 3\nℹ pass 2\nℹ fail 1\n[exit code 1]';
+test('a step with two actions is ticked only with evidence for both: "Run the tests and fix the failures" needs a successful write too', (t) => {
+  const root = folder(t, ['src/a.js']);
+  const c = mk(root, 'Run the tests and fix the failures.', ['Run the tests and fix the failures']);
+  afterTool(c, 'run_command', { command: 'node --test' }, TESTOUT);
+  assert.equal(c.state.tasks[0].done, false, 'tests ran, nothing changed: not done');
+  afterTool(c, 'edit_file', { path: 'src/a.js', old_text: 'a', new_text: 'b' }, 'Edited src/a.js (1 replacement)');
+  assert.equal(c.state.tasks[0].done, true, 'run and a successful write: done');
+  const one = mk(root, 'Run the tests.', ['Run the tests']);
+  afterTool(one, 'run_command', { command: 'node --test' }, TESTOUT);
+  assert.equal(one.state.tasks[0].done, true, 'a plain test step is still done by the run');
+});
+
+test('a test asked for is said when no test run was seen, even if other commands ran; said nothing when a test runner showed tests', (t) => {
+  const root = folder(t, ['a.md']);
+  const c = mk(root, 'Run the tests and tell me the result.');
+  afterTool(c, 'run_command', { command: 'dir' }, 'a.md');
+  assert.ok(gaps(c, 'ok').some((g) => /no test run was seen/.test(g)), JSON.stringify(gaps(c, 'ok')));
+  const d = mk(root, 'Run the tests and tell me the result.');
+  afterTool(d, 'run_command', { command: 'node --test' }, 'ℹ tests 3\nℹ pass 3\nℹ fail 0');
+  assert.ok(!gaps(d, 'ok').some((g) => /test|command/.test(g)), JSON.stringify(gaps(d, 'ok')));
+});
+
+test('an asked run of a script or build that never happened is said; run, it is silent', (t) => {
+  const root = folder(t, ['a.md']);
+  const c = mk(root, 'Run the build script.');
+  assert.ok(gaps(c, 'ok').some((g) => /that command was not run/.test(g)), JSON.stringify(gaps(c, 'ok')));
+  afterTool(c, 'run_command', { command: 'npm run build' }, 'built ok');
+  assert.ok(!gaps(c, 'ok').some((g) => /not run/.test(g)), JSON.stringify(gaps(c, 'ok')));
+  const d = mk(root, 'Run the build script.');
+  afterTool(d, 'run_command', { command: 'dir' }, 'a.md');
+  assert.ok(gaps(d, 'ok').some((g) => /that command was not run/.test(g)), 'another command does not stand for it');
+});
+
+test('a named file to be added to or changed, with no successful write, is said (also when it already exists); written is silent; a read-only file is not one', (t) => {
+  const root = folder(t, ['log.md', 'plan.md']);
+  const c = mk(root, 'Add one line to log.md.');
+  assert.ok(gaps(c, 'ok').some((g) => /log\.md was not changed/.test(g)), JSON.stringify(gaps(c, 'ok')));
+  afterTool(c, 'append_file', { path: 'log.md', text: 'x' }, 'Added 1 line to log.md');
+  assert.ok(!gaps(c, 'ok').some((g) => /log\.md/.test(g)), JSON.stringify(gaps(c, 'ok')));
+  const r = mk(root, 'Read plan.md and update the date in log.md.');
+  assert.ok(!gaps(r, 'ok').some((g) => /plan\.md/.test(g)), 'plan.md is only read');
+  assert.ok(gaps(r, 'ok').some((g) => /log\.md was not changed/.test(g)));
+  const n = mk(root, 'Do not change log.md.');
+  assert.ok(!gaps(n, 'ok').some((g) => /log\.md/.test(g)), 'a prohibition is not an order');
+});
+
+test('no text the model sees asks it to keep the list up to date', async () => {
+  const { planToolDefinition } = await import('../src/server/agentTools.js');
+  const { INVENTORY_RULES } = await import('../src/server/screenSafety.js');
+  const def = JSON.stringify(planToolDefinition());
+  assert.doesNotMatch(def, /keep it current|as each step is done/i);
+  assert.doesNotMatch(INVENTORY_RULES, /update_tasks|task list/);
+  const hist = fs.readFileSync(new URL('../src/server/history.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(hist, /Keep it up to date with update_tasks/);
+});

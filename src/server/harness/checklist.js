@@ -271,6 +271,7 @@ const demandIn = (text) => CLAUSE.exec(text) ?? (DELIVERY_VERB.test(text) && !WR
 const READ_VERB = /\b(?:read|open|look at|review|go through|inspect|examine|study|check out)\b/i;
 const RUN_STEP = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:run|execute|re-?run)\b/i;
 const TESTS_STEP = /\b(?:tests?|test suite|checks?)\b/i;
+const SECOND_ACTION = /(?:\band|\bthen|,)\s+(?:fix|repair|update|change|edit|write|rewrite|add|correct|patch|remove|delete)\b/i; // a second job in the same step that needs a change
 const RUN_FILLER = new Set(['run', 'execute', 'rerun', 'the', 'script', 'command', 'again', 'once', 'more', 'then', 'also', 'please', 'with', 'and', 'for', 'our', 'your']);
 const LOOKS = /\b(?:describe|layout|design|colou?rs?|looks?|appearance|visual|style|font|spacing|icons?)\b/i;
 const CLAUSE = /\b(?:that|which|where|with|containing|including|listing|showing|giving|so that)\s+\S/i;
@@ -415,6 +416,7 @@ function evidenceDone(ctx, b, step) {
   if (/\b(?:remember|save a note|note down|keep a note|save .{0,20}\bnote)\b/i.test(text)) return (b.noted ?? 0) > 0;
   if (/^\s*ask\b|\bask (?:the person|me|them|the user)\b/i.test(text)) return (ctx.state.asked ?? []).length > 0 || (ctx.state.askedUnsure ?? 0) > 0; // an answer of "not sure yet" is still a question asked and answered
   if (RUN_STEP.test(text)) {
+    if (SECOND_ACTION.test(text) && !(b.okWrites ?? []).length) return false; // "Run the tests and fix the failures": the run alone is half of it; the fix needs a successful write
     if (TESTS_STEP.test(text)) { // only a test runner whose output shows tests ran; "again" needs a run after a write that came after an earlier run
       if (AGAIN.test(text)) return (b.reruns ?? 0) > 0;
       return (b.tests ?? 0) > (b.testsAtPlan ?? 0);
@@ -572,6 +574,7 @@ export function gaps(ctx, replyText) {
   // What is reported: a named output missing or empty (above), a requested test never run, a requested screenshot never taken, a run that failed when a fix or passing tests were asked for,
   // and an answer the reply does not give. A step that names a file is checked on disk through the named outputs, never through its tick.
   const askedFix = requestOrders(ctx.typed).fix;
+  const noWrites = ctx.permissionMode === 'plan' || ctx.state.noTools; // Plan mode and a no-tools message can write nothing
   for (const item of plannable(all)) {
     const step = tasks.find((s) => covers(s, item));
     const kind = item.kind === 'step' || item.kind === 'inventory' ? stepKind(item.text) : null;
@@ -580,8 +583,21 @@ export function gaps(ctx, replyText) {
     if (kind === 'answer' && !step?.done && (!step || stepKind(step.text) === 'answer')) { if (answeredBy(replyText, item.text) === false) out.push(`the reply does not answer "${clip(item.text, 60)}"`); continue; }
     if (pureProhibition(item.text)) continue; // it only says what NOT to do: nothing to prove (a test or screenshot asked beside a "without changing anything" is still asked)
     if (step && !step.done && askedFix && failedRunFor(b, step)) out.push(`"${clip(step.text, 60)}" was run and failed (exit code ${failedRunFor(b, step).code}): read the output, fix it and run it again`);
-    else if (item.kind === 'test' && b.ran === 0) out.push(`"${clip(item.text, 60)}": no command was run`);
+    else if (item.kind === 'test' && (b.tests ?? 0) === 0) out.push(`"${clip(item.text, 60)}": ${b.ran ? 'no test run was seen (other commands ran, none was a test run)' : 'no command was run'}`); // a test runner whose output shows tests ran, not any command
     else if (item.kind === 'screenshot' && b.shots === 0) out.push(`"${clip(item.text, 60)}": no screenshot was taken`);
+    else if (item.kind === 'step' && RUN_STEP.test(item.text) && !TESTS_STEP.test(item.text) && !FORBIDS.test(item.text) && !failedRunFor(b, item) && !evidenceDone(ctx, b, { text: item.text })) out.push(`"${clip(item.text, 60)}": that command was not run`);
+    else if (item.kind === 'step' && !noWrites && WRITE_VERB.test(item.text) && !FORBIDS.test(item.text)) { // a named file to be changed or added to: a successful write of it, also when it already existed
+      const lastAt = (re, str) => { let at = -1; for (const m of str.matchAll(new RegExp(re.source, 'gi'))) at = m.index; return at; };
+      for (const m of String(item.text).matchAll(PATH_IN)) {
+        const p = m[1];
+        if (/\.(?:com|org|net|io|dev|ai|app|co|uk|edu|gov)$/i.test(p)) continue; // an address, not a file
+        if (typeof ctx.canReadFile === 'function' && !ctx.canReadFile(p)) continue; // the read gate hides it: cannot be judged
+        const pre = String(item.text).slice(0, m.index);
+        if (!(lastAt(WRITE_VERB, pre) > lastAt(READ_VERB, pre))) continue; // a file the step only reads ("Read plan.md and update the date") is not one to be changed
+        if ((b.okWrites ?? []).some((w) => sameFile(w, p)) || out.some((o) => o.includes(p)) || (b.ran ?? 0) > 0) continue; // written, already said, or a command ran that may have changed it
+        out.push(`${p} was not changed (no successful write of it)`);
+      }
+    }
   }
   return [...new Set(out)];
 }
