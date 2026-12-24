@@ -121,6 +121,7 @@ import { dropRepeatedParagraphs } from './repeatedText.js';
 import { checkWorthAsking } from './checkNeeded.js';
 import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
 import { forgetReads } from './harness/afterTool.js';
+import { readMany } from './readMany.js'; // v0.1.23 B
 import { passesPlanRepeat, PLAN_REPEAT_NOTE, planResult } from './harness/checklist.js'; // v0.1.23 B2
 
 /** The repeated step in plain words for the card: "reading log.md, which has not changed", not "read_file". */
@@ -4816,8 +4817,9 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         if (signIn) return `${result} Do not call this connector again until the person signs in; carry on without it, or tell them to sign in to it.`;
         return connectorPictures.length ? { content: result, images: connectorPictures } : result;
       };
-      const runTool = (call) => hopJudge.run(makeHop(), async () => {
-        const out = await runToolBody(call);
+      // v0.1.23 B: the body of one call (every gate, limit and card as before), and, separately, what the harness records once the result is really shown
+      const runPart = (call) => hopJudge.run(makeHop(), () => runToolBody(call)); // PG-1: the website rules at every hop of every fetch this call makes
+      const recordPart = (call, out) => {
         let args = {}; try { args = JSON.parse(call.arguments || '{}'); } catch { /* cut off: nothing to record */ }
         let hint = null;
         try { hint = harness.afterTool(harnessCtx, call.name, args, out, agentScope.getStore()?.logTo ?? 'main'); } catch { /* a hook never stops the reply */ }
@@ -4825,7 +4827,16 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         if (harnessCtx.state.tasksTicked) { harnessCtx.state.tasksTicked = false; currentTasks = cleanTasks(harnessCtx.state.tasks); send('tasks', { tasks: currentTasks }); }
         if (hint && typeof hint === 'object' && typeof hint.replace === 'string' && typeof out === 'string') return hint.replace; // L5: a repeated identical read is not sent again
         return typeof hint === 'string' && hint && typeof out === 'string' ? `${out}\n\n${hint}` : out;
-      }); // PG-1: the website rules at every hop of every fetch this call makes
+      };
+      const runOne = async (call) => recordPart(call, await runPart(call));
+      const runTool = async (call) => {
+        let a = null; try { a = JSON.parse(call.arguments || '{}'); } catch { /* not a list call */ }
+        if (call.name !== 'read_file' || !a || typeof a !== 'object' || !Array.isArray(a.paths)) return runOne(call);
+        const list = [...new Set([a.path, ...a.paths].filter((x) => x !== undefined && x !== null && x !== '').map((x) => String(x)))];
+        if (list.length === 1) return runOne({ ...call, arguments: JSON.stringify({ path: list[0], start_line: a.start_line, end_line: a.end_line }) });
+        return readMany(list, call, runPart, recordPart);
+      };
+
       // Effort: how long a reply may be, how many tool steps it may take, and (where the
       // provider understands it) how hard the model reasons.
       const effort = ['low', 'medium', 'high', 'max'].includes(session.effort) ? session.effort
