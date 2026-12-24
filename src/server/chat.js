@@ -106,7 +106,10 @@ export async function* streamChat({
   let pictureFailed = Boolean(pictureBlocked); // a picture of this message was already left out (an earlier failure, still blocked): the reply says so too
   const pictureEnd = () => `${PICTURE_FAILED_END}${pictureWords ? ' I only had the words the computer read from it.' : ''}`;
   const dropPictures = () => { for (const m of conversation) { const c = stripPictures(m); if (c !== m.content) m.content = c; } };
-  const pictureHook = typeof onPictureFailed === 'function' ? (info) => { pictureFailed = true; dropPictures(); try { onPictureFailed(info); } catch { /* a notice only */ } } : null;
+  // The block and the notice are set only when the request WITHOUT the picture got an answer: until then a failure may be the provider's, not the picture's (strip = the picture was cut out of a request; settle = that request was answered).
+  let pictureStripped = null; // (the conversation loses its pictures at once, so an outer retry that rebuilds the request from it sends none)
+  const pictureSettle = () => { if (!pictureStripped) return; const info = pictureStripped; pictureStripped = null; pictureFailed = true; dropPictures(); try { onPictureFailed(info); } catch { /* a notice only */ } };
+  const pictureHook = typeof onPictureFailed === 'function' ? { onPictureStrip: (info) => { pictureStripped = info; dropPictures(); }, onPictureFail: pictureSettle } : null;
   let offerTools = Array.isArray(tools) && tools.length > 0 && typeof runTool === 'function';
   let activeTools = tools; // WEB-ACCESS: narrowed to coreTools when the provider refuses the full list
   // E1: in a small window (a local server's) a long tool list is most of the room: the core tools are offered from the start, not after a refusal
@@ -160,7 +163,7 @@ export async function* streamChat({
     try {
       first = yield* streamRound({
         baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
-      }, round > 0 || typeof onRetry === 'function' || pictureHook ? { onRetry, retryWaits, sleep, onPictureFail: pictureHook } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
+      }, round > 0 || typeof onRetry === 'function' || pictureHook ? { onRetry, retryWaits, sleep, ...pictureHook } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
     } catch (err) {
       // Two kinds of refusal can come back on the first request, each answered once: PV-1 (the tools) and W4-13b (the thinking field). Either, or both in turn.
       let refused = err;
@@ -198,6 +201,7 @@ export async function* streamChat({
       if (refused) throw refused;
     }
     let { text, toolCalls, finish, aborted, shown } = first;
+    if (!aborted || shown) pictureSettle(); // a picture cut out by an outer retry (tools, thinking) that was then answered
     if (aborted) return; // stopped: what arrived is kept, nothing more is asked
 
     // A thinking model can spend the whole reply limit thinking and stop with
@@ -343,7 +347,7 @@ export async function* streamChat({
     };
     if (maxTokens) body.max_tokens = maxTokens;
     if (extraBody) Object.assign(body, extraBody);
-    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, onPictureFail: pictureHook }); // N1: a busy provider does not lose the closing report
+    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, ...pictureHook }); // N1: a busy provider does not lose the closing report
   }
 }
 
@@ -554,17 +558,18 @@ function abortableSleep(ms, signal) {
 async function* streamRound(args, retry = null) {
   if (!retry) return yield* streamRoundOnceGen(args);
   let shownAny = false; let pictureFails = 0;
+  const answered = () => { if (typeof retry.onPictureFail === 'function') { try { retry.onPictureFail(); } catch { /* a notice only */ } } }; // the request without the picture got an answer: now the block and the notice
   for (let attempt = 0; ; attempt += 1) {
     try {
       const gen = streamRoundOnceGen(args);
-      for (;;) { const r = await gen.next(); if (r.done) return r.value; shownAny = true; yield r.value; }
+      for (;;) { const r = await gen.next(); answered(); if (r.done) return r.value; shownAny = true; yield r.value; }
     } catch (err) {
       // a request that holds a picture: no answer or a 5xx goes once more WITH it (the usual short wait); a second failure, or a refusal (400/422) that names the picture, sends it at once without it
       if (typeof retry.onPictureFail === 'function' && !shownAny && !args.signal?.aborted && isPictureFailure(err) && stripAll(args.body.messages)) {
         pictureFails += 1;
         if (err.status === 400 || err.status === 422 || pictureFails >= 2) {
-          args.body = { ...args.body, messages: stripAll(args.body.messages) };
-          try { retry.onPictureFail({ code: err.code, status: err.status }); } catch { /* a notice only */ }
+          args.body.messages = stripAll(args.body.messages); // in place: an outer retry of this round (tools, thinking) sends it without the picture too
+          if (typeof retry.onPictureStrip === 'function') { try { retry.onPictureStrip({ code: err.code, status: err.status }); } catch { /* a notice only */ } }
           attempt -= 1; continue;
         }
       }

@@ -119,3 +119,25 @@ test('app.js marks the block from the newest message that holds a picture (sourc
   assert.match(src, /const pictureMessage = holdsPicture\(lastUserMessage\) \? lastUserMessage : /);
   assert.match(src, /pictureBlocks\.set\(id, provider\.baseUrl, model, session\.messages\.indexOf\(pictureMessage \?\? lastUserMessage\)\)/);
 });
+
+// review (MEDIUM): the block and the notice are set only when the request WITHOUT the picture got an answer
+test('a provider outage after the picture was cut out sets no block and no notice; an answer does', async () => {
+  const down = script(['stall', 'stall', 503, 503, 503, 503]);
+  const failed = []; const out = [];
+  await assert.rejects((async () => { for await (const t of streamChat({ baseUrl: 'http://x', model: 'm', messages: withPicture(), fetchImpl: down.fetchImpl, stallMs: 40, retryWaits: [1, 1, 1], sleep: async () => {}, onPictureFailed: (i) => failed.push(i) })) out.push(t); })());
+  assert.equal(failed.length, 0, 'nothing answered: the outage is the provider\'s, the picture is not blamed');
+  assert.equal(down.bodies.some((b) => !hasImage(b)), true, 'the picture was tried without');
+  const up = script(['stall', 'stall', 503, 'ok']); const r = await run(up.fetchImpl);
+  assert.equal(r.failed.length, 1, 'the stripped request was answered after one more retry: now it is told');
+});
+
+test('a refusal naming the image, then a tools refusal: the outer retry sends no picture, and its answer settles the block once', async () => {
+  const { fetchImpl, bodies } = script([400, 'ok'], { 400: 'tools is not supported by this model' });
+  let n = 0; const wrapped = async (url, init) => { n += 1; if (n === 1) return new Response(JSON.stringify({ error: { message: 'invalid image_url content' } }), { status: 400, headers: { 'content-type': 'application/json' } }); return fetchImpl(url, init); };
+  const failed = []; const out = [];
+  const tools = [{ type: 'function', function: { name: 'look', description: 'x', parameters: { type: 'object', properties: {} } } }];
+  for await (const t of streamChat({ baseUrl: 'http://x', model: 'm', messages: withPicture(), fetchImpl: wrapped, stallMs: 40, retryWaits: [1], sleep: async () => {}, tools, runTool: async () => 'ok', onPictureFailed: (i) => failed.push(i) })) out.push(t);
+  assert.equal(bodies.length, 2, 'the stripped request refused for tools, then the retry without tools (the picture refusal came first, outside this list)');
+  for (const b of bodies) assert.equal(hasImage(b), false, 'once cut out, the outer retry does not send it again');
+  assert.equal(failed.length, 1, 'told once, when the retry was answered');
+});
