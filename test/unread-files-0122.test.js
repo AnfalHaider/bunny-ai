@@ -53,12 +53,12 @@ test('an ordinary task in a big-enough folder ("write report.md from a.md"), eve
   const ctx = await folder(t, TEAMS, 'Write report.md from status.md.'); list(ctx); read(ctx, 'status.md');
   assert.equal(write(ctx, 'report.md'), undefined);
   const ctx2 = await folder(t, TEAMS, 'Sort out the Maple board and put what you find in out/cleanup.md.'); list(ctx2); read(ctx2, 'status.md');
-  assert.equal(write(ctx2, 'out/cleanup.md'), undefined, 'a listing is not a trigger');
+  assert.match(write(ctx2, 'out/cleanup.md') ?? '', /Not opened yet/, 'v0.1.23: a small folder with a file read and no named source gets the note (the listing alone is still no trigger: see unread-small-0123)');
 });
 
 test('a folder named in the request is no trigger and narrows nothing', async (t) => {
   const ctx = await folder(t, TEAMS, 'Summarise the teams folder in summary.md.'); read(ctx, 'teams/backend.md');
-  assert.equal(write(ctx, 'summary.md'), undefined, 'no words for the whole');
+  assert.match(write(ctx, 'summary.md') ?? '', /Not opened yet: teams\/docs\.md/, 'v0.1.23: a folder named in the request: the note names what is in it, not the rest');
   const ctx2 = await folder(t, TEAMS, 'Look at everything, but not from teams/. Write summary.md.');
   const n = write(ctx2, 'summary.md');
   assert.match(n, /status\.md/); assert.doesNotMatch(n, /teams\//); assert.match(n, /2 files of 2/);
@@ -221,7 +221,7 @@ test('files under out/ are counted like any other folder (no special case)', asy
 });
 
 test('"each" and "every" alone are not "everything"; with a thing in the folder they are', async (t) => {
-  for (const typed of ['Every Friday I want a summary of status.md in out/s.md.', 'Each morning, write out/s.md from status.md.', 'The whole thing is late; write out/s.md.']) {
+  for (const typed of ['Every Friday I want a summary of status.md in out/s.md.', 'Each morning, write out/s.md from status.md.']) {
     const ctx = await folder(t, TEAMS, typed); read(ctx, 'status.md');
     assert.equal(write(ctx, 'out/s.md'), undefined, typed);
   }

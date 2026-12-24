@@ -118,9 +118,20 @@ function unreadNote(ctx, b, path) {
   const isOpened = (f) => { const l = f.toLowerCase(); return opened.has(l) || logged.has(key(f)) || RULE_FILES.test(l.split('/').pop()) || attached.some((a) => a === l || a === l.split('/').pop()); };
   const unread = all.filter((f) => !isOpened(f));
   if (!unread.length) return undefined;
-  if (!WHOLE.test(lowTyped)) return undefined; // only the words for the whole; nothing narrows the note
-  const shown = unread.slice(0, 8).join(', ');
-  return `(Note: Not opened yet: ${shown}${unread.length > 8 ? ` and ${unread.length - 8} more` : ''} (${unread.length} files of ${all.length} in this folder). Read the ones that matter for this request before you finish.)`;
+  let listed = unread;
+  if (!WHOLE.test(lowTyped)) {
+    // v0.1.23: without the words for the whole, a small folder (up to 8 files), or a file next to one already opened, still gets the note, unless the person named the files to use
+    if (all.some((f) => lowTyped.includes(f.toLowerCase()) || lowTyped.includes(f.toLowerCase().split('/').pop()))) return undefined; // "from team.md": the others are not wanted
+    if (all.some((f) => CODE_EXT.test(f) || /(?:^|\/)package\.json$/i.test(f))) return undefined; // a code folder stays as it was: nothing is said without the words for the whole
+    const dirOf = (f) => f.toLowerCase().split('/').slice(0, -1).join('/');
+    const openedDirs = new Set([...opened].map(dirOf));
+    listed = all.length <= 8 ? unread : unread.filter((f) => openedDirs.has(dirOf(f)));
+    const named = [...new Set(all.map(dirOf).filter((d) => d && d.split('/').at(-1).length >= 3))].filter((d) => new RegExp(`\\b${d.split('/').at(-1).replace(/[^\w]/g, '\\$&')}\\b`).test(lowTyped));
+    if (named.length) listed = listed.filter((f) => named.some((d) => dirOf(f) === d || dirOf(f).startsWith(`${d}/`))); // a folder named in the request: only what is in it
+    if (!listed.length || !opened.size) return undefined; // nothing was opened at all: not a request about files that were read
+  }
+  const shown = listed.slice(0, 8).join(', ');
+  return `(Note: Not opened yet: ${shown}${listed.length > 8 ? ` and ${listed.length - 8} more` : ''} (${listed.length} files of ${all.length} in this folder). Read the ones that matter for this request before you finish.)`;
 }
 const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}:${h}`; };
 
