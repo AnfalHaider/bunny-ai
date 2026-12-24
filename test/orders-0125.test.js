@@ -149,3 +149,12 @@ test('no text the model sees asks it to keep the list up to date', async () => {
   const hist = fs.readFileSync(new URL('../src/server/history.js', import.meta.url), 'utf8');
   assert.doesNotMatch(hist, /Keep it up to date with update_tasks/);
 });
+
+test('the REAL read gate and the "was not changed" gap: a file still to be created is said; an existing hidden file is not', (t) => {
+  const root = folder(t, ['out/secret.md']);
+  const ws = createWorkspace(root, { hidden: (rel) => /secret/.test(String(rel)) });
+  const c = mk(root, 'Add one line to notes/new.md.', [], { canReadFile: (p) => ws.canRead(p) });
+  assert.ok(gaps(c).some((g) => /notes\/new\.md/.test(g)), JSON.stringify(gaps(c)));
+  const h = mk(root, 'Add one line to out/secret.md.', [], { canReadFile: (p) => ws.canRead(p) });
+  assert.ok(!gaps(h).some((g) => /secret/.test(g)), JSON.stringify(gaps(h)));
+});
