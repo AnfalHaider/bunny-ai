@@ -40,7 +40,8 @@ const SECRETY = /\b(?:secret|passw\w*|token|api[ _-]?key|private[ _-]?key|bearer
  * not when a command or the web was used (a value may be worked out or looked up), and not when the chat read other files in an earlier message (those reads are not in this reply's record).
  */
 export function unsupportedValues(ctx, today = new Date()) {
-  const b = ctx?.state?.b; if (!b || b.ran > 0 || b.usedWeb) return [];
+  const b = ctx?.state?.b; if (!b || b.usedWeb) return [];
+  if (b.ran > 0 && (!Array.isArray(b.rawCmds) || b.rawCmds.some((c) => !BENIGN.test(String(c).trim())))) return []; // a command may have worked a value out; only plain looking-around commands leave the check on
   const known = new Set([...(b.readFiles ?? []), ...(b.written ?? [])].map(norm));
   for (const k of ctx.readLog?.keys?.() ?? []) { const n = norm(k); if (![...known].some((x) => same(x, n))) return []; } // an earlier message read something this reply cannot see
   const doc = (b.addedText ?? []).join('\n'); if (!doc.trim()) return [];

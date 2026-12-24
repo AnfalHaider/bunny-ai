@@ -159,7 +159,7 @@ test('invented values: no false alarm for what is stated, written another way, o
 test('invented values: never quotes something that looks like a secret; not when the model ran a command or used the web (a value may be worked out or looked up)', () => {
   assert.deepEqual(inv('api key sk-abcdefghijklmnop 99999\npassword: 4821337\ntoken ABCDEFGHIJKLMNOPQRSTUVWXYZ123456', 'x'), []);
   assert.deepEqual(inv('card 4111111111111111', 'x'), [], 'a very long number is an id, never quoted');
-  const c = ctxOf({ doc: 'Total 987 items\n' }); c.state.b.ran = 1; assert.equal(endCheckApplies(c, 'Done.'), true);
+  const c = ctxOf({ doc: 'Total 987 items\n' }); c.state.b.ran = 1; c.state.b.rawCmds = ['powershell -command "1+1"']; assert.equal(endCheckApplies(c, 'Done.'), true);
   assert.doesNotMatch(finishCheck(c, 'Done.').nudge ?? '', /stand in neither/, 'a command was run: the numbers may be worked out');
   const w = ctxOf({ doc: 'Total 987 items\n' }); w.state.b.usedWeb = true; assert.doesNotMatch(finishCheck(w, 'Done.').nudge ?? '', /stand in neither/);
 });
@@ -187,4 +187,8 @@ test('invented values, tightened by the replay: line references, other dashes in
   assert.deepEqual(inv('| Description | Added |\n|---|---|\n| Missing Owner Column | Added |', H), []);
   assert.deepEqual(inv('Note 2026-12-03 from notes/2026-12-03-ana.md', 'notes/2026-12-03-ana.md\nowner'), [], 'a date in the name of a file that was read');
   assert.deepEqual(inv('Sprint ends 31 Dec.', 'Sprint ends 8 January 2027.'), ['31 Dec'], 'a real invented date is still listed');
+});
+test('a plain looking-around command (git status, ls, mkdir) does not switch the value check off', () => {
+  const c = ctxOf({ doc: 'Ends 31 Dec 2026\n' }); c.state.b.ran = 2; c.state.b.rawCmds = ['git status', 'mkdir .bunny'];
+  assert.match(finishCheck(c, 'Done.').nudge, /stand in neither the request nor anything you read: 31 Dec 2026/);
 });
