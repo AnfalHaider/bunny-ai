@@ -172,3 +172,12 @@ test('real chat: supported values only: no check is sent at all', async (t) => {
   assert.ok(!seen.some((b) => /check your result against what you read/.test(JSON.stringify(b.messages.at(-1)))));
   assert.equal(final.trim(), 'The summary is in out/summary.md.');
 });
+test('invented values, tightened by the replay: line references, other dashes in a date, percentages, header cells and status words are not listed; the names of files read count as read', () => {
+  const H = 'Owner: Ravi\nrow six';
+  assert.deepEqual(inv('Cycle (see [10] and [11]) at line 6,8; M6 ([10]) is open.', H), []);
+  assert.deepEqual(inv('Prepared 2026\u201112\u201125.', H), [], 'a date written with a non-breaking hyphen is today');
+  assert.deepEqual(inv('About 50% built.', H), []);
+  assert.deepEqual(inv('| Description | Added |\n|---|---|\n| Missing Owner Column | Added |', H), []);
+  assert.deepEqual(inv('Note 2026-12-03 from notes/2026-12-03-ana.md', 'notes/2026-12-03-ana.md\nowner'), [], 'a date in the name of a file that was read');
+  assert.deepEqual(inv('Sprint ends 31 Dec.', 'Sprint ends 8 January 2027.'), ['31 Dec'], 'a real invented date is still listed');
+});

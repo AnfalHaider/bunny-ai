@@ -32,7 +32,8 @@ function numbers(textNoDates) {
     for (const m of body.matchAll(NUM)) {
       const digits = m[2].replace(/[,.]/g, '');
       if (digits.length > 11) continue; // an id, a card, a phone number: never quoted
-      const hasUnit = Boolean(m[1] || m[3]);
+      if (m[3]) continue; // a percentage is nearly always worked out (about half = 50%)
+      const hasUnit = Boolean(m[1]);
       if (!hasUnit && m[2].replace(/,/g, '').length < 2) continue; // a lone digit is too ordinary
       if (!hasUnit && /^(?:19|20)\d{2}$/.test(m[2])) continue; // a bare year
       out.push({ key: numKey(m[2]), shown: m[0].trim() });
@@ -40,7 +41,7 @@ function numbers(textNoDates) {
   }
   return out;
 }
-const STOP = new Set(['None', 'Unknown', 'Unassigned', 'Todo', 'Done', 'Open', 'Blocked', 'Pending', 'Waiting', 'Ready', 'Started', 'Review', 'Approved', 'Owner', 'Status', 'Task', 'Next', 'Notes', 'Team', 'Release', 'Builder', 'Design', 'Legal', 'Finance', 'Support', 'Yes', 'No', 'All', 'Everyone', 'Owner', 'Me', 'You', 'Tbd', 'Nobody', 'Someone', 'Not']);
+const STOP = new Set(['None', 'Unknown', 'Unassigned', 'Todo', 'Done', 'Open', 'Blocked', 'Pending', 'Waiting', 'Ready', 'Started', 'Review', 'Approved', 'Owner', 'Status', 'Task', 'Next', 'Notes', 'Team', 'Release', 'Builder', 'Design', 'Legal', 'Finance', 'Support', 'Yes', 'No', 'All', 'Everyone', 'Owner', 'Me', 'You', 'Tbd', 'Nobody', 'Someone', 'Not', 'Description', 'Added', 'Column', 'Role', 'Roles', 'Name', 'Title', 'Priority', 'Date', 'Item', 'Items', 'Type', 'Summary', 'Source', 'Sources', 'Changed', 'Left', 'Checked', 'Updated', 'Created', 'Id', 'Task', 'Tasks', 'Dependency', 'Depends']);
 const CUE = /\b(?:owner|assigned to|assignee|assignees|lead|reviewer|approver|approved by|owned by|contact|cc)\b\W{0,3}(?:is\s+)?([A-Za-z][a-z]{2,14})\b/gi;
 function names(doc) {
   const out = [];
@@ -59,7 +60,8 @@ const words = (text) => new Set(String(text).toLowerCase().match(/[a-z][a-z'-]{1
  * @returns {string[]} at most `max` values (as written in the document) that stand nowhere in the haystack
  */
 export function inventedValues({ doc, haystack, today = new Date(), max = 5 }) {
-  const D = String(doc ?? ''); const H = String(haystack ?? '');
+  const clean = (x) => String(x ?? '').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\[[^\]\n]{0,40}\]/g, ' ').replace(/\blines?\s+\d[\d,\s-]*/gi, ' '); // other dashes written as "-"; a reference such as [10] or "line 6,8" is a pointer, not a value
+  const D = clean(doc); const H = String(haystack ?? '').replace(/[\u2010-\u2015\u2212]/g, '-');
   const seenDates = dates(H); const hayDates = new Set(seenDates.found.map((f) => f.key));
   const hayNums = new Set(numbers(seenDates.rest).map((n) => n.key));
   for (const m of H.matchAll(/\d[\d,]*(?:\.\d+)?/g)) hayNums.add(numKey(m[0])); // every number the sources hold, however it is written there
