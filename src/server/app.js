@@ -122,6 +122,7 @@ import { checkWorthAsking } from './checkNeeded.js';
 import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
 import { forgetReads } from './harness/afterTool.js';
 import { readMany } from './readMany.js'; // v0.1.23 B
+import { settleReply } from './harness/endCheck.js'; // v0.1.23 C
 import { passesPlanRepeat, PLAN_REPEAT_NOTE, planResult } from './harness/checklist.js'; // v0.1.23 B2
 
 /** The repeated step in plain words for the card: "reading log.md, which has not changed", not "read_file". */
@@ -2864,11 +2865,13 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // What the model said since its last step ("Checking the server log.") is kept with the
       // next step, so the chat reads as a running account of the work, also after a reload.
       let sinceStep = '';
+      let endCk = null; // v0.1.23 C: after the end check nudge: { first: the first answer (it stays THE answer), stepsAt, held: the words written after the check, kept back until we know whether anything changed, released }
       const stepsTaken = [];
       const kindNotes = new Map(); // F9: step summary -> the small mark that says why nothing asked
       const logStep = async (entry) => {
         const scope = agentScope.getStore();
         if (!scope && entry.kind === 'tool_call') {
+          if (endCk && !endCk.released) { endCk.released = true; if (endCk.held) send('delta', { text: endCk.held }); } // v0.1.23 C: a step after the end check: something is being changed, the words before it are shown
           const note = stripToolMarkup(sinceStep);
           sinceStep = '';
           if (note) entry = { ...entry, note: note.slice(0, 2000) };
@@ -5086,7 +5089,9 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               }
               // v0.1.20 P0: the harness's end-of-reply checks (the checklist, links nobody read): a nudge goes back to the model once, a note is added to the visible reply
               {
-                const fin = harness.finishCheck(harnessCtx, text) ?? {};
+                const fin = harness.finishCheck(harnessCtx, text, { askedThisReply, elapsedMs: Date.now() - replyStartedAt, helper: !!agentScope.getStore() }) ?? {};
+                if (fin.note && endCk && !endCk.released) { endCk.released = true; endCk.noteShown = true; if (endCk.held) send('delta', { text: endCk.held }); } // a note of the checks is shown whole, after the words before it
+                if (fin.endCheck && !endCk && fin.nudge && permissionNudges < 3) endCk = { first: stripToolMarkup(sinceStep).trim() || String(text ?? '').trim(), stepsAt: stepsTaken.length, held: '', released: false };
                 const unread = harness.uncitedLinks(harnessCtx, text) ?? [];
                 const nudge = fin.nudge ?? (unread.length ? `These links in your reply were never opened in this chat: ${unread.slice(0, 5).join(', ')}. Open them or take them out.` : null);
                 if (nudge && permissionNudges < 3) { permissionNudges += 1; return { nudge, ...(fin.note ? { note: fin.note } : {}) }; }
@@ -5103,11 +5108,18 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             closeThinking();
             assembled += delta;
             sinceStep += delta;
-            send('delta', { text: delta });
+            if (endCk && !endCk.released) endCk.held += delta; else send('delta', { text: delta }); // v0.1.23 C: the words after the end check wait: nothing changed means they are not shown
           }
 
           // The words before each step were kept with that step; the reply is what came after the last one.
           let reply = dropRepeatedParagraphs(stripToolMarkup(stepsTaken.length ? sinceStep : assembled)); // v0.1.20: a summary written again after a nudge is kept once
+          if (endCk && !clientGone && (stepsTaken.length > endCk.stepsAt || !endCk.noteShown)) { // v0.1.23 C: the first full answer stays THE answer; after the end check only what changed is added, and nothing at all when nothing changed
+            const steppedAfter = stepsTaken.length > endCk.stepsAt;
+            const tail = stripToolMarkup(steppedAfter ? sinceStep : endCk.held);
+            const settled = settleReply({ first: endCk.first, tail, steppedAfter });
+            if (settled.showTail && tail.trim()) send('delta', { text: `\n\n${tail.trim()}` });
+            reply = dropRepeatedParagraphs(settled.reply);
+          }
           if (clientGone) {
             // Stopped: keep what arrived, and do not pretend there was a reply
             // when nothing had arrived yet.

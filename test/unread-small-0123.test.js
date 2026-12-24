@@ -105,7 +105,7 @@ test('the end check names what is still unread, once; read files are not named',
   assert.equal(finishCheck(ctx, 'Done.').nudge, undefined, 'once');
 });
 test('the end check is silent when everything listed was read, in Plan mode, with no tools, and when no note was given', async (t) => {
-  const a = endCtx(await folder(t, BOARD, ASK)); read(a, 'work.md'); write(a); read(a, 'history.md'); read(a, 'people.md'); assert.equal(finishCheck(a, 'ok').nudge, undefined);
+  const a = endCtx(await folder(t, BOARD, ASK)); read(a, 'work.md'); write(a); read(a, 'history.md'); read(a, 'people.md'); assert.doesNotMatch(finishCheck(a, 'ok').nudge ?? '', /not opened|Not opened/i, 'all read: nothing unread is named (the document check of C may still speak)');
   const b = endCtx(await folder(t, BOARD, ASK)); read(b, 'work.md'); write(b); b.permissionMode = 'plan'; assert.equal(finishCheck(b, 'ok').nudge, undefined);
   const c = endCtx(await folder(t, BOARD, ASK)); read(c, 'work.md'); write(c); c.state.noTools = true; assert.equal(finishCheck(c, 'ok').nudge, undefined);
   const d = endCtx(await folder(t, BOARD, 'Write out/brief.md from work.md.')); read(d, 'work.md'); write(d); assert.equal(finishCheck(d, 'ok').nudge, undefined);

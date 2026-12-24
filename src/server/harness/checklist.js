@@ -8,6 +8,7 @@ import { existsSync, readdirSync, statSync, opendirSync } from 'node:fs';
 import { join, normalize, resolve, sep } from 'node:path';
 import { cleanTasks, MAX_TASKS } from '../agentTools.js';
 import { findElsewhere, namedOutputs } from '../namedOutputs.js';
+import { endCheckApplies, endCheckText } from './endCheck.js'; // v0.1.23 C
 import * as research from './research.js'; // sourcesLine exists once piece G is merged; until then it is absent and nothing is added
 
 const VERBS = 'add|write|run|check|save|list|make|build|create|fix|bump|produce|test|compare|read|put|screenshot|tell|confirm|follow|give|update|install|set up|ask|audit|look|go through|find|redesign|mark|explain|answer|summari[sz]e|extract|report|export|generate|document|review|verify|open|start|use|change|rename|remove|delete|move|copy|show|set|search|collect|scan|download|fetch|compile|draw|design|implement|refactor|migrate|deploy|publish|clean|merge|plan|prepare|record|note|keep';
@@ -602,9 +603,12 @@ export function stillUnread(ctx) {
   const read = (b.readFiles ?? []).map((p) => String(p).replace(/\\/g, '/').toLowerCase());
   return b.unreadList.filter((f) => !read.some((r) => r === f || r.endsWith(`/${f}`)));
 }
-export function finishCheck(ctx, replyText = '') {
+export function finishCheck(ctx, replyText = '', opts = {}) {
   const r = checkGaps(ctx, replyText);
-  if (r.nudge) return r;
+  // v0.1.23 C: the end check for a written document: ONE message with the other end checks (never two in a row), once per reply
+  const endText = endCheckApplies(ctx, replyText, opts) ? (() => { const left = stillUnread(ctx); if (left.length) ctx.state.b.unreadEndShown = true; ctx.state.b.endShown = true; return endCheckText(left); })() : null;
+  if (r.nudge) return endText ? { ...r, nudge: `${r.nudge}\n\n${endText}`, endCheck: true } : r;
+  if (endText) return { ...r, nudge: endText, endCheck: true };
   { const left = stillUnread(ctx); if (left.length) { ctx.state.b.unreadEndShown = true; return { ...r, nudge: `Before you finish: ${left.slice(0, 8).join(', ')} ${left.length === 1 ? 'was' : 'were'} not opened. Read ${left.length === 1 ? 'it' : 'them'} if ${left.length === 1 ? 'it matters' : 'they matter'} for this request and update your work, or say under "Left:" why not.` }; } }
   // L4: pictures read as words only (the model cannot see pictures): one fixed line, once, naming the files
   { const b0 = bucket(ctx); const names = [...new Set(b0.wordsOnly ?? [])]; if (names.length && !b0.wordsShown && wordsLineWanted(ctx, names, replyText)) { b0.wordsShown = true; r.note = `${r.note ? `${r.note}\n` : ''}Bunny read only the words in ${names.join(', ')}; this model cannot see pictures.`; } }
