@@ -1,0 +1,132 @@
+import { test, expect } from '@playwright/test';
+import { createServer } from 'node:http';
+import { resetProfile } from './helpers.js';
+
+// R1 (0.1.22): a chat that is still on its way when the person sends a message into it. When it arrives, the reply that is already streaming
+// (its cards, its steps) stays on the page and can be answered; the older messages are shown; the person's message once. A chat that arrives after the
+// person went to another chat draws nothing; a chat that arrives after the reply ended shows everything once.
+// A small scripted model stands in for a provider, added the way a person adds one (a custom OpenAI-compatible provider).
+
+const frame = (delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
+const call = (name, args) => frame({ tool_calls: [{ index: 0, id: `c_${Date.now()}`, function: { name, arguments: JSON.stringify(args) } }] });
+let server; let port; let askDelayMs = 0;
+test.beforeAll(async () => {
+  server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"scripted"}]}'); return; }
+      const body = JSON.parse(raw);
+      const asked = String([...body.messages].reverse().find((m) => m.role === 'user')?.content ?? '');
+      const told = body.messages.filter((m) => m.role === 'tool').at(-1)?.content;
+      const answer = /pick a colour/.test(asked) ? (told ? frame({ content: `Painting it. (${told})` }) : call('ask_user', { question: 'Which colour?', choices: [{ label: 'Blue' }, { label: 'Green' }] })) : frame({ content: 'hello there' });
+      const go = () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(`${answer}data: [DONE]\n\n`); };
+      if (/pick a colour/.test(asked) && !told && askDelayMs) setTimeout(go, askDelayMs); else go();
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  port = server.address().port;
+});
+test.afterAll(async () => { await new Promise((r) => server.close(r)); });
+test.afterEach(async ({ request }) => {
+  askDelayMs = 0;
+  for (const p of (await (await request.get('/api/providers')).json()).filter((x) => x.custom)) await request.delete(`/api/providers/${p.id}`);
+  await request.put('/api/settings', { data: { modelFilter: null } });
+});
+test.beforeEach(async ({ request, page }) => {
+  await resetProfile(request);
+  await request.put('/api/settings', { data: { modelFilter: 'all' } });
+  expect((await request.post('/api/providers/custom', { data: { name: 'Scripted', baseUrl: `http://127.0.0.1:${port}/v1` } })).ok()).toBeTruthy();
+  await page.goto('/');
+  await page.evaluate(() => { localStorage.setItem('bunny.modelAuto', '0'); localStorage.setItem('bunny.workMode', 'chat'); });
+  await page.goto('/');
+  await page.locator('#picker-button').click();
+  await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click();
+});
+
+/** Two saved chats, each with one exchange, made through the window; the page is then opened fresh on no chat. */
+async function twoChats(page, request) {
+  for (const words of ['alpha words', 'beta words']) {
+    await page.goto('/');
+    await page.locator('#input').fill(words);
+    await page.locator('#send').click();
+    await expect(page.locator('.msg.assistant .body').last()).toContainText('hello there');
+    await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  }
+  const list = await (await request.get('/api/sessions')).json();
+  await page.goto('/');
+  const ids = {};
+  for (const s of list) { const full = await (await request.get(`/api/sessions/${s.id}`)).json(); ids[String(full.messages[0]?.content).includes('alpha') ? 'a' : 'b'] = s.id; }
+  return ids;
+}
+/** Holds the GET of one chat (the one `openSession` waits for) until `release()` is called. */
+async function hold(page, id) {
+  let release; const gate = new Promise((r) => { release = r; });
+  await page.route(new RegExp(`/api/sessions/${id}\\?seen=1`), async (route) => { await gate; await route.continue(); });
+  return release;
+}
+const openRow = (page, text) => page.locator('#sessions .session-link', { hasText: text }).first().click();
+const countUser = (page, text) => page.locator('.msg.user', { hasText: text }).count();
+
+test('a message sent while the chat is on its way, the chat released BEFORE the first answer: the card comes later and can be answered', async ({ page, request }) => {
+  const ids = await twoChats(page, request);
+  askDelayMs = 1500;
+  const release = await hold(page, ids.a);
+  await openRow(page, 'alpha words');
+  await page.locator('#input').fill('pick a colour for the shop');
+  await page.locator('#send').click();
+  release();
+  await expect(page.locator('.msg.user', { hasText: 'alpha words' })).toBeVisible(); // the older messages are shown
+  const card = page.locator('.question-card');
+  await expect(card.locator('h4')).toHaveText('Which colour?', { timeout: 15_000 });
+  await card.getByRole('button', { name: 'Green' }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('.msg.assistant .body').last()).toContainText('The person answered: Green');
+  expect(await countUser(page, 'pick a colour for the shop'), 'the person\'s message once').toBe(1);
+  expect(await countUser(page, 'alpha words')).toBe(1);
+});
+
+test('the same with the card already on screen when the chat arrives: it stays and can be answered', async ({ page, request }) => {
+  const ids = await twoChats(page, request);
+  const release = await hold(page, ids.a);
+  await openRow(page, 'alpha words');
+  await page.locator('#input').fill('pick a colour for the shop');
+  await page.locator('#send').click();
+  const card = page.locator('.question-card');
+  await expect(card.locator('h4')).toHaveText('Which colour?', { timeout: 15_000 });
+  release();
+  await expect(page.locator('.msg.user', { hasText: 'alpha words' })).toBeVisible();
+  await expect(card.locator('h4')).toHaveText('Which colour?'); // not wiped by the chat arriving
+  await card.getByRole('button', { name: 'Blue' }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('.msg.assistant .body').last()).toContainText('The person answered: Blue');
+  expect(await countUser(page, 'pick a colour for the shop')).toBe(1);
+});
+
+test('the person went to another chat meanwhile: nothing of the first one is drawn', async ({ page, request }) => {
+  const ids = await twoChats(page, request);
+  const release = await hold(page, ids.a);
+  await openRow(page, 'alpha words'); // on its way, held
+  await openRow(page, 'beta words');
+  await expect(page.locator('.msg.user', { hasText: 'beta words' })).toBeVisible();
+  release();
+  await page.waitForTimeout(800);
+  await expect(page.locator('.msg.user', { hasText: 'beta words' })).toBeVisible();
+  expect(await countUser(page, 'alpha words'), 'the first chat arrived late and was not drawn').toBe(0);
+});
+
+test('the chat arrives after the reply already ended: everything once, nothing lost', async ({ page, request }) => {
+  const ids = await twoChats(page, request);
+  const release = await hold(page, ids.a);
+  await openRow(page, 'alpha words');
+  await page.locator('#input').fill('say hello');
+  await page.locator('#send').click();
+  await expect(page.locator('.msg.assistant .body').last()).toContainText('hello there');
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  release();
+  await expect(page.locator('.msg.user', { hasText: 'alpha words' })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await countUser(page, 'say hello')).toBe(1);
+  expect(await countUser(page, 'alpha words')).toBe(1);
+  expect(await page.locator('.msg.assistant .body', { hasText: 'hello there' }).count()).toBe(2); // the first answer and the new one
+});
