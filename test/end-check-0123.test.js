@@ -3,15 +3,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { endCheckApplies, endCheckText, settleReply } from '../src/server/harness/endCheck.js';
+import { inventedValues } from '../src/server/harness/inventedValues.js';
 import { finishCheck } from '../src/server/harness/checklist.js';
 import { startApp, post } from './helpers.js';
 
-const ctxOf = ({ written = ['out/summary.md'], read = ['notes/a.md', 'notes/b.md'], mode = 'code', perm = 'default', noTools = false } = {}) =>
-  ({ workMode: mode, permissionMode: perm, state: { tasks: [], checklist: [], noTools, b: { written: [...written], readFiles: [...read], tools: 0 } } });
+const ctxOf = ({ written = ['out/summary.md'], read = ['notes/a.md', 'notes/b.md'], mode = 'code', perm = 'default', noTools = false, doc = '# Summary\nowner: Sara, due 23 Dec, 45 tasks\n', readText = ['1: owner: Ravi'] } = {}) => {
+  const root = mkdtempSync(join(tmpdir(), 'bunny-endc-')); mkdirSync(join(root, 'out'), { recursive: true }); for (const w of written) { try { writeFileSync(join(root, w), doc); } catch { /* a path with no folder */ } }
+  return { root, typed: ['Summarise the notes'], workMode: mode, permissionMode: perm, state: { tasks: [], checklist: [], noTools, b: { written: [...written], readFiles: [...read], readText: [...readText], tools: 0, ran: 0 } } };
+};
 
 test('it applies to a written document drawn from two non-code sources; updating an existing document from two sources counts', () => {
   assert.equal(endCheckApplies(ctxOf(), 'Done.'), true);
@@ -41,8 +45,8 @@ test('finishCheck: one nudge, once per reply; the second end of the reply has no
   assert.equal(finishCheck(ctx, 'Checked.').nudge, undefined, 'not twice');
 });
 test('merged with another end check: ONE message holding both, never two in a row', () => {
-  const ctx = ctxOf(); ctx.root = undefined;
-  ctx.state.checklist = [{ kind: 'output', path: 'out/missing.md', text: 'Write out/missing.md' }]; ctx.root = tmpdir();
+  const ctx = ctxOf();
+  ctx.state.checklist = [{ kind: 'output', path: 'out/missing.md', text: 'Write out/missing.md' }];
   const r = finishCheck(ctx, 'Done.'); assert.match(r.nudge, /not done|has no file|does not exist|Before you finish/); assert.match(r.nudge, /check your result against what you read/);
   assert.equal(finishCheck(ctx, 'Done.').nudge === undefined || !/check your result against what you read/.test(finishCheck(ctx, 'Done.').nudge), true);
 });
@@ -93,7 +97,7 @@ async function chat(t, script) {
   const final = [...msgs].reverse().find((m) => m.role === 'assistant' && m.kind !== 'tool_call' && typeof m.content === 'string' && m.content.trim());
   return { seen, sse, final: final?.content ?? '' };
 }
-const READS = [{ name: 'update_tasks', args: { tasks: [{ text: 'Read the notes', done: true }, { text: 'Write the summary in out/summary.md', done: true }] } }, { name: 'read_file', args: { path: 'notes/a.md' } }, { name: 'read_file', args: { path: 'notes/b.md' } }, { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Ravi\n' } }];
+const READS = [{ name: 'update_tasks', args: { tasks: [{ text: 'Read the notes', done: true }, { text: 'Write the summary in out/summary.md', done: true }] } }, { name: 'read_file', args: { path: 'notes/a.md' } }, { name: 'read_file', args: { path: 'notes/b.md' } }, { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Sara\n' } }];
 test('real chat: the check is sent once; "Checked." after it is neither shown nor stored; the first answer is the final reply', async (t) => {
   const { seen, sse, final } = await chat(t, [...READS, 'The summary is in out/summary.md.', 'Checked.']);
   assert.ok(seen.some((b) => /check your result against what you read/.test(JSON.stringify(b.messages.at(-1)))), 'the check reached the model');
@@ -137,4 +141,34 @@ test('Security MEDIUM: only a bare acknowledgement is held back; a correction, a
 test('the stop: words held back when the reply fails or stops are sent and kept (source)', () => {
   const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
   assert.match(app, /endCk\.held && !clientGone\) \{ endCk\.released = true; send\('delta', \{ text: endCk\.held \}\)/.source ? /endCk\.held && !clientGone\) \{ endCk\.released = true; send\('delta', \{ text: endCk\.held \}\)/ : /x/);
+});
+
+// the code check for values that stand nowhere
+const TODAY = new Date(2026, 11, 25);
+const inv = (doc, haystack) => inventedValues({ doc, haystack, today: TODAY });
+test('invented values: a date, a number or a name that no source or request states is listed (at most 5), with the way it was written', () => {
+  assert.deepEqual(inv('Due 23 Dec. Owner: Sara. 45 tasks.', 'Owner: Ravi. 12 tasks. Due 8 January 2027.'), ['23 Dec', '45', 'Sara']);
+  assert.equal(inv('1 2 3 4 5 6 7 8 9 10 11 12'.split(' ').map((n) => `${n}0${n} rows`).join('\n'), 'nothing').length <= 5, true);
+});
+test('invented values: no false alarm for what is stated, written another way, or ordinary', () => {
+  const H = 'Sprint ends Friday 8 January 2027. Owner: Ravi. Limit 600 per minute, free 100. Standup at 14:30. Total 1,250 rows. Review by 2026-12-23.';
+  assert.deepEqual(inv('Ends Jan 8, 2027. Owner: Ravi. 600/min, free 100. Standup 14:30. 1250 rows. Review 23 December.', H), [], 'the same date in another form; a number without its comma; the same name');
+  assert.deepEqual(inv('# Plan for 2027 week 3\n1. First step\n2) Second step\n- Done 25 December\n| Status | Done |\n| Owner | Ravi |', H), [], 'heading, list numbers, today, ordinary capitalised words, a table of statuses');
+  assert.deepEqual(inv('Meeting at 09:15 and 7 tasks.', H.replace('Owner', 'Lead')).includes('09:15'), false, 'a time of day is not listed');
+});
+test('invented values: never quotes something that looks like a secret; not when the model ran a command or used the web (a value may be worked out or looked up)', () => {
+  assert.deepEqual(inv('api key sk-abcdefghijklmnop 99999\npassword: 4821337\ntoken ABCDEFGHIJKLMNOPQRSTUVWXYZ123456', 'x'), []);
+  assert.deepEqual(inv('card 4111111111111111', 'x'), [], 'a very long number is an id, never quoted');
+  const c = ctxOf({ doc: 'Total 987 items\n' }); c.state.b.ran = 1; assert.equal(endCheckApplies(c, 'Done.'), true);
+  assert.equal(finishCheck(c, 'Done.').nudge, undefined, 'a command was run: the numbers may be worked out');
+  const w = ctxOf({ doc: 'Total 987 items\n' }); w.state.b.usedWeb = true; assert.equal(finishCheck(w, 'Done.').nudge, undefined);
+});
+test('the nudge lists the values, says "fine if worked out", and with nothing concrete there is NO nudge', () => {
+  const r = finishCheck(ctxOf(), 'Done.'); assert.match(r.nudge, /stand in neither the request nor anything you read: 23 Dec; 45; Sara/); assert.match(r.nudge, /Fine if you worked them out from what you read; otherwise look them up or mark them as unknown/);
+  const quiet = ctxOf({ doc: '# Summary\nowner: Ravi\n' }); assert.equal(finishCheck(quiet, 'Done.').nudge, undefined, 'all values stand in the sources: a good answer stays short');
+});
+test('real chat: supported values only: no check is sent at all', async (t) => {
+  const { seen, final } = await chat(t, [...READS.slice(0, 3), { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Ravi\n', overwrite: true } }, 'The summary is in out/summary.md.']);
+  assert.ok(!seen.some((b) => /check your result against what you read/.test(JSON.stringify(b.messages.at(-1)))));
+  assert.equal(final.trim(), 'The summary is in out/summary.md.');
 });

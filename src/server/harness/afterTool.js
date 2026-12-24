@@ -274,6 +274,8 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   if (WRITE_TOOLS.has(name) && path && (/^(?:Wrote|Added|Edited|Created|Saved|Replaced|Appended|Updated)\b/.test(text) || (['make_office_file', 'save_artifact_file', 'create_file'].includes(name) && text.trim() && !/^(?:ERROR|The tool failed)/.test(text)))) (b.okWrites ??= []).push(path);
   if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
   if (READ_TOOLS.has(name) && path) b.readFiles.push(path);
+  if (READ_TOOLS.has(name) && path && !REFUSED.test(text) && (b.readTextLen ?? 0) < 1_500_000) { (b.readText ??= []).push(text.slice(0, 200_000)); b.readTextLen = (b.readTextLen ?? 0) + Math.min(text.length, 200_000); } // what was really read, for the end check's look for values that stand nowhere
+  if (URL_TOOLS.has(name) || name === 'web_search') b.usedWeb = true;
   try { openedBy(b, name, args, text); } catch { b.readUnclear = true; }
   if (['write_file', 'append_file', 'create_file', 'make_office_file', 'save_artifact_file'].includes(name) && path) { try { unread = unreadNote(ctx, b, path); } catch { /* a note is never worth a failure */ } }
   { const w = /^Words read from the picture \(([^,)]+)/.exec(text); if (READ_TOOLS.has(name) && w) (b.wordsOnly ??= []).push(w[1].trim()); } // a picture read as words only: this model cannot see pictures
