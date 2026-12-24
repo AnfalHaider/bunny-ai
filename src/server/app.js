@@ -5061,7 +5061,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               // RT4 (item 2): the trigger is structural: the task list has open steps and the reply asked no question with a card. The wording of the reply
               // (statesDoneOrBlocked, a closing "?") can only hold the nudge back, never cause one, so a reply in any language is read the same way.
               const orderedNoWrite = !refusedThisReply && editSeq === 0 && !writtenPaths.length && requestOrders(harnessCtx.typed).change; // a change was ordered and no file was written: as good as an open step
-              if (!refusedThisReply && (open || orderedNoWrite) && !askedThisReply && workspace && asksPermissionToContinue(text)) {
+              const realQuestion = /\b(?:overwrite|overwriting|delete|deleting|erase|discard|wipe|replace the existing|remove the existing)\b[^.!]*\?\s*$/i.test(String(text ?? '').trim()); // a question about destroying something is a decision, not a request for permission to do what was asked
+              if (!refusedThisReply && !realQuestion && (open || orderedNoWrite) && !askedThisReply && workspace && asksPermissionToContinue(text)) {
                 // a plain-text "shall I carry on?" with steps still open: the person already asked for this job; a real decision is asked with ask_user (a card)
                 permissionNudges += 1;
                 return 'Do not stop to ask permission: the person already asked for this. '

@@ -534,14 +534,18 @@ const SOURCE_WORDS = /\b(?:from|using|based on|according to|described|read|reads
 export function plainTarget(text) {
   const t = String(text ?? '').trim().replace(/[.!]+$/, '');
   const paths = [...new Set([...t.matchAll(PATH_IN)].map((m) => m[1]))];
-  if (paths.length !== 1 || SOURCE_WORDS.test(t) || FORBIDS.test(t)) return null;
+  if (paths.length !== 1 || SOURCE_WORDS.test(t) || FORBIDS.test(t) || requestOrders(t).forbids) return null;
   if (/\.(?:com|org|net|io|dev|ai|app|co|uk|edu|gov)$/i.test(paths[0])) return null;
   const shape = t.replace(paths[0], 'FILE');
-  return /^(?:(?:then|also|please|now)\s+)*(?:(?:add|append)\s+(?:[\w'-]+\s+){0,5}?to\s+|(?:update|edit|change|correct|fix)\s+(?:(?:[\w'-]+\s+){0,4}?(?:in|of|to)\s+)?)(?:the\s+)?(?:file\s+)?FILE$/i.test(shape) ? paths[0] : null;
+  return /^(?:(?:then|also|please|now)\s+)*(?:(?:add|append)\s+(?:[\w'-]+\s+){0,5}?to\s+|(?:update|edit|change|correct|fix)\s+(?:(?:[\w'-]+\s+){0,4}?(?:in|of)\s+)?)(?:the\s+)?(?:file\s+)?FILE$/i.test(shape) ? paths[0] : null;
 }
 
 /** The read gate hides this path AND something is there: it cannot be judged. A path with nothing at it is not hidden (the real canRead says false for a missing file), so a missing file is still reported. */
 const hiddenHere = (ctx, rel) => { try { return !!ctx.root && typeof ctx.canReadFile === 'function' && existsSync(join(ctx.root, rel)) && !ctx.canReadFile(rel); } catch { return false; } };
+
+const FINDING = / was not changed \(|no command that runs anything was seen|no test run was seen/; // the newer lines are findings, never orders
+/** The closing line for open gaps: orders say "not done", findings say "not seen". */
+export const gapNote = (list) => { const orders = list.filter((g) => !FINDING.test(g)); const finds = list.filter((g) => FINDING.test(g)); return `Bunny's check:${orders.length ? ` not done: ${orders.slice(0, 6).join('; ')}.` : ''}${finds.length ? ` not seen: ${finds.slice(0, 6).join('; ')}.` : ''}`; };
 
 function everythingEvidenced(ctx, b, all) {
   try {
@@ -550,7 +554,7 @@ function everythingEvidenced(ctx, b, all) {
     const inside = (rel) => { const full = normalize(join(root, rel)); return full === root || full.startsWith(root.endsWith(sep) ? root : root + sep) ? full : null; };
     const outputs = all.filter((i) => i.kind === 'output');
     // an output counts only when it is really there now: a non-empty file, or a folder with a file in it (never skipped, as the output check above may do)
-    const there = (item) => { const full = inside(item.path); if (!full) return false; return item.folder ? existsSync(full) && filesUnder(full) > 0 : nonEmptyFile(full); };
+    const there = (item) => { const full = inside(item.path); if (!full) return false; return item.folder ? (existsSync(full) && filesUnder(full) > 0) || nonEmptyFile(full.replace(/[\\/]$/, '')) : nonEmptyFile(full); };
     if (outputs.some((o) => !there(o))) return false;
     for (const item of plannable(all)) {
       if (item.kind === 'step' && pureProhibition(item.text)) continue; // only forbids acting: nothing to prove
@@ -578,7 +582,7 @@ export function gaps(ctx, replyText) {
       const full = inside(item.path);
       if (!full) continue;
       if (hiddenHere(ctx, item.path.replace(/\/$/, ''))) continue; // it is there and the read gate hides it: it cannot be judged, so it is not reported
-      if (item.folder) { if (item.maybe && !existsSync(full)) continue; if (!existsSync(full) || filesUnder(full) === 0) out.push(`${item.path} has no file in it`); continue; }
+      if (item.folder) { if (nonEmptyFile(full.replace(/[\\/]$/, ''))) continue; /* the name is a written file, not a folder */ if (item.maybe && !existsSync(full)) continue; if (!existsSync(full) || filesUnder(full) === 0) out.push(`${item.path} has no file in it`); continue; }
       if (nonEmptyFile(full)) continue;
       const elsewhere = findElsewhere(root, item.path);
       out.push(elsewhere ? `you were asked for ${item.path}, you wrote ${elsewhere}` : existsSync(full) ? `${item.path} is empty` : `${item.path} does not exist`);
@@ -621,9 +625,8 @@ function checkGaps(ctx, replyText) {
   // a file that is simply not there was already demanded once by the named-outputs check in app.js: it is not asked for twice, it is said in the note
   const askable = left.filter((g) => !/ (?:does not exist|is empty)$| has no file in it$/.test(g));
   // v0.1.23 A3 review: the lines from the newer detections are findings, never orders: "If this was asked for, do it or say why not; if not, change nothing."
-  const FINDING = / was not changed \(|no command that runs anything was seen|no test run was seen/;
   const orders = left.filter((g) => !FINDING.test(g)); const finds = left.filter((g) => FINDING.test(g));
-  const noteText = () => `Bunny's check:${orders.length ? ` not done: ${orders.slice(0, 6).join('; ')}.` : ''}${finds.length ? ` not seen: ${finds.slice(0, 6).join('; ')}.` : ''}`;
+  const noteText = () => gapNote(left);
   if (!askable.length) return { note: noteText() };
   if (!b.nudged) {
     b.nudged = true;
@@ -663,7 +666,7 @@ export function finishCheck(ctx, replyText = '', opts = {}) {
     if (b.endNudgeSent) { // a second nudge is never sent; a REAL gap that is still open is said in the closing line instead (never lost)
       const { nudge, endCheck, bare, ...rest } = out; let gap = []; try { gap = gaps(ctx, replyText); } catch { /* the note is optional */ }
       b.nudged = true;
-      return gap.length ? { ...rest, note: `${rest.note ? `${rest.note}\n` : ''}Bunny's check: not done: ${gap.slice(0, 6).join('; ')}.` } : rest;
+      return gap.length ? { ...rest, note: `${rest.note ? `${rest.note}\n` : ''}${gapNote(gap)}` } : rest;
     }
     b.endNudgeSent = true;
   }

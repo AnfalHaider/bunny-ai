@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildChecklist, gaps, requestOrders } from '../src/server/harness/checklist.js';
+import { buildChecklist, gaps, requestOrders, gapNote, plainTarget } from '../src/server/harness/checklist.js';
 import { createWorkspace } from '../src/server/workspace.js';
 import { afterTool } from '../src/server/harness/afterTool.js';
 
@@ -207,4 +207,27 @@ test('an optional run ("run anything you need", "run them") is not judged; a run
   const d = mk(root, 'Run the tests and tell me the result.');
   afterTool(d, 'run_command', { command: 'npm test' }, '[exit code 1]\n✔ a (1.2ms)\n✖ b (0.3ms)\n  AssertionError');
   assert.ok(!gaps(d, 'ok').some((g) => /no test run|no command/.test(g)), JSON.stringify(gaps(d, 'ok')));
+});
+
+test('a named FILE read as a folder ("Save files in out/fare.spec.test.js/") that is written is there; an empty folder is still said', (t) => {
+  const root = folder(t, ['out/fare.spec.test.js']);
+  fs.mkdirSync(path.join(root, 'empty'));
+  const c = mk(root, 'Hello.');
+  c.state.checklist = [{ id: 'c1', kind: 'output', text: 'Save files in out/fare.spec.test.js/', path: 'out/fare.spec.test.js/', folder: true }, { id: 'c2', kind: 'output', text: 'Save files in empty/', path: 'empty/', folder: true }];
+  const g = gaps(c);
+  assert.ok(!g.some((x) => /fare\.spec/.test(x)), JSON.stringify(g));
+  assert.ok(g.some((x) => /empty\/ has no file in it/.test(x)), JSON.stringify(g));
+});
+
+test('the closing line says "not seen" for findings and "not done" for orders (the second-nudge path uses the same wording)', () => {
+  assert.match(gapNote(['log.md was not changed (no successful write of it)']), /not seen: log\.md/);
+  assert.doesNotMatch(gapNote(['log.md was not changed (no successful write of it)']), /not done/);
+  assert.match(gapNote(['out/a.md does not exist', 'log.md was not changed (no successful write of it)']), /not done: out\/a\.md does not exist\. not seen: log\.md/);
+});
+
+test('plainTarget: "Change nothing in app.js" and "Fix the link to help.md" are silent; "Fix the date in notes.md" and "Add a line to log.md" name the file', () => {
+  assert.equal(plainTarget('Change nothing in app.js'), null);
+  assert.equal(plainTarget('Fix the link to help.md'), null);
+  assert.equal(plainTarget('Fix the date in notes.md'), 'notes.md');
+  assert.equal(plainTarget('Add a line to log.md'), 'log.md');
 });

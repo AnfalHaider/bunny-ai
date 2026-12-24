@@ -144,3 +144,8 @@ test('a change was ordered, no file written, nothing refused: the question is pu
   assert.ok(seen.length >= 2);
   assert.match(String(seen[1].messages.at(-1).content), /Carry on and finish the job/);
 });
+
+test('a real question about overwriting or deleting is not pushed on, even when a change was ordered and nothing written', async (t) => {
+  const seen = await run(t, ['notes.md already exists. Should I overwrite it?', 'unused'], 'Update notes.md with the new date.');
+  assert.equal(seen.length, 1, JSON.stringify(seen.map((s) => String(s.messages.at(-1).content).slice(0, 80))));
+});
