@@ -18,7 +18,7 @@ const folder = (t, files = ['board.md', 'log.md']) => {
   return root;
 };
 const mk = (root, typed, stepText, extra = {}) => {
-  const ctx = { chatId: `chat-${Math.random()}`, workMode: 'code', permissionMode: 'smart', root, typed: [typed], state: { checklist: [], tasks: [], asked: [], sources: [], limits: null }, ...extra };
+  const ctx = { chatId: `chat-${Math.random()}`, workMode: 'code', permissionMode: 'smart', root, canReadFile: () => true, typed: [typed], state: { checklist: [], tasks: [], asked: [], sources: [], limits: null }, ...extra };
   ctx.state.checklist = buildChecklist(ctx);
   ctx.state.tasks = [{ text: stepText, done: false, state: 'doing' }];
   return ctx;

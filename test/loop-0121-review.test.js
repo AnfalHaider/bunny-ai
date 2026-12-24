@@ -120,7 +120,7 @@ test('1: a plain "write a short spec in out/spec.md" still ticks from the file o
 
 // ---- 2. rules file ----
 const def = { function: { name: 'write_file', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } };
-test('2: a file named like guidelines or instructions is never refused; a note follows only when the person wants rules Bunny should follow, and never for out/ or a subfolder', (t) => {
+test('2: a file named like guidelines or instructions is never refused; a note follows only when the person wants rules Bunny should follow; in out/ or a subfolder (since 0.1.22) the note says AGENTS.md belongs at the top of the folder, not there', (t) => {
   const root = folder(t);
   for (const typed of ['Write our brand guidelines.', 'Write the oven instructions for the kitchen.', 'Write the house rules for the flat.', 'Write coding conventions for new hires.']) {
     const ctx = mk(root, typed);
@@ -132,8 +132,9 @@ test('2: a file named like guidelines or instructions is never refused; a note f
   const ctx = mk(root, 'Put the rules you must follow in this folder into a rules file.');
   assert.ok(checkArgs('write_file', { path: 'rules.txt', content: 'x' }, def, ctx).args, 'never refused');
   assert.match(afterTool(ctx, 'write_file', { path: 'rules.txt' }, 'Wrote'), /AGENTS\.md/);
-  assert.equal(afterTool(ctx, 'write_file', { path: 'out/rules.txt' }, 'Wrote'), undefined);
-  assert.equal(afterTool(ctx, 'write_file', { path: 'docs/rules.txt' }, 'Wrote'), undefined);
+  // v0.1.22 (cd336598): the file's own name is judged at any depth; the note names the right place and the folder it must not be looked for in
+  assert.match(afterTool(ctx, 'write_file', { path: 'out/rules.txt' }, 'Wrote'), /AGENTS\.md at the top of the folder \(not from inside out\/\), so out\/rules\.txt is not read by itself/);
+  assert.match(afterTool(ctx, 'write_file', { path: 'docs/rules.txt' }, 'Wrote'), /AGENTS\.md at the top of the folder \(not from inside docs\/\), so docs\/rules\.txt is not read by itself/);
 });
 
 // ---- 3. findPrev ----

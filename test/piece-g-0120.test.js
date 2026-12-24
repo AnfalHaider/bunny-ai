@@ -10,7 +10,7 @@ import { givenSites, researchGate, sawSource, sourcesLine, uncitedLinks } from '
 import { TRY_FIRST_RULES } from '../src/server/screenSafety.js';
 
 // v0.1.20 piece G: memory scoped to the folder or project; research that follows the given sites. Invented addresses and folders only.
-const ctxFor = (over = {}) => ({ chatId: 'c1', workMode: 'code', permissionMode: 'ask', root: null, project: null, typed: [], settings: {}, readLog: new Map(), state: emptyState(), ...over });
+const ctxFor = (over = {}) => ({ chatId: 'c1', workMode: 'code', permissionMode: 'ask', root: null, project: null, typed: [], canReadFile: () => true, settings: {}, readLog: new Map(), state: emptyState(), ...over });
 const folder = async (t, files = {}) => {
   const dir = await mkdtemp(join(tmpdir(), 'bunny-g-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -10,7 +10,7 @@ async function folder(t, files, typed) {
   const dir = await mkdtemp(join(tmpdir(), 'bunny-unread-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   for (const [n, c] of Object.entries(files)) { await mkdir(join(dir, n, '..'), { recursive: true }); await writeFile(join(dir, n), c); }
-  return { chatId: 'c-unread', root: dir, typed: [typed], state: { tasks: [] } };
+  return { chatId: 'c-unread', root: dir, canReadFile: () => true, typed: [typed], state: { tasks: [] } };
 }
 const TEAMS = { 'status.md': '# s', 'launch.md': '# l', 'teams/backend.md': '# b', 'teams/payments.md': '# p', 'teams/legal.md': '# g', 'teams/ops.md': '# o', 'teams/docs.md': '# d', 'teams/mobile.md': '# m' };
 const ASK = 'Are we good for Friday? Look at everything and tell me yes or no in out/readiness.md.';

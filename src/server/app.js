@@ -2985,7 +2985,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         vision: body.vision !== false, settings, readLog: readLogFor(id), offered: [], state: emptyState(),
         saved: session.typedLimits ?? null, save: (rule, seen) => { sessions.update(id, { typedLimits: { rule, seen } }).catch(() => {}); }, // the limit is kept on the session record (survives compaction)
         canon: async (p) => (workspace ? workspace.canon(p).catch(() => false) : false),
-        canReadFile: (rel) => (workspace ? workspace.canRead(rel) : false), // v0.1.23 C: the workspace's own read gates (protected paths, the person's read rules), for the stale-value search
+        canReadFile: (rel) => (workspace ? workspace.canRead(rel) : false), // the workspace's own read gates (protected paths, the person's read rules), asked by every folder walk of the harness
         ask: (q, o) => askQuestion(q, o), // L6: the fixed card Bunny's own code raises when a typed limit refuses a write (window only)
         incognito: Boolean(session.incognito), remote: Boolean(req.bunnyRemote), device: Boolean(req.bunnyDevice), scheduled: Boolean(typeof body.scheduledTask === 'string' && body.scheduledTask.slice(0, 80)), // who is asking: set before any Allow is recorded, so a phone's Allow is never a window click
       };

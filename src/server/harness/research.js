@@ -7,6 +7,7 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { isSecretPath } from './limits.js';
 
 const URL_RE = /https?:\/\/[^\s<>"'`)\]}]+/gi;
 const SEARCH_TOOLS = new Set(['web_search', 'search_web']);
@@ -43,10 +44,11 @@ function namedFilesText(ctx) {
   if (!root) return '';
   const g = bucket(ctx);
   if (g.folderText !== undefined) return g.folderText;
+  if (typeof ctx.canReadFile !== 'function') return ''; // no read gate to ask: no file is opened
   const said = (ctx.typed ?? []).join('\n').toLowerCase();
   let text = '';
   try {
-    for (const e of readdirSync(root, { withFileTypes: true }).filter((x) => x.isFile() && /\.(md|txt|json|csv|html?)$/i.test(x.name) && said.includes(x.name.toLowerCase())).slice(0, FILE_LIMIT)) {
+    for (const e of readdirSync(root, { withFileTypes: true }).filter((x) => x.isFile() && /\.(md|txt|json|csv|html?)$/i.test(x.name) && said.includes(x.name.toLowerCase()) && !isSecretPath(x.name) && ctx.canReadFile(x.name)).slice(0, FILE_LIMIT)) {
       try { const full = join(root, e.name); if (statSync(full).size <= FILE_BYTES * 5) text += `\n${readFileSync(full, 'utf8').slice(0, FILE_BYTES)}`; } catch { /* unreadable */ }
     }
   } catch { /* no folder */ }

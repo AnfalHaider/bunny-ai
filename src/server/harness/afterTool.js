@@ -51,7 +51,7 @@ const slash = (p) => String(p ?? '').replace(/\\/g, '/').replace(/[\u2018\u2019]
 const relPath = (root, p) => { let r = slash(p); const base = slash(root).replace(/\/$/, ''); if (base && r.toLowerCase().startsWith(`${base.toLowerCase()}/`)) r = r.slice(base.length + 1); return r.replace(/^\.\//, '').toLowerCase(); };
 const nameHit = (text, f) => { const lf = f.toLowerCase(); const base = lf.split('/').pop(); return text.includes(lf) || text.includes(base); };
 /** The readable text files of the chat's folder (relative, forward slashes), or null when it is not small. */
-function textFilesOf(root) {
+function textFilesOf(root, canRead) {
   const out = []; let seen = 0;
   const walk = (dir, rel, depth) => {
     const d = opendirSync(dir); // entry by entry: a huge folder is stopped at the cap, never read whole
@@ -59,8 +59,8 @@ function textFilesOf(root) {
       for (let e = d.readSync(); e; e = d.readSync()) {
         if ((seen += 1) > 2000) return false;
         if (e.name.startsWith('.')) continue;
-        if (e.isDirectory()) { if (depth < 3 && !SKIP_DIR.test(e.name) && walk(join(dir, e.name), `${rel}${e.name}/`, depth + 1) === false) return false; }
-        else if (e.isFile() && TEXT_FILE.test(e.name)) { out.push(`${rel}${e.name}`); if (out.length > MAX_FILES) return false; }
+        if (e.isDirectory()) { if (depth < 3 && !SKIP_DIR.test(e.name) && canRead(`${rel}${e.name}`) && walk(join(dir, e.name), `${rel}${e.name}/`, depth + 1) === false) return false; }
+        else if (e.isFile() && TEXT_FILE.test(e.name) && canRead(`${rel}${e.name}`)) { out.push(`${rel}${e.name}`); if (out.length > MAX_FILES) return false; }
       }
     } finally { d.closeSync(); }
     return true;
@@ -104,7 +104,8 @@ function unreadNote(ctx, b, path) {
   if (!rel || !(lowTyped.includes(rel) || lowTyped.includes(rel.split('/').pop()))) return undefined; // not a file the request names
   b.unreadNoted = true; // once, at the first write of a named file
   if (b.readUnclear) return undefined;
-  const files = textFilesOf(root); if (!files?.length) return undefined; // the only folder walk of the reply: here, at the first write of a named file
+  if (typeof ctx.canReadFile !== 'function') return undefined; // no read gate to ask: no walk, no note
+  const files = textFilesOf(root, ctx.canReadFile); if (!files?.length) return undefined; // the only folder walk of the reply: here, at the first write of a named file
   const skip = leftOut(typed, files); if (!skip) return undefined; // a leave-out that cannot be matched to files: no note
   const written = new Set([...b.written, path].map((p) => relPath(root, p)));
   const all = files.filter((f) => { const l = f.toLowerCase(); return !written.has(l) && !skip.has(l) && !isSecretPath(f) ; });
@@ -154,6 +155,7 @@ function projectFacts(ctx, b, path) {
       if (!(rel in cache)) {
         let facts = null;
         try {
+          if (typeof ctx.canReadFile !== 'function' || (rel && !ctx.canReadFile(rel)) || !ctx.canReadFile(rel ? `${rel}/package.json` : 'package.json')) throw new Error('not readable'); // a protected or hidden package.json is not read
           const pkg = JSON.parse(readFileSync(join(root, rel, 'package.json'), 'utf8'));
           const names = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies });
           // type: only what is WRITTEN ("module" or "commonjs"); a missing "type" says nothing (bundled code and current Node both run import in .js files without it)
