@@ -120,14 +120,37 @@ test('"Log the result in CHANGELOG.md", "Export the totals to out/data.csv", "Re
   }
 });
 
-test('pilot read: steps copied from the request sentences ("put ... at the very top", "Update the same file", "Change of plan, ...") are never "not done" once a file was written in this reply; a version bump still is', (t) => {
+const made = (ctx, texts) => { ctx.state.tasks = texts.map((x) => ({ text: x, done: false, state: 'doing' })); (ctx.state.b ??= { tools: 0, written: [], readFiles: [], ran: 0, shots: 0, doingAt: {}, wroteAt: {}, refused: {}, forced: false, nudged: false }).bunnyMade = new Set(texts.map((x) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim())); };
+const stepsNotDone = (ctx) => gaps(ctx).filter((g) => /step not done/.test(g));
+test('steps Bunny made from the request about how a written DOCUMENT reads are neither ticked nor "not done" once a document was written; nothing written: still not done', (t) => {
   const root = folder(t, ['board.md', 'log.md']);
-  const ctx = mk(root, 'Change of plan, I only want to hand this to the builders and QA. Put the things that need my approval at the very top and put the sprint end date in the first lines. Update the same file.', 'put the things that need my approval at the very top');
-  ctx.state.tasks = ['Change of plan, I only want to hand this to the builders and', 'put the things that need my approval at the very top', 'put the sprint end date in the first lines', 'Update the same file'].map((x) => ({ text: x, done: false, state: 'doing' }));
+  const ctx = mk(root, 'Put the open items at the very top and update the same file.', 'x'); made(ctx, ['put the open items at the very top', 'Update the same file']);
   afterTool(ctx, 'read_file', { path: 'board.md' }, '1: x');
-  assert.ok(gaps(ctx).some((g) => /step not done: "put the things/.test(g)), 'nothing written yet: still not done');
+  assert.equal(stepsNotDone(ctx).length, 2, 'nothing written yet: still not done');
   afterTool(ctx, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (11 lines)');
-  assert.deepEqual(gaps(ctx).filter((g) => /step not done/.test(g)), [], JSON.stringify(gaps(ctx)));
+  assert.deepEqual(stepsNotDone(ctx), [], JSON.stringify(gaps(ctx)));
+});
+test('the rule is narrow: the model\'s own step, a step naming the log, a code step, a step about a function, and a code file written all stay "not done"', (t) => {
+  const root = folder(t, ['board.md', 'log.md']);
+  const own = mk(root, 'Update the same file.', 'Update the same file'); afterTool(own, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (11 lines)');
+  assert.equal(stepsNotDone(own).length, 1, "the model's own step (Bunny did not make it) is judged as before");
+  for (const step of ['Add a line to the log', 'Update the log', 'Update the readme', 'Change the function to validate input', 'Change the handler to check the token']) {
+    const c = mk(root, `${step}.`, 'x'); made(c, [step]); afterTool(c, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (11 lines)');
+    assert.equal(stepsNotDone(c).length, 1, step);
+  }
+  const code = mk(root, 'Update the same file.', 'x'); made(code, ['Update the same file']); afterTool(code, 'write_file', { path: 'src/app.js', content: 'x' }, 'Wrote src/app.js (3 lines)');
+  assert.equal(stepsNotDone(code).length, 1, 'a code file was written: judged as before');
+  const doc = mk(root, 'Update the same file.', 'x'); made(doc, ['Update the same file']); afterTool(doc, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (3 lines)'); afterTool(doc, 'write_file', { path: 'src/app.js', content: 'x' }, 'Wrote src/app.js (3 lines)');
+  assert.equal(stepsNotDone(doc).length, 1, 'every file written must be a document');
   const v = mk(root, 'Bump the version to 2.0.0.', 'Bump the version to 2.0.0'); afterTool(v, 'write_file', { path: 'notes.md', content: 'x' }, 'Wrote notes.md (1 lines)');
-  assert.equal(gaps(v).filter((g) => /step not done/.test(g)).length, 1);
+  assert.equal(stepsNotDone(v).length, 1);
+});
+test('taskUpdate records the steps Bunny adds from the request (and only those) as made by Bunny', async (t) => {
+  const { taskUpdate } = await import('../src/server/harness/checklist.js');
+  const root = folder(t, ['board.md']);
+  const ctx = mk(root, 'Read board.md. Put the open items at the very top. Update the same file.', 'x'); ctx.state.tasks = [];
+  const r = taskUpdate(ctx, { tasks: [{ text: 'Read board.md', state: 'doing' }] });
+  const added = r.args.tasks.slice(1).map((x) => x.text); assert.ok(added.length >= 1, JSON.stringify(r.args.tasks));
+  for (const a of added) assert.ok(ctx.state.b.bunnyMade.has(a.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()), a);
+  assert.ok(!ctx.state.b.bunnyMade.has('read board md'), "the model's own step is not marked");
 });

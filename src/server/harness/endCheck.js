@@ -69,19 +69,31 @@ export function isAck(text) {
   return t.length > 0 && t.length <= ACK_MAX && !/[?？\d]/.test(t) && ACK.test(t);
 }
 /**
- * The reply that is kept after the end check. The person already saw the FIRST answer: it stays THE answer.
- * - the model changed nothing (no step after the check): what it wrote after the check is dropped only when it is an acknowledgement; anything else is shown and stored after the first answer;
- * - the model made steps: the first answer, then the one or two sentences about what changed (the words after its last step), the same paragraph never twice.
- * @returns {{ reply: string, showTail: boolean }} showTail: the held words should now be sent to the screen
+ * The reply that is kept after the end check. The person already saw the FIRST answer: it stays THE answer, always, with or without steps after the check.
+ * What was written after the check is added BELOW it only when it says something new (a change, a caveat, a refusal, a question); it is dropped when it adds nothing
+ * (an acknowledgement, the same words again, a restated summary whose "Changed" is not new and whose "Left" says nothing more). The words after the check are held, so what is shown is what is kept.
+ * @returns {{ reply: string, append: string, showTail: boolean }} append: the words to show and keep after the first answer ('' when none)
  */
+const NONE_LEFT = /^(?:nothing|none|no|nothing (?:left|else|more|further|outstanding|remaining)|no (?:outstanding|open|remaining) items?|all done)\W*$/i;
+const sq = (x) => String(x).replace(/\s+/g, ' ').trim().toLowerCase();
 export function settleReply({ first, tail, steppedAfter }) {
   const f = String(first ?? '').trim(); let t = String(tail ?? '').trim();
   t = t.replace(NOISE_END, '').trim(); // "Nothing." / "(No further output)" at the end of a tail is noise, not words
-  if (!t) return { reply: f, showTail: false };
-  if (!steppedAfter && isAck(t)) return { reply: f, showTail: false };
-  const sameWords = (a, b) => a.replace(/\s+/g, ' ').toLowerCase() === b.replace(/\s+/g, ' ').toLowerCase();
-  if (sameWords(f, t) || f.includes(t)) return { reply: f, showTail: false };
-  // the whole summary written again (Changed / Checked / Left): never stacked on the first one. Nothing changed after the check: the first stays; something changed: the new one replaces it.
-  if (/\bChanged:/i.test(t) && /\bLeft:/i.test(t) && /\bChanged:/i.test(f)) return steppedAfter ? { reply: t, showTail: false } : { reply: f, showTail: false };
-  return { reply: `${f}\n\n${t}`, showTail: !steppedAfter };
+  const keep = (append) => (append ? { reply: `${f}\n\n${append}`, append, showTail: true } : { reply: f, append: '', showTail: false });
+  if (!t) return keep('');
+  if (isAck(t)) return keep('');
+  if (sq(f) === sq(t) || sq(f).includes(sq(t))) return keep('');
+  // the whole summary written again (Changed / Checked / Left): only what is new is added; a "Changed" counts only when steps followed the check
+  if (/\b(?:Changed|Left):/i.test(t) && /\bChanged:/i.test(f)) {
+    const segs = t.split(/\s*(?=\b(?:Changed|Checked|Left):)/).map((x) => x.trim()).filter(Boolean);
+    const fresh = segs.filter((sg) => {
+      const m = /^(Changed|Checked|Left):\s*([\s\S]*)$/i.exec(sg); if (!m) return false;
+      const kind = m[1].toLowerCase(), body = m[2].trim();
+      if (kind === 'checked') return false;
+      if (sq(f).includes(sq(body)) || NONE_LEFT.test(body)) return false; // nothing more than the first answer said
+      return kind === 'left' || steppedAfter;
+    });
+    return keep(fresh.join('\n\n'));
+  }
+  return keep(t);
 }

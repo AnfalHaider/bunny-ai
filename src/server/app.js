@@ -2871,7 +2871,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const logStep = async (entry) => {
         const scope = agentScope.getStore();
         if (!scope && entry.kind === 'tool_call') {
-          if (endCk && !endCk.released) { endCk.released = true; if (endCk.held) send('delta', { text: endCk.held }); } // v0.1.23 C: a step after the end check: something is being changed, the words before it are shown
+          if (endCk && !endCk.released) { endCk.released = true; endCk.stepped = true; if (endCk.held) send('delta', { text: endCk.held }); endCk.held = ''; endCk.released = false; } // v0.1.23 C: a step after the end check: the words before it are shown; the words after the LAST step are held again, so that what is shown is what is kept
           const note = stripToolMarkup(sinceStep);
           sinceStep = '';
           if (note) entry = { ...entry, note: note.slice(0, 2000) };
@@ -5124,7 +5124,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             const steppedAfter = stepsTaken.length > endCk.stepsAt;
             const tail = stripToolMarkup(steppedAfter ? sinceStep : endCk.held);
             const settled = settleReply({ first: endCk.first, tail, steppedAfter });
-            if (settled.showTail && tail.trim()) send('delta', { text: `\n\n${tail.trim()}` });
+            if (settled.append) send('delta', { text: `\n\n${settled.append}` });
             reply = dropRepeatedParagraphs(settled.reply);
           }
           if (clientGone) {

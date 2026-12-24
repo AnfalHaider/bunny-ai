@@ -256,6 +256,7 @@ export function taskUpdate(ctx, args) {
     if (merged.some((s) => covers(s, item))) continue;
     if (merged.length >= MAX_TASKS) break;
     merged.push({ text: clip(item.text, 160), done: false, state: 'todo' });
+    (b.bunnyMade ??= new Set()).add(norm(clip(item.text, 160))); // a step Bunny itself made from the request's own sentence (the model did not write it)
     b.doingAt[norm(item.text)] = b.tools; b.wroteAt[norm(item.text)] = b.written.length;
   }
   b.lastUpdate = b.tools; b.lastUpdateWrites = b.written.length;
@@ -389,15 +390,18 @@ function pathlessWrite(ctx, b, step) {
 }
 
 /**
- * A step about HOW a written file reads ("put the things that need my approval at the very top", "Update the same file", a plan step copied from the request's own sentence) cannot be judged from Bunny's record:
- * once a file was really written in this reply, it is neither ticked nor called "not done", in the nudge or in the closing line. A read, a run, a test or a picture step is still judged ("Bump the version", "Run the tests").
+ * A step Bunny made from the request's own sentence about HOW a written document reads ("put the open items at the very top", "Update the same file") cannot be judged from Bunny's record:
+ * when every file really written in this reply is a document, it is neither ticked nor called "not done". Never for the model's own steps, never for code (a code file written, or a step about
+ * a function, a handler, a bug...), never for a step that names the log, readme, changelog or board (a line added there is judged as before), and never when nothing was written.
  */
-const CONTENT_STEP = /^\s*(?:(?:then|now|please|also|finally|and|but|so)\s+)*(?:change of plan\b|(?:put|move|take|remove|update|change|rewrite|reword|place|hand|reorder|replace)\b)/i;
-const NOT_CONTENT = /\b(?:run|test|tests|build|install|compile|lint|screenshot|picture|image|version|commit|push|deploy|release|read|open|search|find)\b/i;
+const CONTENT_STEP = /^\s*(?:(?:then|now|please|also|finally|and|but|so)\s+)*(?:put|move|take|remove|update|change|rewrite|reword|place|reorder|replace)\b/i;
+const NOT_CONTENT = /\b(?:run|test|tests|build|install|compile|lint|screenshot|picture|image|version|commit|push|deploy|release|read|open|search|find|log|logs|readme|changelog|board|function|functions|method|class|handler|endpoint|component|module|script|config|variable|bug|api|code)\b/i;
 function unjudgeableStep(ctx, b, step) {
   const text = String(step?.text ?? '');
+  if (!b.bunnyMade?.has(norm(text))) return false; // only a step Bunny made from the request
   if (!CONTENT_STEP.test(text) || NOT_CONTENT.test(text) || [...text.matchAll(PATH_IN)].length) return false;
-  return (b.okWrites ?? []).length > 0;
+  const ok = b.okWrites ?? []; if (!ok.length) return false;
+  return ok.every((f) => (TEXT_FILE.test(f) || OFFICE_FILE.test(f)) && !/\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css|html?)$/i.test(f)); // every file written is a document
 }
 
 /** Does Bunny's own record show this step is done? (a file it names was written and is on disk, or read; a command ran; a note was saved; the person was asked) */
@@ -619,7 +623,14 @@ export function stillUnread(ctx) {
 export function finishCheck(ctx, replyText = '', opts = {}) {
   // pilot read: ONE end nudge per reply, whatever kind (a gap, the end check, an unread file, a written-file check): the model is sent round once; a later call in the same reply keeps only the notes
   const b = bucket(ctx); const out = finishCheckOnce(ctx, replyText, opts);
-  if (out?.nudge) { if (b.endNudgeSent) { const { nudge, endCheck, bare, ...rest } = out; return rest; } b.endNudgeSent = true; }
+  if (out?.nudge) {
+    if (b.endNudgeSent) { // a second nudge is never sent; a REAL gap that is still open is said in the closing line instead (never lost)
+      const { nudge, endCheck, bare, ...rest } = out; let gap = []; try { gap = gaps(ctx, replyText); } catch { /* the note is optional */ }
+      b.nudged = true;
+      return gap.length ? { ...rest, note: `${rest.note ? `${rest.note}\n` : ''}Bunny's check: not done: ${gap.slice(0, 6).join('; ')}.` } : rest;
+    }
+    b.endNudgeSent = true;
+  }
   return out;
 }
 function finishCheckOnce(ctx, replyText = '', opts = {}) {

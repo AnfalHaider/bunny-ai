@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterTool } from '../src/server/harness/afterTool.js';
+import { limitFor } from '../src/server/harness/limits.js';
 
 const folder = (t, files) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bunny-hints-'));
@@ -38,4 +39,21 @@ test('never in a code folder, never in Plan mode, never for a helper, never over
 test('a one-file edit (the person names a file of the folder) gets no folder note', (t) => {
   const root = folder(t, ['notes.txt', 'b.md', 'c.md']); const ctx = ctxOf(root, { typed: ['Fix the typo in notes.txt'] });
   assert.doesNotMatch(note(read(ctx, 'notes.txt')), /Other files in this folder/);
+});
+test('files the person asked to leave alone are never named; an unclear leave-out means no hint', (t) => {
+  for (const typed of ['Ignore c.md.', 'Leave c.md alone.', 'Read everything except c.md.']) {
+    const root = folder(t, ['a.md', 'b.md', 'c.md', 'd.md']); const n = note(read(ctxOf(root, { typed: [`Summarise these notes in out/s.md. ${typed}`] }), 'a.md'));
+    assert.doesNotMatch(n, /c\.md/, typed); assert.match(n, /b\.md/, typed);
+  }
+  const root = folder(t, ['a.md', 'b.md', 'c.md']); assert.equal(note(read(ctxOf(root, { typed: ['Summarise in out/s.md. Ignore the old stuff.'] }), 'a.md')), '', 'a leave-out that cannot be matched to a file: no hint');
+});
+test('a standing limit that covers a file keeps it out of the note', (t) => {
+  const root = folder(t, ['a.md', 'b.md', 'c.md']); const ctx = ctxOf(root, { typed: ["Summarise the notes in out/s.md. Don't change c.md."] }); ctx.typedIds = ctx.typed.map((_, i) => `m${i}`); ctx.state.limits = limitFor({ ...ctx, saved: null, save: () => {} });
+  assert.doesNotMatch(note(read(ctx, 'a.md')), /Other files in this folder: .*c\.md/);
+});
+test('a read the person declined is not a first read; a read outside the project does not say "in this folder"', (t) => {
+  const root = folder(t, ['a.md', 'b.md', 'c.md']); const ctx = ctxOf(root);
+  assert.equal(note(afterTool(ctx, 'read_file', { path: 'a.md' }, 'The person declined this read. Do not try it again.')), '');
+  assert.match(note(read(ctx, 'b.md')), /Other files in this folder/, 'the next real read is the first');
+  const out = ctxOf(root); assert.doesNotMatch(note(afterTool(out, 'read_file', { path: 'C:/elsewhere/z.md' }, '1: z')), /in this folder/);
 });

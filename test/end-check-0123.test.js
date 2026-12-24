@@ -58,8 +58,8 @@ test('the text: short, only the concrete things (values, unread files), the fix 
   assert.doesNotMatch(endCheckText([]), /Not opened yet|stand in neither/);
 });
 test('the reply that is kept: nothing changed and a short "Checked." leaves the first answer alone', () => {
-  assert.deepEqual(settleReply({ first: 'The summary is in out/summary.md.', tail: 'Checked.', steppedAfter: false }), { reply: 'The summary is in out/summary.md.', showTail: false });
-  assert.deepEqual(settleReply({ first: 'A.', tail: '', steppedAfter: false }), { reply: 'A.', showTail: false });
+  assert.deepEqual(settleReply({ first: 'The summary is in out/summary.md.', tail: 'Checked.', steppedAfter: false }), { reply: 'The summary is in out/summary.md.', append: '', showTail: false });
+  assert.deepEqual(settleReply({ first: 'A.', tail: '', steppedAfter: false }), { reply: 'A.', append: '', showTail: false });
 });
 test('the reply that is kept: a change after the check adds its one or two sentences after the first answer, not a second summary', () => {
   const s = settleReply({ first: 'The summary is in out/summary.md.', tail: 'I took the invented date out of the summary.', steppedAfter: true });
@@ -133,7 +133,7 @@ test('lab trace on: the end-check text and an after-tool note arrive as trace ev
 });
 
 test('Security MEDIUM: only a bare acknowledgement is held back; a correction, a doubt, a question or "I could not read x" is shown and stored, however short', () => {
-  for (const ack of ['Checked.', 'All correct.', 'Nothing to change.', 'checked', 'No changes needed.']) assert.deepEqual(settleReply({ first: 'F.', tail: ack, steppedAfter: false }), { reply: 'F.', showTail: false }, ack);
+  for (const ack of ['Checked.', 'All correct.', 'Nothing to change.', 'checked', 'No changes needed.']) assert.deepEqual(settleReply({ first: 'F.', tail: ack, steppedAfter: false }), { reply: 'F.', append: '', showTail: false }, ack);
   for (const real of ['Which date is right?', 'I could not read budget.md.', 'Checked, but the owner differs between the two notes.', 'Checked. 3 dates are not in the sources.', 'Warning: the total is unknown.', 'Checked. Fixed the owner.', 'Missing: the sprint end.']) {
     const r = settleReply({ first: 'F.', tail: real, steppedAfter: false }); assert.equal(r.reply, `F.\n\n${real}`, real); assert.equal(r.showTail, true, real);
   }
@@ -205,13 +205,27 @@ test('pilot read: a table header cell ("Approve") is not a name; a name in a bod
   assert.deepEqual(inv('| Task | Owner |\n|---|---|\n| B1 | Approve |\n', H), [], '"Approve" is a status word, not a name');
 });
 
-test('pilot read: reply text: a tail ending in "Nothing." or "(No further output)" loses that noise; "Left: Nothing." stays; a restated summary is never stacked; a new paragraph starts after a nudge', () => {
+test('pilot read: reply text: noise at the end of a tail goes; "Left: Nothing." stays; the FIRST answer always stays, a restated summary adds only what is new; a new paragraph starts after a nudge', () => {
   const S1 = 'Changed: Created out/brief.md.\n\nChecked: Read board.md.\n\nLeft: Nothing.';
-  assert.deepEqual(settleReply({ first: S1, tail: '(No further output)', steppedAfter: false }), { reply: S1, showTail: false });
+  assert.equal(settleReply({ first: S1, tail: '(No further output)', steppedAfter: false }).reply, S1);
   assert.equal(settleReply({ first: S1, tail: 'Added a line to log.md stating the brief was written. Nothing.', steppedAfter: true }).reply, `${S1}\n\nAdded a line to log.md stating the brief was written.`);
-  assert.equal(settleReply({ first: S1, tail: 'Changed: Created out/brief.md.\nLeft: Nothing.', steppedAfter: false }).reply, S1, 'the summary again, nothing changed: the first stays');
-  assert.equal(settleReply({ first: S1, tail: 'Changed: Updated out/brief.md.\n\nLeft: Nothing.', steppedAfter: true }).reply, 'Changed: Updated out/brief.md.\n\nLeft: Nothing.', 'the summary again after real steps: the new one replaces, never stacked');
-  assert.equal(settleReply({ first: 'ok', tail: 'Left: Nothing.', steppedAfter: false }).reply, 'ok\n\nLeft: Nothing.', '"Left: Nothing." is not noise');
+  assert.equal(settleReply({ first: S1, tail: 'Changed: Created out/brief.md.\nLeft: Nothing.', steppedAfter: false }).reply, S1, 'the summary again, nothing new: the first stays alone');
+  // the Tech Lead's probe: a full answer, then "Changed: fixed one date. Left: Nothing." after steps: BOTH stay
+  const FULL = '| ID | Owner |\n|---|---|\n| B1 | Ravi |\n\nThe board and the notes disagree on B1 (board: Ravi, notes: Sara).\n\nChanged: Created out/brief.md.\n\nLeft: needs your approval: release 1.8.';
+  const probe = settleReply({ first: FULL, tail: 'Changed: fixed one date. Left: Nothing.', steppedAfter: true });
+  assert.ok(probe.reply.startsWith(FULL), 'the first answer is never replaced'); assert.equal(probe.append, 'Changed: fixed one date.'); assert.equal(probe.reply, `${FULL}\n\nChanged: fixed one date.`);
+  // no steps after the check: a "Changed" is not new, but a NEW "Left" caveat is shown and kept
+  const caveat = settleReply({ first: S1, tail: 'Changed: Created out/brief.md. Left: notes.md could not be read.', steppedAfter: false });
+  assert.equal(caveat.append, 'Left: notes.md could not be read.'); assert.equal(caveat.reply, `${S1}\n\nLeft: notes.md could not be read.`);
+  assert.equal(settleReply({ first: S1, tail: 'Left: Nothing.', steppedAfter: false }).reply, S1, 'a restated "Left: Nothing." adds nothing'); assert.equal(settleReply({ first: 'ok', tail: 'Left: Nothing.', steppedAfter: false }).reply, 'ok\n\nLeft: Nothing.', 'against a first answer that is no summary it is words, not noise');
   const chat = readFileSync(new URL('../src/server/chat.js', import.meta.url), 'utf8');
   assert.match(chat, /yield '\\n\\n'; \/\/ the model's next words start a new paragraph/);
+  const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  assert.match(app, /the words after the LAST step are held again, so that what is shown is what is kept/);
+});
+test('pilot read: one end nudge per reply, and a later REAL gap is said in the closing line, not lost', () => {
+  const c = ctxOf({ read: ['board.md', 'log.md'], doc: '# Brief\nowner: Sara\n' }); c.state.checklist = [{ kind: 'output', path: 'out/other.md', text: 'write out/other.md' }];
+  const first = finishCheck(c, 'Done.'); assert.ok(first.nudge, 'the first nudge goes out');
+  const second = finishCheck(c, 'Done again.'); assert.equal(second.nudge, undefined);
+  assert.match(second.note ?? '', /Bunny's check: not done: .*out\/other\.md/, 'the open gap is said in the closing line');
 });
