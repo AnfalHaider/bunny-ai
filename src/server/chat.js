@@ -536,7 +536,7 @@ export function isPictureFailure(err) {
   if (LENGTH_REFUSAL.test(message)) return false; // a context-length, token or rate-limit refusal that only mentions image tokens is not the picture's fault
   return /image|vision|picture/i.test(message);
 }
-const LENGTH_REFUSAL = /\b(?:context|tokens?|token limit|rate[- ]?limit(?:ed)?|quota|too many requests|maximum (?:context|length)|max(?:imum)? length|input length|prompt (?:is )?too long|too long)\b/i;
+const LENGTH_REFUSAL = /\b(?:context (?:length|window|size)|tokens?|token limit|rate[- ]?limit(?:ed)?|quota|too many requests|maximum (?:context|length)|max(?:imum)? length|input length|prompt (?:is )?too long|too long)\b/i;
 /** A1: waits between tries of one round (milliseconds), growing; a provider's Retry-After replaces the wait when it asks for longer (up to MAX_RETRY_WAIT_MS). */
 export const RETRY_WAITS = [1_000, 3_000, 8_000];
 const MAX_RETRY_WAIT_MS = 60_000;

@@ -162,3 +162,9 @@ test('a blocked document with pictures: marked pictures say they were not seen; 
   assert.equal(Array.isArray(shown.content), true); assert.match(shown.content[0].text, /shown below/); assert.doesNotMatch(shown.content[0].text, /have not seen it/);
   assert.doesNotMatch(toModelMessage(doc, { vision: false }).content, /have not seen it/);
 });
+
+test('"not allowed in this context" is a picture failure; a context length / window refusal is not', () => {
+  const e = (message) => ({ code: 'chat.http', status: 400, message });
+  assert.equal(isPictureFailure(e('Image input is not allowed in this context')), true);
+  for (const m of ['image too big: exceeds the context length', 'image does not fit the context window', 'context size exceeded by the image']) assert.equal(isPictureFailure(e(m)), false, m);
+});
