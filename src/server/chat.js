@@ -19,13 +19,13 @@ const MAX_TOOL_ROUNDS = 4;
 export const RESULT_LIMIT = 50_000;
 
 /** A numbered read cut to size: the same amount of the FILE as an unnumbered one (the "N: " prefixes are not counted), the start and the end kept, and the lines left out named. */
-function fitNumbered(s) {
+export function fitNumbered(s, limit = RESULT_LIMIT) {
   const lines = s.split('\n');
   const prefix = (l) => /^\d+: /.exec(l)?.[0].length ?? 0;
   const body = lines.reduce((n, l) => n + l.length - prefix(l) + 1, 0);
-  if (body <= RESULT_LIMIT) return s;
-  const headMax = Math.floor(RESULT_LIMIT * 0.25);
-  const tailMax = RESULT_LIMIT - headMax - 400; // room for the note, so a result already fitted is not cut again
+  if (body <= limit) return s;
+  const headMax = Math.floor(limit * 0.25);
+  const tailMax = limit - headMax - 400; // room for the note, so a result already fitted is not cut again
   let h = 0; let used = 0;
   while (h < lines.length && used + lines[h].length - prefix(lines[h]) + 1 <= headMax) { used += lines[h].length - prefix(lines[h]) + 1; h += 1; }
   let t = lines.length; used = 0;
@@ -33,7 +33,7 @@ function fitNumbered(s) {
   const num = (l) => Number(/^(\d+): /.exec(l)?.[1]);
   const from = h > 0 ? num(lines[h - 1]) + 1 : num(lines[0]);
   const to = t < lines.length ? num(lines[t]) - 1 : num(lines[lines.length - 1]);
-  if (!(from <= to) || h === 0 || t === lines.length) return `${clip(s, RESULT_LIMIT)}\n[Cut to ${RESULT_LIMIT} characters. A single very long line: read it in parts with a narrower tool, or run a command on it.]`; // one huge line: nothing to name
+  if (!(from <= to) || h === 0 || t === lines.length) return `${clip(s, limit)}\n[Cut to ${limit} characters. A single very long line: read it in parts with a narrower tool, or run a command on it.]`; // one huge line: nothing to name
   return `${lines.slice(0, h).join('\n')}\n[Lines ${from} to ${to} were left out; read them with start_line ${from} and end_line ${to}.]\n${lines.slice(t).join('\n')}`;
 }
 

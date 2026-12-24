@@ -4838,10 +4838,13 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       const runOne = async (call) => recordPart(call, await runPart(call));
       const runTool = async (call) => {
         let a = null; try { a = JSON.parse(call.arguments || '{}'); } catch { /* not a list call */ }
-        if (call.name !== 'read_file' || !a || typeof a !== 'object' || !Array.isArray(a.paths)) return runOne(call);
-        const list = [...new Set([a.path, ...a.paths].filter((x) => x !== undefined && x !== null && x !== '').map((x) => String(x)))];
+        if (call.name !== 'read_file' || !a || typeof a !== 'object' || (a.paths === undefined || a.paths === null)) return runOne(call);
+        const list = [...new Set([a.path, ...(Array.isArray(a.paths) ? a.paths : [a.paths])].filter((x) => x !== undefined && x !== null && x !== '').map((x) => String(x)))];
         if (list.length === 1) return runOne({ ...call, arguments: JSON.stringify({ path: list[0], start_line: a.start_line, end_line: a.end_line }) });
-        return readMany(list, call, runPart, recordPart);
+        return readMany(list, call, runPart, recordPart, { seen: {
+          before: async (p) => { const abs = await workspace.folder(p); const k = process.platform === 'win32' ? resolve(abs).toLowerCase() : resolve(abs); const log = harnessCtx.readLog; return log ? { k, log, had: log.has(k), v: log.get(k) } : null; },
+          restore: (b) => { if (!b) return; if (b.had) b.log.set(b.k, b.v); else b.log.delete(b.k); }, // a file that was not shown is not "read": write_file still refuses to overwrite it
+        }, sizeOf: async (p) => { if (/\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|png|jpe?g|gif|webp|bmp|tiff?)$/i.test(p)) return null; return (await stat(await workspace.folder(p))).size; } });
       };
 
       // Effort: how long a reply may be, how many tool steps it may take, and (where the
