@@ -229,3 +229,14 @@ test('pilot read: one end nudge per reply, and a later REAL gap is said in the c
   const second = finishCheck(c, 'Done again.'); assert.equal(second.nudge, undefined);
   assert.match(second.note ?? '', /Bunny's check: not done: .*out\/other\.md/, 'the open gap is said in the closing line');
 });
+
+test('Security LOW: words before the labels and a Checked: part are kept unless they say nothing new; a pure repeat is still dropped', () => {
+  const S1 = 'Changed: Created out/brief.md.\n\nChecked: Read board.md.\n\nLeft: Nothing.';
+  const lead = settleReply({ first: S1, tail: 'I could not read budget.md. Changed: Created out/brief.md. Left: Nothing.', steppedAfter: false });
+  assert.equal(lead.append, 'I could not read budget.md.'); assert.equal(lead.reply, `${S1}\n\nI could not read budget.md.`);
+  const checked = settleReply({ first: S1, tail: 'Changed: Created out/brief.md. Checked: could not run the tests, no runner is installed. Left: Nothing.', steppedAfter: false });
+  assert.equal(checked.append, 'Checked: could not run the tests, no runner is installed.');
+  assert.equal(settleReply({ first: S1, tail: 'Changed: Created out/brief.md.\nChecked: Read board.md.\nLeft: Nothing.', steppedAfter: false }).append, '', 'a pure repeat is dropped');
+  assert.equal(settleReply({ first: S1, tail: 'Checked. Changed: Created out/brief.md. Left: Nothing.', steppedAfter: false }).append, '', 'a bare acknowledgement in front is dropped');
+  assert.equal(settleReply({ first: S1, tail: 'I could not read budget.md. Changed: fixed a date. Left: Nothing.', steppedAfter: true }).append, 'I could not read budget.md.\n\nChanged: fixed a date.');
+});

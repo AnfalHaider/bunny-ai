@@ -86,12 +86,13 @@ export function settleReply({ first, tail, steppedAfter }) {
   // the whole summary written again (Changed / Checked / Left): only what is new is added; a "Changed" counts only when steps followed the check
   if (/\b(?:Changed|Left):/i.test(t) && /\bChanged:/i.test(f)) {
     const segs = t.split(/\s*(?=\b(?:Changed|Checked|Left):)/).map((x) => x.trim()).filter(Boolean);
+    // words before the first label ("I could not read budget.md. Changed: ...") and a "Checked:" part are kept unless they say nothing new (already in the first answer, an acknowledgement, or "nothing")
+    const adds = (body) => { const b = String(body).trim(); return b && !sq(f).includes(sq(b)) && !NONE_LEFT.test(b) && !isAck(b); };
     const fresh = segs.filter((sg) => {
-      const m = /^(Changed|Checked|Left):\s*([\s\S]*)$/i.exec(sg); if (!m) return false;
+      const m = /^(Changed|Checked|Left):\s*([\s\S]*)$/i.exec(sg); if (!m) return adds(sg); // no label: the lead-in words
       const kind = m[1].toLowerCase(), body = m[2].trim();
-      if (kind === 'checked') return false;
-      if (sq(f).includes(sq(body)) || NONE_LEFT.test(body)) return false; // nothing more than the first answer said
-      return kind === 'left' || steppedAfter;
+      if (!adds(body)) return false;
+      return kind === 'changed' ? steppedAfter : true; // a "Changed" is new only when steps followed; "Checked" and "Left" are kept when they add something
     });
     return keep(fresh.join('\n\n'));
   }
