@@ -261,6 +261,12 @@ export function taskUpdate(ctx, args) {
 
 const PATH_IN = /(?:^|[\s"'`(])((?:[\w.-]+\/)*[\w.-]+\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,6})(?=$|[\s"'`),.;:])/gi;
 const WRITE_VERB = /\b(?:write|save|create|make|put|produce|generate|draft|add|update|fix|edit|change|record|build|rewrite|append)\b/i;
+// v0.1.23: a DELIVERY verb opens the step ("Report in out/r.md", "Summarise the failures in out/r.md"): a file it names that Bunny wrote counts like a write. Only as the step's verb (at its start), never a noun ("the log", "the list", "a note").
+const DELIVERY_VERB = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:report|write up|document|summari[sz]e|log|note|list|record|output|deliver|publish|export)\b/i;
+const DELIVERY_DEMAND = /\b(?:every|each|all|per)\s+\S/i; // "Report every failure ...": what the file holds is asked for, the file existing is not proof
+const DELIVERY_READ = /\b(?:read|look at|review|go through|inspect|examine|study|check out)\b|\bopen\s+(?:the |a |each |every |all |these |those )?(?:files?|folders?|documents?|pages?|logs?|notes?|readme)\b/i; // "open items" is a noun here, "open the file" is a read
+const writesFile = (text) => WRITE_VERB.test(text) || (DELIVERY_VERB.test(text) && !DELIVERY_READ.test(text)); // a delivery verb counts only with no read verb in the step: "List the files you read in out/x.md" is a read step as before
+const demandIn = (text) => CLAUSE.exec(text) ?? (DELIVERY_VERB.test(text) && !WRITE_VERB.test(text) ? DELIVERY_DEMAND.exec(text) : null);
 const READ_VERB = /\b(?:read|open|look at|review|go through|inspect|examine|study|check out)\b/i;
 const RUN_STEP = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:run|execute|re-?run)\b/i;
 const TESTS_STEP = /\b(?:tests?|test suite|checks?)\b/i;
@@ -385,8 +391,8 @@ function evidenceDone(ctx, b, step) {
   const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
   const onDisk = (p) => { if (!ctx.root) return true; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
   try { if (!paths.length && pathlessWrite(ctx, b, step) === 'done') return true; } catch { /* the record is never worth a failure */ }
-  if (paths.length && WRITE_VERB.test(text)) {
-    if (CLAUSE.test(text)) return false; // "write X that gives ...": the file existing is not proof that it does; the end check asks once (softWrites)
+  if (paths.length && writesFile(text)) {
+    if (demandIn(text)) return false; // "write X that gives ...": the file existing is not proof that it does; the end check asks once (softWrites)
     return paths.every((p) => b.written.some((w) => sameFile(w, p)) && onDisk(p));
   }
   if (READ_VERB.test(text) || (LOOKS.test(text) && paths.length)) {
@@ -461,8 +467,8 @@ function softWrites(ctx) {
     if (t.done) continue;
     const text = String(t.text ?? '');
     const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
-    const m = CLAUSE.exec(text);
-    if (!paths.length || !WRITE_VERB.test(text) || !m) continue;
+    const m = demandIn(text);
+    if (!paths.length || !writesFile(text) || !m) continue;
     const onDisk = (p) => { if (!ctx.root) return false; return nonEmptyFile(join(ctx.root, p)); };
     if (!paths.every((p) => b.written.some((w) => sameFile(w, p)) && onDisk(p))) continue;
     const rest = text.slice(m.index).replace(/^(?:so that|that|which|where)\s+/i, '').replace(/^(?:with|containing|including)\s+/i, 'has ').trim();

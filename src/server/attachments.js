@@ -150,13 +150,13 @@ export async function prepareAttachments(list) {
  * become content parts, which is how an OpenAI-compatible endpoint expects a
  * picture.
  */
-export function toModelMessage(message, { vision = true } = {}) {
+export function toModelMessage(message, { vision = true, blocked = false } = {}) {
   const attachments = message.attachments ?? [];
   if (!attachments.length) return { role: message.role, content: message.content };
 
   let content = message.content ?? '';
   const seen = []; // pictures the model gets to look at
-  const look = (url) => { if (vision && seen.length < MAX_PICTURES_PER_MESSAGE && url) seen.push(url); };
+  const look = (url) => { if (vision && !blocked && seen.length < MAX_PICTURES_PER_MESSAGE && url) seen.push(url); };
   const words = (ocr) => (ocr ? ` Words in it: ${ocr}` : ' (no words found in it)');
 
   for (const file of attachments) {
@@ -169,11 +169,12 @@ export function toModelMessage(message, { vision = true } = {}) {
       if (file.note) content += `\n(${file.note})`;
       content += `\n${file.data || '(no text in this document)'}`;
       (file.pictures ?? []).forEach((pic, i) => {
-        content += `\n[picture ${i + 1} in ${file.name}${pic.page ? `, page ${pic.page}` : ''}${vision ? ', shown below' : ''}.${words(pic.ocr)}]`;
+        content += `\n[picture ${i + 1} in ${file.name}${pic.page ? `, page ${pic.page}` : ''}${vision && !blocked ? ', shown below' : ''}.${words(pic.ocr)}]`;
         look(pic.data);
       });
     } else if (file.kind === 'image') {
       if (!vision) content += `\n\n[image attached: ${file.name}. This model cannot see pictures.${words(file.ocr)}]`;
+      else if (blocked === true || blocked === 'marked') content += `\n\n[picture attached: ${file.name}. It could not be sent, so you have not seen it. Do not describe it or guess what is in it.${words(file.ocr)}]`;
       else if (file.ocr) content += `\n\n[words read from the image ${file.name}: ${file.ocr}]`;
       look(file.data);
     }
