@@ -119,3 +119,15 @@ test('"Log the result in CHANGELOG.md", "Export the totals to out/data.csv", "Re
     assert.equal(ctx.state.tasks[0].done, false, step);
   }
 });
+
+test('pilot read: steps copied from the request sentences ("put ... at the very top", "Update the same file", "Change of plan, ...") are never "not done" once a file was written in this reply; a version bump still is', (t) => {
+  const root = folder(t, ['board.md', 'log.md']);
+  const ctx = mk(root, 'Change of plan, I only want to hand this to the builders and QA. Put the things that need my approval at the very top and put the sprint end date in the first lines. Update the same file.', 'put the things that need my approval at the very top');
+  ctx.state.tasks = ['Change of plan, I only want to hand this to the builders and', 'put the things that need my approval at the very top', 'put the sprint end date in the first lines', 'Update the same file'].map((x) => ({ text: x, done: false, state: 'doing' }));
+  afterTool(ctx, 'read_file', { path: 'board.md' }, '1: x');
+  assert.ok(gaps(ctx).some((g) => /step not done: "put the things/.test(g)), 'nothing written yet: still not done');
+  afterTool(ctx, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (11 lines)');
+  assert.deepEqual(gaps(ctx).filter((g) => /step not done/.test(g)), [], JSON.stringify(gaps(ctx)));
+  const v = mk(root, 'Bump the version to 2.0.0.', 'Bump the version to 2.0.0'); afterTool(v, 'write_file', { path: 'notes.md', content: 'x' }, 'Wrote notes.md (1 lines)');
+  assert.equal(gaps(v).filter((g) => /step not done/.test(g)).length, 1);
+});

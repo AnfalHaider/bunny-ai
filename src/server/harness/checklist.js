@@ -388,6 +388,18 @@ function pathlessWrite(ctx, b, step) {
   return clean && same.size === okFiles.length ? 'done' : 'silent';
 }
 
+/**
+ * A step about HOW a written file reads ("put the things that need my approval at the very top", "Update the same file", a plan step copied from the request's own sentence) cannot be judged from Bunny's record:
+ * once a file was really written in this reply, it is neither ticked nor called "not done", in the nudge or in the closing line. A read, a run, a test or a picture step is still judged ("Bump the version", "Run the tests").
+ */
+const CONTENT_STEP = /^\s*(?:(?:then|now|please|also|finally|and|but|so)\s+)*(?:change of plan\b|(?:put|move|take|remove|update|change|rewrite|reword|place|hand|reorder|replace)\b)/i;
+const NOT_CONTENT = /\b(?:run|test|tests|build|install|compile|lint|screenshot|picture|image|version|commit|push|deploy|release|read|open|search|find)\b/i;
+function unjudgeableStep(ctx, b, step) {
+  const text = String(step?.text ?? '');
+  if (!CONTENT_STEP.test(text) || NOT_CONTENT.test(text) || [...text.matchAll(PATH_IN)].length) return false;
+  return (b.okWrites ?? []).length > 0;
+}
+
 /** Does Bunny's own record show this step is done? (a file it names was written and is on disk, or read; a command ran; a note was saved; the person was asked) */
 function evidenceDone(ctx, b, step) {
   const text = String(step.text ?? '');
@@ -559,7 +571,7 @@ export function gaps(ctx, replyText) {
       if (!step) out.push(`no step for "${clip(item.text, 60)}"`);
       else if (!step.done) {
         if (softKeys.has(norm(step.text))) { /* asked once, in checkGaps */ } else if (failedRunFor(b, step)) out.push(`"${clip(step.text, 60)}" was run and failed (exit code ${failedRunFor(b, step).code}): read the output, fix it and run it again`);
-        else { let quiet = false; try { quiet = pathlessWrite(ctx, b, step) === 'silent'; } catch { /* say it */ } if (!quiet) out.push(`step not done: "${clip(step.text, 60)}"`); }
+        else { let quiet = false; try { quiet = pathlessWrite(ctx, b, step) === 'silent' || unjudgeableStep(ctx, b, step); } catch { /* say it */ } if (!quiet) out.push(`step not done: "${clip(step.text, 60)}"`); }
       }
       else if (item.kind === 'test' && b.ran === 0) out.push(`"${clip(item.text, 60)}": no command was run`);
       else if (item.kind === 'screenshot' && b.shots === 0) out.push(`"${clip(item.text, 60)}": no screenshot was taken`);
