@@ -114,3 +114,16 @@ test('source: the app sends the check through the one finishCheck, holds the wor
   const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
   assert.match(app, /settleReply\(\{ first: endCk\.first/); assert.match(app, /endCk\.held \+= delta/); assert.match(app, /harness\.finishCheck\(harnessCtx, text, \{ askedThisReply/);
 });
+
+test('lab trace: the harness words are sent as "trace" events only with BUNNY_LAB_TRACE=1 and an invented data folder; never otherwise', async (t) => {
+  const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  assert.match(app, /process\.env\.BUNNY_LAB_TRACE === '1' && Boolean\(process\.env\.BUNNY_DATA_DIR\)/);
+  const { sse } = await chat(t, [...READS, 'The summary is in out/summary.md.', 'Checked.']);
+  assert.doesNotMatch(sse, /event: trace/, 'the real app never sends it');
+});
+test('lab trace on: the end-check text and an after-tool note arrive as trace events', async (t) => {
+  const before = process.env.BUNNY_LAB_TRACE; const dir = process.env.BUNNY_DATA_DIR; process.env.BUNNY_LAB_TRACE = '1'; process.env.BUNNY_DATA_DIR ??= tmpdir();
+  t.after(() => { if (before === undefined) delete process.env.BUNNY_LAB_TRACE; else process.env.BUNNY_LAB_TRACE = before; if (dir === undefined) delete process.env.BUNNY_DATA_DIR; });
+  const { sse } = await chat(t, [...READS, 'The summary is in out/summary.md.', 'Checked.']);
+  assert.match(sse, /event: trace\ndata: \{"kind":"end-check","tool":"","text":"Before you finish, check your result against what you read/);
+});

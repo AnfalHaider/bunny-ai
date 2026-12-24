@@ -4822,12 +4822,16 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       };
       // v0.1.23 B: the body of one call (every gate, limit and card as before), and, separately, what the harness records once the result is really shown
       const runPart = (call) => hopJudge.run(makeHop(), () => runToolBody(call)); // PG-1: the website rules at every hop of every fetch this call makes
+      // v0.1.23 (lab only): with BUNNY_LAB_TRACE=1 AND an invented data folder (BUNNY_DATA_DIR), the harness's own words to the model are also sent as 'trace' events, so a test run can keep them. Never in the real app.
+      const labTrace = process.env.BUNNY_LAB_TRACE === '1' && Boolean(process.env.BUNNY_DATA_DIR);
+      const trace = (kind, tool, text) => { if (labTrace && text) send('trace', { kind, tool, text: String(text).slice(0, 4000) }); };
       const recordPart = (call, out) => {
         let args = {}; try { args = JSON.parse(call.arguments || '{}'); } catch { /* cut off: nothing to record */ }
         let hint = null;
         try { hint = harness.afterTool(harnessCtx, call.name, args, out, agentScope.getStore()?.logTo ?? 'main'); } catch { /* a hook never stops the reply */ }
         // v0.1.21: steps Bunny's own record shows done are ticked, and the person sees the list change
         if (harnessCtx.state.tasksTicked) { harnessCtx.state.tasksTicked = false; currentTasks = cleanTasks(harnessCtx.state.tasks); send('tasks', { tasks: currentTasks }); }
+        trace('after-tool', call.name, typeof hint === 'string' ? hint : hint?.replace);
         if (hint && typeof hint === 'object' && typeof hint.replace === 'string' && typeof out === 'string') return hint.replace; // L5: a repeated identical read is not sent again
         return typeof hint === 'string' && hint && typeof out === 'string' ? `${out}\n\n${hint}` : out;
       };
@@ -5094,7 +5098,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                 if (fin.endCheck && !endCk && fin.nudge && permissionNudges < 3) endCk = { first: stripToolMarkup(sinceStep).trim() || String(text ?? '').trim(), stepsAt: stepsTaken.length, held: '', released: false };
                 const unread = harness.uncitedLinks(harnessCtx, text) ?? [];
                 const nudge = fin.nudge ?? (unread.length ? `These links in your reply were never opened in this chat: ${unread.slice(0, 5).join(', ')}. Open them or take them out.` : null);
-                if (nudge && permissionNudges < 3) { permissionNudges += 1; return { nudge, ...(fin.note ? { note: fin.note } : {}) }; }
+                if (nudge && permissionNudges < 3) { permissionNudges += 1; trace('end-check', '', nudge); return { nudge, ...(fin.note ? { note: fin.note } : {}) }; }
                 if (fin.note) return { note: fin.note };
               }
               return null; // RT4 (item 2): a reply with no open steps is not pushed on because of how it is worded
