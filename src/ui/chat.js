@@ -2411,6 +2411,7 @@ function taskList(tasks) {
   return tl;
 }
 function showLiveTasks(bodyEl, tasks) {
+  state.liveTasks = tasks; // kept for a chat that arrives while this reply runs
   const msg = bodyEl.closest('.msg');
   if (!msg) return;
   let live = msg.parentNode.querySelector('.live-tasks');
@@ -3023,6 +3024,18 @@ async function openSession(id) {
   state.incognito = false;
   renderMode();
   const session = await getJSON(`/api/sessions/${id}?seen=1`);
+  if (state.sessionId !== id) return; // another chat was opened while this one was on its way: nothing of this one is drawn
+  // a message sent while the chat was arriving: its reply is already streaming into the page. The live part (the person's message, the reply, its steps, cards and plan) stays; only what the server holds before it is drawn.
+  const lastLocalUser = state.streaming ? state.messages.findLastIndex((m) => m.local && m.role === 'user') : -1; // only the message sent while this chat was on its way and what follows it: an old local line of the chat being left stays out
+  const localTail = lastLocalUser >= 0 ? state.messages.slice(lastLocalUser).filter((m) => m.local) : [];
+  let liveNodes = [];
+  if (localTail.length) {
+    const kids = [...$('messages').children];
+    const at = kids.findIndex((n) => n.dataset?.id === localTail[0].id);
+    if (at >= 0) liveNodes = kids.slice(at);
+  }
+  const lastSaved = session.messages?.at(-1);
+  if (liveNodes.length && localTail[0].role === 'user' && lastSaved?.role === 'user' && lastSaved.content === localTail[0].content) { liveNodes.shift(); localTail.shift(); } // the server already holds the person's message: shown once
   state.session = session;
   state.messages = session.messages;
   if (session.providerId && session.model) {
@@ -3037,6 +3050,12 @@ async function openSession(id) {
   } else if (!document.querySelector('.picker-panel')) renderPicker(); // a chat with no model of its own yet (a new or failed one) repaints too
   if (session.workMode) applyWorkMode(session.workMode);
   paintMessages();
+  if (liveNodes.length) {
+    $('messages').append(...liveNodes);
+    state.messages = [...session.messages, ...localTail]; // later repaints know the reply in progress
+    if (state.liveTasks && liveNodes.some((n) => n.classList?.contains('live-tasks'))) renderTasksPane(state.liveTasks);
+    liveNodes.at(-1).scrollIntoView?.({ block: 'end' });
+  }
   renderContext(session.context);
   await loadArtifacts();
   renderRail();
@@ -4622,7 +4641,7 @@ async function closeSettings() {
     state.models = visibleModels(await getJSON('/api/models'));
     refreshAutoPreview(); // Auto's pick is read again from the new list (a provider connected in Settings can answer at once); it redraws the picker
     renderComposerHeader();
-    paintMessages();
+    if (!state.streaming) paintMessages(); // a reply that is running keeps its page: the redraw at its end (refreshSession) brings the changed settings in
     paintFirstRun(); // a provider may have been connected in Settings: the card moves to its next step
     renderSidebar(); // "Label chats by status" and the like are read when the list is drawn
   } catch { /* the chat keeps working with what it had */ }
@@ -5178,7 +5197,7 @@ async function boot() {
   await loadMcpServers();
   await loadAbilities();
   if (state.sessionId) await openSession(state.sessionId);
-  else { paintMessages(); renderContext(null); }
+  else { if (!state.streaming) paintMessages(); renderContext(null); } // a message sent while the page was starting keeps its live reply
   paintFirstRun();
   renderMode();
   renderRail();
