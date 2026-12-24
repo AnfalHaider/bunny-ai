@@ -67,6 +67,7 @@ function textFilesOf(root, canRead) {
   };
   try { return walk(root, '', 0) === false ? null : out; } catch { return null; }
 }
+const CHANGE_ONLY = /^(?:instead of|rather than|(?:don['’]?t|do not|never|no need to)\s+touch)$/i;
 /** Which files the person left out ("but not payments/", "ignore old.md", "skip the archive"): { out: Set of files } or null when a leave-out cannot be matched to anything (then no note). */
 function leftOut(typed, files) {
   const out = new Set();
@@ -78,7 +79,7 @@ function leftOut(typed, files) {
       const dirs = parts.slice(0, -1).filter((d) => d.length >= 3);
       if (nameHit(span, lf) || (stem.length >= 3 && new RegExp(`\\b${stem.replace(/[^\w]/g, '\\$&')}\\b`).test(span)) || dirs.some((d) => new RegExp(`\\b${d.replace(/[^\w]/g, '\\$&')}\\b(?!/[\\w.-])`).test(span))) { out.add(lf); hit = true; }
     }
-    if (!hit) return null;
+    if (!hit) { if (CHANGE_ONLY.test(at[0])) continue; return null; } // v0.1.23: "don't touch anything else" and "instead of ..." say nothing about what to read; a leave-out of reading (skip, ignore, without ...) that matches no file keeps the silence
   }
   return out;
 }
