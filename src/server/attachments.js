@@ -169,7 +169,9 @@ export function toModelMessage(message, { vision = true, blocked = false } = {})
       if (file.note) content += `\n(${file.note})`;
       content += `\n${file.data || '(no text in this document)'}`;
       (file.pictures ?? []).forEach((pic, i) => {
-        content += `\n[picture ${i + 1} in ${file.name}${pic.page ? `, page ${pic.page}` : ''}${vision && !blocked ? ', shown below' : ''}.${words(pic.ocr)}]`;
+        // review (LOW): a blocked picture inside a document says so too, like a picture of its own ("marked" = from the failing message on); an older, quiet one stays words only
+        const unseen = vision && (blocked === true || blocked === 'marked') ? ' It could not be sent, so you have not seen it. Do not describe it or guess what is in it.' : '';
+        content += `\n[picture ${i + 1} in ${file.name}${pic.page ? `, page ${pic.page}` : ''}${vision && !blocked ? ', shown below' : ''}.${unseen}${words(pic.ocr)}]`;
         look(pic.data);
       });
     } else if (file.kind === 'image') {

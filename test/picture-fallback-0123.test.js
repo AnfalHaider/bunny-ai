@@ -149,3 +149,16 @@ test('a context-length or token refusal that mentions the image is not a picture
   for (const m of ['invalid image_url content', 'this model does not support image input', 'image too large (max 5 MB)', 'unsupported picture format']) assert.equal(isPictureFailure(e(m)), true, m);
   assert.equal(isPictureFailure(e('image_url invalid', 422)), true);
 });
+
+// review (LOW): a document's own pictures get the "you have not seen it" note while blocked, like a picture of its own
+test('a blocked document with pictures: marked pictures say they were not seen; quiet ones stay words only; unblocked ones are shown', () => {
+  const doc = { role: 'user', content: 'Summarise', attachments: [{ kind: 'document', label: 'PDF', name: 'rep.pdf', pages: 2, data: 'Text of the report.', pictures: [{ page: 2, data: PIC, ocr: 'Total 40' }] }] };
+  const marked = toModelMessage(doc, { vision: true, blocked: 'marked' });
+  assert.equal(typeof marked.content, 'string'); assert.match(marked.content, /\[picture 1 in rep\.pdf, page 2\. It could not be sent, so you have not seen it\. Do not describe it or guess what is in it\. Words in it: Total 40\]/); assert.doesNotMatch(marked.content, /shown below/);
+  const quiet = toModelMessage(doc, { vision: true, blocked: 'quiet' });
+  assert.doesNotMatch(quiet.content, /have not seen it|shown below/); assert.match(quiet.content, /Words in it: Total 40/);
+  assert.match(toModelMessage(doc, { vision: true, blocked: true }).content, /you have not seen it/);
+  const shown = toModelMessage(doc, { vision: true });
+  assert.equal(Array.isArray(shown.content), true); assert.match(shown.content[0].text, /shown below/); assert.doesNotMatch(shown.content[0].text, /have not seen it/);
+  assert.doesNotMatch(toModelMessage(doc, { vision: false }).content, /have not seen it/);
+});
