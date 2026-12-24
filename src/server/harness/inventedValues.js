@@ -41,15 +41,18 @@ function numbers(textNoDates) {
   }
   return out;
 }
-const STOP = new Set(['None', 'Unknown', 'Unassigned', 'Todo', 'Done', 'Open', 'Blocked', 'Pending', 'Waiting', 'Ready', 'Started', 'Review', 'Approved', 'Owner', 'Status', 'Task', 'Next', 'Notes', 'Team', 'Release', 'Builder', 'Design', 'Legal', 'Finance', 'Support', 'Yes', 'No', 'All', 'Everyone', 'Owner', 'Me', 'You', 'Tbd', 'Nobody', 'Someone', 'Not', 'Description', 'Added', 'Column', 'Role', 'Roles', 'Name', 'Title', 'Priority', 'Date', 'Item', 'Items', 'Type', 'Summary', 'Source', 'Sources', 'Changed', 'Left', 'Checked', 'Updated', 'Created', 'Id', 'Task', 'Tasks', 'Dependency', 'Depends']);
+const STOP = new Set(['None', 'Unknown', 'Unassigned', 'Todo', 'Done', 'Open', 'Blocked', 'Pending', 'Waiting', 'Ready', 'Started', 'Review', 'Approved', 'Owner', 'Status', 'Task', 'Next', 'Notes', 'Team', 'Release', 'Builder', 'Design', 'Legal', 'Finance', 'Support', 'Yes', 'No', 'All', 'Everyone', 'Owner', 'Me', 'You', 'Tbd', 'Nobody', 'Someone', 'Not', 'Description', 'Added', 'Column', 'Role', 'Roles', 'Name', 'Title', 'Priority', 'Date', 'Item', 'Items', 'Type', 'Summary', 'Source', 'Sources', 'Changed', 'Left', 'Checked', 'Updated', 'Created', 'Id', 'Task', 'Tasks', 'Dependency', 'Depends', 'Approve', 'Approval', 'Approvals', 'Reject', 'Rejected', 'Decision', 'Action', 'Actions', 'Deadline', 'Due', 'Blockers', 'Blocker', 'Progress', 'Complete', 'Completed', 'Hold', 'Redo', 'Redone', 'Needs', 'Assignee', 'Assigned', 'Comment', 'Comments', 'Reason', 'Why', 'Result', 'Outcome', 'Risk', 'Risks']);
 const CUE = /\b(?:owner|assigned to|assignee|assignees|lead|reviewer|approver|approved by|owned by|contact|cc)\b\W{0,3}(?:is\s+)?([A-Za-z][a-z]{2,14})\b/gi;
+/** A table's header row (the line right above its |---| separator): its words are column titles, never names. */
+const headerRow = (lines, k) => /\|/.test(lines[k]) && /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[k + 1] ?? '');
 function names(doc) {
   const out = [];
-  for (const line of String(doc).split('\n')) {
+  const lines = String(doc).split('\n');
+  for (let k = 0; k < lines.length; k += 1) { const line = lines[k];
     if (/^\s*#{1,6}\s/.test(line) || SECRETY.test(line)) continue;
     for (const m of line.matchAll(CUE)) if (/^[A-Z]/.test(m[1]) && !STOP.has(m[1])) out.push({ key: m[1].toLowerCase(), shown: m[1] });
     // a table cell holding one capitalised word (a person's name in an "owner" column)
-    if (/\|/.test(line)) for (const cell of line.split('|')) { const c = cell.trim(); if (/^[A-Z][a-z]{2,14}$/.test(c) && !STOP.has(c)) out.push({ key: c.toLowerCase(), shown: c }); }
+    if (/\|/.test(line) && !/^\s*\|?\s*:?-{2,}/.test(line) && !headerRow(lines, k)) for (const cell of line.split('|')) { const c = cell.trim(); if (/^[A-Z][a-z]{2,14}$/.test(c) && !STOP.has(c)) out.push({ key: c.toLowerCase(), shown: c }); }
   }
   return out;
 }

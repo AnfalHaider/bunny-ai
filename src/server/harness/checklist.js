@@ -625,8 +625,10 @@ export function finishCheck(ctx, replyText = '', opts = {}) {
 function finishCheckOnce(ctx, replyText = '', opts = {}) {
   const r = checkGaps(ctx, replyText);
   // v0.1.23 C: the end check for a written document: ONE message with the other end checks (never two in a row), once per reply
+  // pilot read: only with something concrete (an unread file, a value that stands nowhere): the general check went in front of the writing instead (afterTool sourceHints)
   const endText = endCheckApplies(ctx, replyText, opts) ? (() => {
     const left = stillUnread(ctx); const invented = unsupportedValues(ctx);
+    if (!left.length && !invented.length) return null;
     if (left.length) ctx.state.b.unreadEndShown = true; ctx.state.b.endShown = true; return endCheckText(left, invented);
   })() : null;
   if (r.nudge) return endText ? { ...r, nudge: `${r.nudge}\n\n${endText}`, endCheck: true, bare: true } : r;

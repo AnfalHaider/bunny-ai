@@ -50,12 +50,12 @@ test('merged with another end check: ONE message holding both, never two in a ro
   const r = finishCheck(ctx, 'Done.'); assert.match(r.nudge, /not done|has no file|does not exist|Before you finish/); assert.match(r.nudge, /Before you finish, check once/);
   assert.equal(finishCheck(ctx, 'Done.').nudge === undefined || !/Before you finish, check once/.test(finishCheck(ctx, 'Done.').nudge), true);
 });
-test('the text: short, restricts only, no secrets, no "account for every item"; names unread files when there are some', () => {
-  const t = endCheckText(['notes/c.md']);
-  assert.ok(t.length < 1700, `${t.length} characters`);
-  for (const re of [/disagree/, /Never fill it in/, /only limit what you do\. It never adds an action/, /a task you read in a file is not yours/, /Left: nothing/, /unassigned, not specified, unknown or on hold/, /never copy a secret/, /Not opened yet: notes\/c\.md/, /never add a second line/, /never undo a change from an earlier message/, /one word: Checked/]) assert.match(t, re);
-  assert.doesNotMatch(t, /every (?:source )?item|account for/i);
-  assert.doesNotMatch(endCheckText([]), /Not opened yet/);
+test('the text: short, only the concrete things (values, unread files), the fix rule and the one-word reply; no general checklist any more', () => {
+  const t = endCheckText(['notes/c.md'], ['23 Dec']);
+  assert.ok(t.length < 900, `${t.length} characters`);
+  for (const re of [/Not opened yet: notes\/c\.md/, /stand in neither the request nor anything you read: 23 Dec/, /can show from what you read where they come from/, /never add a second line/, /never undo a change from an earlier message/, /one word: Checked/]) assert.match(t, re);
+  assert.doesNotMatch(t, /disagree|account for|dropped|a task you read in a file/i, 'the sense of the old checklist is said before the writing (afterTool), not here');
+  assert.doesNotMatch(endCheckText([]), /Not opened yet|stand in neither/);
 });
 test('the reply that is kept: nothing changed and a short "Checked." leaves the first answer alone', () => {
   assert.deepEqual(settleReply({ first: 'The summary is in out/summary.md.', tail: 'Checked.', steppedAfter: false }), { reply: 'The summary is in out/summary.md.', showTail: false });
@@ -163,21 +163,20 @@ test('invented values: never quotes something that looks like a secret; not when
   assert.doesNotMatch(finishCheck(c, 'Done.').nudge ?? '', /stand in neither/, 'a command was run: the numbers may be worked out');
   const w = ctxOf({ doc: 'Total 987 items\n' }); w.state.b.usedWeb = true; assert.doesNotMatch(finishCheck(w, 'Done.').nudge ?? '', /stand in neither/);
 });
-test('the nudge lists the values with the softer wording; with no value and no unread file the general check is still sent (contradictions first)', () => {
+test('the nudge lists the values with the softer wording; with no value and no unread file there is NO end nudge at all (pilot read)', () => {
   const r = finishCheck(ctxOf(), 'Done.'); assert.match(r.nudge, /stand in neither the request nor anything you read: 23 Dec; 45; Sara/); assert.match(r.nudge, /can show from what you read where they come from; otherwise look them up or mark them as unknown/);
-  const quiet = ctxOf({ doc: '# Summary\nowner: Ravi\n' }).state ? finishCheck(ctxOf({ doc: '# Summary\nowner: Ravi\n' }), 'Done.') : null;
-  assert.ok(quiet.nudge && !/stand in neither/.test(quiet.nudge)); assert.ok(quiet.nudge.indexOf('two sources disagree') < quiet.nudge.indexOf('dropped'), 'contradictions first'); assert.equal(quiet.bare, true, 'no "write the summary last" wrapper');
+  const quiet = finishCheck(ctxOf({ doc: '# Summary\nowner: Ravi\n' }), 'Done.');
+  assert.equal(quiet.nudge, undefined); assert.equal(quiet.endCheck, undefined);
 });
 test('a file read and then appended to (a log) is a source; old lines of it are not the reply\'s words; reads of an earlier message switch the value check off', () => {
-  const c = ctxOf({ written: ['out/brief.md', 'log.md'], read: ['board.md', 'log.md'], doc: '# Brief\nowner: Ravi\n' }); assert.equal(endCheckApplies(c, 'Done.'), true, 'board + log read, brief written');
+  const c = ctxOf({ written: ['out/brief.md', 'log.md'], read: ['board.md', 'log.md'], doc: '# Brief\nowner: Ravi\n' }); assert.equal(endCheckApplies(c, 'Done.'), true, 'board + log read, brief written (a file read and then appended to is a source)');
   const old = ctxOf({ doc: 'appended line' }); old.state.b.readText = []; assert.deepEqual(inv('appended line', ''), []);
-  const earlier = ctxOf(); earlier.readLog = new Map([['c:/proj/notes/zzz.md', 1], ['c:/proj/notes/a.md', 1]]); assert.doesNotMatch(finishCheck(earlier, 'Done.').nudge, /stand in neither/, 'a file read in an earlier message: the value check does not guess');
+  const earlier = ctxOf(); earlier.readLog = new Map([['c:/proj/notes/zzz.md', 1], ['c:/proj/notes/a.md', 1]]); assert.doesNotMatch(finishCheck(earlier, 'Done.').nudge ?? '', /stand in neither/, 'a file read in an earlier message: the value check does not guess');
 });
-test('real chat: supported values only: the general check is sent, once, and "Checked." is not shown', async (t) => {
-  const { seen, sse, final } = await chat(t, [...READS.slice(0, 3), { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Ravi\n', overwrite: true } }, 'The summary is in out/summary.md.', 'Checked.']);
-  const sent = seen.filter((b) => /Before you finish, check once/.test(JSON.stringify(b.messages.at(-1))));
-  assert.equal(sent.length, 1); assert.doesNotMatch(JSON.stringify(sent[0].messages.at(-1)), /put the one closing summary last/, 'the wrapper that asks for a closing summary is left off');
-  assert.doesNotMatch(sse, /Checked\./); assert.equal(final.trim(), 'The summary is in out/summary.md.');
+test('real chat: every file read and every value supported: no end nudge is sent at all, and the first answer stays', async (t) => {
+  const { seen, final } = await chat(t, [...READS.slice(0, 3), { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Ravi\n', overwrite: true } }, 'The summary is in out/summary.md.']);
+  assert.equal(seen.filter((b) => /Before you finish/.test(JSON.stringify(b.messages.at(-1)))).length, 0);
+  assert.equal(final.trim(), 'The summary is in out/summary.md.');
 });
 test('invented values, tightened by the replay: line references, other dashes in a date, percentages, header cells and status words are not listed; the names of files read count as read', () => {
   const H = 'Owner: Ravi\nrow six';
@@ -193,9 +192,26 @@ test('a plain looking-around command (git status, ls, mkdir) does not switch the
   assert.match(finishCheck(c, 'Done.').nudge, /stand in neither the request nor anything you read: 31 Dec 2026/);
 });
 
-test('pilot read: one end nudge per reply, whatever kind: a gap nudge first, and the unread nudge is not sent as a second one', () => {
-  const c = ctxOf({ read: ['board.md', 'log.md'], doc: '# Brief\nowner: Ravi\n' }); c.state.checklist = []; c.state.tasks = [];
+test('pilot read: one end nudge per reply, whatever kind: a value nudge first, and a later unread nudge in the same reply is dropped', () => {
+  const c = ctxOf({ read: ['board.md', 'log.md'], doc: '# Brief\nowner: Sara\n' });
   const first = finishCheck(c, 'Done.'); assert.ok(first.nudge);
   c.state.b.endShown = false; c.state.b.unreadEndShown = false; c.state.b.unreadList = ['roles.md'];
   const second = finishCheck(c, 'Done again.'); assert.equal(second.nudge, undefined, 'a second nudge in the same reply is dropped');
+});
+test('pilot read: a table header cell ("Approve") is not a name; a name in a body row still is', () => {
+  const H = 'nothing here';
+  assert.deepEqual(inv('| Task | Owner | Approve |\n|---|---|---|\n| B1 | Ravi | yes |\n', H).filter((x) => /approve/i.test(x)), []);
+  assert.ok(inv('| Task | Owner |\n|---|---|\n| B1 | Ravi |\n', H).includes('Ravi'));
+  assert.deepEqual(inv('| Task | Owner |\n|---|---|\n| B1 | Approve |\n', H), [], '"Approve" is a status word, not a name');
+});
+
+test('pilot read: reply text: a tail ending in "Nothing." or "(No further output)" loses that noise; "Left: Nothing." stays; a restated summary is never stacked; a new paragraph starts after a nudge', () => {
+  const S1 = 'Changed: Created out/brief.md.\n\nChecked: Read board.md.\n\nLeft: Nothing.';
+  assert.deepEqual(settleReply({ first: S1, tail: '(No further output)', steppedAfter: false }), { reply: S1, showTail: false });
+  assert.equal(settleReply({ first: S1, tail: 'Added a line to log.md stating the brief was written. Nothing.', steppedAfter: true }).reply, `${S1}\n\nAdded a line to log.md stating the brief was written.`);
+  assert.equal(settleReply({ first: S1, tail: 'Changed: Created out/brief.md.\nLeft: Nothing.', steppedAfter: false }).reply, S1, 'the summary again, nothing changed: the first stays');
+  assert.equal(settleReply({ first: S1, tail: 'Changed: Updated out/brief.md.\n\nLeft: Nothing.', steppedAfter: true }).reply, 'Changed: Updated out/brief.md.\n\nLeft: Nothing.', 'the summary again after real steps: the new one replaces, never stacked');
+  assert.equal(settleReply({ first: 'ok', tail: 'Left: Nothing.', steppedAfter: false }).reply, 'ok\n\nLeft: Nothing.', '"Left: Nothing." is not noise');
+  const chat = readFileSync(new URL('../src/server/chat.js', import.meta.url), 'utf8');
+  assert.match(chat, /yield '\\n\\n'; \/\/ the model's next words start a new paragraph/);
 });

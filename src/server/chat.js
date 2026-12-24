@@ -263,6 +263,7 @@ export async function* streamChat({
         if (note && !nudge) yield `\n\n${note}`; // the note is shown once, at the true end of the reply (a nudge sends the model round again, and the note comes with the next end)
         if (nudge) {
           conversation.push({ role: 'assistant', content: text }, { role: 'user', content: ended?.bare ? nudge : `${nudge} (Your earlier words are already on the person's screen: do not write them or your summary again. Write only what is new, and put the one closing summary last.)` });
+          yield '\n\n'; // the model's next words start a new paragraph: never glued to the end of what the person already saw ("...complete.Added a line...")
           continue;
         }
       }
