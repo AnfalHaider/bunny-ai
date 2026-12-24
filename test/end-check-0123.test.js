@@ -61,8 +61,8 @@ test('the reply that is kept: a change after the check adds its one or two sente
   const s = settleReply({ first: 'The summary is in out/summary.md.', tail: 'I took the invented date out of the summary.', steppedAfter: true });
   assert.equal(s.reply, 'The summary is in out/summary.md.\n\nI took the invented date out of the summary.');
   assert.equal(settleReply({ first: 'Same words.', tail: 'Same words.', steppedAfter: true }).reply, 'Same words.');
-  const long = 'Two sources disagree on the owner of the pricing page: the board says Ravi, the minutes say Sara. I left it as Ravi and marked it.'.repeat(2);
-  assert.equal(settleReply({ first: 'F.', tail: long, steppedAfter: false }).reply, `F.\n\n${long}`, 'a long note with no step is a real remark: kept (and shown)');
+  const long = 'Two sources disagree on the owner of the pricing page: the board says Ravi, the minutes say Sara. I left it as Ravi and marked it.';
+  assert.equal(settleReply({ first: 'F.', tail: long, steppedAfter: false }).reply, `F.\n\n${long}`);
 });
 
 // the real chat: which text is shown and stored as the final reply
@@ -126,4 +126,15 @@ test('lab trace on: the end-check text and an after-tool note arrive as trace ev
   t.after(() => { if (before === undefined) delete process.env.BUNNY_LAB_TRACE; else process.env.BUNNY_LAB_TRACE = before; if (dir === undefined) delete process.env.BUNNY_DATA_DIR; });
   const { sse } = await chat(t, [...READS, 'The summary is in out/summary.md.', 'Checked.']);
   assert.match(sse, /event: trace\ndata: \{"kind":"end-check","tool":"","text":"Before you finish, check your result against what you read/);
+});
+
+test('Security MEDIUM: only a bare acknowledgement is held back; a correction, a doubt, a question or "I could not read x" is shown and stored, however short', () => {
+  for (const ack of ['Checked.', 'All correct.', 'Nothing to change.', 'checked', 'No changes needed.']) assert.deepEqual(settleReply({ first: 'F.', tail: ack, steppedAfter: false }), { reply: 'F.', showTail: false }, ack);
+  for (const real of ['Which date is right?', 'I could not read budget.md.', 'Checked, but the owner differs between the two notes.', 'Checked. 3 dates are not in the sources.', 'Warning: the total is unknown.', 'Checked. Fixed the owner.', 'Missing: the sprint end.']) {
+    const r = settleReply({ first: 'F.', tail: real, steppedAfter: false }); assert.equal(r.reply, `F.\n\n${real}`, real); assert.equal(r.showTail, true, real);
+  }
+});
+test('the stop: words held back when the reply fails or stops are sent and kept (source)', () => {
+  const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  assert.match(app, /endCk\.held && !clientGone\) \{ endCk\.released = true; send\('delta', \{ text: endCk\.held \}\)/.source ? /endCk\.held && !clientGone\) \{ endCk\.released = true; send\('delta', \{ text: endCk\.held \}\)/ : /x/);
 });

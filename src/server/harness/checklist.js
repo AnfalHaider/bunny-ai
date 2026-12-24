@@ -601,7 +601,8 @@ export function stillUnread(ctx) {
   const b = ctx?.state?.b;
   if (!b?.unreadList?.length || b.unreadEndShown || ctx.permissionMode === 'plan' || ctx.state.noTools || ctx.workMode !== 'code') return [];
   const read = (b.readFiles ?? []).map((p) => String(p).replace(/\\/g, '/').toLowerCase());
-  return b.unreadList.filter((f) => !read.some((r) => r === f || r.endsWith(`/${f}`)));
+  const text = [...(b.cmdTexts ?? []), ...(b.searchTexts ?? [])].join('\n').replace(/\\/g, '/'); // a file a command or a search opened counts as opened (the note counted it too)
+  return b.unreadList.filter((f) => !read.some((r) => r === f || r.endsWith(`/${f}`)) && !text.includes(f));
 }
 export function finishCheck(ctx, replyText = '', opts = {}) {
   const r = checkGaps(ctx, replyText);
@@ -609,7 +610,7 @@ export function finishCheck(ctx, replyText = '', opts = {}) {
   const endText = endCheckApplies(ctx, replyText, opts) ? (() => { const left = stillUnread(ctx); if (left.length) ctx.state.b.unreadEndShown = true; ctx.state.b.endShown = true; return endCheckText(left); })() : null;
   if (r.nudge) return endText ? { ...r, nudge: `${r.nudge}\n\n${endText}`, endCheck: true } : r;
   if (endText) return { ...r, nudge: endText, endCheck: true };
-  { const left = stillUnread(ctx); if (left.length) { ctx.state.b.unreadEndShown = true; return { ...r, nudge: `Before you finish: ${left.slice(0, 8).join(', ')} ${left.length === 1 ? 'was' : 'were'} not opened. Read ${left.length === 1 ? 'it' : 'them'} if ${left.length === 1 ? 'it matters' : 'they matter'} for this request and update your work, or say under "Left:" why not.` }; } }
+  { const left = stillUnread(ctx); if (left.length) { ctx.state.b.unreadEndShown = true; return { ...r, nudge: `Before you finish: ${left.slice(0, 8).join(', ')} ${left.length === 1 ? 'was' : 'were'} not opened. Read ${left.length === 1 ? 'it' : 'them'} if ${left.length === 1 ? 'it matters' : 'they matter'} for this request and update your work. If none of them matters, finish at once: change nothing and write no new summary (your first answer stays the answer).` }; } }
   // L4: pictures read as words only (the model cannot see pictures): one fixed line, once, naming the files
   { const b0 = bucket(ctx); const names = [...new Set(b0.wordsOnly ?? [])]; if (names.length && !b0.wordsShown && wordsLineWanted(ctx, names, replyText)) { b0.wordsShown = true; r.note = `${r.note ? `${r.note}\n` : ''}Bunny read only the words in ${names.join(', ')}; this model cannot see pictures.`; } }
   const line = typeof research.sourcesLine === 'function' ? research.sourcesLine(ctx) : '';

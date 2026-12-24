@@ -45,23 +45,29 @@ export function endCheckText(unread = []) {
     '- after changing an existing file: what changed, before and after. Do not write "Left: nothing" when the file itself says unassigned, not specified, unknown or on hold;',
     '- never copy a secret into the result.',
   ];
-  if (unread.length) lines.push(`Not opened yet: ${unread.slice(0, 8).join(', ')}. Read ${unread.length === 1 ? 'it' : 'them'} if it matters.`);
+  if (unread.length) lines.push(`Not opened yet: ${unread.slice(0, 8).join(', ')}. Read ${unread.length === 1 ? 'it' : 'them'} only if it matters.`);
   lines.push('Fix what is wrong by editing the file (never add a second line for the same thing, never undo a change from an earlier message). If all is right, change nothing and reply with one word: Checked. If you changed something, say in one or two sentences what changed.');
   return lines.join('\n');
 }
 export { ASSUMED };
 
-const ACK_MAX = 160;
+const ACK_MAX = 40;
+const ACK = /^(?:checked|all (?:is |looks )?(?:correct|right|good|fine)|nothing to change|no changes?(?: needed| were needed)?|looks (?:right|good|fine))\W*$/i;
+/** Words after the check that are NOTHING but an acknowledgement: short, no question, no digit, not a warning. Anything else (a correction, a doubt, a question, "I could not read x") is shown. */
+export function isAck(text) {
+  const t = String(text ?? '').trim();
+  return t.length > 0 && t.length <= ACK_MAX && !/[?？\d]/.test(t) && ACK.test(t);
+}
 /**
  * The reply that is kept after the end check. The person already saw the FIRST answer: it stays THE answer.
- * - the model changed nothing (no step after the check): what it wrote after the check is dropped when it is short (an "all right"), kept after the first answer otherwise;
+ * - the model changed nothing (no step after the check): what it wrote after the check is dropped only when it is an acknowledgement; anything else is shown and stored after the first answer;
  * - the model made steps: the first answer, then the one or two sentences about what changed (the words after its last step), the same paragraph never twice.
  * @returns {{ reply: string, showTail: boolean }} showTail: the held words should now be sent to the screen
  */
 export function settleReply({ first, tail, steppedAfter }) {
   const f = String(first ?? '').trim(); const t = String(tail ?? '').trim();
   if (!t) return { reply: f, showTail: false };
-  if (!steppedAfter && t.length <= ACK_MAX) return { reply: f, showTail: false };
+  if (!steppedAfter && isAck(t)) return { reply: f, showTail: false };
   const sameWords = (a, b) => a.replace(/\s+/g, ' ').toLowerCase() === b.replace(/\s+/g, ' ').toLowerCase();
   if (sameWords(f, t) || f.includes(t)) return { reply: f, showTail: false };
   return { reply: `${f}\n\n${t}`, showTail: !steppedAfter };

@@ -5178,6 +5178,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           });
           break;
         } catch (err) {
+          if (endCk && !endCk.released && endCk.held && !clientGone) { endCk.released = true; send('delta', { text: endCk.held }); } // v0.1.23 C: the reply stopped or failed while words were held back: they are shown (and kept: they are in `assembled`)
           if (clientGone) {
             const reply = stripToolMarkup(stepsTaken.length ? sinceStep : assembled);
             if (reply.trim()) {
