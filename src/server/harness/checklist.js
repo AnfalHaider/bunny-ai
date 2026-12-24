@@ -402,14 +402,16 @@ function unjudgeableStep(ctx, b, step) {
 }
 
 /** Does Bunny's own record show this step is done? (a file it names was written and is on disk, or read; a command ran; a note was saved; the person was asked) */
+const FORBIDS = /\b(?:don['’]?t|do\s+not|never|leave|without|avoid|skip|except|keep\b[^.]{0,30}\b(?:as is|unchanged)|no\s+changes?)\b/i; // a step that says what NOT to do is never ticked by a record of doing
 function evidenceDone(ctx, b, step) {
   const text = String(step.text ?? '');
+  if (FORBIDS.test(text)) return false; // v0.1.23 A2: a false tick is worse than none
   const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
   const onDisk = (p) => { if (!ctx.root) return true; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
   try { if (!paths.length && pathlessWrite(ctx, b, step) === 'done') return true; } catch { /* the record is never worth a failure */ }
   if (paths.length && writesFile(text)) {
     // review (LOW): in a step that opens with a DELIVERY verb only ("List the open items in board.md"), a file Bunny read and did not write is the SOURCE, an input, only when the step also has a read word ("open items"); "Log the result in CHANGELOG.md" still needs the write
-    const wrote = (p) => b.written.some((w) => sameFile(w, p));
+    const wrote = (p) => (b.okWrites ?? []).some((w) => sameFile(w, p)); // v0.1.23 A2: a SUCCESSFUL write of that file, not a failed attempt
     const isInput = (p) => !WRITE_VERB.test(text) && READ_VERB.test(text) && !wrote(p) && (b.readFiles ?? []).some((r) => sameFile(r, p));
     const outs = paths.filter((p) => !isInput(p));
     if (!outs.length) return true;
