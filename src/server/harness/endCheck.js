@@ -35,6 +35,7 @@ export function endCheckApplies(ctx, replyText, opts = {}) {
 }
 
 const SECRETY = /\b(?:secret|passw\w*|token|api[ _-]?key|private[ _-]?key|bearer)\b|\bsk-[\w-]{8,}|[A-Za-z0-9+/_-]{28,}/i;
+const BENIGN = /^(?:git\s+(?:status|branch|log|diff|show|rev-parse|ls-files)|ls|dir|pwd|cd|mkdir|cat|type|echo|get-content|get-childitem)\b/i;
 /**
  * Values in what THIS reply wrote that stand in neither the request nor anything really read. Looks only at the words the model put into files (never at the disk: old lines of a log are not its own),
  * not when a command or the web was used (a value may be worked out or looked up), and not when the chat read other files in an earlier message (those reads are not in this reply's record).
