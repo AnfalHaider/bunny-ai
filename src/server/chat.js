@@ -508,8 +508,8 @@ function refusesToolChoice(err) {
   return /tool_choice/i.test(String(err?.message ?? '')) || (err?.code === 'chat.http' && (err.status === 400 || err.status === 422));
 }
 /** The note the model gets where a picture was cut out, and the line the person always gets at the end of such a reply. */
-export const PICTURE_NOTE = '[The picture could not be sent: the provider did not answer a request that held it. You have not seen it. Do not describe it or guess what is in it. If your answer depends on it, say so.]';
-export const PICTURE_FAILED_END = '\n\nI could not see the picture: the provider did not answer when it was sent, so nothing above is read from it.';
+export const PICTURE_NOTE = '[The picture could not be sent to the model. You have not seen it. Do not describe it or guess what is in it. If your answer depends on it, say so.]';
+export const PICTURE_FAILED_END = '\n\nI could not see the picture: it could not be sent, so nothing above is read from it.';
 /** The message without its picture parts and with the note, or the same content when it held none. */
 function stripPictures(m) {
   if (!Array.isArray(m?.content) || !m.content.some((p) => p?.type === 'image_url')) return m?.content;

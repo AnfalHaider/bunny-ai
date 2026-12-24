@@ -4971,10 +4971,10 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // A1: a busy provider after the first step is asked again (up to 3 times); the person sees one quiet line
             onRetry: ({ attempt, of, waitMs }) => send('tool', { tool: 'Provider busy, trying again…', status: 'done', result: `The provider was busy or did not answer. Trying again in ${Math.max(1, Math.round(waitMs / 1000))} s (${attempt} of ${of}).` }),
             // picture fallback: a picture request that got no answer is sent again without it; the person is told once, and later messages leave the picture out for a while
-            onPictureFailed: ({ code, status }) => {
+            onPictureFailed: () => {
               pictureBlocks.set(id, { until: Date.now() + PICTURE_BLOCK_MS, model });
               harnessCtx.state.pictureFailed = true;
-              send('notice', { text: `The provider ${code === 'chat.stalled' ? 'did not answer' : `answered ${status ?? 'with an error'}`} when the picture was sent, so Bunny went on without it.` });
+              send('notice', { text: 'The picture could not be sent, so Bunny went on without it.' });
             },
             tokenBudget: replyCaps.tokens,
             // PV-1: this model refused tools, so the reply goes on without them; the person is told once

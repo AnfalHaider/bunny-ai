@@ -27,9 +27,9 @@ test('no answer to a request holding a picture: sent again at once without it, w
   const { fetchImpl, bodies } = script(['stall', 'ok']);
   const r = await run(fetchImpl);
   assert.equal(bodies.length, 2); assert.equal(hasImage(bodies[0]), true); assert.equal(hasImage(bodies[1]), false);
-  assert.match(JSON.stringify(bodies[1].messages), /could not be sent[\s\S]*Do not describe it/); assert.match(JSON.stringify(bodies[1].messages), /What is in this picture\?/);
+  assert.match(JSON.stringify(bodies[1].messages), /could not be sent to the model[\s\S]*Do not describe it/); assert.match(JSON.stringify(bodies[1].messages), /What is in this picture\?/);
   assert.equal(r.failed.length, 1); assert.equal(r.failed[0].code, 'chat.stalled');
-  assert.match(r.text, /Seen only in words\./); assert.match(r.text, /I could not see the picture: the provider did not answer when it was sent/);
+  assert.match(r.text, /Seen only in words\./); assert.match(r.text, /I could not see the picture: it could not be sent/);
   assert.equal((r.text.match(/I could not see the picture/g) ?? []).length, 1, 'said once');
 });
 
