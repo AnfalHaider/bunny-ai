@@ -563,6 +563,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   // Questions the model asked, waiting for the person's answer.
   const pendingQuestions = new Map();
   // PV-1: a model (on a provider, in a chat) that refused tools is not asked with them again in that chat
+  // picture fallback: chat id -> { until, model }. In memory only: a restart, a model switch or ten minutes ends it, and the next picture is sent once again.
+  const pictureBlocks = new Map(); const PICTURE_BLOCK_MS = 10 * 60_000;
+  const pictureBlockFor = (chatId, model) => { const b = pictureBlocks.get(chatId); if (!b) return false; if (b.model !== model || Date.now() >= b.until) { pictureBlocks.delete(chatId); return false; } return true; };
   const toolsRefused = new Map(); // WEB-ACCESS: chat|provider|model -> 'connectors' (answers with Bunny's own tools only) or 'all' (no tools)
   // How each chat's reply is going: working, needs you (a card is waiting), ready (finished,
   // not opened yet) or failed. Kept in memory: it describes this run of the app only.
@@ -2795,9 +2798,11 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const { project, built: projectCtx } = await projectContextFor(session, { freeze: true });
       // What the model reads: the chat since the latest summary, with the steps it took,
       // so it remembers what it already did (vision: whether this model can see pictures).
-      const { history, interrupted, pictures } = buildHistory(session.messages, (m) => toModelMessage(m, { vision: body.vision !== false }));
+      // a picture that got no answer lately stays out of this chat's requests for 10 minutes (kept in memory only), so each message does not wait for it again
+      const pictureBlocked = pictureBlockFor(id, model);
+      const { history, interrupted, pictures } = buildHistory(session.messages, (m) => toModelMessage(m, { vision: body.vision !== false, blocked: pictureBlocked }));
       // W6-18: the latest pictures of work that was cut off (screenshots the model took) go back in, if this model can see.
-      if (pictures.length && body.vision !== false) {
+      if (pictures.length && body.vision !== false && !pictureBlocked) {
         const urls = [];
         for (const pic of pictures) {
           const m = /^\/api\/screens\/([a-f0-9-]{36})\.png$/.exec(String(pic.data ?? ''));
@@ -4965,6 +4970,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             contextChars: contextCharsFor(session.contextLimit, Boolean(workspace), { real: session.contextReal === true }), // A2: from the model's own window, in every chat
             // A1: a busy provider after the first step is asked again (up to 3 times); the person sees one quiet line
             onRetry: ({ attempt, of, waitMs }) => send('tool', { tool: 'Provider busy, trying again…', status: 'done', result: `The provider was busy or did not answer. Trying again in ${Math.max(1, Math.round(waitMs / 1000))} s (${attempt} of ${of}).` }),
+            // picture fallback: a picture request that got no answer is sent again without it; the person is told once, and later messages leave the picture out for a while
+            onPictureFailed: ({ code, status }) => {
+              pictureBlocks.set(id, { until: Date.now() + PICTURE_BLOCK_MS, model });
+              harnessCtx.state.pictureFailed = true;
+              send('notice', { text: `The provider ${code === 'chat.stalled' ? 'did not answer' : `answered ${status ?? 'with an error'}`} when the picture was sent, so Bunny went on without it.` });
+            },
             tokenBudget: replyCaps.tokens,
             // PV-1: this model refused tools, so the reply goes on without them; the person is told once
             onToolsRefused: (_message, stage) => {
