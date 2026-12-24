@@ -89,3 +89,23 @@ test('a delivery verb with a read verb in the same step ("List the files you rea
     assert.equal(ctx.state.tasks[0].done, false, step);
   }
 });
+
+// review (LOW): a file the step only names as the SOURCE ("in board.md", "from board.md") is an input: reading it ticks the step, as before the delivery-verb change
+test('"List the open items in board.md" after board.md was read: ticked, no "not done" (the file is the source, not the output)', (t) => {
+  for (const [step, typed] of [['List the open items in board.md', 'List the open items in board.md.'], ['Summarise the notes from board.md', 'Summarise the notes from board.md.']]) {
+    const root = folder(t, ['board.md']);
+    const ctx = mk(root, typed, step);
+    afterTool(ctx, 'read_file', { path: 'board.md' }, '1: # x');
+    assert.deepEqual(notDone(ctx), [], step); assert.equal(ctx.state.tasks[0].done, true, step);
+  }
+});
+
+test('a delivery step that names a source and an output is done once the output is written; the source alone does not tick it', (t) => {
+  const root = folder(t, ['board.md']);
+  const ctx = mk(root, 'List the open items in board.md in out/r.md.', 'List the open items in board.md in out/r.md');
+  afterTool(ctx, 'read_file', { path: 'board.md' }, '1: # x');
+  assert.equal(ctx.state.tasks[0].done, false, 'read the source only: the output is not there');
+  fs.mkdirSync(path.join(root, 'out'), { recursive: true }); fs.writeFileSync(path.join(root, 'out/r.md'), 'x\n');
+  afterTool(ctx, 'write_file', { path: 'out/r.md', content: 'x' }, WROTE('out/r.md'));
+  assert.equal(ctx.state.tasks[0].done, true);
+});

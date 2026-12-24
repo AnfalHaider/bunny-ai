@@ -394,8 +394,13 @@ function evidenceDone(ctx, b, step) {
   const onDisk = (p) => { if (!ctx.root) return true; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
   try { if (!paths.length && pathlessWrite(ctx, b, step) === 'done') return true; } catch { /* the record is never worth a failure */ }
   if (paths.length && writesFile(text)) {
+    // review (LOW): in a step that opens with a DELIVERY verb only ("List the open items in board.md"), a file Bunny read and did not write is the SOURCE, an input: reading it is what the step needs, as before
+    const wrote = (p) => b.written.some((w) => sameFile(w, p));
+    const isInput = (p) => !WRITE_VERB.test(text) && !wrote(p) && (b.readFiles ?? []).some((r) => sameFile(r, p));
+    const outs = paths.filter((p) => !isInput(p));
+    if (!outs.length) return true;
     if (demandIn(text)) return false; // "write X that gives ...": the file existing is not proof that it does; the end check asks once (softWrites)
-    return paths.every((p) => b.written.some((w) => sameFile(w, p)) && onDisk(p));
+    return outs.every((p) => wrote(p) && onDisk(p));
   }
   if (READ_VERB.test(text) || (LOOKS.test(text) && paths.length)) {
     // a step about how something LOOKS is not done from the words recognised in a picture alone
