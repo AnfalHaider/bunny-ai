@@ -66,7 +66,10 @@ function walk(root, canRead) {
  * @param {{ noted: Set<string>, count: number }} memo  per reply (ctx.state.b)
  * @returns {string|undefined} the note
  */
-export function staleNote({ root, typed, leftOut, mayList, canRead }, memo, edits) {
+/** Does the replaced value look like a secret? (the file's name or the old text names key / token / secret / password, or the value is 20+ characters of mixed letters and digits): then the note does not quote it again. */
+const SECRETISH = /key|token|secret|passw|credential|bearer/i;
+export const looksSecret = (tok, oldText, path) => SECRETISH.test(String(path ?? '')) || SECRETISH.test(String(oldText ?? '')) || (tok.length >= 20 && /[a-z]/i.test(tok) && /\d/.test(tok));
+export function staleNote({ root, typed, leftOut, mayList, canRead, path }, memo, edits) {
   if (!root || memo.count >= MAX_NOTES || typeof canRead !== 'function') return undefined; // no read gate to ask: no search (fails closed)
   for (const e of edits) {
     const tok = changedToken(e.old_text, e.new_text);
@@ -92,7 +95,8 @@ export function staleNote({ root, typed, leftOut, mayList, canRead }, memo, edit
     if (!hits.length || hits.length > MAX_HITS) continue;
     memo.count += 1;
     const shown = hits.slice(0, MAX_LISTED).map((h) => `${h.f}${h.n > 1 ? ` (${h.n}×)` : ''}`).join(', ');
-    return `(Note: the text you just replaced, "${tok}", still appears in: ${shown}${hits.length > MAX_LISTED ? ` and ${hits.length - MAX_LISTED} more` : ''}. Bunny changed nothing there. Change one only if the request covers it; leave a file the person said to leave, and a record of the past (log, notes, archive).)`;
+    const said = looksSecret(tok, e.old_text, e.path ?? path) ? 'the value you replaced' : `the text you just replaced, "${tok}",`;
+    return `(Note: ${said} still appears in: ${shown}${hits.length > MAX_LISTED ? ` and ${hits.length - MAX_LISTED} more` : ''}. Bunny changed nothing there. Change one only if the request covers it; leave a file the person said to leave, and a record of the past (log, notes, archive).)`;
   }
   return undefined;
 }

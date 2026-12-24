@@ -140,6 +140,24 @@ test('workspace.canRead is the same gate the tools use: a protected folder and a
   assert.equal(ws.canRead('a.md'), true); assert.equal(ws.canRead('secret/k.txt'), false); assert.equal(ws.canRead('secret'), false); assert.equal(ws.canRead('hid/h.md'), false);
 });
 
+test('a value that looks like a secret is not quoted again in the note; the file names are', (t) => {
+  const root = folder(t, { 'settings.js': "const apiKey = 'k9Xq2LmZ7vB4nR8tY1wP';", 'deploy.md': 'use k9Xq2LmZ7vB4nR8tY1wP here', 'plain.md': 'version 7.7.7' });
+  const n = edit(ctxFor(root, ['Rotate the key everywhere.']), 'settings.js', "const apiKey = 'k9Xq2LmZ7vB4nR8tY1wP'", "const apiKey = 'rotated'");
+  assert.match(n, /^\(Note: the value you replaced still appears in: deploy\.md/);
+  assert.doesNotMatch(n, /k9Xq2LmZ7vB4nR8tY1wP/);
+  const long = folder(t, { 'a.txt': 'x', 'b.txt': 'id Zq8Lm2Xv9Kd3Rt7Wp1Yb' });
+  const m = edit(ctxFor(long, ['Replace the id.']), 'a.txt', 'Zq8Lm2Xv9Kd3Rt7Wp1Yb', 'new');
+  assert.doesNotMatch(m ?? '', /Zq8Lm2Xv9Kd3Rt7Wp1Yb/, 'a long mixed letters-and-digits value is not quoted, whatever the file is called');
+  const ok = edit(ctxFor(root, ['Bump 7.7.7.']), 'package.json', 'version 7.7.7', 'version 7.7.8');
+  assert.ok(ok === undefined || /7\.7\.7/.test(ok), 'an ordinary value is still quoted');
+});
+
+test('a kept path written in another case is still covered (keepsPath compares without regard to case)', (t) => {
+  const root = folder(t, { 'config.json': '{ "mode": "alpha-7" }', 'Notes.txt': 'mode alpha-7', 'readme.md': 'mode alpha-7' });
+  const n = edit(limited(root, ["Change alpha-7 to beta-8 where it matters. Don't delete Notes.txt."]), 'config.json', '"mode": "alpha-7"', '"mode": "beta-8"');
+  assert.doesNotMatch(n ?? '', /notes\.txt/i); assert.match(n ?? '', /readme\.md/);
+});
+
 test('at most three notes in a reply, and a folder with too many hits says nothing', (t) => {
   const files = {}; for (let i = 0; i < 15; i += 1) files[`f${i}.md`] = 'the Lena line';
   const many = folder(t, files);

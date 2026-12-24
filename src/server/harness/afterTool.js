@@ -295,7 +295,7 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   if ((name === 'edit_file' || name === 'multi_edit') && /^Edited\b/.test(text)) {
     try {
       const edits = name === 'multi_edit' ? (Array.isArray(args?.edits) ? args.edits : []) : [args];
-      stale = staleNote({ root: typeof ctx.root === 'string' ? ctx.root : '', typed: ctx.typed, leftOut, mayList: listableUnderLimits(ctx.state?.limits ?? null), canRead: typeof ctx.canReadFile === 'function' ? ctx.canReadFile : undefined }, (b.stale ??= { noted: new Set(), count: 0 }), edits);
+      stale = staleNote({ root: typeof ctx.root === 'string' ? ctx.root : '', typed: ctx.typed, leftOut, mayList: listableUnderLimits(ctx.state?.limits ?? null), canRead: typeof ctx.canReadFile === 'function' ? ctx.canReadFile : undefined, path }, (b.stale ??= { noted: new Set(), count: 0 }), edits);
     } catch { /* a note is never worth a failure */ }
   }
   return [rulesNote, addNote, factsNote(ctx, b, name, args, path), unread, stale].filter(Boolean).join(' ') || undefined; // fixed order: rules, add, facts, unread, stale

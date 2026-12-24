@@ -276,14 +276,14 @@ export async function keepRefusal(rule, command, canonOf, { cwd = '', root = '',
   return null;
 }
 
-/** The chip's part for the keep limit. */
 /** Does the keep limit (delete / remove / rename / move) cover this file? `rel` is relative to the folder. Reads the rule's parsed entries only, never the person's words. */
 export function keepsPath(rule, rel) {
   const k = rule?.keepRule; if (!k?.entries?.length) return false;
   const p = String(rel ?? '').replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase(); const base = p.split('/').at(-1);
-  return k.entries.some((e) => p === e.path || p.startsWith(`${e.path}/`) || (e.name && base === e.path.split('/').at(-1)));
+  return k.entries.some((e) => { const ep = String(e.path ?? '').toLowerCase(); return p === ep || p.startsWith(`${ep}/`) || (e.name && base === ep.split('/').at(-1)); });
 }
 
+/** The chip's part for the keep limit. */
 export function keepChip(rule) {
   const k = rule?.keepRule;
   if (!k?.entries?.length) return '';
