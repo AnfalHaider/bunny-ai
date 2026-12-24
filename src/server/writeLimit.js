@@ -278,7 +278,7 @@ export function protectedByName(rule, p, ext = '') {
   return Boolean((rule.protect?.length && listedIn(rule.protect)) || (rule.protectNouns ?? []).some((n) => nounFits(n, p)) || (rule.resolved?.protectFiles?.length && listedIn(rule.resolved.protectFiles)) || ((rule.protectExt ?? []).length && (rule.protectExt ?? []).includes(ext || ((p.split('/').pop() ?? '').split('.').slice(1).pop() ?? ''))) || (rule.protectTests && isTestPath(p)));
 }
 const allowFiles = (rule) => [...(rule.allow ?? []), ...(rule.resolved?.files ?? [])];
-const allowedList = (rule) => [...new Set([...rule.outputs.folders.map((f) => `${f}/`), ...rule.outputs.files, ...allowFiles(rule), ...(rule.lifted ?? [])])].join(', ');
+const allowedList = (rule) => [...new Set([...rule.outputs.folders.map((f) => `${f}/`), ...rule.outputs.files, ...allowFiles(rule).filter((f) => !(rule.resolved?.hide ?? []).includes(String(f).toLowerCase())), ...(rule.lifted ?? [])])].join(', '); // names the person's read rules hide are enforced but not shown
 /** "the log" that no single file fits: the model is told to ask, and what its answer can do. */
 const unclearText = (rule) => (rule.resolved?.unclear ?? []).map((u) => ` The person's words "the ${u.noun}" fit ${u.count === 0 ? 'no file here' : `${u.count} files (${(u.files ?? []).join(', ')})`}, so which file is meant is not clear: do not guess. Write to the one you mean and Bunny will ask the person by itself, or tell them in your reply which file you mean.`).join('');
 

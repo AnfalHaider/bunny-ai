@@ -41,7 +41,7 @@ export function limitFor(ctx) {
   const keep = keys.filter((k) => !k.startsWith('current:')); // the window's own message that is not on the record yet is read again next time
   if (ctx.state) ctx.state.limitsSeen = keep;
   if (rule || saved) ctx.save?.(rule, keep);
-  return resolveFor(rule, ctx.root);
+  return resolveFor(rule, ctx.root, ctx.canReadFile);
 }
 
 // ---- v0.1.21 piece L6 --------------------------------------------------------------------------------------------------------------------------------------------------
@@ -62,9 +62,11 @@ function filesIn(root) {
   return out;
 }
 /** The rule with "the log" worked out: a noun is a file only when exactly one file in the folder fits; otherwise it is listed as unclear (the model is told to ask). Never saved. */
-export function resolveFor(rule, root) {
+export function resolveFor(rule, root, canRead) {
   const allowNouns = rule?.allowMode ? (rule.allowNouns ?? []) : []; const protectNouns = rule?.protectNouns ?? [];
   if (!allowNouns.length && !protectNouns.length) return rule;
+  // What is REFUSED is worked out on every file (a limit on a hidden file keeps refusing it); only what is SHOWN to the model leaves out the files its read rules hide (no read check given: no names are shown)
+  const shown = (f) => { try { return typeof canRead === 'function' && canRead(f) === true; } catch { return false; } };
   const names = filesIn(root); const files = []; const unclear = []; const protectFiles = [];
   // W5: a noun is a file only by its WHOLE name (log -> log.md, logs.txt) with ONE document/text extension, in the top folder; a script, an executable or a name that only contains the word (log-utils.js, log.md.exe) is never "the log"
   const lookup = (noun) => {
@@ -73,10 +75,10 @@ export function resolveFor(rule, root) {
     const top = names.filter((f) => !f.includes('/') && fits(f));
     return { all: names.filter(fits), ...(top.length === 1 ? { one: top[0] } : { top, deeper: top.length ? top : names.filter(fits) }) };
   };
-  for (const noun of allowNouns) { const r = lookup(noun); if (r.one) files.push(r.one); else unclear.push({ noun, count: r.deeper.length, files: r.deeper.slice(0, 5) }); } // none at the top, or more than one: ask (deeper ones are named, never opened)
+  for (const noun of allowNouns) { const r = lookup(noun); if (r.one) files.push(r.one); else unclear.push({ noun, count: r.deeper.length, files: r.deeper.filter(shown).slice(0, 5) }); } // none at the top, or more than one: ask (deeper ones are named, never opened)
   // "Don't touch the board: ...": the board is protected only when exactly one file fits; otherwise the chip says it is not enforced
   for (const noun of protectNouns) protectFiles.push(...lookup(noun).all); // EVERY file that fits, at any depth (docs/plans/BOARD.md, nested copies): only the allow list needs a single match // fails closed: if a second file that fits appears later, ALL of them are protected (never fewer)
-  return { ...rule, resolved: { files, unclear, protectFiles } };
+  return { ...rule, resolved: { files, unclear, protectFiles, hide: files.filter((f) => !shown(f)).map((f) => f.toLowerCase()) } };
 }
 
 /**
@@ -126,7 +128,7 @@ export async function limitGate(ctx, name, args) {
     const out = applySetLimits(ctx.state?.limits ?? null, args, ctx.typed);
     if (out.error) return { error: out.error };
     const keepRule = ctx.state?.limits?.keepRule; if (keepRule) out.rule = { ...out.rule, keepRule }; // a set_limits call never drops the keep limit
-    ctx.state.limits = resolveFor(out.rule, ctx.root);
+    ctx.state.limits = resolveFor(out.rule, ctx.root, ctx.canReadFile);
     ctx.save?.(stripResolved({ ...out.rule }), ctx.state?.limitsSeen ?? []);
     return { done: `Limit set (it can only be lifted by the person): ${ruleChip(out.rule)}` };
   }
