@@ -278,3 +278,13 @@ test('Stop before any end check: nothing is doubled (the words typed so far are 
   assert.ok(texts.length <= 1, JSON.stringify(texts.map((m) => m.content.slice(0, 50))));
   assert.equal(msgs.filter((m) => m.kind === 'tool_call').length, 3, 'the steps are stored once each (two reads and the write)');
 });
+
+const FULL = 'Changed: wrote out/summary.md with the owner and the status of each item, and named both sources where they disagree. Checked: read both notes again. Left: the release still needs your approval.';
+const planStep = { name: 'update_tasks', args: { tasks: [{ text: 'Read the notes', state: 'done' }, { text: 'Write the summary file', state: 'doing' }, { text: 'Look at the result', state: 'todo' }] } };
+test('an empty round after a nudge never replaces a full answer already given: the saved reply is that answer, once; no "stopped before writing my report"', async (t) => {
+  const { msgs, final } = await chat(t, [planStep, READS[0], FULL, READS[1], '']);
+  const texts = msgs.filter((m) => m.role === 'assistant' && m.kind !== 'tool_call' && typeof m.content === 'string');
+  assert.ok(!texts.some((m) => /stopped before writing my report/.test(m.content)), JSON.stringify(texts.map((m) => m.content.slice(0, 80))));
+  assert.ok(final.includes(FULL), final);
+  assert.equal(count(msgs, FULL), 1, 'the answer stands once in everything stored (not also as a step note)');
+});

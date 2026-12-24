@@ -2865,6 +2865,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // What the model said since its last step ("Checking the server log.") is kept with the
       // next step, so the chat reads as a running account of the work, also after a reload.
       let sinceStep = '';
+      let keptAnswer = ''; // a full answer the model gave before a nudge: an empty or shorter reply after the nudge never replaces it (it is kept once, in the saved reply)
+      const noteAnswerOf = (r) => { if (r && !endCk && !keptAnswer && (typeof r === 'string' || r.nudge)) { const w = stripToolMarkup(sinceStep).trim(); if (w.length >= 120) keptAnswer = w; } return r; };
       const withFirstAnswer = (words) => (endCk?.first && stepsTaken.length > endCk.stepsAt && !String(words).includes(endCk.first) ? `${endCk.first}\n\n${words}`.trim() : words); // a Stop or an error after steps that followed the end check: the first full answer is part of what is saved, whole
       let endCk = null; // v0.1.23 C: after the end check nudge: { first: the first answer (it stays THE answer), stepsAt, held: the words written after the check, kept back until we know whether anything changed, released }
       const stepsTaken = [];
@@ -2874,6 +2876,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (!scope && entry.kind === 'tool_call') {
           if (endCk && !endCk.released) { endCk.released = true; endCk.stepped = true; if (endCk.held) send('delta', { text: endCk.held }); endCk.held = ''; endCk.released = false; } // v0.1.23 C: a step after the end check: the words before it are shown; the words after the LAST step are held again, so that what is shown is what is kept
           let note = stripToolMarkup(sinceStep);
+          if (keptAnswer && note.includes(keptAnswer)) note = note.replace(keptAnswer, '').trim(); // it is the reply, not the narration of this step (it would show twice after a reload)
           if (endCk?.first && stepsTaken.length === endCk.stepsAt && note.includes(endCk.first)) note = note.replace(endCk.first, '').trim(); // the first answer is kept whole in the saved reply: it is not narration of the step as well (it would show twice after a reload)
           sinceStep = '';
           if (note) entry = { ...entry, note: note.slice(0, 2000) };
@@ -5048,7 +5051,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               return goOn;
             },
             // W6-3: a Code reply that ends by asking permission for the job it was given carries on instead (up to 3 times).
-            onReplyEnd: ({ text }) => {
+            onReplyEnd: (replyEndArgs) => noteAnswerOf((({ text }) => {
               // Only while the plan still has open steps: an offer after a finished job ("want me to also...?") is not a permission question.
               const open = currentTasks.filter((t) => !t.done).length;
               if (textOnly || noToolsAsked || permissionMode === 'plan' || permissionNudges >= 3) return null; // A4: the open-steps nudge runs in every chat, with the same cap of 3
@@ -5107,7 +5110,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                 if (fin.note) return { note: fin.note };
               }
               return null; // RT4 (item 2): a reply with no open steps is not pushed on because of how it is worded
-            },
+            })(replyEndArgs)),
             extraBody,
             parallel: (name) => name === 'run_subagent',
             // The model's thinking, shown folded above the reply and kept with it.
@@ -5129,6 +5132,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             if (settled.append) send('delta', { text: `\n\n${settled.append}` });
             reply = dropRepeatedParagraphs(settled.reply);
           }
+          if (keptAnswer && !reply.includes(keptAnswer)) reply = reply.trim() ? `${keptAnswer}\n\n${reply}` : keptAnswer; // the full answer given before the nudge stays; an empty round after it is not "I stopped before writing my report"
           if (clientGone) {
             // Stopped: keep what arrived, and do not pretend there was a reply
             // when nothing had arrived yet.
