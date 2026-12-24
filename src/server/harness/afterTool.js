@@ -32,7 +32,7 @@ function invokedPart(command) {
   }).join(' && ');
 }
 const TEST_COMMAND = /\b(?:tests?|testing|pytest|py\.test|jest|vitest|mocha|rspec|phpunit|unittest|gate)\b/i;
-const RUNNER_OUTPUT = /ℹ tests\s+\d+|\b\d+\s+(?:passing|failing|passed|failed)\b|\bTests:\s+\d+|\bRan \d+ tests?\b|\btest result: \w+\. \d+ passed/i;
+const RUNNER_OUTPUT = /ℹ tests\s+\d+|\b\d+\s+(?:passing|failing|passed|failed)\b|\bTests:\s+\d+|\bRan \d+ tests?\b|\btest result: \w+\. \d+ passed|^\s*[✔✖] .+\(\d+(?:\.\d+)?ms\)/im; // the runner's own pass and fail lines count too (the summary line can be cut off)
 // v0.1.21 review: never a refusal. A file at the top of the folder named like a rules file gets a note, and only when the person wants rules Bunny itself should follow.
 const RULES_FILE = /^(?:project-?|team-?|my-?)?(?:rules|instructions|conventions|guidelines)(?:\.(?:txt|md|markdown))?$/i;
 const FOR_BUNNY = /\b(?:rules|instructions|conventions|guidelines)\s+(?:file|for you|for bunny|you (?:must|should|need to) follow)|\b(?:you|bunny)\s+(?:must|should|need to|have to|to)\s+follow\b|\bfollow\b[^.\n]{0,30}\b(?:rules|instructions)\b|\bput the rules\b|\b(?:working|folder|project)\s+rules\b|\brules for (?:this|the) (?:folder|project)\b|\bagents\.md\b/i;

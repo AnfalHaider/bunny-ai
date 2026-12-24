@@ -270,6 +270,7 @@ const writesFile = (text) => WRITE_VERB.test(text) || (DELIVERY_VERB.test(text) 
 const demandIn = (text) => CLAUSE.exec(text) ?? (DELIVERY_VERB.test(text) && !WRITE_VERB.test(text) ? DELIVERY_DEMAND.exec(text) : null);
 const READ_VERB = /\b(?:read|open|look at|review|go through|inspect|examine|study|check out)\b/i;
 const RUN_STEP = /^\s*(?:(?:then|now|please|also|finally)\s+)*(?:run|execute|re-?run)\b/i;
+const OPTIONAL_RUN = /\b(?:anything|whatever|any\b[^.]{0,20}\byou (?:need|want|like)|if (?:you )?(?:need|needed|want|like)|as needed|optional(?:ly)?|should you)\b|^\s*(?:(?:then|now|please|also|finally)\s+)*(?:run|execute)\s+(?:them|it|those|that|this|these)\b/i; // an optional run, or one with no thing named: not judged
 const TESTS_STEP = /\b(?:tests?|test suite|checks?)\b/i;
 const SECOND_ACTION = /(?:\band|\bthen|,)\s+(?:fix|repair|update|change|edit|write|rewrite|add|correct|patch|remove|delete)\b/i; // a second job in the same step that needs a change
 const RUN_FILLER = new Set(['run', 'execute', 'rerun', 'the', 'script', 'command', 'again', 'once', 'more', 'then', 'also', 'please', 'with', 'and', 'for', 'our', 'your']);
@@ -599,7 +600,7 @@ export function gaps(ctx, replyText) {
     if (step && !step.done && askedFix && failedRunFor(b, step)) out.push(`"${clip(step.text, 60)}" was run and failed (exit code ${failedRunFor(b, step).code}): read the output, fix it and run it again`);
     else if (item.kind === 'test' && (b.tests ?? 0) === 0) out.push(`"${clip(item.text, 60)}": ${b.ran ? 'no test run was seen (other commands ran, none was a test run)' : 'no command was run'}`); // a test runner whose output shows tests ran, not any command
     else if (item.kind === 'screenshot' && b.shots === 0) out.push(`"${clip(item.text, 60)}": no screenshot was taken`);
-    else if (item.kind === 'step' && RUN_STEP.test(item.text) && !TESTS_STEP.test(item.text) && !FORBIDS.test(item.text) && !(b.cmds ?? []).length && !(b.failedCmds ?? []).length) out.push(`"${clip(item.text, 60)}": no command that runs anything was seen`); // findings, not orders; only when nothing that runs anything ran in the whole reply
+    else if (item.kind === 'step' && RUN_STEP.test(item.text) && !TESTS_STEP.test(item.text) && !FORBIDS.test(item.text) && !OPTIONAL_RUN.test(item.text) && !(b.cmds ?? []).length && !(b.failedCmds ?? []).length) out.push(`"${clip(item.text, 60)}": no command that runs anything was seen`); // findings, not orders; only when nothing that runs anything ran in the whole reply
     else if (item.kind === 'step' && !noWrites) { // v0.1.23 A3 review: ONE file, plainly the target of a change verb ("add ... to X", "update X", "fix ... in X"); anything else is silent
       const p = plainTarget(item.text);
       if (p && !hiddenHere(ctx, p) && !(b.okWrites ?? []).some((w) => sameFile(w, p)) && !out.some((o) => o.includes(p)) && !(b.rawCmds ?? []).some((c) => cmdSilences(c, sing(stem(p).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').pop() ?? '')))) out.push(`${p} was not changed (no successful write of it)`);

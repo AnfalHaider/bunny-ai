@@ -198,3 +198,13 @@ test('the newer findings are said as findings, never as orders; the model is not
   assert.match(String(r.nudge), /If this was asked for, do it or say why not; if not, change nothing/);
   assert.doesNotMatch(String(r.nudge), /Do them now/);
 });
+
+test('an optional run ("run anything you need", "run them") is not judged; a runner whose summary line was cut still shows tests ran by its own pass and fail lines', (t) => {
+  const root = folder(t, ['a.md']);
+  for (const typed of ['Check the code, run anything you need, and write the verdict.', 'Write the specs, then run them.']) {
+    const c = mk(root, typed); assert.ok(!gaps(c, 'ok').some((g) => /no command that runs/.test(g)), typed);
+  }
+  const d = mk(root, 'Run the tests and tell me the result.');
+  afterTool(d, 'run_command', { command: 'npm test' }, '[exit code 1]\n✔ a (1.2ms)\n✖ b (0.3ms)\n  AssertionError');
+  assert.ok(!gaps(d, 'ok').some((g) => /no test run|no command/.test(g)), JSON.stringify(gaps(d, 'ok')));
+});
