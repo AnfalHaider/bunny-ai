@@ -93,8 +93,9 @@ async function chat(t, script, { stopAtHang = false } = {}) {
   const { body: session } = await post(base, '/api/sessions', { title: 'End' });
   const patch = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }) });
   await patch('permissionMode', 'auto'); await patch('folder', folder);
-  const run = fetch(`${base}/api/sessions/${session.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Read the notes and write the summary in out/summary.md.', providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) }).then((r) => r.text());
-  if (stopAtHang) { await hang; await post(base, `/api/sessions/${session.id}/stop`, {}); }
+  const ctl = new AbortController(); // the window's Stop aborts the request itself (src/ui/chat.js state.streaming.abort()): the client is gone, the settle step is skipped
+  const run = fetch(`${base}/api/sessions/${session.id}/messages`, { signal: ctl.signal, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Read the notes and write the summary in out/summary.md.', providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) }).then((r) => r.text()).catch(() => '');
+  if (stopAtHang) { await hang; ctl.abort(); await new Promise((r) => setTimeout(r, 1500)); }
   const sse = await run;
   const stored = await fetch(`${base}/api/sessions/${session.id}`).then((r) => r.json());
   const msgs = stored.messages ?? stored.session?.messages ?? [];
