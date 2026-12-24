@@ -112,10 +112,10 @@ test('RT4 item 1: a check that ran after the last edit means no nudge', async (t
 });
 
 // ---- item 2: the trigger is structural (the other half is in ask-dont-stop.test.js) ----
-test('RT4 item 2: a closing in another language is nudged by the open steps; with no task list nothing is nudged', async (t) => {
+test('RT4 item 2 (v0.1.23 A1): open steps alone never cause a nudge, in any language; with no task list nothing is nudged', async (t) => {
   const withList = await chat(t, { scripts: [[{ name: 'update_tasks', args: { tasks: [{ text: 'A', done: true }, { text: 'B' }] } }, 'المرحلة الأولى انتهت.', 'Done.']] });
   const r1 = await withList.send('do it');
-  assert.equal(r1.filter((b) => /Your task list still has 1 open step/.test(lastUser(b))).length, 1);
+  assert.equal(r1.filter((b) => /task list still has|open step/.test(lastUser(b))).length, 0, 'the list is the harness\'s record: no message asks the model to finish its steps');
   const noList = await chat(t, { scripts: [['Kya main aage barhun? Shall I continue?']] });
   assert.equal((await noList.send('do it')).length, 1, 'no task list: words alone never cause a nudge');
 });
@@ -132,10 +132,10 @@ test('RT4 item 3: steps are todo, doing or done; from three steps exactly one op
   assert.equal(cleanTasks([{ text: 'a', state: 'done' }]).at(0).done, true, 'state done also sets done');
 });
 
-test('RT4 item 3: the saved reply keeps the states, and the Code prompt asks for a list from three steps with one doing', async (t) => {
+test('RT4 item 3: the saved reply keeps the states, and the Code prompt says a list is optional', async (t) => {
   const c = await chat(t, { scripts: [[{ name: 'update_tasks', args: { tasks: [{ text: 'a', state: 'done' }, { text: 'b', state: 'doing' }, { text: 'c', state: 'todo' }] } }, 'All the steps are done.']] });
   const [first] = await c.send('build it');
-  assert.match(systemText(first), /three steps or more[\s\S]*exactly one step is doing/);
+  assert.match(systemText(first), /may keep a task list with update_tasks[\s\S]*optional/);
   const saved = (await c.saved()).messages.filter((m) => m.role === 'assistant' && m.tasks?.length).at(-1);
   assert.deepEqual(saved.tasks.map((x) => x.state), ['done', 'doing', 'todo']);
 });

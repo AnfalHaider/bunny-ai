@@ -144,7 +144,7 @@ test('3: a different step is not taken for the shown one because it sits in the 
   ctx.state.tasks = steps('Read src/parser.js', 'Add a test');
   for (const text of ['Fix src/parser.js so every test passes', 'parser.js']) {
     const r = taskUpdate(ctx, { tasks: [{ text, state: 'done' }, { text: 'Add a test', state: 'todo' }] });
-    assert.match(r.error ?? '', /removed, reworded or reopened/, text);
+    assert.ok(/no work behind it/.test(r.error ?? '') || (r.args.tasks.some((x) => x.text === 'Read src/parser.js') && !r.args.tasks.some((x) => x.text === text && x.done)), text); // v0.1.23 A1: no 'removed' error; the done claim is refused, or the shown step is kept and the new one is not ticked
   }
 });
 

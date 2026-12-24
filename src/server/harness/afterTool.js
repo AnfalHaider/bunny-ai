@@ -261,7 +261,7 @@ function unchangedLine(ctx, path) {
   const name = String(path).split('/').pop();
   const open = (ctx.state.tasks ?? []).find((t) => !t.done);
   const job = jobOf(open?.text) ?? jobOf((ctx.typed ?? []).at(-1));
-  const next = open ? ` Your next step: ${open.text}.` : '';
+  const next = ''; // v0.1.23 A1: no open step is named to the model: it is the harness's record, not the model's job
   const how = job === 'add' ? 'To add your line (or lines) to it: append_file (path, text; where: end, start, or after a heading). Do not read it again.'
     : job === 'change' ? 'To change part of it: edit_file (old text, new text). Do not read it again.'
       : job === 'make' ? 'To write a file: write_file. Do not read it again.'

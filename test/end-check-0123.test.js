@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { endCheckApplies, endCheckText, settleReply } from '../src/server/harness/endCheck.js';
 import { inventedValues } from '../src/server/harness/inventedValues.js';
-import { finishCheck } from '../src/server/harness/checklist.js';
+import { finishCheck, taskUpdate } from '../src/server/harness/checklist.js';
 import { startApp, post } from './helpers.js';
 
 const ctxOf = ({ written = ['out/summary.md'], read = ['notes/a.md', 'notes/b.md'], mode = 'code', perm = 'default', noTools = false, doc = '# Summary\nowner: Sara, due 23 Dec, 45 tasks\n', readText = ['1: owner: Ravi'] } = {}) => {
@@ -287,4 +287,26 @@ test('an empty round after a nudge never replaces a full answer already given: t
   assert.ok(!texts.some((m) => /stopped before writing my report/.test(m.content)), JSON.stringify(texts.map((m) => m.content.slice(0, 80))));
   assert.ok(final.includes(FULL), final);
   assert.equal(count(msgs, FULL), 1, 'the answer stands once in everything stored (not also as a step note)');
+});
+
+// ---- v0.1.23 A1: the list is the harness's record; one message only on evidence ----
+test('A1: open steps alone cause no message; a change was asked, no file written and the reply does not say why: ONE message, with no steps and no "mark"', async (t) => {
+  const { seen } = await chat(t, [planStep, 'The plan is ready and I will start with the notes soon.', 'Checked.']);
+  const lastUsers = seen.map((b) => String(b.messages.at(-1)?.content ?? ''));
+  const msgs = lastUsers.filter((c) => /no file has been written or changed/.test(c));
+  assert.equal(msgs.length, 1, JSON.stringify(lastUsers.map((c) => c.slice(0, 60))));
+  assert.doesNotMatch(msgs[0], /open step|mark|update_tasks|Write the summary file|Look at the result/);
+  assert.equal(lastUsers.filter((c) => /task list still has|Carry on with the first open step/.test(c)).length, 0);
+});
+test('A1: with a file written there is no message at all', async (t) => {
+  const { seen } = await chat(t, [planStep, { name: 'write_file', args: { path: 'out/summary.md', content: '# S\n', overwrite: true } }, 'The summary is written and the notes are read.']);
+  assert.equal(seen.map((b) => String(b.messages.at(-1)?.content ?? '')).filter((c) => /no file has been written|open step/.test(c)).length, 0);
+});
+test('A1: a step the person sees is kept silently with its mark when the model drops or reopens it (no error)', () => {
+  const ctx = { state: {}, typed: ['Do the work.'], permissionMode: 'auto', workMode: 'code' };
+  ctx.state.tasks = [{ text: 'Read the notes', done: true, state: 'done' }, { text: 'Write the file', done: false, state: 'doing' }];
+  const r = taskUpdate(ctx, { tasks: [{ text: 'Read the notes', state: 'todo' }, { text: 'Write the file', state: 'doing' }] });
+  assert.equal(r.error, undefined); assert.equal(r.args.tasks.find((x) => x.text === 'Read the notes').done, true, 'its mark stays');
+  const r2 = taskUpdate(ctx, { tasks: [{ text: 'Write the file', state: 'doing' }] });
+  assert.equal(r2.error, undefined); assert.ok(r2.args.tasks.some((x) => x.text === 'Read the notes'), 'a dropped step comes back');
 });

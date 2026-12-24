@@ -179,11 +179,7 @@ export function buildChecklist(ctx) {
 const plannable = (items) => items.filter((i) => i.kind !== 'output');
 /** @returns {null | 'update_tasks'} the tool to force on round 0 (only where the provider supports tool_choice) */
 export function firstToolChoice(ctx) {
-  const items = ctx.state.checklist ?? [];
-  const b = bucket(ctx);
-  if (b.forced || ctx.permissionMode === 'plan' || (ctx.state.tasks ?? []).length) return null;
-  if (items.length >= 2 || items.some((i) => i.kind === 'inventory')) { b.forced = true; return 'update_tasks'; }
-  return null;
+  return null; // v0.1.23 A1: a list is never forced; the model keeps one when it wants to, and the harness keeps the record
 }
 
 const covers = (step, item) => item.path ? norm(step.text).includes(norm(item.path.replace(/\/$/, '').split('/').pop())) : item.kind === 'inventory' ? overlap(item.text.replace(/^List every /, ''), step.text) >= 0.5 && /\b(list|inventory|find|collect|every|all)\b/i.test(step.text) : overlap(item.text, step.text) >= 0.5;
@@ -230,7 +226,8 @@ export function taskUpdate(ctx, args) {
       if (!same) lost.push(`"${clip(p.text, 60)}"`);
       else if (p.done && !same.done) lost.push(`"${clip(p.text, 60)}" (it was done)`);
     }
-    if (lost.length) return { error: `ERROR: you removed, reworded or reopened a step the person already sees: ${lost.slice(0, 3).join(', ')}. Next step: send the list again with that step unchanged, or add a "reason" to update_tasks saying why it changed.` };
+    // a step the person already sees is never lost to a rewrite: it is kept silently with its wording and mark (no error, no request to send the list again)
+    if (lost.length) { for (const k of prev.keys()) { const p = prev[k]; if (!next.some((n) => norm(n.text) === norm(p.text))) { const i = Math.min(k, next.length); if (next.length < MAX_TASKS) next.splice(i, 0, { ...p }); } else if (p.done) { const n = next.find((x) => norm(x.text) === norm(p.text)); if (n && !n.done) { n.done = true; n.state = 'done'; } } } }
   }
 
   // a step turned done needs work behind it: a tool ran since it became doing (or since it was first shown); a list step needs the list
@@ -656,7 +653,7 @@ function finishCheckOnce(ctx, replyText = '', opts = {}) {
 }
 
 /** v0.1.23 B2: the same update_tasks three times in a row is not a loop worth asking the person about (the plan is only a list on the screen). Once per reply; the second time asks as before. */
-export const PLAN_REPEAT_NOTE = 'Bunny: your plan is already shown and has not changed. Do the next open step with a tool, or finish with your summary.';
+export const PLAN_REPEAT_NOTE = 'Bunny: your plan is already shown and has not changed.';
 export const passesPlanRepeat = (kind, signature, alreadyPassed) => kind === 'repeat' && !alreadyPassed && /^update_tasks\|/.test(String(signature ?? ''));
 
 /**
@@ -665,10 +662,9 @@ export const passesPlanRepeat = (kind, signature, alreadyPassed) => kind === 're
  */
 export function planResult(tasks, sentCount) {
   const list = Array.isArray(tasks) ? tasks : [];
-  const done = list.filter((t) => t.done).length;
-  const base = `The person now sees your plan: ${done} of ${list.length} done.`;
+  const base = 'The person now sees your plan.';
   const added = list.length - (Number.isInteger(sentCount) ? sentCount : list.length);
   if (added <= 0) return base;
   const names = list.slice(-added).map((t) => `"${clip(t.text, 70)}"`).join('; ');
-  return `${base} ${added === 1 ? 'Bunny added 1 step' : `Bunny added ${added} steps`} from the request that your list left out: ${names}. Mark ${added === 1 ? 'it' : 'them'} done with update_tasks when ${added === 1 ? 'it is' : 'they are'} done.`;
+  return `${base} ${added === 1 ? 'Bunny added 1 step' : `Bunny added ${added} steps`} from the request that your list left out: ${names}.`;
 }

@@ -91,10 +91,11 @@ test('through the end check: an answered "tell me" step is not reported, a left-
 
 test('the answer to update_tasks names the steps Bunny added; unchanged when it added none', () => {
   const four = [{ text: 'Run the tests', done: false }, { text: 'Save out/qa-report.md', done: false }, { text: 'tell me what changed', done: false }, { text: 'List every failure found (where, which kind)', done: false }];
-  assert.match(planResult(four, 1), /^The person now sees your plan: 0 of 4 done\. Bunny added 3 steps from the request that your list left out: "Save out\/qa-report\.md"; "tell me what changed"; "List every failure found/);
-  assert.equal(planResult(four, 4), 'The person now sees your plan: 0 of 4 done.');
-  assert.match(planResult(four.slice(0, 2), 1), /Bunny added 1 step from the request.*Mark it done/);
-  assert.equal(planResult([], undefined), 'The person now sees your plan: 0 of 0 done.');
+  assert.match(planResult(four, 1), /^The person now sees your plan\. Bunny added 3 steps from the request that your list left out: "Save out\/qa-report\.md"; "tell me what changed"; "List every failure found/);
+  assert.equal(planResult(four, 4), 'The person now sees your plan.');
+  assert.match(planResult(four.slice(0, 2), 1), /Bunny added 1 step from the request/);
+  assert.equal(planResult([], undefined), 'The person now sees your plan.');
+  assert.doesNotMatch(planResult(four, 1), /Mark|done with update_tasks|of 4 done/, 'no request to tick, no count');
 });
 
 // review (LOW), decided: no code change. taskUpdate adds what the model left out only AFTER the model's own steps (merged = [...next, added...]), so planResult's "the last N" is exactly the added ones, whatever order the model sent them in.

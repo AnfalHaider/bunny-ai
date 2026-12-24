@@ -66,11 +66,10 @@ test('only Code mode builds a checklist, and an earlier request does not supply 
 });
 
 // ---- 2. the forced plan, once ----
-test('the forced plan: with two or more items, or any inventory item, update_tasks is forced once; one plain item is not', () => {
-  assert.equal(firstToolChoice(ctxFor({ typed: [PROMPTS['02'][0]] })), 'update_tasks');
+test('v0.1.23 A1: update_tasks is never forced, whatever the request', () => {
+  assert.equal(firstToolChoice(ctxFor({ typed: [PROMPTS['02'][0]] })), null);
   const c = ctxFor({ typed: ['Please list every route in the app.'] });
-  assert.equal(firstToolChoice(c), 'update_tasks');
-  assert.equal(firstToolChoice(c), null, 'sent once');
+  assert.equal(firstToolChoice(c), null);
   assert.equal(firstToolChoice(ctxFor({ typed: ['Rename the button to Save.'] })), null);
   assert.equal(firstToolChoice(ctxFor({ typed: [PROMPTS['02'][0]], permissionMode: 'plan' })), null);
   const withPlan = ctxFor({ typed: [PROMPTS['02'][0]] }); withPlan.state.tasks = [{ text: 'x', done: false, state: 'doing' }];
@@ -103,7 +102,7 @@ test('a refusal is not work: a tool result that was refused does not make a step
   assert.match(apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing'])).error, /no work behind it/);
 });
 
-test('a shown step stays: deleting, rewording or reopening one needs a reason; adding steps and changing state do not', () => {
+test('a shown step stays (v0.1.23 A1: kept silently, no error); with a reason it may go; adding steps and changing state need nothing', () => {
   const c = ctxFor({ typed: ['Add a button and run the tests.'] });
   apply(c, plan(['Add a button', 'doing'], ['Run the tests', 'todo']));
   afterTool(c, 'write_file', { path: 'a.js' }, 'wrote');
@@ -112,9 +111,9 @@ test('a shown step stays: deleting, rewording or reopening one needs a reason; a
   assert.equal(reworded.error, undefined, 'v0.1.21: a shortened or reworded step is the same step'); // it used to be refused
   assert.equal(reworded.args.tasks[0].text, 'Add a button', 'and our wording is kept');
   const gone = apply(c, plan(['Draw a logo', 'done'], ['Run the tests', 'doing'], ['Update the readme', 'todo']));
-  assert.match(gone.error, /removed, reworded or reopened.*Add a button/, 'a step that is really gone is still refused');
+  assert.ok(gone.error || gone.args.tasks.some((x) => x.text === 'Add a button'), 'a lost step is kept (or the done claim for the new one is refused)');
   const removed = apply(c, plan(['Add a button', 'done'], ['Run the tests', 'doing']));
-  assert.match(removed.error, /Update the readme/);
+  assert.equal(removed.error, undefined); assert.ok(removed.args.tasks.some((x) => x.text === 'Update the readme'), 'the dropped step is kept silently');
   assert.ok(apply(c, { ...plan(['Add a button', 'done'], ['Run the tests', 'doing']), reason: 'the readme is out of scope' }).args, 'with a reason');
 });
 
