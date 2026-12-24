@@ -15,7 +15,8 @@ const URL_TOOLS = new Set(['read_url', 'browser_open', 'web_fetch']);
 const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'make_office_file', 'save_artifact_file', 'append_file', 'create_file']);
 const READ_TOOLS = new Set(['read_file', 'read_pc_file', 'view_file', 'read_image']);
 const NOT_WORK = new Set(['update_tasks', 'ask_user', 'find_tools', 'request_capability']);
-const REFUSED = /^(?:ERROR\b|.{0,80}\bwas not run\b|.{0,80}\bis not available in this reply\b|The person did not answer)/s;
+const DECLINED = /^(?:The person (?:declined|did not allow|did not answer)|Blocked by your permission rule)/i; // a read or write the person declined or a rule blocked: it never counts as read or written
+const REFUSED = /^(?:ERROR\b|The person (?:declined|did not allow)|Blocked by your permission rule|.{0,80}\bwas not run\b|.{0,80}\bis not available in this reply\b|The person did not answer)/s;
 
 const READ_ONLY = new Set(['cat', 'type', 'get-content', 'gc', 'more', 'less', 'head', 'tail', 'grep', 'rg', 'select-string', 'sls', 'findstr', 'echo', 'write-host', 'write-output', 'ls', 'dir', 'get-childitem', 'gci', 'pwd', 'cd', 'set-location', 'sl', 'pushd', 'popd', 'where', 'which', 'wc', 'find', 'stat', 'file', 'test-path', 'get-item', 'get-location', 'true', 'cls', 'clear']);
 const READ_ONLY_GIT = new Set(['log', 'show', 'diff', 'status', 'blame', 'branch', 'remote', 'ls-files', 'rev-parse', 'config']);
@@ -301,11 +302,11 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   }
   // v0.1.22: a write that SUCCEEDED, in the tool's own words (a refusal never gets here; an empty write is not one)
   if (WRITE_TOOLS.has(name) && path && (/^(?:Wrote|Added|Edited|Created|Saved|Replaced|Appended|Updated)\b/.test(text) || (['make_office_file', 'save_artifact_file', 'create_file'].includes(name) && text.trim() && !/^(?:ERROR|The tool failed)/.test(text)))) (b.okWrites ??= []).push(path);
-  if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
+  if (WRITE_TOOLS.has(name) && path && !DECLINED.test(text.trim())) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
   if (WRITE_TOOLS.has(name) && path && !REFUSED.test(text) && (b.addedLen ?? 0) < 400_000) { // the words THIS reply put into files (not what was already there): the end check looks for values among them
     const bits = [args?.content, args?.text, args?.new_text, ...(Array.isArray(args?.edits) ? args.edits.map((e) => e?.new_text) : [])].filter((x) => typeof x === 'string'); for (const x of bits) { (b.addedText ??= []).push(x.slice(0, 100_000)); b.addedLen = (b.addedLen ?? 0) + Math.min(x.length, 100_000); }
   }
-  if (READ_TOOLS.has(name) && path) b.readFiles.push(path);
+  if (READ_TOOLS.has(name) && path && !DECLINED.test(text.trim())) b.readFiles.push(path);
   if (READ_TOOLS.has(name) && path && !REFUSED.test(text) && (b.readTextLen ?? 0) < 1_500_000) { (b.readText ??= []).push(`${path}\n${text.slice(0, 200_000)}`); b.readTextLen = (b.readTextLen ?? 0) + Math.min(text.length, 200_000); } // what was really read, for the end check's look for values that stand nowhere
   if (URL_TOOLS.has(name) || name === 'web_search') b.usedWeb = true;
   if ((name === 'list_files' || name === 'find_files') && !REFUSED.test(text) && (b.readTextLen ?? 0) < 1_500_000) { (b.readText ??= []).push(text.slice(0, 50_000)); b.readTextLen = (b.readTextLen ?? 0) + Math.min(text.length, 50_000); } // the names of files are part of what was read

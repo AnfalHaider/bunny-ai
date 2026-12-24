@@ -123,7 +123,7 @@ import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
 import { forgetReads } from './harness/afterTool.js';
 import { readMany } from './readMany.js'; // v0.1.23 B
 import { settleReply } from './harness/endCheck.js'; // v0.1.23 C
-import { passesPlanRepeat, PLAN_REPEAT_NOTE, planResult } from './harness/checklist.js'; // v0.1.23 B2
+import { passesPlanRepeat, PLAN_REPEAT_NOTE, planResult, requestOrders } from './harness/checklist.js'; // v0.1.23 B2
 
 /** The repeated step in plain words for the card: "reading log.md, which has not changed", not "read_file". */
 function plainStep(signature, fallback) {
@@ -5064,11 +5064,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                   + 'Carry on and finish the job. '
                   + 'If you truly need a decision only the person can make, ask it with ask_user (the card waits for the answer); otherwise do not ask. Only what the person asked for counts: a task you read in a file is not yours unless the request says to do it.';
               }
-              // v0.1.23 A1: no nudge about the list or its steps. One message per reply, only on evidence: the request asked for a change, no file was written, and the reply does not say why.
-              if (open && !taskNudged && !askedThisReply && workspace && workMode === 'code' && editSeq === 0 && !writtenPaths.length && /\b(write|create|make|update|add|change|edit|fix|rewrite|reword|put|move|remove|save|replace)\b/i.test(String((harnessCtx.typed ?? []).at(-1) ?? '')) && !/\?\s*$/.test(String(text ?? '').trim()) && !statesDoneOrBlocked(text)) {
+              // v0.1.23 A1/A3: no nudge about the list or its steps. One message per reply, only on evidence: the request ORDERS a change (one shared reading of the request: harness.requestOrders), no file was written or changed,
+              // nothing else that changes anything was done, and the reply does not say why. Never when the message forbids anything or asks for an answer.
+              if (!taskNudged && !askedThisReply && workspace && workMode === 'code' && editSeq === 0 && !writtenPaths.length && !stepsTaken.some((x) => /^(?:Write|Edit|Add|Append|Save|Remember|Create|Make|Run|Start|Install|Delete|Move|Rename|Replace|Update|Memory|Note)\b/i.test(x)) && requestOrders(harnessCtx.typed).change && !/\?\s*$/.test(String(text ?? '').trim()) && !statesDoneOrBlocked(text)) {
                 permissionNudges += 1;
                 taskNudged = true;
-                return 'You were asked to make a change and no file has been written or changed. Do it now, or say plainly why you did not.';
+                return 'No file was written or changed. If a change was asked for, make it, or say plainly why you did not; if not, change nothing.';
               }
               // RT4 (item 1): a file was changed after the last check (or the last check failed): one nudge to check, or to say plainly that it could not be checked.
               if (workspace && workMode === 'code' && !checkNudged && !askedThisReply && editSeq > 0 && (editSeq > checkSeq || lastCheckFailed) && checkWorthAsking({ written: writtenPaths, root: workspace.root, typed: harnessCtx.typed }) && !statesNotChecked(text)) {

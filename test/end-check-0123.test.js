@@ -70,7 +70,7 @@ test('the reply that is kept: a change after the check adds its one or two sente
 });
 
 // the real chat: which text is shown and stored as the final reply
-async function chat(t, script, { stopAtHang = false } = {}) {
+async function chat(t, script, { stopAtHang = false, text = 'Read the notes and write the summary in out/summary.md.' } = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'bunny-end-')); t.after(() => rm(folder, { recursive: true, force: true }));
   await mkdir(join(folder, 'notes'), { recursive: true }); await mkdir(join(folder, 'out'), { recursive: true });
   await writeFile(join(folder, 'notes/a.md'), '# A\nowner: Ravi\n'); await writeFile(join(folder, 'notes/b.md'), '# B\nowner: not specified\n');
@@ -94,7 +94,7 @@ async function chat(t, script, { stopAtHang = false } = {}) {
   const patch = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }) });
   await patch('permissionMode', 'auto'); await patch('folder', folder);
   const ctl = new AbortController(); // the window's Stop aborts the request itself (src/ui/chat.js state.streaming.abort()): the client is gone, the settle step is skipped
-  const run = fetch(`${base}/api/sessions/${session.id}/messages`, { signal: ctl.signal, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Read the notes and write the summary in out/summary.md.', providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) }).then((r) => r.text()).catch(() => '');
+  const run = fetch(`${base}/api/sessions/${session.id}/messages`, { signal: ctl.signal, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: text, providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) }).then((r) => r.text()).catch(() => '');
   if (stopAtHang) { await hang; ctl.abort(); await new Promise((r) => setTimeout(r, 1500)); }
   const sse = await run;
   const stored = await fetch(`${base}/api/sessions/${session.id}`).then((r) => r.json());
@@ -293,14 +293,14 @@ test('an empty round after a nudge never replaces a full answer already given: t
 test('A1: open steps alone cause no message; a change was asked, no file written and the reply does not say why: ONE message, with no steps and no "mark"', async (t) => {
   const { seen } = await chat(t, [planStep, 'The plan is ready and I will start with the notes soon.', 'Checked.']);
   const lastUsers = seen.map((b) => String(b.messages.at(-1)?.content ?? ''));
-  const msgs = lastUsers.filter((c) => /no file has been written or changed/.test(c));
+  const msgs = lastUsers.filter((c) => /No file was written or changed/.test(c));
   assert.equal(msgs.length, 1, JSON.stringify(lastUsers.map((c) => c.slice(0, 60))));
   assert.doesNotMatch(msgs[0], /open step|mark|update_tasks|Write the summary file|Look at the result/);
   assert.equal(lastUsers.filter((c) => /task list still has|Carry on with the first open step/.test(c)).length, 0);
 });
 test('A1: with a file written there is no message at all', async (t) => {
   const { seen } = await chat(t, [planStep, { name: 'write_file', args: { path: 'out/summary.md', content: '# S\n', overwrite: true } }, 'The summary is written and the notes are read.']);
-  assert.equal(seen.map((b) => String(b.messages.at(-1)?.content ?? '')).filter((c) => /no file has been written|open step/.test(c)).length, 0);
+  assert.equal(seen.map((b) => String(b.messages.at(-1)?.content ?? '')).filter((c) => /No file was written|open step/.test(c)).length, 0);
 });
 test('A1: a step the person sees is kept silently with its mark when the model drops or reopens it (no error)', () => {
   const ctx = { state: {}, typed: ['Do the work.'], permissionMode: 'auto', workMode: 'code' };
@@ -309,4 +309,19 @@ test('A1: a step the person sees is kept silently with its mark when the model d
   assert.equal(r.error, undefined); assert.equal(r.args.tasks.find((x) => x.text === 'Read the notes').done, true, 'its mark stays');
   const r2 = taskUpdate(ctx, { tasks: [{ text: 'Write the file', state: 'doing' }] });
   assert.equal(r2.error, undefined); assert.ok(r2.args.tasks.some((x) => x.text === 'Read the notes'), 'a dropped step comes back');
+});
+
+// ---- review: the reminder reads the request through the one shared function (requestOrders), never needs a list ----
+const reminders = async (t, text) => {
+  const { seen } = await chat(t, ['I will look at it and get started soon.', 'Checked.'], { text });
+  return seen.map((b) => String(b.messages.at(-1)?.content ?? '')).filter((c) => /No file was written or changed/.test(c)).length;
+};
+test('reminder: "Fix the date in notes.md" with nothing written and no list: ONE reminder; its words never say "Do it now"', async (t) => {
+  const { seen } = await chat(t, ['I will look at it and get started soon.', 'Checked.'], { text: 'Fix the date in notes.md.' });
+  const sent = seen.map((b) => String(b.messages.at(-1)?.content ?? '')).filter((c) => /No file was written or changed/.test(c));
+  assert.equal(sent.length, 1); assert.doesNotMatch(sent[0], /Do it now/);
+});
+test('reminder: silent when the message forbids a change, asks for an answer, or has an order beside a "don\'t"', async (t) => {
+  for (const text of ['Do not change any file, just tell me what you would change in notes.md.', 'Review plan.md and list what to fix.', 'Explain how to update the config.', 'Fix the date in notes.md but do not touch the log.', 'Change nothing.'])
+    assert.equal(await reminders(t, text), 0, text);
 });

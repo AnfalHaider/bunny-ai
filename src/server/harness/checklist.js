@@ -392,7 +392,7 @@ function evidenceDone(ctx, b, step) {
   const text = String(step.text ?? '');
   if (FORBIDS.test(text)) return false; // v0.1.23 A2: a false tick is worse than none
   const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
-  const onDisk = (p) => { if (!ctx.root) return true; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
+  const onDisk = (p) => { if (!ctx.root) return true; if (typeof ctx.canReadFile === 'function' && !ctx.canReadFile(p)) return false; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
   try { if (!paths.length && pathlessWrite(ctx, b, step) === 'done') return true; } catch { /* the record is never worth a failure */ }
   if (paths.length && writesFile(text)) {
     // review (LOW): in a step that opens with a DELIVERY verb only ("List the open items in board.md"), a file Bunny read and did not write is the SOURCE, an input, only when the step also has a read word ("open items"); "Log the result in CHANGELOG.md" still needs the write
@@ -501,6 +501,31 @@ export function pureProhibition(text) {
   return !ACTS.test(t.replace(PROHIBIT_ACT, ' '));
 }
 
+/**
+ * v0.1.23 A3 (review): the ONE place that reads what the person ORDERED. It is used by the "no file was written" reminder, by the gaps ("a fix was asked for") and by every other reader of the request.
+ *  forbids: a prohibition anywhere in the message ("do not change", "change nothing", "without editing", "leave it as it is", "just tell me"): nothing is then pushed toward a change.
+ *  change:  an order to change something opens a sentence or a clause ("Fix the date in notes.md", "Read x, then update y"); never after "to", "how to", "what to", never in a question, never when the message asks
+ *           for an answer (tell, explain, list, review, describe, summarise) or forbids anything. When in doubt: false.
+ *  fix:     a request to fix, or to make something pass or work, read after the negated clauses are taken out ("Do not fix anything" and "Change nothing" are not one).
+ */
+const CHANGE_ORDER = /^(?:(?:please|then|now|also|and|first|next|finally|kindly|just)[,\s]+)*(?:write|create|make|update|add|change|edit|fix|rewrite|reword|put|move|remove|save|replace|rename|delete|append|correct|insert|set|apply)\b/i;
+const ANSWER_OPEN = /^(?:(?:please|then|now|also|and|first|next|finally|kindly)[,\s]+)*(?:tell|explain|describe|summari[sz]e|list|review|show|say|what|which|how|why|who|when|where|can|could|would|should|is|are|do|does)\b/i;
+const ANSWER_ONLY = /\b(?:just|only|simply)\s+(?:tell|say|list|explain|describe|show|report|answer)\b|\btell me what\b|\bwhat you would\b/i;
+const NEGATED = /\b(?:do\s*not|don['’]?t|dont|never|without|must\s+not|should\s+not|shouldn['’]?t|not\s+to|no\s+need\s+to|no\s+changes?|leave\b[^.;!?\n]{0,40}\b(?:as is|alone|untouched|unchanged))\b[^.;!?\n]*|\b(?:change|fix|edit|update|touch|modify|alter|write|rewrite)\s+(?:nothing|no\b[^.;!?\n]*)/gi;
+export function requestOrders(typed) {
+  const text = (Array.isArray(typed) ? typed.join('\n') : String(typed ?? '')).trim();
+  NEGATED.lastIndex = 0;
+  const negated = NEGATED.test(text);
+  NEGATED.lastIndex = 0;
+  const forbids = negated || pureProhibition(text) || ANSWER_ONLY.test(text);
+  const kept = text.replace(NEGATED, ' ');
+  const fix = /\b(?:fix|repair|debug)\b|\bmake\b[^.?!\n]{0,40}\b(?:pass|work|green)\b|\bget\b[^.?!\n]{0,40}\bpass\b|\buntil\b[^.?!\n]{0,30}\bpass/i.test(kept);
+  const clauses = text.split(/[.!?;\n]+|,\s*(?:and\s+|then\s+)?|\band\b|\bthen\b/i).map((c) => c.trim()).filter(Boolean);
+  const sentences = text.split(/[.!?\n]+/).map((c) => c.trim()).filter(Boolean);
+  const change = !forbids && clauses.some((c) => CHANGE_ORDER.test(c)) && !sentences.some((c) => ANSWER_OPEN.test(c)) && !/\?/.test(text);
+  return { forbids, change, fix };
+}
+
 function everythingEvidenced(ctx, b, all) {
   try {
     const root = ctx.root;
@@ -535,6 +560,7 @@ export function gaps(ctx, replyText) {
     for (const item of all.filter((i) => i.kind === 'output')) {
       const full = inside(item.path);
       if (!full) continue;
+      if (typeof ctx.canReadFile === 'function' && !ctx.canReadFile(item.path.replace(/\/$/, ''))) continue; // the read gate hides it: it cannot be judged, so it is not reported
       if (item.folder) { if (item.maybe && !existsSync(full)) continue; if (!existsSync(full) || filesUnder(full) === 0) out.push(`${item.path} has no file in it`); continue; }
       if (nonEmptyFile(full)) continue;
       const elsewhere = findElsewhere(root, item.path);
@@ -545,14 +571,14 @@ export function gaps(ctx, replyText) {
   // v0.1.23 A3: "not done" only on hard evidence. The list is the harness's record: an unticked or unjudgeable step, a request item with no step, and a missing list are never reported.
   // What is reported: a named output missing or empty (above), a requested test never run, a requested screenshot never taken, a run that failed when a fix or passing tests were asked for,
   // and an answer the reply does not give. A step that names a file is checked on disk through the named outputs, never through its tick.
-  const askedFix = /\b(?:fix|repair|debug|pass(?:es|ing)?|green|make\b[^.]{0,30}\bwork)\b/i.test((ctx.typed ?? []).join('\n'));
+  const askedFix = requestOrders(ctx.typed).fix;
   for (const item of plannable(all)) {
     const step = tasks.find((s) => covers(s, item));
     const kind = item.kind === 'step' || item.kind === 'inventory' ? stepKind(item.text) : null;
     if (kind === 'way') continue;
     if (kind === 'answer' && !tasks.length) continue; // no list shown: an answer is not judged on the bare request (as before)
     if (kind === 'answer' && !step?.done && (!step || stepKind(step.text) === 'answer')) { if (answeredBy(replyText, item.text) === false) out.push(`the reply does not answer "${clip(item.text, 60)}"`); continue; }
-    if (FORBIDS.test(item.text) || pureProhibition(item.text)) continue; // it says what NOT to do: nothing to prove
+    if (pureProhibition(item.text)) continue; // it only says what NOT to do: nothing to prove (a test or screenshot asked beside a "without changing anything" is still asked)
     if (step && !step.done && askedFix && failedRunFor(b, step)) out.push(`"${clip(step.text, 60)}" was run and failed (exit code ${failedRunFor(b, step).code}): read the output, fix it and run it again`);
     else if (item.kind === 'test' && b.ran === 0) out.push(`"${clip(item.text, 60)}": no command was run`);
     else if (item.kind === 'screenshot' && b.shots === 0) out.push(`"${clip(item.text, 60)}": no screenshot was taken`);
