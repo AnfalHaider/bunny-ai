@@ -1,0 +1,17 @@
+Gate for v0.1.22, commit cbc9731f3d1985216cdb8c17e4612563a6730b96, clean worktree, run alone (a few small test files of another session ran beside it in the first minutes), 2026-12-24 5:45 AM to 6:09 AM PKT.
+== PASS  conflict markers  (0s)
+== PASS  request guard stays on  (0s)
+== PASS  help pictures listed  (0s)
+== PASS  css matches its build  (0s)
+== PASS  unit tests  (695s)
+== PASS  end-to-end tests  (692s)
+   totals: 758 passed, 0 failed, 0 flaky, 3 skipped, 0 did not run
+== PASS  window-only walk in the real window  (38s)
+== PASS  file dialogs in the real window (Attach, Save as)  (7s)
+   2 of 2 passed
+== PASS  memory check  (0s)
+== PASS  dependency audit (high+, owner exceptions)  (10s)
+== PASS  dependency audit of what ships (moderate+)  (1s)
+== PASS  secret scan  (1376 tracked files)
+== PASS  git hooks wired
+GATE PASSED: 13/13 checks passed
