@@ -801,14 +801,14 @@ async function scriptedFetch(_url, init) {
 
 
 /** The request fields a Thinking choice adds (see src/providers/thinking.js). */
-const THINKING_KEYS = ['reasoning_effort', 'reasoning', 'thinking'];
+const THINKING_KEYS = ['reasoning_effort', 'reasoning', 'thinking', 'reasoning_budget', 'chat_template_kwargs']; // the last two are a thinking cap a person set (v0.1.23): a provider that refuses it is asked again once without it
 
 /** W4-13b: did the provider answer 400 and say the trouble is the reasoning or thinking field, which this request carries? */
 export function refusesThinking(err, body) {
   if (!err || err.code !== 'chat.http' || !THINKING_KEYS.some((k) => body && k in body)) return false;
   const m = String(err.message ?? '');
   const detail = m.split(':').slice(1).join(':');
-  const about = /\b(reasoning|thinking)(_effort)?\b[^.]{0,60}\b(not|n't|unsupported|invalid|unknown|unrecognized|cannot|can't|no support)\b|\b(not|n't|unsupported|invalid|unknown|unrecognized|no support for|does not support|doesn't support)\b[^.]{0,40}\b(reasoning|thinking)(_effort)?\b/i;
+  const about = /\b(reasoning|thinking)(_effort|_budget)?\b[^.]{0,60}\b(not|n't|unsupported|invalid|unknown|unrecognized|cannot|can't|no support)\b|\b(not|n't|unsupported|invalid|unknown|unrecognized|no support for|does not support|doesn't support)\b[^.]{0,40}\b(reasoning|thinking)(_effort|_budget)?\b|\b(chat_template_kwargs|enable_thinking)\b[^.]{0,60}\b(not|n't|unsupported|invalid|unknown|unrecognized|cannot|can't|no support|extra|unexpected)\b|\b(extra|unexpected|unrecognized|unknown)\b[^.]{0,40}\b(chat_template_kwargs|reasoning_budget)\b/i;
   return /answered (400|404|405|415|422)\b/.test(m) && about.test(detail) && !/max_tokens|context|too (large|long)|rate/i.test(detail);
 }
 
