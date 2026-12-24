@@ -108,3 +108,7 @@ test('B3: the list in the app may arrive as a plain string and still works as a 
   const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
   assert.match(app, /Array\.isArray\(a\.paths\) \? a\.paths : \[a\.paths\]/);
 });
+test('Security LOW: a path the read rules hide is not size-checked first (the read itself gives the same refusal as a single read)', () => {
+  const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  assert.match(app, /sizeOf: async \(p\) => \{ if \(!workspace\.canRead\(p\)\) return null;/);
+});

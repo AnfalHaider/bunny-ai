@@ -14,7 +14,7 @@ import { startApp, post } from './helpers.js';
 
 const ctxOf = ({ written = ['out/summary.md'], read = ['notes/a.md', 'notes/b.md'], mode = 'code', perm = 'default', noTools = false, doc = '# Summary\nowner: Sara, due 23 Dec, 45 tasks\n', readText = ['1: owner: Ravi'] } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'bunny-endc-')); mkdirSync(join(root, 'out'), { recursive: true }); for (const w of written) { try { writeFileSync(join(root, w), doc); } catch { /* a path with no folder */ } }
-  return { root, typed: ['Summarise the notes'], workMode: mode, permissionMode: perm, state: { tasks: [], checklist: [], noTools, b: { written: [...written], readFiles: [...read], readText: [...readText], tools: 0, ran: 0 } } };
+  return { root, typed: ['Summarise the notes'], workMode: mode, permissionMode: perm, state: { tasks: [], checklist: [], noTools, b: { written: [...written], readFiles: [...read], readText: [...readText], addedText: [doc], tools: 0, ran: 0 } } };
 };
 
 test('it applies to a written document drawn from two non-code sources; updating an existing document from two sources counts', () => {
@@ -47,8 +47,8 @@ test('finishCheck: one nudge, once per reply; the second end of the reply has no
 test('merged with another end check: ONE message holding both, never two in a row', () => {
   const ctx = ctxOf();
   ctx.state.checklist = [{ kind: 'output', path: 'out/missing.md', text: 'Write out/missing.md' }];
-  const r = finishCheck(ctx, 'Done.'); assert.match(r.nudge, /not done|has no file|does not exist|Before you finish/); assert.match(r.nudge, /check your result against what you read/);
-  assert.equal(finishCheck(ctx, 'Done.').nudge === undefined || !/check your result against what you read/.test(finishCheck(ctx, 'Done.').nudge), true);
+  const r = finishCheck(ctx, 'Done.'); assert.match(r.nudge, /not done|has no file|does not exist|Before you finish/); assert.match(r.nudge, /Before you finish, check once/);
+  assert.equal(finishCheck(ctx, 'Done.').nudge === undefined || !/Before you finish, check once/.test(finishCheck(ctx, 'Done.').nudge), true);
 });
 test('the text: short, restricts only, no secrets, no "account for every item"; names unread files when there are some', () => {
   const t = endCheckText(['notes/c.md']);
@@ -100,8 +100,8 @@ async function chat(t, script) {
 const READS = [{ name: 'update_tasks', args: { tasks: [{ text: 'Read the notes', done: true }, { text: 'Write the summary in out/summary.md', done: true }] } }, { name: 'read_file', args: { path: 'notes/a.md' } }, { name: 'read_file', args: { path: 'notes/b.md' } }, { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Sara\n' } }];
 test('real chat: the check is sent once; "Checked." after it is neither shown nor stored; the first answer is the final reply', async (t) => {
   const { seen, sse, final } = await chat(t, [...READS, 'The summary is in out/summary.md.', 'Checked.']);
-  assert.ok(seen.some((b) => /check your result against what you read/.test(JSON.stringify(b.messages.at(-1)))), 'the check reached the model');
-  assert.equal(seen.filter((b) => /check your result against what you read/.test(JSON.stringify(b.messages.at(-1)))).length, 1);
+  assert.ok(seen.some((b) => /Before you finish, check once/.test(JSON.stringify(b.messages.at(-1)))), 'the check reached the model');
+  assert.equal(seen.filter((b) => /Before you finish, check once/.test(JSON.stringify(b.messages.at(-1)))).length, 1);
   assert.match(sse, /The summary is in out\/summary\.md\./); assert.doesNotMatch(sse, /Checked\./);
   assert.equal(final.trim(), 'The summary is in out/summary.md.');
 });
@@ -112,7 +112,7 @@ test('real chat: a change after the check adds one sentence after the first answ
 });
 test('real chat: one source read and a plain answer: no check is sent', async (t) => {
   const { seen } = await chat(t, [{ name: 'read_file', args: { path: 'notes/a.md' } }, { name: 'write_file', args: { path: 'out/summary.md', content: 'x' } }, 'Written.']);
-  assert.ok(!seen.some((b) => /check your result against what you read/.test(JSON.stringify(b.messages.at(-1)))));
+  assert.ok(!seen.some((b) => /Before you finish, check once/.test(JSON.stringify(b.messages.at(-1)))));
 });
 test('source: the app sends the check through the one finishCheck, holds the words after it, and settles the stored reply with settleReply', () => {
   const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
@@ -129,7 +129,7 @@ test('lab trace on: the end-check text and an after-tool note arrive as trace ev
   const before = process.env.BUNNY_LAB_TRACE; const dir = process.env.BUNNY_DATA_DIR; process.env.BUNNY_LAB_TRACE = '1'; process.env.BUNNY_DATA_DIR ??= tmpdir();
   t.after(() => { if (before === undefined) delete process.env.BUNNY_LAB_TRACE; else process.env.BUNNY_LAB_TRACE = before; if (dir === undefined) delete process.env.BUNNY_DATA_DIR; });
   const { sse } = await chat(t, [...READS, 'The summary is in out/summary.md.', 'Checked.']);
-  assert.match(sse, /event: trace\ndata: \{"kind":"end-check","tool":"","text":"Before you finish, check your result against what you read/);
+  assert.match(sse, /event: trace\ndata: \{"kind":"end-check","tool":"","text":"Before you finish, check once/);
 });
 
 test('Security MEDIUM: only a bare acknowledgement is held back; a correction, a doubt, a question or "I could not read x" is shown and stored, however short', () => {
@@ -160,17 +160,24 @@ test('invented values: never quotes something that looks like a secret; not when
   assert.deepEqual(inv('api key sk-abcdefghijklmnop 99999\npassword: 4821337\ntoken ABCDEFGHIJKLMNOPQRSTUVWXYZ123456', 'x'), []);
   assert.deepEqual(inv('card 4111111111111111', 'x'), [], 'a very long number is an id, never quoted');
   const c = ctxOf({ doc: 'Total 987 items\n' }); c.state.b.ran = 1; assert.equal(endCheckApplies(c, 'Done.'), true);
-  assert.equal(finishCheck(c, 'Done.').nudge, undefined, 'a command was run: the numbers may be worked out');
-  const w = ctxOf({ doc: 'Total 987 items\n' }); w.state.b.usedWeb = true; assert.equal(finishCheck(w, 'Done.').nudge, undefined);
+  assert.doesNotMatch(finishCheck(c, 'Done.').nudge ?? '', /stand in neither/, 'a command was run: the numbers may be worked out');
+  const w = ctxOf({ doc: 'Total 987 items\n' }); w.state.b.usedWeb = true; assert.doesNotMatch(finishCheck(w, 'Done.').nudge ?? '', /stand in neither/);
 });
-test('the nudge lists the values, says "fine if worked out", and with nothing concrete there is NO nudge', () => {
-  const r = finishCheck(ctxOf(), 'Done.'); assert.match(r.nudge, /stand in neither the request nor anything you read: 23 Dec; 45; Sara/); assert.match(r.nudge, /Fine if you worked them out from what you read; otherwise look them up or mark them as unknown/);
-  const quiet = ctxOf({ doc: '# Summary\nowner: Ravi\n' }); assert.equal(finishCheck(quiet, 'Done.').nudge, undefined, 'all values stand in the sources: a good answer stays short');
+test('the nudge lists the values with the softer wording; with no value and no unread file the general check is still sent (contradictions first)', () => {
+  const r = finishCheck(ctxOf(), 'Done.'); assert.match(r.nudge, /stand in neither the request nor anything you read: 23 Dec; 45; Sara/); assert.match(r.nudge, /can show from what you read where they come from; otherwise look them up or mark them as unknown/);
+  const quiet = ctxOf({ doc: '# Summary\nowner: Ravi\n' }).state ? finishCheck(ctxOf({ doc: '# Summary\nowner: Ravi\n' }), 'Done.') : null;
+  assert.ok(quiet.nudge && !/stand in neither/.test(quiet.nudge)); assert.ok(quiet.nudge.indexOf('two sources disagree') < quiet.nudge.indexOf('dropped'), 'contradictions first'); assert.equal(quiet.bare, true, 'no "write the summary last" wrapper');
 });
-test('real chat: supported values only: no check is sent at all', async (t) => {
-  const { seen, final } = await chat(t, [...READS.slice(0, 3), { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Ravi\n', overwrite: true } }, 'The summary is in out/summary.md.']);
-  assert.ok(!seen.some((b) => /check your result against what you read/.test(JSON.stringify(b.messages.at(-1)))));
-  assert.equal(final.trim(), 'The summary is in out/summary.md.');
+test('a file read and then appended to (a log) is a source; old lines of it are not the reply\'s words; reads of an earlier message switch the value check off', () => {
+  const c = ctxOf({ written: ['out/brief.md', 'log.md'], read: ['board.md', 'log.md'], doc: '# Brief\nowner: Ravi\n' }); assert.equal(endCheckApplies(c, 'Done.'), true, 'board + log read, brief written');
+  const old = ctxOf({ doc: 'appended line' }); old.state.b.readText = []; assert.deepEqual(inv('appended line', ''), []);
+  const earlier = ctxOf(); earlier.readLog = new Map([['c:/proj/notes/zzz.md', 1], ['c:/proj/notes/a.md', 1]]); assert.doesNotMatch(finishCheck(earlier, 'Done.').nudge, /stand in neither/, 'a file read in an earlier message: the value check does not guess');
+});
+test('real chat: supported values only: the general check is sent, once, and "Checked." is not shown', async (t) => {
+  const { seen, sse, final } = await chat(t, [...READS.slice(0, 3), { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Ravi\n', overwrite: true } }, 'The summary is in out/summary.md.', 'Checked.']);
+  const sent = seen.filter((b) => /Before you finish, check once/.test(JSON.stringify(b.messages.at(-1))));
+  assert.equal(sent.length, 1); assert.doesNotMatch(JSON.stringify(sent[0].messages.at(-1)), /put the one closing summary last/, 'the wrapper that asks for a closing summary is left off');
+  assert.doesNotMatch(sse, /Checked\./); assert.equal(final.trim(), 'The summary is in out/summary.md.');
 });
 test('invented values, tightened by the replay: line references, other dashes in a date, percentages, header cells and status words are not listed; the names of files read count as read', () => {
   const H = 'Owner: Ravi\nrow six';

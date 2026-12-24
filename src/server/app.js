@@ -4844,7 +4844,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         return readMany(list, call, runPart, recordPart, { seen: {
           before: async (p) => { const abs = await workspace.folder(p); const k = process.platform === 'win32' ? resolve(abs).toLowerCase() : resolve(abs); const log = harnessCtx.readLog; return log ? { k, log, had: log.has(k), v: log.get(k) } : null; },
           restore: (b) => { if (!b) return; if (b.had) b.log.set(b.k, b.v); else b.log.delete(b.k); }, // a file that was not shown is not "read": write_file still refuses to overwrite it
-        }, sizeOf: async (p) => { if (/\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|png|jpe?g|gif|webp|bmp|tiff?)$/i.test(p)) return null; return (await stat(await workspace.folder(p))).size; } });
+        }, sizeOf: async (p) => { if (!workspace.canRead(p)) return null; /* a path the person's read rules hide is not looked at: the read itself gives the same refusal as a single read */ if (/\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|png|jpe?g|gif|webp|bmp|tiff?)$/i.test(p)) return null; return (await stat(await workspace.folder(p))).size; } });
       };
 
       // Effort: how long a reply may be, how many tool steps it may take, and (where the
@@ -5101,7 +5101,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                 if (fin.endCheck && !endCk && fin.nudge && permissionNudges < 3) endCk = { first: stripToolMarkup(sinceStep).trim() || String(text ?? '').trim(), stepsAt: stepsTaken.length, held: '', released: false };
                 const unread = harness.uncitedLinks(harnessCtx, text) ?? [];
                 const nudge = fin.nudge ?? (unread.length ? `These links in your reply were never opened in this chat: ${unread.slice(0, 5).join(', ')}. Open them or take them out.` : null);
-                if (nudge && permissionNudges < 3) { permissionNudges += 1; trace('end-check', '', nudge); return { nudge, ...(fin.note ? { note: fin.note } : {}) }; }
+                if (nudge && permissionNudges < 3) { permissionNudges += 1; trace('end-check', '', nudge); return { nudge, ...(fin.bare && fin.nudge ? { bare: true } : {}), ...(fin.note ? { note: fin.note } : {}) }; }
                 if (fin.note) return { note: fin.note };
               }
               return null; // RT4 (item 2): a reply with no open steps is not pushed on because of how it is worded

@@ -110,3 +110,7 @@ test('the end check is silent when everything listed was read, in Plan mode, wit
   const c = endCtx(await folder(t, BOARD, ASK)); read(c, 'work.md'); write(c); c.state.noTools = true; assert.equal(finishCheck(c, 'ok').nudge, undefined);
   const d = endCtx(await folder(t, BOARD, 'Write out/brief.md from work.md.')); read(d, 'work.md'); write(d); assert.equal(finishCheck(d, 'ok').nudge, undefined);
 });
+test('the end line of A is sent bare (no "write the summary last" wrapper)', async (t) => {
+  const ctx = endCtx(await folder(t, BOARD, ASK)); read(ctx, 'work.md'); write(ctx);
+  assert.equal(finishCheck(ctx, 'Done.').bare, true);
+});

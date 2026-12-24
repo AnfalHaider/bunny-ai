@@ -609,12 +609,11 @@ export function finishCheck(ctx, replyText = '', opts = {}) {
   // v0.1.23 C: the end check for a written document: ONE message with the other end checks (never two in a row), once per reply
   const endText = endCheckApplies(ctx, replyText, opts) ? (() => {
     const left = stillUnread(ctx); const invented = unsupportedValues(ctx);
-    if (!left.length && !invented.length) return null; // nothing concrete to say: no nudge, good answers stay short
     if (left.length) ctx.state.b.unreadEndShown = true; ctx.state.b.endShown = true; return endCheckText(left, invented);
   })() : null;
-  if (r.nudge) return endText ? { ...r, nudge: `${r.nudge}\n\n${endText}`, endCheck: true } : r;
-  if (endText) return { ...r, nudge: endText, endCheck: true };
-  { const left = stillUnread(ctx); if (left.length) { ctx.state.b.unreadEndShown = true; return { ...r, nudge: `Before you finish: ${left.slice(0, 8).join(', ')} ${left.length === 1 ? 'was' : 'were'} not opened. Read ${left.length === 1 ? 'it' : 'them'} if ${left.length === 1 ? 'it matters' : 'they matter'} for this request and update your work. If none of them matters, finish at once: change nothing and write no new summary (your first answer stays the answer).` }; } }
+  if (r.nudge) return endText ? { ...r, nudge: `${r.nudge}\n\n${endText}`, endCheck: true, bare: true } : r;
+  if (endText) return { ...r, nudge: endText, endCheck: true, bare: true };
+  { const left = stillUnread(ctx); if (left.length) { ctx.state.b.unreadEndShown = true; return { ...r, nudge: `Before you finish: ${left.slice(0, 8).join(', ')} ${left.length === 1 ? 'was' : 'were'} not opened. Read ${left.length === 1 ? 'it' : 'them'} if ${left.length === 1 ? 'it matters' : 'they matter'} for this request and update your work. If none of them matters, finish at once: change nothing and write no new summary (your first answer stays the answer).`, bare: true }; } }
   // L4: pictures read as words only (the model cannot see pictures): one fixed line, once, naming the files
   { const b0 = bucket(ctx); const names = [...new Set(b0.wordsOnly ?? [])]; if (names.length && !b0.wordsShown && wordsLineWanted(ctx, names, replyText)) { b0.wordsShown = true; r.note = `${r.note ? `${r.note}\n` : ''}Bunny read only the words in ${names.join(', ')}; this model cannot see pictures.`; } }
   const line = typeof research.sourcesLine === 'function' ? research.sourcesLine(ctx) : '';

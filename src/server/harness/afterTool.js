@@ -273,6 +273,9 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   // v0.1.22: a write that SUCCEEDED, in the tool's own words (a refusal never gets here; an empty write is not one)
   if (WRITE_TOOLS.has(name) && path && (/^(?:Wrote|Added|Edited|Created|Saved|Replaced|Appended|Updated)\b/.test(text) || (['make_office_file', 'save_artifact_file', 'create_file'].includes(name) && text.trim() && !/^(?:ERROR|The tool failed)/.test(text)))) (b.okWrites ??= []).push(path);
   if (WRITE_TOOLS.has(name) && path) { b.written.push(path); b.writesSinceTest = (b.writesSinceTest ?? 0) + 1; }
+  if (WRITE_TOOLS.has(name) && path && !REFUSED.test(text) && (b.addedLen ?? 0) < 400_000) { // the words THIS reply put into files (not what was already there): the end check looks for values among them
+    const bits = [args?.content, args?.text, args?.new_text, ...(Array.isArray(args?.edits) ? args.edits.map((e) => e?.new_text) : [])].filter((x) => typeof x === 'string'); for (const x of bits) { (b.addedText ??= []).push(x.slice(0, 100_000)); b.addedLen = (b.addedLen ?? 0) + Math.min(x.length, 100_000); }
+  }
   if (READ_TOOLS.has(name) && path) b.readFiles.push(path);
   if (READ_TOOLS.has(name) && path && !REFUSED.test(text) && (b.readTextLen ?? 0) < 1_500_000) { (b.readText ??= []).push(`${path}\n${text.slice(0, 200_000)}`); b.readTextLen = (b.readTextLen ?? 0) + Math.min(text.length, 200_000); } // what was really read, for the end check's look for values that stand nowhere
   if (URL_TOOLS.has(name) || name === 'web_search') b.usedWeb = true;
