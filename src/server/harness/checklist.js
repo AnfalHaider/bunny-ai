@@ -393,7 +393,7 @@ function evidenceDone(ctx, b, step) {
   const text = String(step.text ?? '');
   if (FORBIDS.test(text)) return false; // v0.1.23 A2: a false tick is worse than none
   const paths = [...text.matchAll(PATH_IN)].map((m) => m[1]);
-  const onDisk = (p) => { if (!ctx.root) return true; if (typeof ctx.canReadFile === 'function' && !ctx.canReadFile(p)) return false; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
+  const onDisk = (p) => { if (!ctx.root) return true; if (hiddenHere(ctx, p)) return false; try { return nonEmptyFile(join(ctx.root, p)); } catch { return false; } };
   try { if (!paths.length && pathlessWrite(ctx, b, step) === 'done') return true; } catch { /* the record is never worth a failure */ }
   if (paths.length && writesFile(text)) {
     // review (LOW): in a step that opens with a DELIVERY verb only ("List the open items in board.md"), a file Bunny read and did not write is the SOURCE, an input, only when the step also has a read word ("open items"); "Log the result in CHANGELOG.md" still needs the write
@@ -513,7 +513,7 @@ export function pureProhibition(text) {
 const CHANGE_ORDER = /^(?:(?:please|then|now|also|and|first|next|finally|kindly|just)[,\s]+)*(?:write|create|make|update|add|change|edit|fix|rewrite|reword|put|move|remove|save|replace|rename|delete|append|correct|insert|set|apply)\b/i;
 const ANSWER_OPEN = /^(?:(?:please|then|now|also|and|first|next|finally|kindly)[,\s]+)*(?:tell|explain|describe|summari[sz]e|list|review|show|say|what|which|how|why|who|when|where|can|could|would|should|is|are|do|does)\b/i;
 const ANSWER_ONLY = /\b(?:just|only|simply)\s+(?:tell|say|list|explain|describe|show|report|answer)\b|\btell me what\b|\bwhat you would\b/i;
-const NEGATED = /\b(?:do\s*not|don['’]?t|dont|never|without|must\s+not|should\s+not|shouldn['’]?t|not\s+to|no\s+need\s+to|no\s+changes?|leave\b[^.;!?\n]{0,40}\b(?:as is|alone|untouched|unchanged))\b[^.;!?\n]*|\b(?:change|fix|edit|update|touch|modify|alter|write|rewrite)\s+(?:nothing|no\b[^.;!?\n]*)/gi;
+const NEGATED = /\b(?:do\s*not|don['’]?t|dont|never|without|must\s+not|should\s+not|shouldn['’]?t|not\s+to|no\s+need\s+to|no\s+changes?|leave\b[^.;!?\n]{0,40}\b(?:as is|alone|untouched|unchanged))\b[^.;!?\n,]*|\b(?:change|fix|edit|update|touch|modify|alter|write|rewrite)\s+(?:nothing|no\b[^.;!?\n,]*)/gi;
 export function requestOrders(typed) {
   const text = (Array.isArray(typed) ? typed.join('\n') : String(typed ?? '')).trim();
   NEGATED.lastIndex = 0;
@@ -521,12 +521,15 @@ export function requestOrders(typed) {
   NEGATED.lastIndex = 0;
   const forbids = negated || pureProhibition(text) || ANSWER_ONLY.test(text);
   const kept = text.replace(NEGATED, ' ');
-  const fix = /\b(?:fix|repair|debug)\b|\bmake\b[^.?!\n]{0,40}\b(?:pass|work|green)\b|\bget\b[^.?!\n]{0,40}\bpass\b|\buntil\b[^.?!\n]{0,30}\bpass/i.test(kept);
+  const fix = /(?<!\b(?:the|a|an|that|this|my|your|its|our|no)\s)\b(?:fix|repair|debug)\b|\bmake\b[^.?!\n]{0,40}\b(?:pass|work|green)\b|\bget\b[^.?!\n]{0,40}\bpass\b|\buntil\b[^.?!\n]{0,30}\bpass/i.test(kept);
   const clauses = text.split(/[.!?;\n]+|,\s*(?:and\s+|then\s+)?|\band\b|\bthen\b/i).map((c) => c.trim()).filter(Boolean);
   const sentences = text.split(/[.!?\n]+/).map((c) => c.trim()).filter(Boolean);
   const change = !forbids && clauses.some((c) => CHANGE_ORDER.test(c)) && !sentences.some((c) => ANSWER_OPEN.test(c)) && !/\?/.test(text);
   return { forbids, change, fix };
 }
+
+/** The read gate hides this path AND something is there: it cannot be judged. A path with nothing at it is not hidden (the real canRead says false for a missing file), so a missing file is still reported. */
+const hiddenHere = (ctx, rel) => { try { return !!ctx.root && typeof ctx.canReadFile === 'function' && existsSync(join(ctx.root, rel)) && !ctx.canReadFile(rel); } catch { return false; } };
 
 function everythingEvidenced(ctx, b, all) {
   try {
@@ -562,7 +565,7 @@ export function gaps(ctx, replyText) {
     for (const item of all.filter((i) => i.kind === 'output')) {
       const full = inside(item.path);
       if (!full) continue;
-      if (typeof ctx.canReadFile === 'function' && !ctx.canReadFile(item.path.replace(/\/$/, ''))) continue; // the read gate hides it: it cannot be judged, so it is not reported
+      if (hiddenHere(ctx, item.path.replace(/\/$/, ''))) continue; // it is there and the read gate hides it: it cannot be judged, so it is not reported
       if (item.folder) { if (item.maybe && !existsSync(full)) continue; if (!existsSync(full) || filesUnder(full) === 0) out.push(`${item.path} has no file in it`); continue; }
       if (nonEmptyFile(full)) continue;
       const elsewhere = findElsewhere(root, item.path);
@@ -591,7 +594,7 @@ export function gaps(ctx, replyText) {
       for (const m of String(item.text).matchAll(PATH_IN)) {
         const p = m[1];
         if (/\.(?:com|org|net|io|dev|ai|app|co|uk|edu|gov)$/i.test(p)) continue; // an address, not a file
-        if (typeof ctx.canReadFile === 'function' && !ctx.canReadFile(p)) continue; // the read gate hides it: cannot be judged
+        if (hiddenHere(ctx, p)) continue; // it is there and the read gate hides it: cannot be judged
         const pre = String(item.text).slice(0, m.index);
         if (!(lastAt(WRITE_VERB, pre) > lastAt(READ_VERB, pre))) continue; // a file the step only reads ("Read plan.md and update the date") is not one to be changed
         if ((b.okWrites ?? []).some((w) => sameFile(w, p)) || out.some((o) => o.includes(p)) || (b.ran ?? 0) > 0) continue; // written, already said, or a command ran that may have changed it

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildChecklist, gaps, requestOrders } from '../src/server/harness/checklist.js';
+import { createWorkspace } from '../src/server/workspace.js';
 import { afterTool } from '../src/server/harness/afterTool.js';
 
 test('requestOrders: a change is an order only when it opens a sentence or clause, with no prohibition and no request for an answer', () => {
@@ -64,15 +65,31 @@ test('a read the person declined, or a rule blocked, is not a read: the step sta
   assert.deepEqual(c.state.tasks.map((x) => x.done), [false, false]);
 });
 
-test('a path the read gate hides can not be judged: not ticked from the disk, not reported when missing', (t) => {
+test('the REAL read gate: a file never written is still said missing; a write that was declined is said; an existing file the read rules hide is neither ticked nor reported', (t) => {
   const root = folder(t, ['out/secret.md']);
-  const hide = (p) => !/secret/.test(p);
-  const c = mk(root, 'Write out/secret.md.', ['Write out/secret.md'], { canReadFile: hide });
-  afterTool(c, 'write_file', { path: 'out/secret.md', content: 'x' }, 'Wrote out/secret.md (2 lines)');
-  assert.equal(c.state.tasks[0].done, false, 'cannot be judged: no tick');
-  const m = mk(root, 'Write out/missing-secret.md and out/b.md.', [], { canReadFile: (p) => !/secret/.test(p) });
-  assert.ok(!gaps(m).some((g) => /missing-secret/.test(g)), JSON.stringify(gaps(m)));
-  assert.ok(gaps(m).some((g) => /out\/b\.md does not exist/.test(g)), JSON.stringify(gaps(m)));
+  const ws = createWorkspace(root, { hidden: (rel) => /secret/.test(String(rel)) });
+  const gate = (p) => ws.canRead(p);
+  assert.equal(gate('out/report.md'), false, 'the real gate says false for a file that is not there');
+  // never written: still said
+  const m = mk(root, 'Write out/report.md and out/b.md.', [], { canReadFile: gate });
+  assert.ok(gaps(m).some((g) => /out\/report\.md does not exist/.test(g)), JSON.stringify(gaps(m)));
+  // the write was declined: the file is not there, so it is said
+  const d = mk(root, 'Write out/report.md.', ['Write out/report.md'], { canReadFile: gate });
+  afterTool(d, 'write_file', { path: 'out/report.md', content: 'x' }, 'The person did not allow this write.');
+  assert.equal(d.state.tasks[0].done, false);
+  assert.ok(gaps(d).some((g) => /out\/report\.md/.test(g)), JSON.stringify(gaps(d)));
+  // an existing file the read rules hide: not ticked, not reported
+  const h = mk(root, 'Write out/secret.md.', ['Write out/secret.md'], { canReadFile: gate });
+  afterTool(h, 'write_file', { path: 'out/secret.md', content: 'x' }, 'Wrote out/secret.md (2 lines)');
+  assert.equal(h.state.tasks[0].done, false, 'cannot be judged: no tick');
+  assert.deepEqual(gaps(h), [], JSON.stringify(gaps(h)));
+});
+
+test('requestOrders: "fix" as a noun is no order; a negation stops at a comma, so an order after it still counts as a fix', () => {
+  assert.equal(requestOrders(['Run the build and check the fix.']).fix, false);
+  assert.equal(requestOrders(['Without changing the API, fix the crash.']).fix, true);
+  assert.equal(requestOrders(['Do not touch the tests, fix the build.']).fix, true);
+  assert.equal(requestOrders(['Do not fix anything, run the build.']).fix, false);
 });
 
 // ---- review round 2: evidence for each action of a step, tests vs any command, a named file to change, no list upkeep text ----
