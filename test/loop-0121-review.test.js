@@ -241,6 +241,10 @@ test('1b: a run step whose command failed is reported as run and failed, not jus
   ctx.state.tasks = steps('Run the build');
   run(ctx, 'npm run build', 'error: x\n[exit code 1]');
   const g = gaps(ctx).join(' | ');
-  assert.match(g, /"Run the build" was run and failed/);
-  assert.doesNotMatch(g, /step not done: "Run the build"/);
+  assert.doesNotMatch(g, /was run and failed/, 'v0.1.23 A3: nothing asked for a fix: a run that happened is not reported');
+  assert.doesNotMatch(g, /step not done/);
+  const fix = mk(folder(t), 'Fix the build.');
+  fix.state.checklist = buildChecklist(fix); fix.state.tasks = steps('Run the build');
+  run(fix, 'npm run build', 'error: x\n[exit code 1]');
+  assert.match(gaps(fix).join(' | '), /"Run the build" was run and failed/, 'a fix was asked for: failed, fix it and run it again');
 });

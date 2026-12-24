@@ -162,7 +162,7 @@ test('end check: a missing named file, a wrong path and an empty file are each r
   const done = ctxFor({ root, typed: c.typed }); done.state.tasks = done.state.checklist.filter((i) => i.kind !== "output").map((i) => ({ text: i.text, done: true, state: "done" }));
   assert.deepEqual(finishCheck(done), {});
   const noPlan = ctxFor({ root, typed: c.typed });
-  assert.match(finishCheck(noPlan).nudge, /no plan was shown/, "toolChoice false: the plan is asked for at the end");
+  assert.doesNotMatch(String(finishCheck(noPlan).nudge ?? ''), /no plan was shown/, "v0.1.23 A3: a missing list is never a gap");
 });
 
 test('end check: a plan step that was dropped or left open is a gap; "no command was run" for a test item', async (t) => {
@@ -170,11 +170,11 @@ test('end check: a plan step that was dropped or left open is a gap; "no command
   const c = ctxFor({ root, typed: ['Add a button, run the tests and bump the version to 2.0.0.'] });
   c.state.tasks = [{ text: 'Add a button', done: true, state: 'done' }, { text: 'Run the tests', done: true, state: 'done' }];
   const left = gaps(c);
-  assert.ok(left.some((g) => /no step for "bump the version/.test(g)), JSON.stringify(left));
+  assert.ok(!left.some((g) => /no step for|step not done/.test(g)), 'v0.1.23 A3: a missing or unticked step is not reported: ' + JSON.stringify(left));
   assert.ok(left.some((g) => /no command was run/.test(g)), JSON.stringify(left));
   afterTool(c, 'run_command', { command: 'npm test' }, 'ok');
   c.state.tasks.push({ text: 'Bump the version to 2.0.0', done: false, state: 'doing' });
-  assert.deepEqual(gaps(c), ['step not done: "Bump the version to 2.0.0"']);
+  assert.deepEqual(gaps(c), [], 'v0.1.23 A3: an unticked step is never called not done');
 });
 
 test('end check: a reply with no checklist, or in Chat mode, is never checked; a folder nobody called a folder is only a demand if it exists', async (t) => {

@@ -386,21 +386,6 @@ function pathlessWrite(ctx, b, step) {
   return clean && same.size === okFiles.length ? 'done' : 'silent';
 }
 
-/**
- * A step Bunny made from the request's own sentence about HOW a written document reads ("put the open items at the very top", "Update the same file") cannot be judged from Bunny's record:
- * when every file really written in this reply is a document, it is neither ticked nor called "not done". Never for the model's own steps, never for code (a code file written, or a step about
- * a function, a handler, a bug...), never for a step that names the log, readme, changelog or board (a line added there is judged as before), and never when nothing was written.
- */
-const CONTENT_STEP = /^\s*(?:(?:then|now|please|also|finally|and|but|so)\s+)*(?:put|move|take|remove|update|change|rewrite|reword|place|reorder|replace)\b/i;
-const NOT_CONTENT = /\b(?:run|test|tests|build|install|compile|lint|screenshot|picture|image|version|commit|push|deploy|release|read|open|search|find|log|logs|readme|changelog|board|function|functions|method|class|handler|endpoint|component|module|script|config|variable|bug|api|code)\b/i;
-function unjudgeableStep(ctx, b, step) {
-  const text = String(step?.text ?? '');
-  if (!b.bunnyMade?.has(norm(text))) return false; // only a step Bunny made from the request
-  if (!CONTENT_STEP.test(text) || NOT_CONTENT.test(text) || [...text.matchAll(PATH_IN)].length) return false;
-  const ok = b.okWrites ?? []; if (!ok.length) return false;
-  return ok.every((f) => (TEXT_FILE.test(f) || OFFICE_FILE.test(f)) && !/\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css|html?)$/i.test(f)); // every file written is a document
-}
-
 /** Does Bunny's own record show this step is done? (a file it names was written and is on disk, or read; a command ran; a note was saved; the person was asked) */
 const FORBIDS = /\b(?:don['’]?t|do\s+not|never|leave|without|avoid|skip|except|keep\b[^.]{0,30}\b(?:as is|unchanged)|no\s+changes?)\b/i; // a step that says what NOT to do is never ticked by a record of doing
 function evidenceDone(ctx, b, step) {
@@ -557,28 +542,20 @@ export function gaps(ctx, replyText) {
     }
   }
   const tasks = ctx.state.tasks ?? [];
-  const softKeys = new Set(softWrites(ctx).map((s) => s.key));
-  // no provider forces the tool (toolChoice false), or the model ignored it: the plan is still required, and asked for once here
-  // v0.1.22: no plan alone is not a gap when nothing else is: every named output is on disk (out is empty) and every other item has evidence of its own with no plan
-  if (!tasks.length && ctx.permissionMode !== 'plan' && (plannable(all).length >= 2 || all.some((i) => i.kind === 'inventory')) && !(out.length === 0 && everythingEvidenced(ctx, b, all))) out.push('no plan was shown (call update_tasks with a step for each thing asked)');
-  if (tasks.length) {
-    const wide = plannable(all).length >= 2 || all.some((i) => i.kind === 'inventory'); // a one-item request was not forced a plan: the model's own steps need not mirror it
-    for (const item of plannable(all)) {
-      const step = tasks.find((s) => covers(s, item));
-      // v0.1.23 B1: a way of working is never reported; an answer is judged on the closing reply: answered, left out, or (no reply text given, or an "if" in it) not judged
-      const kind = item.kind === 'step' || item.kind === 'inventory' ? stepKind(item.text) : null;
-      if (kind === 'way') continue;
-      // a step that is a real action covering it ("Write out/brief.md that gives every open task ...") is judged as before, not here
-      if (kind === 'answer' && !step?.done && (!step || stepKind(step.text) === 'answer')) { if (answeredBy(replyText, item.text) === false) out.push(`the reply does not answer "${clip(item.text, 60)}"`); continue; }
-      if (!step && !wide) continue;
-      if (!step) out.push(`no step for "${clip(item.text, 60)}"`);
-      else if (!step.done) {
-        if (softKeys.has(norm(step.text))) { /* asked once, in checkGaps */ } else if (failedRunFor(b, step)) out.push(`"${clip(step.text, 60)}" was run and failed (exit code ${failedRunFor(b, step).code}): read the output, fix it and run it again`);
-        else { let quiet = false; try { quiet = pathlessWrite(ctx, b, step) === 'silent' || unjudgeableStep(ctx, b, step); } catch { /* say it */ } if (!quiet) out.push(`step not done: "${clip(step.text, 60)}"`); }
-      }
-      else if (item.kind === 'test' && b.ran === 0) out.push(`"${clip(item.text, 60)}": no command was run`);
-      else if (item.kind === 'screenshot' && b.shots === 0) out.push(`"${clip(item.text, 60)}": no screenshot was taken`);
-    }
+  // v0.1.23 A3: "not done" only on hard evidence. The list is the harness's record: an unticked or unjudgeable step, a request item with no step, and a missing list are never reported.
+  // What is reported: a named output missing or empty (above), a requested test never run, a requested screenshot never taken, a run that failed when a fix or passing tests were asked for,
+  // and an answer the reply does not give. A step that names a file is checked on disk through the named outputs, never through its tick.
+  const askedFix = /\b(?:fix|repair|debug|pass(?:es|ing)?|green|make\b[^.]{0,30}\bwork)\b/i.test((ctx.typed ?? []).join('\n'));
+  for (const item of plannable(all)) {
+    const step = tasks.find((s) => covers(s, item));
+    const kind = item.kind === 'step' || item.kind === 'inventory' ? stepKind(item.text) : null;
+    if (kind === 'way') continue;
+    if (kind === 'answer' && !tasks.length) continue; // no list shown: an answer is not judged on the bare request (as before)
+    if (kind === 'answer' && !step?.done && (!step || stepKind(step.text) === 'answer')) { if (answeredBy(replyText, item.text) === false) out.push(`the reply does not answer "${clip(item.text, 60)}"`); continue; }
+    if (FORBIDS.test(item.text) || pureProhibition(item.text)) continue; // it says what NOT to do: nothing to prove
+    if (step && !step.done && askedFix && failedRunFor(b, step)) out.push(`"${clip(step.text, 60)}" was run and failed (exit code ${failedRunFor(b, step).code}): read the output, fix it and run it again`);
+    else if (item.kind === 'test' && b.ran === 0) out.push(`"${clip(item.text, 60)}": no command was run`);
+    else if (item.kind === 'screenshot' && b.shots === 0) out.push(`"${clip(item.text, 60)}": no screenshot was taken`);
   }
   return [...new Set(out)];
 }

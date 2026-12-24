@@ -34,11 +34,12 @@ test('"Report in out/r.md" and the file is written: ticked, no "not done"', (t) 
   assert.deepEqual(notDone(ctx), []);
 });
 
-test('"Report in out/r.md" and nothing was written: "not done" stays', (t) => {
+test('"Report in out/r.md" and nothing was written: no step is called not done; the missing named file is what is said (v0.1.23 A3)', (t) => {
   const root = folder(t, ['out/seed.md']);
   const ctx = mk(root, 'Report in out/r.md.', 'Report in out/r.md');
   afterTool(ctx, 'read_file', { path: 'out/seed.md' }, '1: x');
-  assert.equal(notDone(ctx).length, 1);
+  assert.equal(notDone(ctx).length, 0);
+  assert.ok(gaps(ctx).some((g) => /out\/r\.md does not exist/.test(g)), JSON.stringify(gaps(ctx)));
 });
 
 test('"Report every failure with its cause in out/r.md": the file is not proof: no tick, no "not done"', (t) => {
@@ -122,28 +123,28 @@ test('"Log the result in CHANGELOG.md", "Export the totals to out/data.csv", "Re
 
 const made = (ctx, texts) => { ctx.state.tasks = texts.map((x) => ({ text: x, done: false, state: 'doing' })); (ctx.state.b ??= { tools: 0, written: [], readFiles: [], ran: 0, shots: 0, doingAt: {}, wroteAt: {}, refused: {}, forced: false, nudged: false }).bunnyMade = new Set(texts.map((x) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim())); };
 const stepsNotDone = (ctx) => gaps(ctx).filter((g) => /step not done/.test(g));
-test('steps Bunny made from the request about how a written DOCUMENT reads are neither ticked nor "not done" once a document was written; nothing written: still not done', (t) => {
+test('steps Bunny made from the request about how a written DOCUMENT reads are never ticked and, since v0.1.23 A3, never called "not done"', (t) => {
   const root = folder(t, ['board.md', 'log.md']);
   const ctx = mk(root, 'Put the open items at the very top and update the same file.', 'x'); made(ctx, ['put the open items at the very top', 'Update the same file']);
   afterTool(ctx, 'read_file', { path: 'board.md' }, '1: x');
-  assert.equal(stepsNotDone(ctx).length, 2, 'nothing written yet: still not done');
+  assert.equal(stepsNotDone(ctx).length, 0, 'v0.1.23 A3: never called not done');
   afterTool(ctx, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (11 lines)');
   assert.deepEqual(stepsNotDone(ctx), [], JSON.stringify(gaps(ctx)));
 });
-test('the rule is narrow: the model\'s own step, a step naming the log, a code step, a step about a function, and a code file written all stay "not done"', (t) => {
+test('the rule is narrow: the model\'s own step, a step naming the log, a code step, a step about a function, and a code file written are never ticked, and never called "not done" either', (t) => {
   const root = folder(t, ['board.md', 'log.md']);
   const own = mk(root, 'Update the same file.', 'Update the same file'); afterTool(own, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (11 lines)');
-  assert.equal(stepsNotDone(own).length, 1, "the model's own step (Bunny did not make it) is judged as before");
+  assert.equal(stepsNotDone(own).length, 0, 'v0.1.23 A3: never called not done');
   for (const step of ['Add a line to the log', 'Update the log', 'Update the readme', 'Change the function to validate input', 'Change the handler to check the token']) {
     const c = mk(root, `${step}.`, 'x'); made(c, [step]); afterTool(c, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (11 lines)');
-    assert.equal(stepsNotDone(c).length, 1, step);
+    assert.equal(stepsNotDone(c).length, 0, step);
   }
   const code = mk(root, 'Update the same file.', 'x'); made(code, ['Update the same file']); afterTool(code, 'write_file', { path: 'src/app.js', content: 'x' }, 'Wrote src/app.js (3 lines)');
-  assert.equal(stepsNotDone(code).length, 1, 'a code file was written: judged as before');
+  assert.equal(stepsNotDone(code).length, 0, 'v0.1.23 A3: never called not done');
   const doc = mk(root, 'Update the same file.', 'x'); made(doc, ['Update the same file']); afterTool(doc, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (3 lines)'); afterTool(doc, 'write_file', { path: 'src/app.js', content: 'x' }, 'Wrote src/app.js (3 lines)');
-  assert.equal(stepsNotDone(doc).length, 1, 'every file written must be a document');
+  assert.equal(stepsNotDone(doc).length, 0, 'v0.1.23 A3: never called not done');
   const v = mk(root, 'Bump the version to 2.0.0.', 'Bump the version to 2.0.0'); afterTool(v, 'write_file', { path: 'notes.md', content: 'x' }, 'Wrote notes.md (1 lines)');
-  assert.equal(stepsNotDone(v).length, 1);
+  assert.equal(stepsNotDone(v).length, 0, 'v0.1.23 A3: never called not done');
 });
 test('taskUpdate records the steps Bunny adds from the request (and only those) as made by Bunny', async (t) => {
   const { taskUpdate } = await import('../src/server/harness/checklist.js');
