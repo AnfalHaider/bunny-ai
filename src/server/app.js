@@ -2848,7 +2848,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // may outlive this reply: once it has ended, nothing more is written.
       replyStatus.set(id, 'working');
       res.on('close', () => { if (replyStatus.get(id) === 'working' || replyStatus.get(id) === 'needs-you') replyStatus.delete(id); });
+      let refusedThisReply = false; // the person declined a card, a rule denied a step or a limit refused one: nothing in this reply pushes the model on after that
       const send = (event, data) => {
+        if (event === 'tool' && data?.status === 'denied') refusedThisReply = true;
         // The sidebar's status label follows what the reply is doing.
         const status = { question: 'needs-you', permission: 'needs-you', capability: 'needs-you', tool: 'working', delta: 'working', done: 'ready', error: 'failed' }[event];
         // v0.1.20: after Stop (or a closed window) the run can still send a last step or a word: that must not put "Working" back, nobody is left to clear it. Only an ending (Ready, Failed) is kept then.
@@ -2881,6 +2883,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           sinceStep = '';
           if (note) entry = { ...entry, note: note.slice(0, 2000) };
           if (entry.status === 'failed') failedSteps += 1; // RT3: every failed step of this reply counts: commands, pages, the browser panel, helpers
+          if (entry.status === 'denied') refusedThisReply = true;
           stepsTaken.push(`${entry.tool}${entry.status && entry.status !== 'done' ? ` (${entry.status})` : ''}`);
         }
         if (entry.kind === 'tool_call' && kindNotes.has(entry.tool)) entry = { ...entry, allowedKind: kindNotes.get(entry.tool) }; // F9: the small mark that says why nothing asked
@@ -5057,8 +5060,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               if (textOnly || noToolsAsked || permissionMode === 'plan' || permissionNudges >= 3) return null; // A4: the open-steps nudge runs in every chat, with the same cap of 3
               // RT4 (item 2): the trigger is structural: the task list has open steps and the reply asked no question with a card. The wording of the reply
               // (statesDoneOrBlocked, a closing "?") can only hold the nudge back, never cause one, so a reply in any language is read the same way.
-              const orderedNoWrite = editSeq === 0 && !writtenPaths.length && requestOrders(harnessCtx.typed).change; // a change was ordered and no file was written: as good as an open step
-              if ((open || orderedNoWrite) && !askedThisReply && workspace && asksPermissionToContinue(text)) {
+              const orderedNoWrite = !refusedThisReply && editSeq === 0 && !writtenPaths.length && requestOrders(harnessCtx.typed).change; // a change was ordered and no file was written: as good as an open step
+              if (!refusedThisReply && (open || orderedNoWrite) && !askedThisReply && workspace && asksPermissionToContinue(text)) {
                 // a plain-text "shall I carry on?" with steps still open: the person already asked for this job; a real decision is asked with ask_user (a card)
                 permissionNudges += 1;
                 return 'Do not stop to ask permission: the person already asked for this. '
@@ -5067,7 +5070,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               }
               // v0.1.23 A1/A3: no nudge about the list or its steps. One message per reply, only on evidence: the request ORDERS a change (one shared reading of the request: harness.requestOrders), no file was written or changed,
               // nothing else that changes anything was done, and the reply does not say why. Never when the message forbids anything or asks for an answer.
-              if (!taskNudged && !askedThisReply && workspace && workMode === 'code' && editSeq === 0 && !writtenPaths.length && !stepsTaken.some((x) => /^(?:Write|Edit|Add|Append|Save|Remember|Create|Make|Run|Start|Install|Delete|Move|Rename|Replace|Update|Memory|Note)\b/i.test(x)) && requestOrders(harnessCtx.typed).change && !/\?\s*$/.test(String(text ?? '').trim()) && !statesDoneOrBlocked(text)) {
+              if (!taskNudged && !refusedThisReply && !askedThisReply && workspace && workMode === 'code' && editSeq === 0 && !writtenPaths.length && !stepsTaken.some((x) => /^(?:Write|Edit|Add|Append|Save|Remember|Create|Make|Run|Start|Install|Delete|Move|Rename|Replace|Update|Memory|Note)\b/i.test(x)) && requestOrders(harnessCtx.typed).change && !/\?\s*$/.test(String(text ?? '').trim()) && !statesDoneOrBlocked(text)) {
                 permissionNudges += 1;
                 taskNudged = true;
                 return 'No file was written or changed. If a change was asked for, make it, or say plainly why you did not; if not, change nothing.';

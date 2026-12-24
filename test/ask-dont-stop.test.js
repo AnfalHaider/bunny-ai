@@ -127,3 +127,20 @@ test('"do the open tasks in todo.md": the permission nudge still says carry on, 
   const plain = await run(t, [plan, 'المرحلة الأولى انتهت.', 'Done.'], 'do the open tasks in todo.md');
   assert.equal(plain.length, 2, 'open steps alone: no nudge');
 });
+
+test('after the person\'s own limit refused a step, a reply that asks "shall I?" is NOT pushed on; with no refusal it is (the test above)', async (t) => {
+  const seen = await run(t, [
+    { name: 'update_tasks', args: { tasks: [{ text: 'Pages' }, { text: 'Footer' }] } },
+    { name: 'write_file', args: { path: 'index.html', content: '<p>x</p>' } },
+    'The page is not written because you asked me not to change index.html. Shall I carry on with the footer?',
+    'unused',
+  ], 'Build the pages and the footer. Do not change index.html.');
+  assert.equal(seen.length, 3, JSON.stringify(seen.map((s) => String(s.messages.at(-1).content).slice(0, 80))));
+  assert.doesNotMatch(String(seen.at(-1).messages.at(-1).content), /Carry on and finish the job|Do not stop to ask permission/);
+});
+
+test('a change was ordered, no file written, nothing refused: the question is pushed on once (no list needed)', async (t) => {
+  const seen = await run(t, ['I have looked at it. Shall I go ahead and fix the date in notes.md?', 'Fixed.'], 'Fix the date in notes.md.');
+  assert.ok(seen.length >= 2);
+  assert.match(String(seen[1].messages.at(-1).content), /Carry on and finish the job/);
+});
