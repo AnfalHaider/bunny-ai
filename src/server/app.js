@@ -122,6 +122,7 @@ import { checkWorthAsking } from './checkNeeded.js';
 import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
 import { forgetReads } from './harness/afterTool.js';
 import { readMany } from './readMany.js'; // v0.1.23 B
+import { overwriteGate } from './harness/overwrite.js'; // v0.1.23 A: a whole-file write over a file whose text is not in front of the model
 import { settleReply } from './harness/endCheck.js'; // v0.1.23 C
 import { passesPlanRepeat, PLAN_REPEAT_NOTE, planResult, requestOrders } from './harness/checklist.js'; // v0.1.23 B2
 
@@ -4474,8 +4475,9 @@ Asked because of your rule ${describeRule(v)}.`)) { said.add(host); approveSite(
           const checked = harness.checkArgs(name, parsed, toolDefinitions.find((d) => d.function?.name === name), harnessCtx);
           const gate = checked?.error ? null : await harness.limitGate(harnessCtx, name, checked?.args ?? parsed);
           if (gate?.done) { await logStep({ role: 'assistant', kind: 'tool_call', tool: name, status: 'done', content: '', result: gate.done }); send('tool', { tool: name, status: 'done', result: gate.done }); return gate.done; }
-          const refused = checked?.error ? checked.error : (gate?.error ?? harness.researchGate(harnessCtx, name, checked?.args ?? parsed)?.error);
-          if (refused) { await logStep({ role: 'assistant', kind: 'tool_call', tool: name, status: 'denied', content: '', result: refused }); send('tool', { tool: name, status: 'denied', result: refused }); return refused; }
+          const ownRefusal = !checked?.error && !gate?.error; // Bunny's own checks (arguments, research, overwrite) are not the person's refusal; a typed limit (gate) is
+          const refused = checked?.error ? checked.error : (gate?.error ?? harness.researchGate(harnessCtx, name, checked?.args ?? parsed)?.error ?? overwriteGate(harnessCtx, name, checked?.args ?? parsed)?.error);
+          if (refused) { const wasRefused = refusedThisReply; await logStep({ role: 'assistant', kind: 'tool_call', tool: name, status: 'denied', content: '', result: refused }); send('tool', { tool: name, status: 'denied', result: refused }); if (checked?.error || ownRefusal) refusedThisReply = wasRefused; return refused; }
           if (checked?.args) parsed = checked.args;
         }
         if (textOnly && name === 'read_url' && !quickAllowed.has(quickKey(parsed.url))) {
@@ -5107,6 +5109,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               }
               // v0.1.20 P0: the harness's end-of-reply checks (the checklist, links nobody read): a nudge goes back to the model once, a note is added to the visible reply
               {
+                harnessCtx.state.refused = refusedThisReply; // after a refusal the end check only says what is not done, in the closing line; it never tells the model to do it
                 const fin = harness.finishCheck(harnessCtx, text, { askedThisReply, elapsedMs: Date.now() - replyStartedAt, helper: !!agentScope.getStore() }) ?? {};
                 if (fin.note && endCk && !endCk.released) { endCk.released = true; endCk.noteShown = true; if (endCk.held) send('delta', { text: endCk.held }); } // a note of the checks is shown whole, after the words before it
                 if (fin.endCheck && !endCk && fin.nudge && permissionNudges < 3) endCk = { first: stripToolMarkup(sinceStep).trim() || String(text ?? '').trim(), stepsAt: stepsTaken.length, held: '', released: false };

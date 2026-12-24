@@ -663,7 +663,7 @@ export function finishCheck(ctx, replyText = '', opts = {}) {
   // pilot read: ONE end nudge per reply, whatever kind (a gap, the end check, an unread file, a written-file check): the model is sent round once; a later call in the same reply keeps only the notes
   const b = bucket(ctx); const out = finishCheckOnce(ctx, replyText, opts);
   if (out?.nudge) {
-    if (b.endNudgeSent) { // a second nudge is never sent; a REAL gap that is still open is said in the closing line instead (never lost)
+    if (b.endNudgeSent || ctx.state?.refused) { // after a refusal (card declined, rule or limit) the end check only SAYS what is open; a second nudge is never sent; a REAL gap that is still open is said in the closing line instead (never lost)
       const { nudge, endCheck, bare, ...rest } = out; let gap = []; try { gap = gaps(ctx, replyText); } catch { /* the note is optional */ }
       b.nudged = true;
       return gap.length ? { ...rest, note: `${rest.note ? `${rest.note}\n` : ''}${gapNote(gap)}` } : rest;
