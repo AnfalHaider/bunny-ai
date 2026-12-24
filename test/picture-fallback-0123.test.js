@@ -141,3 +141,11 @@ test('a refusal naming the image, then a tools refusal: the outer retry sends no
   for (const b of bodies) assert.equal(hasImage(b), false, 'once cut out, the outer retry does not send it again');
   assert.equal(failed.length, 1, 'told once, when the retry was answered');
 });
+
+// review (LOW): a length, token or rate-limit refusal that only mentions image tokens is not the picture's fault
+test('a context-length or token refusal that mentions the image is not a picture failure; one about the image itself is', () => {
+  const e = (message, status = 400) => ({ code: 'chat.http', status, message });
+  for (const m of ['This model\'s maximum context length is 8192 tokens. Your messages (with image tokens) resulted in 9000 tokens.', 'image input exceeds the token limit', 'rate limit reached for image requests', 'prompt is too long: 250000 tokens (image included)', 'quota exceeded for vision']) assert.equal(isPictureFailure(e(m)), false, m);
+  for (const m of ['invalid image_url content', 'this model does not support image input', 'image too large (max 5 MB)', 'unsupported picture format']) assert.equal(isPictureFailure(e(m)), true, m);
+  assert.equal(isPictureFailure(e('image_url invalid', 422)), true);
+});
