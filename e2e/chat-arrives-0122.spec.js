@@ -19,6 +19,12 @@ test.beforeAll(async () => {
       const body = JSON.parse(raw);
       const asked = String([...body.messages].reverse().find((m) => m.role === 'user')?.content ?? '');
       const told = body.messages.filter((m) => m.role === 'tool').at(-1)?.content;
+      const toolsN = body.messages.filter((m) => m.role === 'tool').length;
+      if (/step then card/.test(asked)) { // a logged step first, then (after a pause) the question
+        const go2 = () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(`${toolsN === 0 ? call('create_artifact', { title: 'Carrot page', kind: 'html', content: '<h1>Carrots</h1>' }) : toolsN === 1 ? frame({ content: 'Choosing now. ' }) + call('ask_user', { question: 'Which colour?', choices: [{ label: 'Blue' }, { label: 'Green' }] }) : frame({ content: `Painting it. (${told})` })}data: [DONE]\n\n`); };
+        if (toolsN === 1) setTimeout(go2, 1500); else go2();
+        return;
+      }
       const answer = /pick a colour/.test(asked) ? (told ? frame({ content: `Painting it. (${told})` }) : frame({ content: 'Choosing now. ' }) + call('ask_user', { question: 'Which colour?', choices: [{ label: 'Blue' }, { label: 'Green' }] })) : frame({ content: 'hello there' });
       const go = () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(`${answer}data: [DONE]\n\n`); };
       if (/pick a colour/.test(asked) && !told && askDelayMs) setTimeout(go, askDelayMs); else go();
@@ -198,4 +204,39 @@ test('an old local line of the chat being left (a /help answer) is not drawn int
   expect(await countUser(page, 'pick a colour for the shop')).toBe(1);
   await card.getByRole('button', { name: 'Green' }).click();
   await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+});
+
+test('the chat is answered AFTER the first step was logged: the person\'s message once, each step once, the card answered', async ({ page, request }) => {
+  const ids = await twoChats(page, request);
+  const release = await hold(page, ids.a);
+  await openRow(page, 'alpha words');
+  await page.locator('#input').fill('step then card please');
+  await page.locator('#send').click();
+  // wait until the server has logged the first step, then let the chat arrive
+  await expect.poll(async () => (await (await request.get(`/api/sessions/${ids.a}`)).json()).messages.some((m) => m.kind === 'tool_call'), { timeout: 15_000 }).toBeTruthy();
+  release();
+  await expect(page.locator('.msg.user', { hasText: 'alpha words' })).toBeVisible();
+  const card = page.locator('.question-card');
+  await expect(card.locator('h4')).toHaveText('Which colour?', { timeout: 15_000 });
+  expect(await countUser(page, 'step then card please'), 'the person\'s message once').toBe(1);
+  expect(await page.locator('.artifact-card', { hasText: 'Carrot page' }).count(), 'the logged step once').toBe(1);
+  await card.getByRole('button', { name: 'Green' }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  expect(await countUser(page, 'step then card please')).toBe(1);
+  expect(await page.locator('.artifact-card', { hasText: 'Carrot page' }).count()).toBe(1);
+});
+
+test('the same words sent twice, the server not yet holding the second: the old answer stays and both messages are there', async ({ page, request }) => {
+  const ids = await twoChats(page, request);
+  const release = await hold(page, ids.a);
+  // the second message reaches the server late, so the chat answers with only the first "alpha words" held
+  await page.route(new RegExp(`/api/sessions/${ids.a}/messages`), async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+  await openRow(page, 'alpha words');
+  await page.locator('#input').fill('alpha words');
+  await page.locator('#send').click();
+  release();
+  await expect(page.locator('.msg.assistant .body', { hasText: 'hello there' }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  expect(await countUser(page, 'alpha words'), 'the old message and the new one').toBe(2);
+  expect(await page.locator('.msg.assistant .body', { hasText: 'hello there' }).count(), 'the old answer and the new one').toBe(2);
 });

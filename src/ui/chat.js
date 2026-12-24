@@ -3034,10 +3034,17 @@ async function openSession(id) {
     const at = kids.findIndex((n) => n.dataset?.id === localTail[0].id);
     if (at >= 0) liveNodes = kids.slice(at);
   }
-  const lastSaved = session.messages?.at(-1);
-  if (liveNodes.length && localTail[0].role === 'user' && lastSaved?.role === 'user' && lastSaved.content === localTail[0].content) { liveNodes.shift(); localTail.shift(); } // the server already holds the person's message: shown once
+  // The server may already hold the person's message (and the steps logged since): then its rows from that message on are not drawn, the live ones are. It counts as held only when the last user row has the same words
+  // AND was saved at or after the sending (about 2 s allowed): an older identical message ("go on" twice) is not it. No usable time: the line may show twice rather than hide an old answer.
+  let rows = session.messages ?? [];
+  if (liveNodes.length && localTail[0].role === 'user') {
+    const sentAt = Number(String(localTail[0].id).split('-').pop());
+    const heldAt = rows.findLastIndex((m) => m.role === 'user');
+    const savedAt = Date.parse(rows[heldAt]?.at ?? '');
+    if (heldAt >= 0 && rows[heldAt].content === localTail[0].content && Number.isFinite(sentAt) && Number.isFinite(savedAt) && savedAt >= sentAt - 2000) rows = rows.slice(0, heldAt);
+  }
   state.session = session;
-  state.messages = session.messages;
+  state.messages = rows;
   if (session.providerId && session.model) {
     state.selected = {
       providerId: session.providerId,
@@ -3052,7 +3059,7 @@ async function openSession(id) {
   paintMessages();
   if (liveNodes.length) {
     $('messages').append(...liveNodes);
-    state.messages = [...session.messages, ...localTail]; // later repaints know the reply in progress
+    state.messages = [...rows, ...localTail]; // later repaints know the reply in progress
     if (state.liveTasks && liveNodes.some((n) => n.classList?.contains('live-tasks'))) renderTasksPane(state.liveTasks);
     liveNodes.at(-1).scrollIntoView?.({ block: 'end' });
   }
