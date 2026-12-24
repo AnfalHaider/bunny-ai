@@ -157,7 +157,9 @@ function sourceHints(ctx, b, name, path, scope) {
   if (!b.folderHinted) {
     b.folderHinted = true; // decided once, at the first read
     const files = textFilesOf(root, ctx.canReadFile); b.codeFolder = !files || files.some((f) => CODE_EXT.test(f) || /(?:^|\/)package\.json$/i.test(f)); // a code folder (or one that cannot be walked) gets neither note
-    if (files && files.length >= 2 && files.length <= 8 && !b.codeFolder) {
+    const lowTyped = slash((Array.isArray(ctx.typed) ? ctx.typed : []).join('\n')).toLowerCase();
+    const named = files ? files.some((f) => lowTyped.includes(f.toLowerCase()) || lowTyped.includes(f.toLowerCase().split('/').pop())) : false; // the person named a file ("fix the typo in notes.txt"): a one-file edit, the others are not wanted: no note
+    if (files && files.length >= 2 && files.length <= 8 && !b.codeFolder && !named) {
       const other = files.filter((f) => !sources.includes(f.toLowerCase()) && !isSecretPath(f) && !RULE_FILES.test(f.split('/').pop()) && ctx.canReadFile(f));
       if (other.length) { b.hintedFolder = true; out.push(`(Note: Other files in this folder: ${other.join(', ')}. Open them in one step with read_file paths ${JSON.stringify(other)} if they matter for this request.)`); }
     }

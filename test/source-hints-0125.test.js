@@ -35,3 +35,7 @@ test('never in a code folder, never in Plan mode, never for a helper, never over
   const big = folder(t, Array.from({ length: 9 }, (_, i) => `n${i}.md`)); assert.doesNotMatch(note(read(ctxOf(big), 'n0.md')), /Other files in this folder/);
   const gated = ctxOf(folder(t, ['a.md', 'b.md', 'secret.md']), { canReadFile: (f) => f !== 'secret.md' }); const g = note(read(gated, 'a.md')); assert.match(g, /Other files in this folder: b\.md/); assert.doesNotMatch(g, /secret/);
 });
+test('a one-file edit (the person names a file of the folder) gets no folder note', (t) => {
+  const root = folder(t, ['notes.txt', 'b.md', 'c.md']); const ctx = ctxOf(root, { typed: ['Fix the typo in notes.txt'] });
+  assert.doesNotMatch(note(read(ctx, 'notes.txt')), /Other files in this folder/);
+});
