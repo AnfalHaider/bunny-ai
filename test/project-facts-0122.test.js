@@ -11,7 +11,7 @@ async function project(t, pkg, extra = {}) {
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   if (pkg) await writeFile(join(dir, 'package.json'), JSON.stringify(pkg));
   for (const [n, c] of Object.entries(extra)) { await mkdir(join(dir, n, '..'), { recursive: true }); await writeFile(join(dir, n), c); }
-  return { chatId: 'c-facts', root: dir, typed: ['Write tests.'], state: { tasks: [] } };
+  return { chatId: 'c-facts', root: dir, canReadFile: () => true, typed: ['Write tests.'], state: { tasks: [] } };
 }
 const wrote = (ctx, path, content, name = 'write_file') => afterTool(ctx, name, { path, content }, `Wrote ${path} (3 lines)`);
 const ESM = { type: 'module', scripts: { test: 'node --test' } };

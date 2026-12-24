@@ -303,6 +303,7 @@ const sing = (w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.sl
 const wordsOf = (f) => (String(f).split('/').pop().replace(/\.[^.]*$/, '').toLowerCase().match(/[a-z0-9]+/g) ?? []).map(sing);
 function folderFiles(ctx, b) { // only when a write to a file of the target's name exists; entry by entry, capped, no dot folders or node_modules, once per tool count
   if (!ctx.root) return [];
+  if (typeof ctx.canReadFile !== 'function') return null; // no read gate to ask: the folder is not walked
   if (b.fitCache?.at === b.tools) return b.fitCache.list;
   const list = []; let seen = 0;
   const walk = (dir, rel, depth) => {
@@ -312,6 +313,7 @@ function folderFiles(ctx, b) { // only when a write to a file of the target's na
       for (let e = d.readSync(); e; e = d.readSync()) {
         if ((seen += 1) > 2000) return false;
         if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+        if (!ctx.canReadFile(rel ? `${rel}/${e.name}` : e.name)) continue; // protected or hidden: not entered, not counted
         if (e.isDirectory()) { if (depth < 3 && walk(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1) === false) return false; }
         else if (e.isFile() && TEXT_FILE.test(e.name)) list.push(rel ? `${rel}/${e.name}` : e.name);
       }
@@ -370,7 +372,9 @@ function pathlessWrite(ctx, b, step) {
   const logged = rootN && ctx.readLog && typeof ctx.readLog.keys === 'function' && [...ctx.readLog.keys()].some((k) => { const y = String(k).replace(/\\/g, '/').toLowerCase(); return y.startsWith(`${rootN}/`) && matches(y); });
   const cmdS = cmds.some((c) => cmdSilences(c, t.noun));
   if (!okFiles.length) return cmdS || logged ? 'silent' : null; // no success for a file of that name: today's answer stands
-  const same = new Set([...folderFiles(ctx, b).map(rel).filter(matches), ...okFiles]);
+  const others = folderFiles(ctx, b);
+  if (others === null) return 'silent'; // no read gate: the folder cannot be compared, so the step is neither ticked nor called not done
+  const same = new Set([...others.map(rel).filter(matches), ...okFiles]);
   const clean = !COUNTED.test(text) && !REMOVE_VERB.test(text) && !ASKS_CONTENT.test(t.rest) && !cmdS;
   return clean && same.size === okFiles.length ? 'done' : 'silent';
 }

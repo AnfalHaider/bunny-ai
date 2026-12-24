@@ -21,7 +21,7 @@ async function folder(files, t) {
   return dir;
 }
 const ctxFor = (root, typed, extra = {}) => {
-  const ctx = { chatId: 'c1', root, typed, typedIds: typed.map((_, i) => `m${i}`), state: { asked: [], limits: null, limitsSeen: [], approvals: {} }, saved: null, saves: [], ...extra };
+  const ctx = { chatId: 'c1', root, typed, typedIds: typed.map((_, i) => `m${i}`), state: { asked: [], limits: null, limitsSeen: [], approvals: {} }, saved: null, saves: [], canReadFile: () => true, ...extra };
   ctx.save = (rule, seen) => { ctx.saves.push({ rule, seen }); };
   ctx.canon = async (p) => String(p).replace(/\\/g, '/').replace(/^\.\//, '');
   ctx.state.limits = limitFor(ctx);
