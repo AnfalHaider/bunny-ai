@@ -134,9 +134,10 @@ function unreadNote(ctx, b, path) {
     const openedDirs = new Set([...opened].map(dirOf));
     listed = all.length <= 8 ? unread : unread.filter((f) => openedDirs.has(dirOf(f)));
     const named = [...new Set(all.map(dirOf).filter((d) => d && d.split('/').at(-1).length >= 3))].filter((d) => new RegExp(`\\b${d.split('/').at(-1).replace(/[^\w]/g, '\\$&')}\\b`).test(lowTyped));
-    if (named.length) listed = listed.filter((f) => named.some((d) => dirOf(f) === d || dirOf(f).startsWith(`${d}/`))); // a folder named in the request: only what is in it
+    if (named.length && all.length > 8) listed = listed.filter((f) => named.some((d) => dirOf(f) === d || dirOf(f).startsWith(`${d}/`))); // a folder named in the request narrows the note only in a big project (more than 8 files): in a small one every unopened file is listed
     if (!listed.length || ![...opened].some((o) => !written.has(o) && !RULE_FILES.test(o.split('/').pop()))) return undefined; // nothing opened besides what is written ("add a line to todo.md"), or nothing at all: not work that read other files
   }
+  b.unreadList = listed.slice(0, 40); // the end check brings back what is still unread, once
   const shown = listed.slice(0, 8).join(', ');
   return `(Note: Not opened yet: ${shown}${listed.length > 8 ? ` and ${listed.length - 8} more` : ''} (${listed.length} files of ${all.length} in this folder). Read the ones that matter for this request before you finish.)`;
 }

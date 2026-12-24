@@ -85,3 +85,28 @@ test('a file under a don\'t-change or don\'t-delete limit is still named in "Not
     assert.match(n, new RegExp(`Not opened yet:[^)]*${covered.replace('.', '\\.')}`), `${covered} is named although a limit covers it`);
   }
 });
+
+// v0.1.23 A: a named folder narrows the note only in a big project; the end check brings the unread list back once
+import { finishCheck } from '../src/server/harness/checklist.js';
+const endCtx = (ctx) => Object.assign(ctx, { workMode: 'code', permissionMode: 'default', state: { ...ctx.state, tasks: [], checklist: [] } });
+test('a small folder named in the request: its unread files are all listed (the other file in the same folder too)', async (t) => {
+  const ctx = await folder(t, { 'notes/work.md': 'a', 'notes/history.md': 'b', 'notes/people.md': 'c' }, 'Read the notes folder items and write out/brief.md with one owner per item.'); read(ctx, 'notes/work.md');
+  const n = write(ctx); assert.match(n, /history\.md/); assert.match(n, /people\.md/);
+});
+test('a big folder named in the request: only what is in it', async (t) => {
+  const f = { 'notes/a.md': '1', 'notes/b.md': '2', 'other/x.md': '3' }; for (let i = 0; i < 8; i += 1) f[`misc/m${i}.md`] = 'z';
+  const ctx = await folder(t, f, 'Read the notes folder and write out/brief.md with one owner per item.'); read(ctx, 'notes/a.md');
+  const n = write(ctx); assert.match(n, /notes\/b\.md/); assert.doesNotMatch(n, /misc\/|other\/x/);
+});
+test('the end check names what is still unread, once; read files are not named', async (t) => {
+  const ctx = endCtx(await folder(t, BOARD, ASK)); read(ctx, 'work.md'); write(ctx);
+  read(ctx, 'history.md');
+  const r = finishCheck(ctx, 'Done.'); assert.match(r.nudge, /people\.md/); assert.doesNotMatch(r.nudge, /history\.md|work\.md/);
+  assert.equal(finishCheck(ctx, 'Done.').nudge, undefined, 'once');
+});
+test('the end check is silent when everything listed was read, in Plan mode, with no tools, and when no note was given', async (t) => {
+  const a = endCtx(await folder(t, BOARD, ASK)); read(a, 'work.md'); write(a); read(a, 'history.md'); read(a, 'people.md'); assert.equal(finishCheck(a, 'ok').nudge, undefined);
+  const b = endCtx(await folder(t, BOARD, ASK)); read(b, 'work.md'); write(b); b.permissionMode = 'plan'; assert.equal(finishCheck(b, 'ok').nudge, undefined);
+  const c = endCtx(await folder(t, BOARD, ASK)); read(c, 'work.md'); write(c); c.state.noTools = true; assert.equal(finishCheck(c, 'ok').nudge, undefined);
+  const d = endCtx(await folder(t, BOARD, 'Write out/brief.md from work.md.')); read(d, 'work.md'); write(d); assert.equal(finishCheck(d, 'ok').nudge, undefined);
+});
