@@ -18,15 +18,15 @@ async function folder(t, typed) {
 const write = (ctx) => afterTool(ctx, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (3 lines)');
 const BASE = 'Update the list from the minutes and write out/brief.md.';
 
-test('"Don\'t touch anything else" and "instead of Tuesday" do not silence the note', async (t) => {
-  for (const extra of ["Don't touch anything else.", 'Do not touch anything else.', 'Use Wednesday instead of Tuesday.', 'Check it rather than guessing.']) {
+test('"Don\'t touch anything else" / "the rest" / "any other files" and "instead of Tuesday" do not silence the note', async (t) => {
+  for (const extra of ["Don't touch anything else.", 'Do not touch everything else.', "Don't touch the rest.", "Don't touch any other files.", 'Use Wednesday instead of Tuesday.', 'Check it rather than guessing.']) {
     const n = write(await folder(t, `${BASE} ${extra}`));
     assert.match(n ?? '', /Not opened yet: history\.md, people\.md/, extra);
   }
 });
 
 test('a leave-out of reading that matches no file keeps the silence (skip, ignore, without, do not read)', async (t) => {
-  for (const extra of ['Skip the archive.', 'Ignore the old stuff.', 'Do it without the drafts.', "Don't read the archive.", 'Leave the old notes alone.']) {
+  for (const extra of ['Skip the archive.', 'Ignore the old stuff.', 'Do it without the drafts.', "Don't read the archive.", 'Leave the old notes alone.', "Don't touch the private notes.", 'Never touch the archive.']) {
     assert.equal(write(await folder(t, `${BASE} ${extra}`)), undefined, extra);
   }
 });
@@ -34,4 +34,16 @@ test('a leave-out of reading that matches no file keeps the silence (skip, ignor
 test('a change sentence that names a file still leaves that file out of the note', async (t) => {
   const n = write(await folder(t, `${BASE} Don't touch history.md.`));
   assert.match(n ?? '', /people\.md/); assert.doesNotMatch(n ?? '', /history\.md/);
+});
+
+test('the file Bunny wrote does not count as opened: only a file written, nothing else read, is silent ("add a line to todo.md")', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-leave-w-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  for (const n of ['todo.md', 'history.md', 'people.md']) await writeFile(join(dir, n), '# x');
+  const ctx = { chatId: 'c-leave-w', root: dir, canReadFile: () => true, typed: ['Add a line about milk to todo.md.'], state: { tasks: [] } };
+  afterTool(ctx, 'read_file', { path: 'todo.md' }, '1: x');
+  assert.equal(afterTool(ctx, 'write_file', { path: 'todo.md', content: 'x' }, 'Wrote todo.md (2 lines)'), undefined, 'the only file opened is the one written');
+  const other = { chatId: 'c-leave-w2', root: dir, canReadFile: () => true, typed: ['Add a line about milk to todo.md, using the other notes.'], state: { tasks: [] } };
+  afterTool(other, 'read_file', { path: 'todo.md' }, '1: x'); afterTool(other, 'read_file', { path: 'history.md' }, '1: x');
+  assert.match(afterTool(other, 'write_file', { path: 'todo.md', content: 'x' }, 'Wrote todo.md (2 lines)') ?? '', /people\.md/, 'a second file was read: the note applies');
 });

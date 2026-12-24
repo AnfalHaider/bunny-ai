@@ -186,3 +186,10 @@ test('canRead uses the REAL path: a junction out of the folder, a junction to a 
   const parentLinked = createWorkspace(join(base, 'proj-link', 'sub'), { protect: [vault] }); // a normal folder with a linked parent
   assert.equal(parentLinked.canRead('in.md'), true);
 });
+
+// v0.1.23: the "not opened yet" note passes over "don't touch anything else"; the stale-value note keeps the strict reading: it stays silent.
+test('limits: "rename X to Y, don\'t touch anything else" gives no stale-value note (the strict reading stays)', (t) => {
+  const root = folder(t, LIM);
+  const n = edit(limited(root, ["Rename the mode alpha-7 to beta-8 in config.json. Don't touch anything else."]), 'config.json', '"mode": "alpha-7"', '"mode": "beta-8"');
+  assert.equal(n, undefined);
+});
