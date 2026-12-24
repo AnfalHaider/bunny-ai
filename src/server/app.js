@@ -2865,6 +2865,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // What the model said since its last step ("Checking the server log.") is kept with the
       // next step, so the chat reads as a running account of the work, also after a reload.
       let sinceStep = '';
+      const withFirstAnswer = (words) => (endCk?.first && stepsTaken.length > endCk.stepsAt && !String(words).includes(endCk.first) ? `${endCk.first}\n\n${words}`.trim() : words); // a Stop or an error after steps that followed the end check: the first full answer is part of what is saved, whole
       let endCk = null; // v0.1.23 C: after the end check nudge: { first: the first answer (it stays THE answer), stepsAt, held: the words written after the check, kept back until we know whether anything changed, released }
       const stepsTaken = [];
       const kindNotes = new Map(); // F9: step summary -> the small mark that says why nothing asked
@@ -2872,7 +2873,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         const scope = agentScope.getStore();
         if (!scope && entry.kind === 'tool_call') {
           if (endCk && !endCk.released) { endCk.released = true; endCk.stepped = true; if (endCk.held) send('delta', { text: endCk.held }); endCk.held = ''; endCk.released = false; } // v0.1.23 C: a step after the end check: the words before it are shown; the words after the LAST step are held again, so that what is shown is what is kept
-          const note = stripToolMarkup(sinceStep);
+          let note = stripToolMarkup(sinceStep);
+          if (endCk?.first && stepsTaken.length === endCk.stepsAt && note.includes(endCk.first)) note = note.replace(endCk.first, '').trim(); // the first answer is kept whole in the saved reply: it is not narration of the step as well (it would show twice after a reload)
           sinceStep = '';
           if (note) entry = { ...entry, note: note.slice(0, 2000) };
           if (entry.status === 'failed') failedSteps += 1; // RT3: every failed step of this reply counts: commands, pages, the browser panel, helpers
@@ -5130,6 +5132,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           if (clientGone) {
             // Stopped: keep what arrived, and do not pretend there was a reply
             // when nothing had arrived yet.
+            reply = withFirstAnswer(reply);
             if (reply.trim()) {
               await sessions.append(id, { role: 'assistant', content: reply, kind: 'partial', ...undoInfo() });
             }
@@ -5180,7 +5183,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         } catch (err) {
           if (endCk && !endCk.released && endCk.held && !clientGone) { endCk.released = true; send('delta', { text: endCk.held }); } // v0.1.23 C: the reply stopped or failed while words were held back: they are shown (and kept: they are in `assembled`)
           if (clientGone) {
-            const reply = stripToolMarkup(stepsTaken.length ? sinceStep : assembled);
+            const reply = withFirstAnswer(stripToolMarkup(stepsTaken.length ? sinceStep : assembled));
             if (reply.trim()) {
               await sessions.append(id, { role: 'assistant', content: reply, kind: 'partial', ...undoInfo() });
             }
@@ -5240,7 +5243,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           // never holds more than one, and none once a model has answered (T3-7, T3-8).
           if (body.retry === true) await sessions.dropTrailingErrors(id).catch(() => {});
           // W3-8: the words that arrived before the model failed are kept (as a reply that was cut off), so the model that takes over carries on from them
-          const cutOff = stripToolMarkup(stepsTaken.length ? sinceStep : assembled);
+          const cutOff = withFirstAnswer(stripToolMarkup(stepsTaken.length ? sinceStep : assembled));
           if (cutOff.trim()) await sessions.append(id, { role: 'assistant', content: cutOff, kind: 'partial', ...undoInfo() }).catch(() => {});
           await sessions.append(id, { role: 'assistant', kind: 'error', content: `${model} could not finish: ${redactSecrets(err.message)}${credits}`, model, providerId }).catch(() => {});
           break;

@@ -80,6 +80,7 @@ async function chat(t, script) {
     req.on('end', () => {
       if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"gpt-4o"}]}'); return; }
       seen.push(JSON.parse(raw)); const step = script[seen.length - 1] ?? 'Checked.';
+      if (step === 'FAIL') { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'the provider failed' } })); return; }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta = typeof step === 'string' ? { content: step } : { tool_calls: [{ index: 0, id: `c${seen.length}`, function: { name: step.name, arguments: JSON.stringify(step.args) } }] };
       res.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
@@ -95,7 +96,7 @@ async function chat(t, script) {
   const stored = await fetch(`${base}/api/sessions/${session.id}`).then((r) => r.json());
   const msgs = stored.messages ?? stored.session?.messages ?? [];
   const final = [...msgs].reverse().find((m) => m.role === 'assistant' && m.kind !== 'tool_call' && typeof m.content === 'string' && m.content.trim());
-  return { seen, sse, final: final?.content ?? '' };
+  return { seen, sse, final: final?.content ?? '', msgs };
 }
 const READS = [{ name: 'update_tasks', args: { tasks: [{ text: 'Read the notes', done: true }, { text: 'Write the summary in out/summary.md', done: true }] } }, { name: 'read_file', args: { path: 'notes/a.md' } }, { name: 'read_file', args: { path: 'notes/b.md' } }, { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Sara\n' } }];
 test('real chat: the check is sent once; "Checked." after it is neither shown nor stored; the first answer is the final reply', async (t) => {
@@ -239,4 +240,24 @@ test('Security LOW: words before the labels and a Checked: part are kept unless 
   assert.equal(settleReply({ first: S1, tail: 'Changed: Created out/brief.md.\nChecked: Read board.md.\nLeft: Nothing.', steppedAfter: false }).append, '', 'a pure repeat is dropped');
   assert.equal(settleReply({ first: S1, tail: 'Checked. Changed: Created out/brief.md. Left: Nothing.', steppedAfter: false }).append, '', 'a bare acknowledgement in front is dropped');
   assert.equal(settleReply({ first: S1, tail: 'I could not read budget.md. Changed: fixed a date. Left: Nothing.', steppedAfter: true }).append, 'I could not read budget.md.\n\nChanged: fixed a date.');
+});
+
+const FIRST = 'Summary of the notes: the owner is Sara, the board says Ravi. Two sources disagree and the release needs your approval.';
+const STEPS = [...READS.slice(0, 3), { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Sara\n', overwrite: true } }, FIRST, { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Ravi\n', overwrite: true } }];
+const count = (msgs, needle) => msgs.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.split(needle).length - 1 : 0) + (typeof m.note === 'string' ? m.note.split(needle).length - 1 : 0), 0);
+test('pilot read (b): a stored chat where the end check led to a file edit holds the first answer ONCE (not as the step note as well as in the reply), whole', async (t) => {
+  const { msgs, final } = await chat(t, [...STEPS, 'Changed: the owner is now Ravi.']);
+  assert.ok(final.startsWith(FIRST), final); assert.match(final, /Changed: the owner is now Ravi\./);
+  assert.equal(count(msgs, FIRST), 1, 'the first answer stands once in everything stored');
+});
+test('pilot read (a): the provider fails after the end check led to a file edit: the first full answer is in the saved reply, whole, once (the stop path is covered by the source check below)', async (t) => {
+  const { msgs } = await chat(t, [...STEPS, 'FAIL', 'FAIL', 'FAIL']);
+  const kept = msgs.filter((m) => m.role === 'assistant' && (m.kind === 'partial' || m.kind === 'text') && typeof m.content === 'string');
+  assert.ok(kept.some((m) => m.content.includes(FIRST)), JSON.stringify(msgs.map((m) => [m.role, m.kind, m.tool, m.status, String(m.content ?? '').slice(0, 50), String(m.result ?? '').slice(0, 50)])));
+  assert.equal(count(msgs, FIRST), 1);
+});
+test('pilot read (a): a Stop or an error after steps that followed the end check keeps the first answer whole (source)', () => {
+  const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  assert.equal((app.match(/withFirstAnswer\(/g) ?? []).length, 3, 'used on the three partial paths');
+  assert.match(app, /stepsTaken\.length === endCk\.stepsAt && note\.includes\(endCk\.first\)/);
 });
