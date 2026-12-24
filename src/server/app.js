@@ -1195,9 +1195,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (Object.hasOwn(patch, 'firstReplyWaitSeconds') && validWaitSeconds(patch.firstReplyWaitSeconds) === null) {
         return sendJson(res, 400, { code: 'settings.badWait', message: 'Use a whole number of seconds from 10 to 600. Not saved.' });
       }
-      if (Object.hasOwn(patch, 'thinkingCaps')) { // v0.1.23 A: { "host|model": "off" | whole number 0..32768 }, at most 10 entries; window only
+      if (Object.hasOwn(patch, 'thinkingCaps')) { // v0.1.23 A: { "host|model": whole number 0..32768 }, at most 10 entries; window only
         const c = patch.thinkingCaps;
-        if (c !== null && (typeof c !== 'object' || Array.isArray(c) || Object.keys(c).length > 10 || Object.entries(c).some(([k, v]) => !/^[\w.-]{1,100}\|[\w./:@-]{1,160}$/.test(k) || !validCapValue(v)))) return sendJson(res, 400, { code: 'settings.thinkingCaps', message: 'A thinking cap is "off" or a whole number from 0 to 32768, for one host and model. Not saved.' });
+        if (c !== null && (typeof c !== 'object' || Array.isArray(c) || Object.keys(c).length > 10 || Object.entries(c).some(([k, v]) => !/^[\w.-]{1,100}\|[\w./:@-]{1,160}$/.test(k) || !validCapValue(v)))) return sendJson(res, 400, { code: 'settings.thinkingCaps', message: 'A thinking cap is a whole number from 0 to 32768, for one host and model. Not saved.' });
         if (req.bunnyDevice || req.bunnyRemote) return sendJson(res, 403, { code: 'request.windowOnly', message: DEVICE_ACCESS_MESSAGE });
       }
       if (deviceRefusedBody(req, res, method, path, patch)) return;
