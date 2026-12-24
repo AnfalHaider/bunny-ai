@@ -1,0 +1,9 @@
+---
+piece: release-0.1.22
+role: security
+sha: 3c5f71f37b09e4687599ba014a29e4de847cea40
+verdict: PASS
+date: 2026-12-24
+---
+
+Security, whole-release sign-off at 3c5f71f3 (0.1.22), supersedes my sign-off at da6452bf. Read only: no probes, no tests run by me. SINCE da6452bf: git diff da6452bf 3c5f71f3 changes only src/ui/chat.js openSession (+11 -4) and the e2e spec. The change: when the server already holds the person's message (same words, saved at or after the sending, 2 s allowed), only the server rows before it are drawn and the live rows after it; with no usable time both show rather than hiding an old answer. It reads rows and ids of the chat being opened, changes no chat id, posts nothing and adds no HTML from text; the answer to the card question (no card under or answered for another chat) is unchanged. Everything else I wrote at cbc9731f and da6452bf stands: server files identical to cbc9731f; keep limit unchanged since the 2dcd237a I passed (both keep test files 34 of 34 at bb35b3cf, not re-run); read gate per place YES (afterTool textFilesOf/unreadNote, projectFacts, checklist folderFiles, research.js namedFilesText, limits.js resolveFor names shown only with refusals unchanged, workspace.canRead by real path). NOT CLOSED, names or existence only: checklist walkFor and filesUnder/nonEmptyFile (0.1.21 code, not gated); unclear-file count includes hidden files; folderLook.js folderOverview/countFiles gives a hidden file's name to the model (QA's finding, also 0.1.21, which I have not read; a known limit in the notes). Advised for 0.1.23: chat id noted at the start of the stream and compared in openSession; the card answers with its own chat id. NOT COVERED: gate, QA rows, harm check, the 0.1.23 branch. Known limits for the notes as before: script written then run (R54), computer_use, create_tool and MCP connectors are not covered by the keep limit; 'don't delete anything' sets nothing and Bunny says so.
