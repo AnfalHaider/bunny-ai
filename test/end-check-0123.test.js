@@ -70,16 +70,17 @@ test('the reply that is kept: a change after the check adds its one or two sente
 });
 
 // the real chat: which text is shown and stored as the final reply
-async function chat(t, script) {
+async function chat(t, script, { stopAtHang = false } = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'bunny-end-')); t.after(() => rm(folder, { recursive: true, force: true }));
   await mkdir(join(folder, 'notes'), { recursive: true }); await mkdir(join(folder, 'out'), { recursive: true });
   await writeFile(join(folder, 'notes/a.md'), '# A\nowner: Ravi\n'); await writeFile(join(folder, 'notes/b.md'), '# B\nowner: not specified\n');
-  const seen = [];
+  const seen = []; let hangReached = () => {}; const hang = new Promise((r) => { hangReached = r; });
   const server = createServer((req, res) => {
     let raw = ''; req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"gpt-4o"}]}'); return; }
       seen.push(JSON.parse(raw)); const step = script[seen.length - 1] ?? 'Checked.';
+      if (step === 'HANG') { hangReached(); return; } // the provider never answers this request: the test presses Stop
       if (step === 'FAIL') { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'the provider failed' } })); return; }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta = typeof step === 'string' ? { content: step } : { tool_calls: [{ index: 0, id: `c${seen.length}`, function: { name: step.name, arguments: JSON.stringify(step.args) } }] };
@@ -92,7 +93,9 @@ async function chat(t, script) {
   const { body: session } = await post(base, '/api/sessions', { title: 'End' });
   const patch = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }) });
   await patch('permissionMode', 'auto'); await patch('folder', folder);
-  const sse = await fetch(`${base}/api/sessions/${session.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Read the notes and write the summary in out/summary.md.', providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) }).then((r) => r.text());
+  const run = fetch(`${base}/api/sessions/${session.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Read the notes and write the summary in out/summary.md.', providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) }).then((r) => r.text());
+  if (stopAtHang) { await hang; await post(base, `/api/sessions/${session.id}/stop`, {}); }
+  const sse = await run;
   const stored = await fetch(`${base}/api/sessions/${session.id}`).then((r) => r.json());
   const msgs = stored.messages ?? stored.session?.messages ?? [];
   const final = [...msgs].reverse().find((m) => m.role === 'assistant' && m.kind !== 'tool_call' && typeof m.content === 'string' && m.content.trim());
@@ -260,4 +263,17 @@ test('pilot read (a): a Stop or an error after steps that followed the end check
   const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
   assert.equal((app.match(/withFirstAnswer\(/g) ?? []).length, 3, 'used on the three partial paths');
   assert.match(app, /stepsTaken\.length === endCk\.stepsAt && note\.includes\(endCk\.first\)/);
+});
+
+test('pilot read (a), Stop for real: the end check led to a file edit, Stop comes during the step after it: the stored chat holds the first answer once and whole', async (t) => {
+  const { msgs } = await chat(t, [...STEPS, 'HANG'], { stopAtHang: true });
+  const mine = msgs.filter((m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.includes(FIRST));
+  assert.equal(mine.length, 1, JSON.stringify(msgs.map((m) => [m.role, m.kind, String(m.content ?? '').slice(0, 40), String(m.note ?? '').slice(0, 30)])));
+  assert.ok(['partial', 'text'].includes(mine[0].kind)); assert.equal(count(msgs, FIRST), 1, 'once in everything stored (no step note carries it too)');
+});
+test('Stop before any end check: nothing is doubled (the words typed so far are saved once)', async (t) => {
+  const { msgs } = await chat(t, [...READS.slice(0, 3), { name: 'write_file', args: { path: 'out/summary.md', content: '# Summary\nowner: Ravi\n', overwrite: true } }, 'HANG'], { stopAtHang: true });
+  const texts = msgs.filter((m) => m.role === 'assistant' && m.kind !== 'tool_call' && typeof m.content === 'string' && m.content.trim());
+  assert.ok(texts.length <= 1, JSON.stringify(texts.map((m) => m.content.slice(0, 50))));
+  assert.equal(msgs.filter((m) => m.kind === 'tool_call').length, 3, 'the steps are stored once each (two reads and the write)');
 });
