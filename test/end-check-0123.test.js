@@ -192,3 +192,10 @@ test('a plain looking-around command (git status, ls, mkdir) does not switch the
   const c = ctxOf({ doc: 'Ends 31 Dec 2026\n' }); c.state.b.ran = 2; c.state.b.rawCmds = ['git status', 'mkdir .bunny'];
   assert.match(finishCheck(c, 'Done.').nudge, /stand in neither the request nor anything you read: 31 Dec 2026/);
 });
+
+test('pilot read: one end nudge per reply, whatever kind: a gap nudge first, and the unread nudge is not sent as a second one', () => {
+  const c = ctxOf({ read: ['board.md', 'log.md'], doc: '# Brief\nowner: Ravi\n' }); c.state.checklist = []; c.state.tasks = [];
+  const first = finishCheck(c, 'Done.'); assert.ok(first.nudge);
+  c.state.b.endShown = false; c.state.b.unreadEndShown = false; c.state.b.unreadList = ['roles.md'];
+  const second = finishCheck(c, 'Done again.'); assert.equal(second.nudge, undefined, 'a second nudge in the same reply is dropped');
+});

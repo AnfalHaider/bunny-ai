@@ -617,6 +617,12 @@ export function stillUnread(ctx) {
   return b.unreadList.filter((f) => !read.some((r) => r === f || r.endsWith(`/${f}`)) && !text.includes(f));
 }
 export function finishCheck(ctx, replyText = '', opts = {}) {
+  // pilot read: ONE end nudge per reply, whatever kind (a gap, the end check, an unread file, a written-file check): the model is sent round once; a later call in the same reply keeps only the notes
+  const b = bucket(ctx); const out = finishCheckOnce(ctx, replyText, opts);
+  if (out?.nudge) { if (b.endNudgeSent) { const { nudge, endCheck, bare, ...rest } = out; return rest; } b.endNudgeSent = true; }
+  return out;
+}
+function finishCheckOnce(ctx, replyText = '', opts = {}) {
   const r = checkGaps(ctx, replyText);
   // v0.1.23 C: the end check for a written document: ONE message with the other end checks (never two in a row), once per reply
   const endText = endCheckApplies(ctx, replyText, opts) ? (() => {
