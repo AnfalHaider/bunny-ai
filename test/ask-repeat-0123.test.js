@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askGate, answered, forgetAnswers, sameOptions } from '../src/server/harness/askGate.js';
+import { askGate, answered, forgetAnswers, sameOptions, differsInSubject } from '../src/server/harness/askGate.js';
 import { emptyState } from '../src/server/harness/index.js';
 
 // v0.1.23 D: the same question in other words (same options) is not asked again; it does not use up one of the three questions of a reply.
@@ -33,4 +33,46 @@ test('sameOptions: needs two shared options; filler words and "only" are left ou
   assert.equal(sameOptions(opts('Yes', 'No'), ['yes', 'no']), false, 'yes/no say nothing about the topic');
   assert.equal(sameOptions(undefined, ['weekdays', 'weekends']), false);
   assert.equal(sameOptions(opts('Light', 'Dark'), ['light', 'dark']), true);
+});
+
+test('one differing word is a different question: "the API" and "the tests" are both asked; a real rewording is still refused', (t) => {
+  const c = ctx('d-subject'); t.after(() => forgetAnswers('d-subject'));
+  const o = opts('Postgres', 'SQLite', 'MySQL');
+  assert.equal(ask(c, 'Which database should the API use for orders?', o, 'Postgres.'), null);
+  assert.equal(ask(c, 'Which database should the tests use for orders?', o), null, 'one content word differs: asked');
+  assert.match(ask(c, 'Which database is the API meant to use for orders?', o)?.error ?? '', /already (asked this in other words|answered)/, 'a true rewording (same subject) is refused');
+});
+
+test('a number or a file name that differs makes a different question; other cases of differsInSubject', () => {
+  assert.equal(differsInSubject('Which port should server 1 listen on?', 'Which port should server 2 listen on?'), true);
+  assert.equal(differsInSubject('Which format should notes.md use?', 'Which format should plan.md use?'), true);
+  assert.equal(differsInSubject('Do you want trading on weekdays only, weekends only, or both?', 'Should the shop open on weekdays, on weekends, or both?'), false, 'several words changed: a rewording');
+  assert.equal(differsInSubject('Which database should the API use?', 'Which database should the API use?'), false);
+  assert.equal(differsInSubject('Which database should the API use for orders?', 'Which database should the API use for the orders?'), false, 'only a filler word added');
+});
+
+// review (LOW): a near-duplicate is refused once per reply; asked again in changed words it goes to the person; the same text stays refused; the limit of three still counts
+test('delete first / move last: refused once, then asked; the same text twice stays refused; the fourth question of a reply is still refused', (t) => {
+  const c = ctx('d-once'); t.after(() => forgetAnswers('d-once'));
+  const o = opts('Archive', 'Drafts', 'Old');
+  assert.equal(ask(c, 'Which folder should I delete first: archive, drafts or old?', o, 'Archive.'), null);
+  const moveLast = 'Which folder should I move last: archive, drafts or old?';
+  const r1 = ask(c, moveLast, o);
+  assert.match(r1?.error ?? '', /Use that answer only if yours is the same question\. If it is about another action or thing, ask it again and name what is different/);
+  assert.equal(c.state.b.asks.count, 1, 'the refusal did not use up one of the three');
+  assert.match(ask(c, moveLast, o)?.error ?? '', /already asked this, and the person answered/, 'the very same text stays refused');
+  assert.equal(ask(c, 'This is about moving, not deleting. Which folder should I move last: archive, drafts or old?', o, 'Drafts.'), null, 'changed wording: asked');
+  assert.equal(c.state.b.asks.count, 2);
+  assert.equal(ask(c, 'Who owns the backup disk after the move, and where is it kept?', opts('Me', 'Ops', 'Vendor'), 'Ops.'), null, 'third question');
+  assert.match(ask(c, 'Which colour should the label on the backup disk be?', opts('Red', 'Blue'))?.error ?? '', /asked enough in this reply/, 'the fourth is refused');
+});
+
+test('the memory of refused texts belongs to one reply: a new reply refuses a near-duplicate once again', (t) => {
+  const first = ctx('d-reply'); t.after(() => forgetAnswers('d-reply'));
+  const o = opts('Archive', 'Drafts', 'Old');
+  assert.equal(ask(first, 'Which folder should I delete first: archive, drafts or old?', o, 'Archive.'), null);
+  const q = 'Which folder should I move last: archive, drafts or old?';
+  assert.ok(ask(first, q, o)?.error);
+  const next = ctx('d-reply'); // same chat, a new reply: fresh state
+  assert.ok(ask(next, q, o)?.error, 'refused once again in the new reply');
 });

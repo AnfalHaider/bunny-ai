@@ -69,3 +69,19 @@ test('a leave-out that names a file still leaves it out; the old words for the w
   const whole = await folder(t, BOARD, 'Look at everything and put the answer in out/brief.md.'); read(whole, 'work.md');
   assert.match(write(whole), /Not opened yet: history\.md, people\.md/);
 });
+
+// review (LOW, decided: leave as is): a file under a don't-change / don't-delete limit may still be READ, and the note exists to ask for reading, so it is still named
+test('a file under a don\'t-change or don\'t-delete limit is still named in "Not opened yet" (reading it is allowed, and wanted)', async (t) => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const { afterTool } = await import('../src/server/harness/afterTool.js'); const { limitFor } = await import('../src/server/harness/limits.js');
+  for (const [typed, covered] of [["Look at everything and write the brief in out/brief.md. Don't change board.md.", 'board.md'], ['Look at everything and write the brief in out/brief.md. Do not delete log.md.', 'log.md']]) {
+    const dir = await mkdtemp(join(tmpdir(), 'bunny-lim-')); t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+    for (const n of ['board.md', 'log.md', 'roles.md', 'notes.md']) await writeFile(join(dir, n), 'x');
+    const ctx = { chatId: 'c-lim', root: dir, canReadFile: () => true, typed: [typed], typedIds: ['m0'], state: { tasks: [] } };
+    ctx.state.limits = limitFor({ ...ctx, saved: null, save: () => {} });
+    assert.ok(ctx.state.limits, 'the limit is on');
+    afterTool(ctx, 'read_file', { path: 'roles.md' }, '1: x');
+    const n = afterTool(ctx, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (1 lines)');
+    assert.match(n, new RegExp(`Not opened yet:[^)]*${covered.replace('.', '\\.')}`), `${covered} is named although a limit covers it`);
+  }
+});

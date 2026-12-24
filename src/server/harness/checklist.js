@@ -76,7 +76,7 @@ const CONCRETE = /\b\d+(?:[.,:]\d+)*\b|[\w-]+\.[a-z]{1,5}\b|[\w-]+\/[\w./-]+|\b[
 /**
  * Is an 'answer' step answered by the closing reply? Three answers: true (answered), false (left out), null (cannot tell: no judgement, nothing is reported, nothing is ticked).
  *   - the Changed:/Checked:/Left: labels and Bunny's own lines are taken out first, and so is every sentence that says it could not, was unable, or that nothing was done or found: those are not an answer;
- *   - what is left must hold 40 characters, or the step is left out (false);
+ *   - what is left must be more than a bare word or two ("Done."), unless it holds something concrete, or the step is left out (false); a short reply is otherwise judged like any other;
  *   - it must hold something concrete (a number, a file name or path, an identifier, quoted text) that the step's own words do not contain; a list step needs two or more items (bullets, numbers, or a line of three parts) as well, one item or none is left out;
  *   - prose with nothing concrete in it ("The release word is the owner's") is null: a true short answer looks like that, and Bunny cannot tell it from a left-out one;
  *   - a step with "if" in it is never judged: whether anything did not fit is a fact only the model knows, and a reply that says nothing about it may be right.
@@ -87,10 +87,12 @@ export function answeredBy(replyText, stepText) {
   if (/\bif\b/i.test(step)) return null;
   const body = String(replyText).replace(/^\s*(?:Changed|Checked|Left|Need)\s*:\s*/gim, '').replace(/Bunny's check:[^\n]*/g, '')
     .split(/(?<=[.!?])\s+|\r?\n/).filter((x) => x.trim() && !NOT_AN_ANSWER.test(x)).join('\n').trim();
-  if (body.length < 40) return false;
+  if (!body) return false; // nothing left once the labels and the "could not" sentences are taken out
   const stepLow = step.toLowerCase();
   const concreteBody = body.split('\n').filter((x) => !SAVED_TO.test(x)).join('\n');
   const concrete = (concreteBody.match(CONCRETE) ?? []).filter((c) => !stepLow.includes(c.toLowerCase()));
+  // review fix (MEDIUM): a SHORT reply is judged like any other (a short true answer such as "The total is 1,545.10." holds something concrete); only a bare word or two with nothing concrete ("Done.") is no answer
+  if (!concrete.length && body.replace(/[^\w\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 2).length < 3) return false;
   const isList = /^list\b/i.test(step.trim());
   if (isList && listItems(concreteBody, step) < 2) return false;
   if (concrete.length) return true;
