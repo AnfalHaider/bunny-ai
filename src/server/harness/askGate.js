@@ -34,6 +34,21 @@ const base = (p) => String(p ?? '').replace(/\\/g, '/').split('/').pop().toLower
  */
 const FILLER = new Set(['only', 'app', 'apps', 'support', 'version', 'versions', 'option', 'just', 'the', 'a', 'an', 'both', 'all', 'none', 'other', 'neither', 'either', 'yes', 'no']);
 const optionKeys = (choices) => [...new Set((Array.isArray(choices) ? choices : []).map((c) => norm(typeof c === 'string' ? c : c?.label).split(' ').filter((w) => w && !FILLER.has(w)).join(' ')).filter((k) => k.length >= 2))];
+/**
+ * LOW review fix: two questions that share their options are NOT the same question when they differ in one content word, a number or a file name
+ * ("which database should the API use for orders" / "... the tests use for orders"): that one word changes what is being asked. A real rewording changes several words.
+ */
+const numbersAndFiles = (t) => [...String(t ?? '').matchAll(/\b\d+(?:[.,]\d+)?\b|[\w][\w./\\-]*\.(?:md|txt|json|csv|html|yaml|yml|toml|xml|docx|pdf|xlsx|pptx)\b/gi)].map((m) => m[0].toLowerCase()).sort().join('|');
+const isContent = (w) => w.length > 2 && !STOP.has(w) && !FILLER.has(w);
+export function differsInSubject(a, b) {
+  if (numbersAndFiles(a) !== numbersAndFiles(b)) return true;
+  const x = norm(a).split(' ').filter(Boolean); const y = norm(b).split(' ').filter(Boolean);
+  if (Math.abs(x.length - y.length) > 1) return false;
+  let i = 0; while (i < x.length && i < y.length && x[i] === y[i]) i += 1;
+  let j = 0; while (j < x.length - i && j < y.length - i && x[x.length - 1 - j] === y[y.length - 1 - j]) j += 1;
+  const dx = x.slice(i, x.length - j); const dy = y.slice(i, y.length - j); // what is left between the shared start and the shared end
+  return dx.length <= 1 && dy.length <= 1 && [...dx, ...dy].some(isContent);
+}
 export const sameOptions = (a, b) => { const A = optionKeys(a); const B = new Set(optionKeys(b)); return A.length >= 2 && B.size >= 2 && A.filter((k) => B.has(k)).length >= 2; };
 
 /** Files that must be read before the person is asked anything: the ones their words name, and the briefs at the top of the folder. */
@@ -65,7 +80,7 @@ export function askGate(ctx, args) {
   }
   // 2. never twice
   for (const prior of answeredByChat.get(ctx.chatId) ?? []) if (same(question, prior.q)) return { error: `The person already answered: "${prior.a}". Use it.` };
-  for (const prior of answeredByChat.get(ctx.chatId) ?? []) if (prior.keys && near(question, prior.q) && sameOptions(args?.choices, prior.keys)) return { error: `ERROR: you already asked this in other words, and the person answered: "${prior.a}". Next step: use that answer, or decide it yourself and say what you assumed. Ask about something you do not know yet.` }; // v0.1.23 D
+  for (const prior of answeredByChat.get(ctx.chatId) ?? []) if (prior.keys && near(question, prior.q) && sameOptions(args?.choices, prior.keys) && !differsInSubject(question, prior.q)) return { error: `ERROR: you already asked this in other words, and the person answered: "${prior.a}". Next step: use that answer, or decide it yourself and say what you assumed. Ask about something you do not know yet.` }; // v0.1.23 D
   // 2b. the person was not sure about this: asking again in other words only repeats the question
   for (const prior of unsureByChat.get(ctx.chatId) ?? []) if (near(question, prior)) return { error: 'ERROR: the person already said they are not sure about this, so do not ask it again in other words. Next step: move to another topic, or decide it yourself and say what you assumed.' };
   // 3. one question per call, three per reply

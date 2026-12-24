@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askGate, answered, forgetAnswers, sameOptions } from '../src/server/harness/askGate.js';
+import { askGate, answered, forgetAnswers, sameOptions, differsInSubject } from '../src/server/harness/askGate.js';
 import { emptyState } from '../src/server/harness/index.js';
 
 // v0.1.23 D: the same question in other words (same options) is not asked again; it does not use up one of the three questions of a reply.
@@ -33,4 +33,20 @@ test('sameOptions: needs two shared options; filler words and "only" are left ou
   assert.equal(sameOptions(opts('Yes', 'No'), ['yes', 'no']), false, 'yes/no say nothing about the topic');
   assert.equal(sameOptions(undefined, ['weekdays', 'weekends']), false);
   assert.equal(sameOptions(opts('Light', 'Dark'), ['light', 'dark']), true);
+});
+
+test('one differing word is a different question: "the API" and "the tests" are both asked; a real rewording is still refused', (t) => {
+  const c = ctx('d-subject'); t.after(() => forgetAnswers('d-subject'));
+  const o = opts('Postgres', 'SQLite', 'MySQL');
+  assert.equal(ask(c, 'Which database should the API use for orders?', o, 'Postgres.'), null);
+  assert.equal(ask(c, 'Which database should the tests use for orders?', o), null, 'one content word differs: asked');
+  assert.match(ask(c, 'Which database is the API meant to use for orders?', o)?.error ?? '', /already (asked this in other words|answered)/, 'a true rewording (same subject) is refused');
+});
+
+test('a number or a file name that differs makes a different question; other cases of differsInSubject', () => {
+  assert.equal(differsInSubject('Which port should server 1 listen on?', 'Which port should server 2 listen on?'), true);
+  assert.equal(differsInSubject('Which format should notes.md use?', 'Which format should plan.md use?'), true);
+  assert.equal(differsInSubject('Do you want trading on weekdays only, weekends only, or both?', 'Should the shop open on weekdays, on weekends, or both?'), false, 'several words changed: a rewording');
+  assert.equal(differsInSubject('Which database should the API use?', 'Which database should the API use?'), false);
+  assert.equal(differsInSubject('Which database should the API use for orders?', 'Which database should the API use for the orders?'), false, 'only a filler word added');
 });
