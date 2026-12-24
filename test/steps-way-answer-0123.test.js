@@ -110,3 +110,18 @@ test('taskUpdate puts the steps Bunny adds at the end, so planResult names the a
     for (const x of out.slice(0, sent.length)) assert.ok(!said.includes(`"${x.text}"`), `not named as added: ${x.text}`);
   }
 });
+
+// review (MEDIUM): a short reply is judged like any other; nothing, or a bare "Done.", is still no answer
+test('answeredBy: short true answers are answered (or cannot tell), never "left out"; empty and a bare Done are no answer', () => {
+  assert.equal(answeredBy('It is in src/a.js, line 4.', 'tell me where the bug is'), true);
+  assert.equal(answeredBy('The total is 1,545.10.', 'tell me the total'), true);
+  assert.equal(answeredBy('Two tests fail: totals and refunds.', 'tell me which tests fail'), null, 'no digit, no file: cannot tell, so no nudge and no note');
+  assert.equal(answeredBy('- src/a.js line 4\n- src/b.js line 9', 'List every problem'), true, 'a short two-bullet list');
+  assert.equal(answeredBy('It is the owner\'s.', 'tell me who types the release word'), null, 'short prose with nothing concrete: cannot tell, not left out');
+  assert.equal(answeredBy('', 'tell me what changed'), false);
+  assert.equal(answeredBy('Done.', 'tell me what changed'), false);
+  assert.equal(answeredBy('Ok, done!', 'tell me what changed'), false);
+  assert.equal(answeredBy('Changed: x', 'tell me what changed'), false, 'a label with one letter is no answer');
+  assert.equal(answeredBy('I could not find it.', 'tell me where the bug is'), false, 'a could-not sentence is still not an answer');
+  assert.equal(answeredBy('slow, odd', 'List every problem'), false, 'a list step still needs two items that hold something');
+});
