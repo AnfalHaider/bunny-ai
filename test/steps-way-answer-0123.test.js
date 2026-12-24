@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stepKind, answeredBy, extractChecklist, gaps, finishCheck, planResult } from '../src/server/harness/checklist.js';
+import { stepKind, answeredBy, extractChecklist, gaps, finishCheck, planResult, taskUpdate } from '../src/server/harness/checklist.js';
 import { emptyState } from '../src/server/harness/index.js';
 
 // v0.1.23 B1: a step that only asks for a manner is never reported; a "tell me / list" step is judged on the reply only when that can be told; real work is as before.
@@ -95,4 +95,18 @@ test('the answer to update_tasks names the steps Bunny added; unchanged when it 
   assert.equal(planResult(four, 4), 'The person now sees your plan: 0 of 4 done.');
   assert.match(planResult(four.slice(0, 2), 1), /Bunny added 1 step from the request.*Mark it done/);
   assert.equal(planResult([], undefined), 'The person now sees your plan: 0 of 0 done.');
+});
+
+// review (LOW), decided: no code change. taskUpdate adds what the model left out only AFTER the model's own steps (merged = [...next, added...]), so planResult's "the last N" is exactly the added ones, whatever order the model sent them in.
+test('taskUpdate puts the steps Bunny adds at the end, so planResult names the added ones and no others', () => {
+  const typed = ['Run the tests. Save out/qa-report.md. List every failure found (where, which kind). Tell me what changed.'];
+  for (const sent of [[{ text: 'Run the tests', state: 'todo' }], [{ text: 'Tell me what changed', state: 'todo' }, { text: 'Run the tests', state: 'doing' }], [{ text: 'Do something else first', state: 'todo' }, { text: 'Run the tests', state: 'todo' }]]) {
+    const c = ctxFor(typed, []); const r = taskUpdate(c, { tasks: sent });
+    const out = r.args.tasks; const added = out.length - sent.length;
+    assert.ok(added > 0, 'something was added');
+    assert.deepEqual(out.slice(0, sent.length).map((x) => x.text.toLowerCase()), sent.map((x) => x.text.toLowerCase()), 'the model\'s own steps stay first, in its order');
+    const said = planResult(out, sent.length);
+    for (const x of out.slice(-added)) assert.ok(said.includes(x.text.slice(0, 20)), `named: ${x.text}`);
+    for (const x of out.slice(0, sent.length)) assert.ok(!said.includes(`"${x.text}"`), `not named as added: ${x.text}`);
+  }
 });
