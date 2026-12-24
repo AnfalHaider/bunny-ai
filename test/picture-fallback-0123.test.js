@@ -111,3 +111,11 @@ test('a saved picture: marked "could not be sent" from the failing message on; b
   assert.equal(typeof quiet.content, 'string'); assert.doesNotMatch(quiet.content, /could not be sent|not seen|have not seen/); assert.match(quiet.content, /Total 42/);
   assert.ok(PICTURE_NOTE.includes('You have not seen it'));
 });
+
+// the failure is marked from the message whose picture went out, not from the last (words-only) message
+test('app.js marks the block from the newest message that holds a picture (source guard)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  assert.match(src, /const pictureMessage = holdsPicture\(lastUserMessage\) \? lastUserMessage : /);
+  assert.match(src, /pictureBlocks\.set\(id, provider\.baseUrl, model, session\.messages\.indexOf\(pictureMessage \?\? lastUserMessage\)\)/);
+});
