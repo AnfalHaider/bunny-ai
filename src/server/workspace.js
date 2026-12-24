@@ -1034,8 +1034,23 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     writeFiles,
     fileUrlPath,
     canon,
-    /** May Bunny's tools read this path (relative to the folder)? Not a protected path, and not one the person's read rules hide: the same two checks read, list and search make. The harness's folder walks ask this one. */
-    canRead: (rel) => { try { const abs = resolve(root, String(rel)); return !isProtected(abs) && !hidden?.(show(abs)); } catch { return false; } },
+    /**
+     * May Bunny's tools read this path (relative to the folder)? The same checks read, list and search make, on the written path AND the real one (as inside() does): not a protected path, not one the person's read rules hide,
+     * not outside the folder, and not a link or junction that leads out or into a protected path. A path that cannot be resolved counts as not readable. The harness's folder walks ask this one.
+     */
+    canRead: (rel) => {
+      try {
+        const target = resolve(root, String(rel || '.'));
+        if (isProtected(target)) return false;
+        const r = relative(root, target);
+        if (r.startsWith('..') || isAbsolute(r)) return false;
+        if (hidden?.(show(target))) return false;
+        const real = realpathSync(target); const realRoot = realpathSync(root);
+        if (isProtected(real)) return false;
+        if (real !== realRoot && !real.startsWith(realRoot + sep)) return false;
+        return !hidden?.(relative(realRoot, real).split(sep).join('/') || '.');
+      } catch { return false; }
+    },
     run: (name, args, ctx) => tools[name](args ?? {}, ctx ?? {}),
     tidy,
   };

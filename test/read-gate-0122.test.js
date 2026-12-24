@@ -1,7 +1,7 @@
 // The harness's folder walks and reads ask the workspace's ONE read check (protected paths, the person's read rules) before a name is collected, a folder is entered or a file is opened.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createWorkspace } from '../src/server/workspace.js';
@@ -56,4 +56,23 @@ test('end check, step with no path ("the log"): a hidden twin is not looked at; 
   const none = run(undefined);
   assert.equal(none.state.tasks[0].done, false, 'no gate: not ticked');
   assert.deepEqual(gaps(none).filter((g) => /step not done/.test(g)), [], 'and not "not done" either');
+});
+
+test('canRead uses the REAL path: a junction out of the folder, a junction to a protected folder, the chat folder itself being a link; a linked parent still works', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'readgate-real-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const mk = (rel, files) => { for (const [n, c] of Object.entries(files)) { mkdirSync(join(base, rel, n, '..'), { recursive: true }); writeFileSync(join(base, rel, n), c); } return join(base, rel); };
+  const outside = mk('outside', { 'x.md': 'x' }); const vault = mk('vault', { 'k.md': 'k' }); const proj = mk('proj', { 'ok.md': 'o', 'sub/in.md': 'i' });
+  try { symlinkSync(outside, join(proj, 'to-outside'), 'junction'); symlinkSync(vault, join(proj, 'to-vault'), 'junction'); symlinkSync(proj, join(base, 'proj-link'), 'junction'); symlinkSync(vault, join(base, 'vault-link'), 'junction'); } catch (err) { t.skip(`junctions are not available (${err.code})`); return; }
+  const ws = createWorkspace(proj, { protect: [vault] });
+  assert.equal(ws.canRead('ok.md'), true); assert.equal(ws.canRead('sub'), true); assert.equal(ws.canRead('sub/in.md'), true);
+  assert.equal(ws.canRead('to-outside'), false, 'a junction that points outside the folder'); assert.equal(ws.canRead('to-outside/x.md'), false);
+  assert.equal(ws.canRead('to-vault'), false, 'a junction that points to a protected folder'); assert.equal(ws.canRead('to-vault/k.md'), false);
+  assert.equal(ws.canRead('missing.md'), false, 'a path that cannot be resolved'); assert.equal(ws.canRead('../outside/x.md'), false);
+  const viaLink = createWorkspace(join(base, 'proj-link'), { protect: [vault] }); // the chat folder itself is a link to a normal folder: it keeps working
+  assert.equal(viaLink.canRead('ok.md'), true); assert.equal(viaLink.canRead('to-vault'), false);
+  const linkToVault = createWorkspace(join(base, 'vault-link'), { protect: [vault] }); // the chat folder is a link INTO a protected folder: nothing in it is readable
+  assert.equal(linkToVault.canRead('k.md'), false);
+  const parentLinked = createWorkspace(join(base, 'proj-link', 'sub'), { protect: [vault] }); // a normal folder with a linked parent
+  assert.equal(parentLinked.canRead('in.md'), true);
 });
