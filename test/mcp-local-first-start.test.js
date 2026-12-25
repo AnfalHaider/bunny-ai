@@ -61,18 +61,18 @@ test('a later start of the same connector keeps the short limit', async (t) => {
 });
 
 test('a program that never answers fails plainly after the first-start limit, and is stopped', async (t) => {
-  const local = createLocalMcp({ firstStartMs: 1000, startMs: 500 });
+  const local = createLocalMcp({ firstStartMs: 6000, startMs: 500 });
   t.after(() => local.stopAll());
   const lines = [];
   const file = await pidFile(t);
   const began = Date.now();
   await assert.rejects(local.listTools(slow('never', { pidFile: file }), { onProgress: (x) => lines.push(x) }), (err) => {
     assert.equal(err.code, 'mcp.startTimeout');
-    assert.match(err.message, /^Carrots did not finish starting within 1 second\(s\), so it was stopped\. The last thing it said: /);
+    assert.match(err.message, /^Carrots did not finish starting within 6 second\(s\), so it was stopped\. The last thing it said: /);
     assert.ok(!err.message.includes('abc123secretvalue'));
     return true;
   });
-  assert.ok(Date.now() - began >= 900, 'it waited for the whole first-start limit');
+  assert.ok(Date.now() - began >= 5900, 'it waited for the whole first-start limit');
   assert.deepEqual(local.running(), []);
   const [mainPid, childPid] = await waitForPids(file);
   assert.ok(await gone([mainPid, childPid]), 'the program and its child are gone');
