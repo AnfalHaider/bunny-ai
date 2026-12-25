@@ -15,14 +15,18 @@ const words = (t) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w)
 const SIG = /[\p{L}\p{N}]+(?:[._/-][\p{L}\p{N}]+)+|[\p{L}]*\p{N}[\p{L}\p{N}]*/gu;
 // SIG is quadratic on one long unbroken word: it is run word by word, and a "word" over 200 characters is skipped (it is no file name or number)
 const sig = (t) => { const out = []; for (const run of t.toLowerCase().match(/[\p{L}\p{N}._/-]+/gu) ?? []) if (run.length <= 200) out.push(...(run.match(SIG) ?? [])); return out; };
-const covered = (t, ref, need) => { const have2 = new Set(sig(ref)); if (sig(t).some((x) => !have2.has(x))) return false; const w = words(t); const have = new Set(words(ref)); return !w.length || w.filter((x) => have.has(x)).length / w.length >= need; };
+// v0.1.23: a failure stated in an earlier group must survive the fold: it is never "covered" by a later group that states no failure ("tests failed" then "tests passed" share most words)
+const FAILS = /\b(?:fail(?:s|ed|ing|ure|ures)?|errors?|broken|not found|does not exist|missing)\b/i;
+const hasFail = (x) => FAILS.test(String(x).replace(/\b(?:0|no|zero|without)\s+(?:\w+\s+)?(?:fail\w*|errors?)\b/gi, ''));
+const covered = (t, ref, need) => { if (hasFail(t) && !hasFail(ref)) return false; return covered0(t, ref, need); };
+const covered0 = (t, ref, need) => { const have2 = new Set(sig(ref)); if (sig(t).some((x) => !have2.has(x))) return false; const w = words(t); const have = new Set(words(ref)); return !w.length || w.filter((x) => have.has(x)).length / w.length >= need; };
 function readGroup(span) {
   const g = { 'Not checked': '', Changed: '', Checked: '', Left: '' }; const stray = [];
   const heads = [...span.matchAll(PART)];
   heads.forEach((h, i) => {
     const [first, ...rest] = span.slice(h.index + h[0].length, heads[i + 1]?.index ?? span.length).trim().split(/\n\s*\n/);
     const key = Object.keys(g).find((k) => k.toLowerCase() === h[1].toLowerCase());
-    g[key] = `${g[key]} ${first}`.trim(); if (rest.join('').trim()) stray.push(rest.join('\n\n').trim());
+    g[key] = `${g[key]} ${first}`.trim(); if (rest.join('').trim()) stray.push({ key, text: rest.join('\n\n').trim() });
   });
   return { g, stray };
 }
@@ -37,16 +41,22 @@ function dropEarlierSummaries(raw) {
   if (cut >= 0) spans[spans.length - 1] = spans.at(-1).slice(0, cut);
   const groups = spans.map(readGroup);
   if (groups.filter((x) => Object.values(x.g).filter(Boolean).length >= 2).length < 2) return raw;
-  if (groups.slice(0, -1).some((x) => x.stray.some((p) => /^[\p{L}\p{N}][^\n]{2,59}$/u.test(p) && !/[.!?:)"}]$/.test(p)))) return raw; // a short heading before the next group ("File b.js"): different items, not repeats
+  if (groups.slice(0, -1).some((x) => x.stray.some(({ text: p }) => /^[\p{L}\p{N}][^\n]{2,59}$/u.test(p) && !/[.!?:)"}]$/.test(p)))) return raw; // a short heading before the next group ("File b.js"): different items, not repeats
   const last = groups.at(-1);
-  for (const { g } of groups.slice(0, -1)) {
+  const leftOver = []; // paragraphs that followed an earlier field which was not carried: kept, after the closing group (never in front of the whole reply)
+  for (const { g, stray } of groups.slice(0, -1)) {
+    const carried = new Set();
     for (const [key, t] of Object.entries(g)) {
       if (!t || (EMPTYISH.test(t) && t.length < 80) || covered(t, Object.values(last.g).join(' '), key === 'Left' ? 0.75 : 0.6)) continue;
-      last.g[key] = (key === 'Left' && EMPTYISH.test(last.g.Left) ? t : `${last.g[key]} ${t}`).trim();
+      // said as an earlier statement and as its own sentence, with the paragraphs that followed it in that group (a list of what failed), never glued on
+      const more = stray.filter((x) => x.key === key); more.forEach((m) => carried.add(m));
+      const mine = Boolean(last.g[key]); // nothing to set it against (the last group has no such part): it is simply kept
+      last.g[key] = `${mine ? `${last.g[key]} Earlier: ` : ''}${[t, ...more.map((m) => m.text)].join('\n\n')}`.trim();
     }
+    leftOver.push(...stray.filter((x) => !carried.has(x)).map((x) => x.text));
   }
   const body = Object.entries(last.g).filter(([, t]) => t).map(([k, t]) => `${k}: ${t}`).join('\n\n');
-  return [raw.slice(0, starts[0]).trimEnd(), ...groups.slice(0, -1).flatMap((x) => x.stray), body, ...last.stray, tail].filter(Boolean).join('\n\n');
+  return [raw.slice(0, starts[0]).trimEnd(), body, ...last.stray.map((x) => x.text), ...leftOver, tail].filter(Boolean).join('\n\n');
 }
 const norm = (p) => p.replace(/\s+/g, ' ').trim().toLowerCase();
 export function dropRepeatedParagraphs(text) {

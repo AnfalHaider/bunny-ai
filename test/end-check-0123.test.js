@@ -293,7 +293,7 @@ test('an empty round after a nudge never replaces a full answer already given: t
 test('A1: open steps alone cause no message; a change was asked, no file written and the reply does not say why: ONE message, with no steps and no "mark"', async (t) => {
   const { seen } = await chat(t, [planStep, 'The plan is ready and I will start with the notes soon.', 'Checked.']);
   const lastUsers = seen.map((b) => String(b.messages.at(-1)?.content ?? ''));
-  const msgs = lastUsers.filter((c) => /No file was written or changed/.test(c));
+  const msgs = lastUsers.filter((c) => /No file was written or changed|these are not there: out\/summary\.md/.test(c)); // the request names out/summary.md: the message that says WHICH file is the one message (never both)
   assert.equal(msgs.length, 1, JSON.stringify(lastUsers.map((c) => c.slice(0, 60))));
   assert.doesNotMatch(msgs[0], /open step|mark|update_tasks|Write the summary file|Look at the result/);
   assert.equal(lastUsers.filter((c) => /task list still has|Carry on with the first open step/.test(c)).length, 0);

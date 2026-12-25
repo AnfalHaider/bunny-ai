@@ -2869,7 +2869,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // next step, so the chat reads as a running account of the work, also after a reload.
       let sinceStep = '';
       let keptAnswer = ''; // a full answer the model gave before a nudge: an empty or shorter reply after the nudge never replaces it (it is kept once, in the saved reply)
-      const noteAnswerOf = (r) => { if (r && !endCk && !keptAnswer && (typeof r === 'string' || r.nudge)) { const w = stripToolMarkup(sinceStep).trim(); if (w.length >= 120) keptAnswer = w; } return r; };
+      const noteAnswerOf = (r) => { if (typeof r === 'string') trace('nudge', '', r); /* lab only: every plain-text nudge of onReplyEnd (the end check traces its own) */ if (r && !endCk && !keptAnswer && (typeof r === 'string' || r.nudge)) { const w = stripToolMarkup(sinceStep).trim(); if (w.length >= 120) keptAnswer = w; } return r; };
       const withFirstAnswer = (words) => (endCk?.first && stepsTaken.length > endCk.stepsAt && !String(words).includes(endCk.first) ? `${endCk.first}\n\n${words}`.trim() : words); // a Stop or an error after steps that followed the end check: the first full answer is part of what is saved, whole
       let endCk = null; // v0.1.23 C: after the end check nudge: { first: the first answer (it stays THE answer), stepsAt, held: the words written after the check, kept back until we know whether anything changed, released }
       const stepsTaken = [];
@@ -5073,7 +5073,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               }
               // v0.1.23 A1/A3: no nudge about the list or its steps. One message per reply, only on evidence: the request ORDERS a change (one shared reading of the request: harness.requestOrders), no file was written or changed,
               // nothing else that changes anything was done, and the reply does not say why. Never when the message forbids anything or asks for an answer.
-              if (!taskNudged && !refusedThisReply && !askedThisReply && workspace && workMode === 'code' && editSeq === 0 && !writtenPaths.length && !stepsTaken.some((x) => /^(?:Write|Edit|Add|Append|Save|Remember|Create|Make|Run|Start|Install|Delete|Move|Rename|Replace|Update|Memory|Note)\b/i.test(x)) && requestOrders(harnessCtx.typed).change && !/\?\s*$/.test(String(text ?? '').trim()) && !statesDoneOrBlocked(text)) {
+              const namedPlace = Boolean(namedOut.folders.length || namedOut.files.length); // the request named where to save: the message about THAT place (which files, once) owns the case; the general reminder is never sent beside it
+              if (!taskNudged && !namedPlace && !refusedThisReply && !askedThisReply && workspace && workMode === 'code' && editSeq === 0 && !writtenPaths.length && !stepsTaken.some((x) => /^(?:Write|Edit|Add|Append|Save|Remember|Create|Make|Run|Start|Install|Delete|Move|Rename|Replace|Update|Memory|Note)\b/i.test(x)) && requestOrders(harnessCtx.typed).change && !/\?\s*$/.test(String(text ?? '').trim()) && !statesDoneOrBlocked(text)) {
                 permissionNudges += 1;
                 taskNudged = true;
                 return 'No file was written or changed. If a change was asked for, make it, or say plainly why you did not; if not, change nothing.';
@@ -5083,7 +5084,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                 permissionNudges += 1;
                 checkNudged = true;
                 return lastCheckFailed && checkSeq > editSeq
-                  ? 'Your last check failed. Fix the cause and run it again, or say plainly in a line starting "Not checked:" that you could not, and why.'
+                  ? 'Your last check failed. If fixing it is part of what was asked and allowed, fix the cause and run it again. If the failures are what you were asked to report, or you may not change the code, report them as they are. Never change a test or an expected result to make a failing check pass. Or say plainly in a line starting "Not checked:" that you could not, and why.'
                   : 'You changed files after your last check. Run the project\'s check now (its tests, build, or a look at the result), or say plainly in a line starting "Not checked:" that you could not, and why.';
               }
               // RT3: a Code reply that hands the job back by asking for pasted data, with nothing saved in the folder, is sent back once: try the pages, then save what was found.
@@ -5141,7 +5142,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             if (settled.append) send('delta', { text: `\n\n${settled.append}` });
             reply = dropRepeatedParagraphs(settled.reply);
           }
-          if (keptAnswer && !reply.includes(keptAnswer)) reply = reply.trim() ? `${keptAnswer}\n\n${reply}` : keptAnswer; // the full answer given before the nudge stays; an empty round after it is not "I stopped before writing my report"
+          if (keptAnswer && !reply.includes(keptAnswer)) reply = reply.trim() ? dropRepeatedParagraphs(`${keptAnswer}\n\n${reply}`) : keptAnswer; // the fold runs on the two together: one closing summary (the last), what only the first said is kept as "Earlier:" // the full answer given before the nudge stays; an empty round after it is not "I stopped before writing my report"
           if (clientGone) {
             // Stopped: keep what arrived, and do not pretend there was a reply
             // when nothing had arrived yet.
