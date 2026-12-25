@@ -32,6 +32,7 @@ function script(body) {
   // W4-12: the same step again and again; once the person said keep going (a fourth step was run) it finishes
   if (/go round in circles/.test(JSON.stringify(body.messages))) return tools >= 4 ? frame({ content: /skip the tests/.test(JSON.stringify(body.messages)) ? 'Finished without the tests.' : 'Finished after all.' }) : call('list_scheduled_tasks', {}); // v0.1.23 B2: the plan itself (update_tasks) sent again is let through once per reply, so the loop repeats another harmless read
   // v0.1.23 B2: the same plan three times goes on with a note, no card: the plan is only a list on the screen; it finishes on the fourth reply
+  if (/same plan forever/.test(JSON.stringify(body.messages))) { planCalls = tools + 1; return call('update_tasks', { tasks: [{ text: 'Look again' }] }); } // the second half: it never stops sending the plan
   if (/same plan again/.test(JSON.stringify(body.messages))) return tools >= 3 ? frame({ content: 'Plan kept.' }) : call('update_tasks', { tasks: [{ text: 'Look again' }] });
   if (/use a helper/.test(asked)) return tools === 0 ? call('run_subagent', { title: 'Carrot counter', task: 'Count carrots' }) : frame({ content: 'The helper reported.' });
   if (/long code/.test(asked)) return frame({ content: `Here:\n\n\`\`\`python\n${LONG}\n\`\`\`\n` });
@@ -40,6 +41,7 @@ function script(body) {
 
 let server;
 let port;
+let planCalls = 0; // how many times the plan was sent in the 'forever' reply
 const busyModels = new Set();
 const brokenModels = new Set();
 const doubleModels = new Set(); // W4-11: refuses tools, and then fails without them too
@@ -244,6 +246,17 @@ test('v0.1.23 B2: the same plan sent three times goes on without a card', async 
   await expect(page.locator('.msg.assistant .body').last()).toContainText('Plan kept.', { timeout: 20_000 });
   await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
   await expect(page.locator('.question-card')).toHaveCount(0);
+});
+
+test('v0.1.23 B2: the same plan passes once without a card; sent three more times in the same reply, the card comes', async ({ page }) => {
+  planCalls = 0;
+  await page.locator('#input').fill('same plan forever');
+  await page.locator('#send').click();
+  const card = page.locator('.question-card:not(.is-answered)');
+  await expect(card.locator('h4')).toContainText('three times in a row', { timeout: 20_000 });
+  expect(planCalls).toBe(6); // three sent (the first time the third one passes with a note), then three more before the card
+  await card.getByRole('button', { name: /Stop here/ }).click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
 });
 
 test('W4-12: typing the answer in the message box ("stop here") answers the waiting card', async ({ page }) => {
