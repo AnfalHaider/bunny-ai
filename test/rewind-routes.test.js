@@ -35,13 +35,13 @@ async function scripted(t, steps) {
 const w = (path, content) => ({ name: 'write_file', args: { path, content } });
 const exists = (p) => stat(p).then(() => true, () => false);
 
-/** Three replies in a folder: reply 1 writes a.txt, reply 2 makes b.txt, reply 3 rewrites a.txt and b.txt. */
+/** Three replies in a folder: reply 1 writes a.txt, reply 2 makes b.txt, reply 3 rewrites a.txt and b.txt. A whole-file write over a file from an EARLIER message whose text is not in front of the model is refused once with its current text (0.1.23), so reply 3 sends each of those two writes twice: the refusal leaves no record, the second write is the one that counts. */
 async function threeReplies(t) {
   const folder = await mkdtemp(join(tmpdir(), 'bunny-rw-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   await writeFile(join(folder, 'a.txt'), 'one');
   const { base, dataDir } = await startApp(t, { fake: false });
-  const provider = await scripted(t, [{ name: 'read_file', args: { path: 'a.txt' } }, w('a.txt', 'two'), null, w('b.txt', 'made'), null, w('a.txt', 'three'), w('b.txt', 'made again'), null]);
+  const provider = await scripted(t, [{ name: 'read_file', args: { path: 'a.txt' } }, w('a.txt', 'two'), null, w('b.txt', 'made'), null, w('a.txt', 'three'), w('a.txt', 'three'), w('b.txt', 'made again'), w('b.txt', 'made again'), null]);
   await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: provider.url });
   const { body: session } = await post(base, '/api/sessions', { title: 'Rewind' });
   const set = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }) });

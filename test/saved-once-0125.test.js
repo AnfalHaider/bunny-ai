@@ -112,3 +112,10 @@ test('real chat: a change ordered on a file that EXISTS and nothing written: the
   assert.ok(lastUser(seen).some((c) => /No file was written or changed/.test(c)), JSON.stringify(lastUser(seen).map((c) => c.slice(0, 50))));
   assert.ok(!lastUser(seen).some((c) => /these are not there/.test(c)));
 });
+
+test('real chat: a reply that gives up after a failed step is sent the RT3 message ("try a different approach"), never the general no-file reminder in its place', async (t) => {
+  const { seen } = await chat(t, [{ name: 'read_file', args: { path: 'data/missing.csv' } }, 'I could not open data/missing.csv.', { name: 'write_file', args: { path: 'summary.md', content: '# S\n\n## What is missing and why\nthe file does not exist\n' } }, 'Saved summary.md.'], { text: 'Summarise data/missing.csv in summary.md.' });
+  const nudges = lastUser(seen);
+  assert.ok(nudges.some((c) => /different approach/.test(c)), JSON.stringify(nudges.map((c) => c.slice(0, 50))));
+  assert.ok(!nudges.some((c) => /No file was written or changed/.test(c)));
+});
