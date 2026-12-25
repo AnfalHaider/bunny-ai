@@ -22,21 +22,31 @@ const covered = (t, ref, need) => { if (hasFail(t) && !hasFail(ref)) return fals
 const covered0 = (t, ref, need) => { const have2 = new Set(sig(ref)); if (sig(t).some((x) => !have2.has(x))) return false; const w = words(t); const have = new Set(words(ref)); return !w.length || w.filter((x) => have.has(x)).length / w.length >= need; };
 // v0.1.23: an earlier statement that a file is missing is dropped when that file was saved after the statement and is on disk now (the caller passes only such files, as paths
 // inside the work folder). The record decides, never the wording alone: a statement with another failure in it, or one that names no file, or a file that is not on the list, stays.
-const ABSENT = /\b(?:not found|(?:does not|doesn['’]t|did not|didn['’]t|do not|don['’]t) (?:exist|appear)|(?:was|were|is|are) (?:not (?:found|created|written|saved|there|present)|missing|empty)|missing|no such file|(?:could not|couldn['’]t|cannot|can['’]t|did not|didn['’]t) (?:find|locate|be found)|could not be (?:found|located)|nothing was written to)\b/gi;
+const ABSENT = /\b(?:not found|(?:does not|doesn['’]t|did not|didn['’]t|do not|don['’]t) (?:exist|appear)|(?:was|were|is|are) (?:not (?:found|created|written|saved|there|present)|missing|empty)|no such file|(?:could not|couldn['’]t|cannot|can['’]t|did not|didn['’]t) (?:find|locate|be found)|could not be (?:found|located)|nothing was written to)\b/gi;
 const FILE_NAME = /(?:[\w.-]+\/)*[\w-]+\.[a-z][a-z0-9]{0,7}\b/gi;
 const FOLDER_NAME = /([\w.-]+(?:\/[\w.-]+)*)\/?\s+(?:folder|directory)\b/gi;
-const slashes = (x) => String(x).replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+const slashes = (x) => String(x).replace(/[`*]/g, '').replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
 function staleAbsence(sentence, exist) {
   const s = slashes(sentence);
   if (!ABSENT.test(s)) return false; ABSENT.lastIndex = 0;
   const files = [...s.matchAll(FILE_NAME)].map((m) => m[0]); const folders = [...s.matchAll(FOLDER_NAME)].map((m) => m[1]);
   if (!files.length && !folders.length) return false; // nothing named: the wording alone never decides
   if (hasFail(s.replace(ABSENT, ' '))) return false; // another failure in the same sentence stays
+  if (/\bnow\b|\b(?:is|was|has been|then)\s+(?:then\s+)?(?:created|written|saved)\b|\bexists\b/.test(s)) return false; // it already says what happened since: not a stale statement, a history
   const there = (f) => exist.some((e) => e === f || (f.includes('/') ? e.endsWith(`/${f}`) : e.split('/').pop() === f));
   const parent = (d) => exist.some((e) => e.startsWith(`${d}/`) || e.includes(`/${d}/`));
   return files.every(there) && folders.every(parent);
 }
-const dropStale = (text, exist) => text.split(/(?<=[.!?])\s+|;\s+/).filter((x) => x.trim() && !staleAbsence(x, exist)).join(' ').trim();
+function dropStale(text, exist) { // only the sentences it drops are cut; the rest is returned exactly as it was
+  const parts = text.split(/((?<=[.!?])\s+|;\s+)/); // sentences at even places, the gaps between them at odd places
+  let any = false; const out = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    if (parts[i].trim() && staleAbsence(parts[i], exist)) { any = true; continue; }
+    if (out.length) out.push(parts[i - 1]);
+    out.push(parts[i]);
+  }
+  return any ? out.join('').trim() : text;
+}
 function readGroup(span) {
   const g = { 'Not checked': '', Changed: '', Checked: '', Left: '' }; const stray = [];
   const heads = [...span.matchAll(PART)];

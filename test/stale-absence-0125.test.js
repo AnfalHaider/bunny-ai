@@ -95,3 +95,8 @@ test('real chat: the file is saved and then deleted before the reply is put toge
   const { final } = await chat(t, [{ name: 'read_file', args: { path: 'CHANGES.md' } }, R1, WRITE, R2], ASK, { at: 4, fn: (f) => unlink(join(f, 'out', 'qa-report.md')) });
   assert.match(final, /does not exist/, final);
 });
+test('kept: a sentence that already says what happened since ("was missing at the start and is now created"); text with nothing dropped is returned exactly (semicolons stay)', () => {
+  assert.match(fold('out/qa-report.md was missing at the start and is now created.', E), /missing at the start/);
+  assert.match(fold('ran node --test; 4 tests failed; out/qa-report.md is listed.', E), /ran node --test; 4 tests failed; out\/qa-report\.md is listed\./);
+  assert.match(fold('I will write out/qa-report.md with a section on the missing file.', E), /section on the missing file/);
+});
