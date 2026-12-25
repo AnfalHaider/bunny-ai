@@ -16,7 +16,7 @@ const SIG = /[\p{L}\p{N}]+(?:[._/-][\p{L}\p{N}]+)+|[\p{L}]*\p{N}[\p{L}\p{N}]*/gu
 // SIG is quadratic on one long unbroken word: it is run word by word, and a "word" over 200 characters is skipped (it is no file name or number)
 const sig = (t) => { const out = []; for (const run of t.toLowerCase().match(/[\p{L}\p{N}._/-]+/gu) ?? []) if (run.length <= 200) out.push(...(run.match(SIG) ?? [])); return out; };
 // v0.1.23: a failure stated in an earlier group must survive the fold: it is never "covered" by a later group that states no failure ("tests failed" then "tests passed" share most words)
-const FAILS = /\b(?:fail(?:s|ed|ing|ure|ures)?|errors?|broken|not found|does not exist|missing)\b/i;
+const FAILS = /\b(?:fail(?:s|ed|ing|ure|ures)?|errors?|broken|crash\w*|not|never|cannot|missing)\b|n['’]t\b/i; // a negation counts: "does not work", "did not pass" (an extra "Earlier:" is the cheaper mistake)
 const hasFail = (x) => FAILS.test(String(x).replace(/\b(?:0|no|zero|without)\s+(?:\w+\s+)?(?:fail\w*|errors?)\b/gi, ''));
 const covered = (t, ref, need) => { if (hasFail(t) && !hasFail(ref)) return false; return covered0(t, ref, need); };
 const covered0 = (t, ref, need) => { const have2 = new Set(sig(ref)); if (sig(t).some((x) => !have2.has(x))) return false; const w = words(t); const have = new Set(words(ref)); return !w.length || w.filter((x) => have.has(x)).length / w.length >= need; };

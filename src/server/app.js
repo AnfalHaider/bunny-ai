@@ -5073,7 +5073,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               }
               // v0.1.23 A1/A3: no nudge about the list or its steps. One message per reply, only on evidence: the request ORDERS a change (one shared reading of the request: harness.requestOrders), no file was written or changed,
               // nothing else that changes anything was done, and the reply does not say why. Never when the message forbids anything or asks for an answer.
-              const namedPlace = Boolean(namedOut.folders.length || namedOut.files.length); // the request named where to save: the message about THAT place (which files, once) owns the case; the general reminder is never sent beside it
+              const namedPlace = outputsNudged || (Boolean(workspace) && Boolean(namedOut.folders.length || namedOut.files.length) && missingOutputs(workspace.root, namedOut).length > 0); // something the request named is really missing (or was already asked for): the message about THAT place owns the case; a change ordered on a file that exists still gets the general reminder
               if (!taskNudged && !namedPlace && !refusedThisReply && !askedThisReply && workspace && workMode === 'code' && editSeq === 0 && !writtenPaths.length && !stepsTaken.some((x) => /^(?:Write|Edit|Add|Append|Save|Remember|Create|Make|Run|Start|Install|Delete|Move|Rename|Replace|Update|Memory|Note)\b/i.test(x)) && requestOrders(harnessCtx.typed).change && !/\?\s*$/.test(String(text ?? '').trim()) && !statesDoneOrBlocked(text)) {
                 permissionNudges += 1;
                 taskNudged = true;

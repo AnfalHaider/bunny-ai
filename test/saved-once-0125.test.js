@@ -100,3 +100,15 @@ test('lab trace on: a plain nudge is sent as a "nudge" trace event; off: never',
   const { sse } = await chat(t, ['Done. Left: Nothing.', { name: 'write_file', args: { path: 'out/qa.md', content: '# QA\n' } }, 'Created out/qa.md. Left: nothing.'], { text: 'Tell me what you find in out/qa.md.' });
   assert.match(sse, /event: trace\ndata: \{"kind":"nudge","tool":"","text":"You were asked to save files/);
 });
+
+test('fold: a stated failure is kept when the last report says it works (negation and crashes count as failure words)', () => {
+  for (const [bad, good] of [['the build does not work', 'the build does work'], ['one test did not pass', 'the test did pass'], ['two tests crash', 'the tests pass'], ['the page cannot be opened', 'the page opens']]) {
+    const out = dropRepeatedParagraphs(`Changed: wrote the notes in out/n.md.\n\nChecked: I ran it; ${bad}.\n\nLeft: nothing.\n\nChanged: wrote the notes in out/n.md.\n\nChecked: I ran it; ${good}.\n\nLeft: nothing.`);
+    assert.equal(count(out), 1, out); assert.match(out, new RegExp(`Earlier: I ran it; ${bad}`), out);
+  }
+});
+test('real chat: a change ordered on a file that EXISTS and nothing written: the general reminder is still sent (the named-place message is only for a place that is really missing)', async (t) => {
+  const { seen } = await chat(t, ['I looked at the report and will get to it.', { name: 'write_file', args: { path: 'out/report.md', content: '# R\ntotal: 5\n', overwrite: true } }, 'Updated out/report.md. Left: nothing.'], { text: 'Fix the total in out/report.md.', files: { 'out/report.md': '# R\ntotal: 4\n' } });
+  assert.ok(lastUser(seen).some((c) => /No file was written or changed/.test(c)), JSON.stringify(lastUser(seen).map((c) => c.slice(0, 50))));
+  assert.ok(!lastUser(seen).some((c) => /these are not there/.test(c)));
+});
