@@ -46,8 +46,11 @@ function staleAbsence(sentence, exist) {
   }
   return names;
 }
-// the clause after a dropped one that only asks whether to create that same file ("; clarification is needed on whether to create it") goes with it
-const ASKS_TO_CREATE = (c, names) => { const t = slashes(c); if (!/\b(?:whether|if)\b[^.]*\b(?:create|write|generate|make)\b/.test(t)) return false; const other = [...t.matchAll(new RegExp(NAME, 'g'))].map((m) => m[1]); return other.every((o) => names.includes(o)); };
+// the clause after a dropped one goes with it only when it is WHOLLY the question whether to create that same file, from the first word to the end ("clarification is needed on whether to create it or provide its contents"); anything more stays
+const ASKS_TO_CREATE = (c, names) => {
+  const t = slashes(c).trim().replace(/[.!?]+$/, '').trim(); const m = /^(?:clarification is needed on )?(?:whether|if) (?:to|i should|you want me to) (?:create|write) (it|the file|that file|((?:[\w.-]+\/)*[\w-]+\.[a-z][a-z0-9]{0,7}))(?: or provide its contents)?$/.exec(t);
+  return Boolean(m) && (!m[2] || names.includes(m[2]));
+};
 function dropStale(text, exist) { // only the sentences it drops are cut; the rest is returned exactly as it was
   const parts = text.split(/((?<=[.!?])\s+|;\s+)/); // sentences at even places, the gaps between them at odd places
   let any = false; const out = []; let last = null; // last: the files of the sentence dropped just before, and whether a ";" follows it

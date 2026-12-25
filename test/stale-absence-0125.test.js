@@ -24,6 +24,10 @@ test('dropped: Windows slashes in the statement, with the empty-folder remark in
 test('dropped: the clause that only asks whether to create that same file goes with the dropped sentence', () => {
   assert.doesNotMatch(fold('The file `out/qa-report.md` does not exist (the `out/` folder is empty); clarification is needed on whether to create it or provide its contents.', E), /clarification|Left:/);
 });
+test('kept: a following clause that is more than the question about that same file (a request, another change, other findings)', () => {
+  for (const x of ['tell me whether you want me to write the two missing sections.', 'say if I should make the source change too.', 'it is unclear whether to create it, and the VAT change is unexplained.', 'clarification is needed on whether to create it and on the rounding.', 'whether to create it or the other file.']) assert.ok(fold(`out/qa-report.md does not exist; ${x}`, E).includes(x.slice(0, 30)), x);
+  for (const x of ['whether to create it', 'if I should write the file', 'you can say whether you want me to write it']) { const out = fold(`out/qa-report.md does not exist; ${x}.`, E); assert.equal(out.includes(x.slice(0, 20)), x === 'you can say whether you want me to write it', x); }
+});
 test('kept: a following clause that asks about another file, or says something else', () => {
   assert.match(fold('The file out/qa-report.md does not exist; clarification is needed on whether to create docs/other.md.', E), /docs\/other\.md/);
   assert.match(fold('The file out/qa-report.md does not exist; the numbers were not checked.', E), /numbers were not checked/);
