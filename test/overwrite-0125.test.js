@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createServer } from 'node:http';
 import { overwriteGate } from '../src/server/harness/overwrite.js';
+import { startApp, post, json } from './helpers.js';
 
 const folder = (t, files) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bunny-ow-'));
@@ -47,4 +49,44 @@ test('a secrets file (.env, keys) is never shown; a huge file is not read whole;
   assert.ok(r.error.length < 21000 + 900, r.error.length);
   fs.writeFileSync(path.join(root, 'big.txt'), Buffer.alloc(6 * 1024 * 1024, 97));
   assert.equal(overwriteGate(ctx(root), 'write_file', { path: 'big.txt', content: 'x' }), null, 'over 5 MB: nothing shown');
+});
+
+// a refused write records nothing: no checkpoint for that reply, and a rewind never touches the file; the write that goes through after the refusal is recorded once
+test('rewind record: a refused overwrite leaves no trace; the resent write is one file in the checkpoint and a rewind puts the earlier text back', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'bunny-owr-')); t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(folder, 'a.txt'), 'v1');
+  const w = (content) => ({ name: 'write_file', args: { path: 'a.txt', content } });
+  const steps = [{ name: 'read_file', args: { path: 'a.txt' } }, w('v2'), null, w('v3'), null, w('v3'), w('v3'), null];
+  const seen = [];
+  const server = createServer((req, res) => {
+    let raw = ''; req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"gpt-4o"}]}'); return; }
+      seen.push(JSON.parse(raw)); const step = steps[seen.length - 1];
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const delta = step ? { tool_calls: [{ index: 0, id: `c${seen.length}`, function: { name: step.name, arguments: JSON.stringify(step.args) } }] } : { content: 'done. Not checked: nothing to run in this fixture.' };
+      res.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => server.close(r)));
+  const { base } = await startApp(t, { fake: false });
+  await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
+  const { body: session } = await post(base, '/api/sessions', { title: 'Refused' });
+  const set = (k, v) => fetch(`${base}/api/sessions/${session.id}/setting/${k}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: v }) });
+  await set('permissionMode', 'auto'); await set('folder', folder);
+  const send = (content) => fetch(`${base}/api/sessions/${session.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content, providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) }).then((r) => r.text());
+  const chat = async () => (await json(base, `/api/sessions/${session.id}`)).body;
+  const text = () => fs.readFileSync(path.join(folder, 'a.txt'), 'utf8');
+  await send('first'); assert.equal(text(), 'v2');
+  await send('second');
+  assert.equal(text(), 'v2', 'the write over a file from an earlier message was refused: the file is as it was');
+  const afterTwo = (await chat()).messages.filter((m) => m.checkpoint);
+  assert.equal(afterTwo.length, 1, 'only reply 1 has a checkpoint: a refused write records nothing');
+  await send('third');
+  assert.equal(text(), 'v3');
+  const cps = (await chat()).messages.filter((m) => m.checkpoint);
+  assert.equal(cps.length, 2); assert.equal(cps[1].checkpoint.files, 1, 'the refused write and the resent one are one file, once');
+  assert.ok(seen.some((b) => JSON.stringify(b.messages).includes('already exists')), 'the refusal carried the current text');
+  const r = await post(base, `/api/sessions/${session.id}/rewind`, { before: cps[1].checkpoint.id });
+  assert.equal(r.status, 200); assert.equal(text(), 'v2', 'the rewind puts back the text before reply 3');
 });
