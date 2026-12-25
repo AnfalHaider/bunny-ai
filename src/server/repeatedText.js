@@ -20,6 +20,23 @@ const FAILS = /\b(?:fail(?:s|ed|ing|ure|ures)?|errors?|broken|crash\w*|not|never
 const hasFail = (x) => FAILS.test(String(x).replace(/\b(?:0|no|zero|without)\s+(?:\w+\s+)?(?:fail\w*|errors?)\b/gi, ''));
 const covered = (t, ref, need) => { if (hasFail(t) && !hasFail(ref)) return false; return covered0(t, ref, need); };
 const covered0 = (t, ref, need) => { const have2 = new Set(sig(ref)); if (sig(t).some((x) => !have2.has(x))) return false; const w = words(t); const have = new Set(words(ref)); return !w.length || w.filter((x) => have.has(x)).length / w.length >= need; };
+// v0.1.23: an earlier statement that a file is missing is dropped when that file was saved after the statement and is on disk now (the caller passes only such files, as paths
+// inside the work folder). The record decides, never the wording alone: a statement with another failure in it, or one that names no file, or a file that is not on the list, stays.
+const ABSENT = /\b(?:not found|(?:does not|doesn['’]t|did not|didn['’]t|do not|don['’]t) (?:exist|appear)|(?:was|were|is|are) (?:not (?:found|created|written|saved|there|present)|missing|empty)|missing|no such file|(?:could not|couldn['’]t|cannot|can['’]t|did not|didn['’]t) (?:find|locate|be found)|could not be (?:found|located)|nothing was written to)\b/gi;
+const FILE_NAME = /(?:[\w.-]+\/)*[\w-]+\.[a-z][a-z0-9]{0,7}\b/gi;
+const FOLDER_NAME = /([\w.-]+(?:\/[\w.-]+)*)\/?\s+(?:folder|directory)\b/gi;
+const slashes = (x) => String(x).replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+function staleAbsence(sentence, exist) {
+  const s = slashes(sentence);
+  if (!ABSENT.test(s)) return false; ABSENT.lastIndex = 0;
+  const files = [...s.matchAll(FILE_NAME)].map((m) => m[0]); const folders = [...s.matchAll(FOLDER_NAME)].map((m) => m[1]);
+  if (!files.length && !folders.length) return false; // nothing named: the wording alone never decides
+  if (hasFail(s.replace(ABSENT, ' '))) return false; // another failure in the same sentence stays
+  const there = (f) => exist.some((e) => e === f || (f.includes('/') ? e.endsWith(`/${f}`) : e.split('/').pop() === f));
+  const parent = (d) => exist.some((e) => e.startsWith(`${d}/`) || e.includes(`/${d}/`));
+  return files.every(there) && folders.every(parent);
+}
+const dropStale = (text, exist) => text.split(/(?<=[.!?])\s+|;\s+/).filter((x) => x.trim() && !staleAbsence(x, exist)).join(' ').trim();
 function readGroup(span) {
   const g = { 'Not checked': '', Changed: '', Checked: '', Left: '' }; const stray = [];
   const heads = [...span.matchAll(PART)];
@@ -32,7 +49,7 @@ function readGroup(span) {
 }
 // where "Bunny's check:" starts, with the blanks before it (the old /\n*[ \t]*Bunny's check:/ search was quadratic on a long run of newlines)
 function checkStart(span) { let j = span.indexOf("Bunny's check:"); if (j < 0) return -1; while (j > 0 && (span[j - 1] === ' ' || span[j - 1] === '\t')) j--; while (j > 0 && span[j - 1] === '\n') j--; return j; }
-function dropEarlierSummaries(raw) {
+function dropEarlierSummaries(raw, nowExist = []) {
   const starts = [...new Set([...raw.matchAll(GROUP), ...raw.matchAll(GLUED)].map((m) => m.index))].sort((a, b) => a - b);
   if (starts.length < 2 || starts.length > 20) return raw; // the fold is for a summary written 2 to 4 times; thousands of groups would make the merge below quadratic
   if (/^[ \t]*(?:```|~~~)/m.test(raw.slice(starts[0]))) return raw; // a code block at or after the first group: leave the whole reply alone
@@ -46,7 +63,8 @@ function dropEarlierSummaries(raw) {
   const leftOver = []; // paragraphs that followed an earlier field which was not carried: kept, after the closing group (never in front of the whole reply)
   for (const { g, stray } of groups.slice(0, -1)) {
     const carried = new Set();
-    for (const [key, t] of Object.entries(g)) {
+    for (const [key0, t0] of Object.entries(g)) {
+      const key = key0; const t = nowExist.length ? dropStale(t0, nowExist) : t0;
       if (!t || (EMPTYISH.test(t) && t.length < 80) || covered(t, Object.values(last.g).join(' '), key === 'Left' ? 0.75 : 0.6)) continue;
       // said as an earlier statement and as its own sentence, with the paragraphs that followed it in that group (a list of what failed), never glued on
       const more = stray.filter((x) => x.key === key); more.forEach((m) => carried.add(m));
@@ -59,9 +77,9 @@ function dropEarlierSummaries(raw) {
   return [raw.slice(0, starts[0]).trimEnd(), body, ...last.stray.map((x) => x.text), ...leftOver, tail].filter(Boolean).join('\n\n');
 }
 const norm = (p) => p.replace(/\s+/g, ' ').trim().toLowerCase();
-export function dropRepeatedParagraphs(text) {
+export function dropRepeatedParagraphs(text, { nowExist = [] } = {}) {
   const whole = String(text ?? ''); if (whole.length > 100000) return whole; // a reply this long is returned as it is: no pass over it may freeze the app
-  const raw = dropEarlierSummaries(whole);
+  const raw = dropEarlierSummaries(whole, nowExist.map(slashes));
   if (!raw.includes('\n\n')) return raw;
   const parts = raw.split(/(\n{2,})/); // paragraphs and the gaps between them
   const seen = new Map();

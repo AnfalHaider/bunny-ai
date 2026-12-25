@@ -64,14 +64,14 @@ async function chat(t, script, { text, files = {}, perm = 'auto' } = {}) {
 }
 const lastUser = (seen) => seen.map((b) => String(b.messages.at(-1)?.content ?? ''));
 
-test('real chat: the file named is missing, the first report was written as chat text, the file is then written and reported again: ONE closing summary saved, the first finding kept after "Earlier:"', async (t) => {
+test('real chat: the file named is missing, the first report was written as chat text, the file is then written and reported again: ONE closing summary saved, the stale "not found" is gone', async (t) => {
   const R1 = 'Changed: read CHANGES.md; only the rounding was altered.\n\nChecked: compared the note with the code, it matches.\n\nLeft: the file out/qa.md was not found, so no report could be saved.';
   const R2 = 'Changed: created out/qa.md with the findings.\nChecked: listed out/ and the file is there.\nLeft: nothing.';
   const { seen, final } = await chat(t, [{ name: 'read_file', args: { path: 'CHANGES.md' } }, R1, { name: 'write_file', args: { path: 'out/qa.md', content: '# QA\n' } }, R2], { text: "Check that only the rounding changed this week. Tell me what you find in out/qa.md. Don't change anything else." });
   assert.ok(lastUser(seen).some((c) => /these are not there: out\/qa\.md/.test(c)), 'the message about the missing file was sent');
   assert.equal(count(final), 1, final);
   assert.match(final, /created out\/qa\.md/);
-  assert.match(final, /Earlier: .*not found/s, 'what only the first report said is kept, and said as earlier');
+  assert.doesNotMatch(final, /not found/, 'the statement that the file is missing is no longer true: the file was saved after it and is there');
 });
 test('real chat: a failing check that IS the answer: the message no longer says "fix the cause" alone; it keeps the three parts, and the saved reply keeps the earlier failure', async (t) => {
   const ctx = process.env.NODE_TEST_CONTEXT; delete process.env.NODE_TEST_CONTEXT; t.after(() => { if (ctx !== undefined) process.env.NODE_TEST_CONTEXT = ctx; }); // the scripted command runs `node --test` for real: it must not think it is nested in this test run

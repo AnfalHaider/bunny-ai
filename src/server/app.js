@@ -2868,8 +2868,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // What the model said since its last step ("Checking the server log.") is kept with the
       // next step, so the chat reads as a running account of the work, also after a reload.
       let sinceStep = '';
+      let writtenAtNudge = 0; // how many files were saved when the first full answer was kept: what is saved after that can answer an earlier "missing" in it
       let keptAnswer = ''; // a full answer the model gave before a nudge: an empty or shorter reply after the nudge never replaces it (it is kept once, in the saved reply)
-      const noteAnswerOf = (r) => { if (typeof r === 'string') trace('nudge', '', r); /* lab only: every plain-text nudge of onReplyEnd (the end check traces its own) */ if (r && !endCk && !keptAnswer && (typeof r === 'string' || r.nudge)) { const w = stripToolMarkup(sinceStep).trim(); if (w.length >= 120) keptAnswer = w; } return r; };
+      const noteAnswerOf = (r) => { if (typeof r === 'string') trace('nudge', '', r); /* lab only: every plain-text nudge of onReplyEnd (the end check traces its own) */ if (r && !endCk && !keptAnswer && (typeof r === 'string' || r.nudge)) { const w = stripToolMarkup(sinceStep).trim(); if (w.length >= 120) { keptAnswer = w; writtenAtNudge = writtenPaths.length; } } return r; };
       const withFirstAnswer = (words) => (endCk?.first && stepsTaken.length > endCk.stepsAt && !String(words).includes(endCk.first) ? `${endCk.first}\n\n${words}`.trim() : words); // a Stop or an error after steps that followed the end check: the first full answer is part of what is saved, whole
       let endCk = null; // v0.1.23 C: after the end check nudge: { first: the first answer (it stays THE answer), stepsAt, held: the words written after the check, kept back until we know whether anything changed, released }
       const stepsTaken = [];
@@ -5142,7 +5143,11 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             if (settled.append) send('delta', { text: `\n\n${settled.append}` });
             reply = dropRepeatedParagraphs(settled.reply);
           }
-          if (keptAnswer && !reply.includes(keptAnswer)) reply = reply.trim() ? dropRepeatedParagraphs(`${keptAnswer}\n\n${reply}`) : keptAnswer; // the fold runs on the two together: one closing summary (the last), what only the first said is kept as "Earlier:" // the full answer given before the nudge stays; an empty round after it is not "I stopped before writing my report"
+          if (keptAnswer && !reply.includes(keptAnswer)) {
+            const nowExist = []; // saved after the first answer and on disk now (not deleted or moved since): an earlier "the file is missing" about one of them is no longer true
+            for (const p of writtenPaths.slice(writtenAtNudge)) { try { if (workspace && p) { const full = resolve(workspace.root, p); const rel = full.slice(resolve(workspace.root).length + 1); if (full.startsWith(resolve(workspace.root) + sep) && (await stat(full)).isFile()) nowExist.push(rel); } } catch { /* gone or unreadable: it does not count */ } }
+            reply = reply.trim() ? dropRepeatedParagraphs(`${keptAnswer}\n\n${reply}`, { nowExist }) : keptAnswer;
+          } // the fold runs on the two together: one closing summary (the last), what only the first said is kept as "Earlier:" // the full answer given before the nudge stays; an empty round after it is not "I stopped before writing my report"
           if (clientGone) {
             // Stopped: keep what arrived, and do not pretend there was a reply
             // when nothing had arrived yet.
