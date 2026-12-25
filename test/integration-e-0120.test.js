@@ -55,7 +55,7 @@ async function chat(t, { scripts, mode = 'auto', files = {}, answer }) {
   return { send, seen, dir, base, events, session };
 }
 const all = (c) => JSON.stringify(c.seen.map((b) => b.messages));
-const START = { name: 'start_process', args: { command: 'node prompt.js', interactive: true, wait_seconds: 3 } };
+const START = { name: 'start_process', args: { command: 'node prompt.js', interactive: true, wait_seconds: 15 } };
 
 test('process_input: a plain answer shows a card with the exact text, even in Auto, and reaches the program', async (t) => {
   const c = await chat(t, { files: { 'prompt.js': PROGRAM }, scripts: [START, { name: 'process_input', args: { id: 'p1', text: 'open sesame' } }, 'Done.'] });

@@ -88,7 +88,7 @@ test('W6-12: the next message starts with the list from the last one when it has
   const second = await c.send('go on');
   // the system text has only fixed wording, never a step
   assert.match(systemText(second[0]), /Your earlier task list follows as quoted notes \(1 of 3 done\)/);
-  assert.match(systemText(second[0]), /Keep the list current with update_tasks/);
+  assert.match(systemText(second[0]), /keep the list with update_tasks; it is optional/);
   assert.doesNotMatch(systemText(second[0]), /Folders|Pages|Styles/, 'no step text in the system role');
   // the steps are a USER-role note
   const note = noteOf(second[0]);
@@ -131,15 +131,12 @@ test('W6-12: Plan mode may read the list but is told it can only plan', async (t
   assert.doesNotMatch(systemText(second[0]), /carry on from the first open step/);
 });
 
-test('W6-12: a reply that stops with open steps and no question gets exactly one nudge naming them; then it may end', async (t) => {
+test('W6-12 (v0.1.23 A1): a reply that stops with open steps and no question gets no nudge about the list', async (t) => {
   const c = await chat(t, { scripts: [[{ name: 'update_tasks', args: { tasks: LIST } }, 'The folders are in place.', 'The pages are in place.', 'The styles are in place.', 'Moving on.', 'More.']] });
   const requests = await c.send('build the site');
   // update_tasks call, the stop, then a nudge each time up to the limit of three, then the reply ends
   const nudges = requests.filter((b) => /Your task list still has/.test(String(b.messages.at(-1)?.content ?? '')));
-  assert.equal(nudges.length, 1, 'exactly one nudge per reply');
-  assert.match(String(nudges[0].messages.at(-1).content), /still has 2 open steps\./);
-  assert.doesNotMatch(String(nudges[0].messages.at(-1).content), /Pages|Styles/, 'the step texts are not quoted back');
-  assert.match(String(nudges[0].messages.at(-1).content), /If you are finished or blocked, say so plainly/);
+  assert.equal(nudges.length, 0, 'no nudge about the list');
 });
 
 test('W6-12: a reply that ends with a question, says it is finished, or says it is blocked is not nudged', async (t) => {
@@ -186,11 +183,11 @@ test('W6-12 (review): sessions.append keeps 40 steps, not 41', async (t) => {
   assert.equal(saved.messages.find((m) => m.role === 'assistant').tasks.length, 40);
 });
 
-test('A4 (v0.1.17): in an ordinary chat with no folder, a reply that stops with open steps is nudged once too, and a closing offer with no steps is not', async (t) => {
+test('A4 (v0.1.17, v0.1.23 A1): in an ordinary chat with no folder, open steps cause no nudge, and neither does a closing offer with no steps', async (t) => {
   const c = await chat(t, { workMode: 'chat', folder: false, scripts: [[{ name: 'update_tasks', args: { tasks: LIST } }, 'The folders are in place.', 'More.']] });
   const requests = await c.send('research this and finish it');
   const nudges = requests.filter((b) => /Your task list still has/.test(String(b.messages.at(-1)?.content ?? '')));
-  assert.equal(nudges.length, 1, 'one nudge in a chat with no folder');
+  assert.equal(nudges.length, 0, 'no nudge in a chat with no folder');
   const d = await chat(t, { workMode: 'chat', folder: false, scripts: [['Here is the answer. Want me to also check the sources?']] });
   assert.equal((await d.send('what is it?')).length, 1, 'no steps, no nudge');
 });

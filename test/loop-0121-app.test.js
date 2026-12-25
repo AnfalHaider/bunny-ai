@@ -131,7 +131,7 @@ test('L1 item 4: the second identical read returns the text plus "unchanged sinc
   assert.doesNotMatch(all[0], /unchanged since you read it/i);
   assert.doesNotMatch(all[1], /some notes here/, 'L5: the second identical read is not sent again');
   assert.match(all[1], /notes\.md is unchanged since you read it/);
-  assert.match(all[1], /Write out\/a\.md/);
+  assert.doesNotMatch(all[1], /Your next step/, 'v0.1.23 A1: the open step is not named to the model');
 });
 
 test('L4: computer use asked for to look at pictures in the folder: no card, the model is told read_file and the path', async (t) => {

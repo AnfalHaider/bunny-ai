@@ -29,7 +29,7 @@ export const WALL_ROUTE_RULE = "If a site showed a CAPTCHA, a bot check or a sig
 export const INVENTORY_RULES = 'When a job says all, every or each (all the pages of a brand, every product, each branch, all the reports): first find the whole list, and only then collect from it. '
   + 'Search each place the thing can be (each platform, and the web) for every candidate, not just the first hit; write the list to a file in the chat\'s folder before you collect anything (for example out/pages.md; with no folder, write it out in your reply): '
   + 'the place, the name, the address, whether it is the official one, a branch or a fan page, the followers if shown, and whether you chose it (yes or no) with the reason. '
-  + 'Then collect from each chosen one and tick it off, in the file and in your task list (update_tasks), so the person sees what is done and what is left. A first search hit is a candidate, not the answer. '
+  + 'Then collect from each chosen one and tick it off in the file, so the person sees what is done and what is left. A first search hit is a candidate, not the answer. '
   + 'Cover every chosen item, not the first one: for each page, open each of the posts or items you were asked for, one by one, and tick each off. '
   + 'When a page shows a counter above what you read ("14 comments" and 10 shown) or a Load more, Show more, Next or Older link, click it and read on until the counter is met; if you cannot, say how many were not read and why. '
   + 'Save what you read as data files (one row per comment or item) and end the report with a limits section: what was not read, how many, and why.';

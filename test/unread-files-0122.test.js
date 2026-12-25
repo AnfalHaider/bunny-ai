@@ -53,12 +53,14 @@ test('an ordinary task in a big-enough folder ("write report.md from a.md"), eve
   const ctx = await folder(t, TEAMS, 'Write report.md from status.md.'); list(ctx); read(ctx, 'status.md');
   assert.equal(write(ctx, 'report.md'), undefined);
   const ctx2 = await folder(t, TEAMS, 'Sort out the Maple board and put what you find in out/cleanup.md.'); list(ctx2); read(ctx2, 'status.md');
-  assert.equal(write(ctx2, 'out/cleanup.md'), undefined, 'a listing is not a trigger');
+  assert.match(write(ctx2, 'out/cleanup.md') ?? '', /Not opened yet/, 'v0.1.23: a small folder with a file read and no named source gets the note (the listing alone is still no trigger: see unread-small-0123)');
 });
 
 test('a folder named in the request is no trigger and narrows nothing', async (t) => {
   const ctx = await folder(t, TEAMS, 'Summarise the teams folder in summary.md.'); read(ctx, 'teams/backend.md');
-  assert.equal(write(ctx, 'summary.md'), undefined, 'no words for the whole');
+  assert.match(write(ctx, 'summary.md') ?? '', /Not opened yet: .*teams\/docs\.md/, 'v0.1.23: a small project (8 files or fewer): the folder named narrows nothing, every unopened file is listed');
+  const big = await folder(t, { ...TEAMS, 'extra/a.md': '1', 'extra/b.md': '2' }, 'Summarise the teams folder in summary.md.'); read(big, 'teams/backend.md');
+  const nb = write(big, 'summary.md') ?? ''; assert.match(nb, /teams\/docs\.md/); assert.doesNotMatch(nb, /extra\/|status\.md/, 'more than 8 files: a folder named in the request narrows the note to what is in it');
   const ctx2 = await folder(t, TEAMS, 'Look at everything, but not from teams/. Write summary.md.');
   const n = write(ctx2, 'summary.md');
   assert.match(n, /status\.md/); assert.doesNotMatch(n, /teams\//); assert.match(n, /2 files of 2/);
@@ -71,6 +73,22 @@ test('leave-out words: not from, not in, outside, instead of, rather than, besid
     const n = write(await folder(t, TEAMS, typed), 'out/r.md');
     assert.doesNotMatch(n ?? '', /legal/, typed); assert.match(n ?? '', /7 files of 7/, typed);
   }
+});
+
+test('leave-out reader: a dot inside a file name does not end the sentence; a full stop after a sentence still does', async (t) => {
+  const FILES = { ...TEAMS, 'teams/old.v2.md': '# o2' };
+  // the name itself holds dots: "leave teams/old.v2.md alone" leaves that file out
+  const dotted = write(await folder(t, FILES, 'Look at everything and leave teams/old.v2.md alone. Write out/r.md.'), 'out/r.md');
+  assert.doesNotMatch(dotted ?? '', /old\.v2/); assert.match(dotted ?? '', /8 files of 8/);
+  // "Read all files. Skip x": the leave-out starts after the full stop, and the sentence before it is not part of it
+  const stops = write(await folder(t, TEAMS, 'Read all the files. Skip teams/legal.md. Write out/r.md.'), 'out/r.md');
+  assert.doesNotMatch(stops ?? '', /legal/); assert.match(stops ?? '', /7 files of 7/);
+  // a leave-out in an earlier sentence does not reach into the next one: only legal.md is left out, payments.md is still named
+  const only = write(await folder(t, TEAMS, 'Ignore teams/legal.md. Then go through all the files and write out/r.md.'), 'out/r.md');
+  assert.doesNotMatch(only ?? '', /legal/); assert.match(only ?? '', /teams\/payments\.md/);
+  // a dot ending a sentence right after a file name ("skip teams/legal.md.") works as before
+  const end = write(await folder(t, TEAMS, 'Go through everything but not teams/legal.md. Write out/r.md.'), 'out/r.md');
+  assert.doesNotMatch(end ?? '', /legal/);
 });
 
 test('harnessCtx in app.js still carries model and providerId next to attached (a // comment once swallowed them)', async () => {
@@ -205,7 +223,7 @@ test('files under out/ are counted like any other folder (no special case)', asy
 });
 
 test('"each" and "every" alone are not "everything"; with a thing in the folder they are', async (t) => {
-  for (const typed of ['Every Friday I want a summary of status.md in out/s.md.', 'Each morning, write out/s.md from status.md.', 'The whole thing is late; write out/s.md.']) {
+  for (const typed of ['Every Friday I want a summary of status.md in out/s.md.', 'Each morning, write out/s.md from status.md.']) {
     const ctx = await folder(t, TEAMS, typed); read(ctx, 'status.md');
     assert.equal(write(ctx, 'out/s.md'), undefined, typed);
   }

@@ -149,7 +149,7 @@ export function workspaceToolDefinitions(risks = ['read', 'edit', 'run']) {
       { path: { type: 'string', description: 'Folder relative to the workspace root. Default "."' },
         depth: { type: 'integer', description: 'How many levels deep, 1 to 4. Default 2' } }, []),
     fn('read_file', 'Read a file from the workspace: text and code, and documents (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, old .doc/.xls/.ppt) as their text, with the words in their pictures. Optionally a line range. Pictures (PNG, JPEG…) too: you get the words recognised in them, and the picture itself if the model can look at pictures. Text and code come back with a line number on every line ("12: text"); cite those numbers when you name a line. The numbers are not part of the file: never type them into an edit or a file you write.',
-      { path: { type: 'string' }, start_line: { type: 'integer' }, end_line: { type: 'integer' } }, ['path']),
+      { path: { type: 'string' }, paths: { type: 'array', items: { type: 'string' }, description: 'Several files in one step, instead of path (up to 12). Each is read as a file of its own, with the same rules; one that is refused is named and the others go on. start_line and end_line are for a single path.' }, start_line: { type: 'integer' }, end_line: { type: 'integer' } }, []),
     fn('search_files', 'Search file contents in the workspace. By default query is plain text, case-insensitive; set regex for a regular expression and case_sensitive for exact case. '
       + 'include / exclude are file patterns such as "*.js", "src/**" or "*.{ts,tsx}" (comma-separated for several). context adds lines around each match. '
       + 'output: "lines" (path:line: text, the default), "files" (only the names of files that match) or "counts" (matches per file). '
@@ -442,7 +442,8 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
       }
     }
     await walk(start, 0);
-    return lines.join('\n') || '(empty folder)';
+    const files = lines.filter((l) => !l.endsWith('/') && !l.startsWith('…')).length;
+    return (lines.join('\n') || '(empty folder)') + (files >= 2 ? '\n(read_file takes several files in one step: paths ["a", "b"].)' : '');
   }
 
   // RT4 (item 9): readLog (a Map kept per chat) remembers when each file was last read or written by the model, so write_file can refuse to overwrite a file the model never read
@@ -475,6 +476,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
   }
 
   async function read_file({ path, start_line, end_line } = {}, ctx = {}) {
+    if (path === undefined || path === null || String(path).trim() === '') throw new Error('read_file needs "path" (one file) or "paths" (a list of files)');
     const abs = await inside(path);
     if ((await stat(abs)).isDirectory()) {
       const listing = (await list_files({ path })).split('\n').slice(0, 200).join('\n');

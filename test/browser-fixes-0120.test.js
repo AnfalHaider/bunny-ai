@@ -56,7 +56,7 @@ test('the guidance: an "all pages" job lists first and collects after; the task\
   assert.match(INVENTORY_RULES, /search each place/i);
   assert.match(INVENTORY_RULES, /official one, a branch or a fan page/);
   assert.match(INVENTORY_RULES, /out\/pages\.md/);
-  assert.match(INVENTORY_RULES, /update_tasks/);
+  assert.doesNotMatch(INVENTORY_RULES, /update_tasks/); // v0.1.23: the list is optional; the file is the record
   assert.match(INVENTORY_RULES, /first search hit is a candidate/);
   assert.match(INVENTORY_RULES, /Cover every chosen item/);
   assert.match(INVENTORY_RULES, /counter above what you read/);

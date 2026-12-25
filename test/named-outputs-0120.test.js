@@ -82,7 +82,7 @@ test('"Save the report and data in out", and the reply ends with no file in out:
 test('the files are there: no demand is made, one request only', async (t) => {
   const c = await chat(t, { files: { 'out/report.md': '# Report', 'out/data.csv': 'a,b' }, scripts: ['Saved out/report.md and out/data.csv. Left: Nothing.'] });
   await c.send('Save the report and data in out');
-  assert.equal(c.seen.length, 1);
+  assert.ok(!c.seen.some((b) => /these are not there/.test(sentText(b))), 'no demand about missing files is made'); // (a change was ordered and nothing was written: the general reminder may still ask once)
 });
 
 test('the demand is made once: a reply that still saves nothing is not sent back again', async (t) => {

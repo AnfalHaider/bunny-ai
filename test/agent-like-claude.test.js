@@ -112,10 +112,10 @@ test('RT4 item 1: a check that ran after the last edit means no nudge', async (t
 });
 
 // ---- item 2: the trigger is structural (the other half is in ask-dont-stop.test.js) ----
-test('RT4 item 2: a closing in another language is nudged by the open steps; with no task list nothing is nudged', async (t) => {
+test('RT4 item 2 (v0.1.23 A1): open steps alone never cause a nudge, in any language; with no task list nothing is nudged', async (t) => {
   const withList = await chat(t, { scripts: [[{ name: 'update_tasks', args: { tasks: [{ text: 'A', done: true }, { text: 'B' }] } }, 'المرحلة الأولى انتهت.', 'Done.']] });
   const r1 = await withList.send('do it');
-  assert.equal(r1.filter((b) => /Your task list still has 1 open step/.test(lastUser(b))).length, 1);
+  assert.equal(r1.filter((b) => /task list still has|open step/.test(lastUser(b))).length, 0, 'the list is the harness\'s record: no message asks the model to finish its steps');
   const noList = await chat(t, { scripts: [['Kya main aage barhun? Shall I continue?']] });
   assert.equal((await noList.send('do it')).length, 1, 'no task list: words alone never cause a nudge');
 });
@@ -132,10 +132,10 @@ test('RT4 item 3: steps are todo, doing or done; from three steps exactly one op
   assert.equal(cleanTasks([{ text: 'a', state: 'done' }]).at(0).done, true, 'state done also sets done');
 });
 
-test('RT4 item 3: the saved reply keeps the states, and the Code prompt asks for a list from three steps with one doing', async (t) => {
+test('RT4 item 3: the saved reply keeps the states, and the Code prompt says a list is optional', async (t) => {
   const c = await chat(t, { scripts: [[{ name: 'update_tasks', args: { tasks: [{ text: 'a', state: 'done' }, { text: 'b', state: 'doing' }, { text: 'c', state: 'todo' }] } }, 'All the steps are done.']] });
   const [first] = await c.send('build it');
-  assert.match(systemText(first), /three steps or more[\s\S]*exactly one step is doing/);
+  assert.match(systemText(first), /may keep a task list with update_tasks[\s\S]*optional/);
   const saved = (await c.saved()).messages.filter((m) => m.role === 'assistant' && m.tasks?.length).at(-1);
   assert.deepEqual(saved.tasks.map((x) => x.state), ['done', 'doing', 'todo']);
 });
@@ -273,7 +273,7 @@ test('RT4 item 9: in a chat, the model\'s write over a file it never read is ref
   const c = await chat(t, { scripts: [[{ name: 'write_file', args: { path: 'keep.txt', content: 'overwritten' } }, 'Not checked: nothing to run. All the steps are done.']] });
   await writeFile(join(c.dir, 'keep.txt'), 'precious');
   const requests = await c.send('replace keep.txt');
-  assert.match(toolTexts(requests)[0], /^ERROR: .*already exists and you have not read it in this chat/);
+  assert.match(toolTexts(requests)[0], /^ERROR: .*already exists(?: and you have not read it in this chat|, and you have neither read it nor written it in this reply)/);
   assert.equal(await readFile(join(c.dir, 'keep.txt'), 'utf8'), 'precious');
 });
 
@@ -364,4 +364,39 @@ test('RT4 security: a message sent from the window is marked as the person\'s', 
   const messages = (await c.saved()).messages;
   assert.equal(messages.find((m) => m.role === 'user').origin, 'person');
   assert.deepEqual(statedRules(messages), ["Don't push until I say."]);
+});
+
+// ---- v0.1.23 version A: a whole-file overwrite of text the model does not have in front of it; and quiet nudges after a refusal ----
+test('A: a file the model wrote in an EARLIER message is refused once with its text when written whole again; the same write again is saved', async (t) => {
+  const c = await chat(t, { scripts: [
+    [{ name: 'write_file', args: { path: 'out.md', content: '# Report\n1. coupon fails\n2. stock fails\n' } }, 'Changed: out.md.\nChecked: read back.\nLeft: nothing.'],
+    [{ name: 'write_file', args: { path: 'out.md', content: 'short' } }, { name: 'write_file', args: { path: 'out.md', content: 'short' } }, 'Changed: out.md.\nChecked: read back.\nLeft: nothing.'],
+  ] });
+  await c.send('Write out.md with the failures.');
+  const requests = await c.send('Replace out.md with a short version.');
+  const texts = toolTexts(requests);
+  assert.ok(texts.some((x) => /already exists/.test(x) && /1\. coupon fails/.test(x)), JSON.stringify(texts).slice(0, 400));
+  assert.equal(await readFile(join(c.dir, 'out.md'), 'utf8'), 'short', JSON.stringify(texts.map((x) => x.slice(0, 160))));
+});
+
+const declinedChat = async (t, { rule = false, request, script }) => {
+  const c = await chat(t, { mode: rule ? 'auto' : 'ask', deny: !rule, scripts: [script] });
+  if (rule) await fetch(`${c.base}/api/permission-rules`, { method: 'PUT', headers: j, body: JSON.stringify({ global: [{ kind: 'path', effect: 'deny', pattern: 'notes.md', ops: 'edits' }], folders: {} }) });
+  return c.send(request);
+};
+for (const rule of [false, true]) {
+  test(`A: after ${rule ? 'a denying rule' : 'a declined card'} the permission nudge and the no-file reminder stay quiet`, async (t) => {
+    const requests = await declinedChat(t, { rule, request: 'Fix the date in notes.md.', script: [{ name: 'write_file', args: { path: 'notes.md', content: 'new\n' } }, 'I could not change it. Shall I carry on and make the change anyway?', 'unused'] });
+    assert.ok(requests.length <= 2, JSON.stringify(requests.map((b) => lastUser(b).slice(0, 80))));
+    assert.ok(!requests.some((b) => /Carry on and finish the job|No file was written or changed/.test(lastUser(b))));
+  });
+  test(`A: after ${rule ? 'a denying rule' : 'a declined card'} the end check says what is open in the closing line and does not tell the model to do it`, async (t) => {
+    const requests = await declinedChat(t, { rule, request: 'Fix the date in notes.md and run the tests.', script: [{ name: 'write_file', args: { path: 'notes.md', content: 'new\n' } }, 'Done.', 'unused'] });
+    assert.ok(!requests.some((b) => /Before you finish|Do them now/.test(lastUser(b))), JSON.stringify(requests.map((b) => lastUser(b).slice(0, 80))));
+  });
+}
+test('A (control): with no refusal the same reply IS sent round once by the end check', async (t) => {
+  const c = await chat(t, { scripts: [['Done.', 'Done again.', 'unused']] });
+  const requests = await c.send('Run the tests and tell me the result.');
+  assert.ok(requests.some((b) => /Before you finish/.test(lastUser(b))), JSON.stringify(requests.map((b) => lastUser(b).slice(0, 80))));
 });

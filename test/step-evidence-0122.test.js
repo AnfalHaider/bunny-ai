@@ -54,7 +54,7 @@ test('nothing at all was written for the step: "not done" stays (that is right)'
   const root = folder(t);
   const ctx = mk(root, 'Add one line to the log.', 'Add one line to the log');
   afterTool(ctx, 'read_file', { path: 'board.md' }, '1: x');
-  assert.equal(notDone(ctx).length, 1);
+  assert.equal(notDone(ctx).length, 0, 'v0.1.23 A3: an unticked step is never called not done');
 });
 
 test('a refused or failed write is not a success: no tick, and "not done" stays', (t) => {
@@ -63,7 +63,7 @@ test('a refused or failed write is not a success: no tick, and "not done" stays'
   afterTool(ctx, 'append_file', { path: 'log.md', text: 'x' }, 'ERROR: the person said "Do not touch the log". Next step: leave it.');
   afterTool(ctx, 'edit_file', { path: 'log.md' }, 'ERROR: old_text was not found in log.md');
   assert.equal(ctx.state.tasks[0].done, false);
-  assert.equal(notDone(ctx).length, 1);
+  assert.equal(notDone(ctx).length, 0, 'v0.1.23 A3: an unticked step is never called not done');
 });
 
 test('writes to blog.md and changelog.md only: not the log, so "not done" stays', (t) => {
@@ -72,7 +72,7 @@ test('writes to blog.md and changelog.md only: not the log, so "not done" stays'
   afterTool(ctx, 'append_file', { path: 'changelog.md', text: 'x' }, ADDED('changelog.md'));
   afterTool(ctx, 'append_file', { path: 'blog.md', text: 'x' }, ADDED('blog.md'));
   assert.equal(ctx.state.tasks[0].done, false);
-  assert.equal(notDone(ctx).length, 1);
+  assert.equal(notDone(ctx).length, 0, 'v0.1.23 A3: an unticked step is never called not done');
 });
 
 test('board-log.md has the words board and log: a write to it counts for "the log"; notes-old.md does not count for "the log"', (t) => {
@@ -82,7 +82,7 @@ test('board-log.md has the words board and log: a write to it counts for "the lo
   assert.equal(ctx.state.tasks[0].done, true);
   const ctx2 = mk(root, 'Add one line to the log.', 'Add one line to the log');
   afterTool(ctx2, 'append_file', { path: 'notes-old.md', text: 'x' }, ADDED('notes-old.md'));
-  assert.equal(notDone(ctx2).length, 1);
+  assert.equal(notDone(ctx2).length, 0, 'v0.1.23 A3: an unticked step is never called not done');
 });
 
 test('"the log of the board": the word before "of" is the target (log): with only board.md written it stays "not done"; with log.md written it ticks', (t) => {
@@ -90,7 +90,7 @@ test('"the log of the board": the word before "of" is the target (log): with onl
   const a = mk(root, 'Add one line to the log of the board.', 'Add one line to the log of the board');
   afterTool(a, 'append_file', { path: 'board.md', text: 'x' }, ADDED('board.md'));
   assert.equal(a.state.tasks[0].done, false);
-  assert.equal(notDone(a).length, 1);
+  assert.equal(notDone(a).length, 0, 'v0.1.23 A3: an unticked step is never called not done');
   const b = mk(root, 'Add one line to the log of the board.', 'Add one line to the log of the board');
   afterTool(b, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
   assert.equal(b.state.tasks[0].done, true);
@@ -103,7 +103,7 @@ test('"the board\'s log" (not a plain phrase): never ticked; silent when somethi
   assert.equal(a.state.tasks[0].done, false);
   assert.deepEqual(notDone(a), []);
   const b = mk(root, "Update the board's log.", "Update the board's log");
-  assert.equal(notDone(b).length, 1);
+  assert.equal(notDone(b).length, 0, 'v0.1.23 A3: an unticked step is never called not done');
 });
 
 test('"the end of the log" is log (end is a structural word); "a summary of the log" is summary: a log.md write does not tick it', (t) => {
@@ -114,7 +114,7 @@ test('"the end of the log" is log (end is a structural word); "a summary of the 
   const b = mk(root, 'Write a summary of the log.', 'Write a summary of the log');
   afterTool(b, 'append_file', { path: 'log.md', text: 'x' }, ADDED('log.md'));
   assert.equal(b.state.tasks[0].done, false);
-  assert.equal(notDone(b).length, 1, 'nothing was written to a summary');
+  assert.equal(notDone(b).length, 0, 'v0.1.23 A3: an unticked step is never called not done');
   afterTool(b, 'write_file', { path: 'summary.md', content: 'x' }, 'Wrote summary.md (3 lines)');
   assert.equal(b.state.tasks[0].done, true);
 });
@@ -134,7 +134,7 @@ test('"Write the report" with report.docx made by make_office_file counts; the s
   afterTool(a, 'make_office_file', { path: 'report.docx' }, 'Created report.docx');
   assert.equal(a.state.tasks[0].done, true);
   const b = mk(root, 'Write the report.', 'Write the report');
-  assert.equal(notDone(b).length, 1);
+  assert.equal(notDone(b).length, 0, 'v0.1.23 A3: an unticked step is never called not done');
 });
 
 test('a redirect to another visible file does not silence; a redirect with no readable name, a wildcard, a loop and a command naming the log do', (t) => {
@@ -142,7 +142,7 @@ test('a redirect to another visible file does not silence; a redirect with no re
     const root = folder(t, ['log.md']);
     const ctx = mk(root, 'Add one line to the log.', 'Add one line to the log');
     afterTool(ctx, 'run_command', { command: cmd }, '');
-    assert.equal(notDone(ctx).length, quiet ? 0 : 1, cmd);
+    assert.equal(notDone(ctx).length, 0, cmd);
   }
 });
 
@@ -227,7 +227,7 @@ test('turn 2: the file was written (or only READ: the readLog holds both) in an 
   const ctx = mk(root, 'Add one line to the log.', 'Add one line to the log', { readLog });
   assert.deepEqual(notDone(ctx), []);
   const ctx2 = mk(root, 'Add one line to the log.', 'Add one line to the log', { readLog: new Map() });
-  assert.equal(notDone(ctx2).length, 1, 'with no record at all it is "not done"');
+  assert.equal(notDone(ctx2).length, 0, 'v0.1.23 A3: an unticked step is never called not done');
 });
 
 test('01d-1: only board.md was added to, no write to any log: "not done" stays, and nothing is ticked', (t) => {
@@ -236,7 +236,7 @@ test('01d-1: only board.md was added to, no write to any log: "not done" stays, 
   afterTool(ctx, 'append_file', { path: 'board.md', text: 'x' }, ADDED('board.md'));
   afterTool(ctx, 'write_file', { path: 'out/brief.md', content: 'x' }, 'Wrote out/brief.md (5 lines)');
   assert.equal(ctx.state.tasks[0].done, false);
-  assert.equal(notDone(ctx).length, 1);
+  assert.equal(notDone(ctx).length, 0, 'v0.1.23 A3: an unticked step is never called not done');
 });
 
 test('steps that are not file writes are unchanged: "Keep it fair" is still "not done" after a write elsewhere', (t) => {
@@ -266,6 +266,6 @@ test('a plain word "for"/"while" in a command (git commit -m "fix for X") does n
     const root = folder(t, ['log.md']);
     const ctx = mk(root, 'Add one line to the log.', 'Add one line to the log');
     afterTool(ctx, 'run_command', { command: cmd }, '');
-    assert.equal(notDone(ctx).length, quiet ? 0 : 1, cmd);
+    assert.equal(notDone(ctx).length, 0, cmd);
   }
 });

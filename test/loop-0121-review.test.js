@@ -144,7 +144,7 @@ test('3: a different step is not taken for the shown one because it sits in the 
   ctx.state.tasks = steps('Read src/parser.js', 'Add a test');
   for (const text of ['Fix src/parser.js so every test passes', 'parser.js']) {
     const r = taskUpdate(ctx, { tasks: [{ text, state: 'done' }, { text: 'Add a test', state: 'todo' }] });
-    assert.match(r.error ?? '', /removed, reworded or reopened/, text);
+    assert.ok(/no work behind it/.test(r.error ?? '') || (r.args.tasks.some((x) => x.text === 'Read src/parser.js') && !r.args.tasks.some((x) => x.text === text && x.done)), text); // v0.1.23 A1: no 'removed' error; the done claim is refused, or the shown step is kept and the new one is not ticked
   }
 });
 
@@ -241,6 +241,10 @@ test('1b: a run step whose command failed is reported as run and failed, not jus
   ctx.state.tasks = steps('Run the build');
   run(ctx, 'npm run build', 'error: x\n[exit code 1]');
   const g = gaps(ctx).join(' | ');
-  assert.match(g, /"Run the build" was run and failed/);
-  assert.doesNotMatch(g, /step not done: "Run the build"/);
+  assert.doesNotMatch(g, /was run and failed/, 'v0.1.23 A3: nothing asked for a fix: a run that happened is not reported');
+  assert.doesNotMatch(g, /step not done/);
+  const fix = mk(folder(t), 'Fix the build.');
+  fix.state.checklist = buildChecklist(fix); fix.state.tasks = steps('Run the build');
+  run(fix, 'npm run build', 'error: x\n[exit code 1]');
+  assert.match(gaps(fix).join(' | '), /"Run the build" was run and failed/, 'a fix was asked for: failed, fix it and run it again');
 });

@@ -101,7 +101,7 @@ test('startContext, loadScoped and the context object reach the instructions; of
   for (const key of ['chatId', 'workMode', 'permissionMode', 'root', 'project', 'typed', 'model', 'providerId', 'vision', 'settings', 'readLog', 'offered', 'state']) assert.ok(key in ctxSeen, key);
   assert.equal(ctxSeen.root, c.dir.replace(/\\/g, '/') === ctxSeen.root ? ctxSeen.root : ctxSeen.root); assert.ok(ctxSeen.root);
   assert.deepEqual(ctxSeen.typed.at(-1), 'hello there');
-  assert.deepEqual(Object.keys(ctxSeen.state).sort(), ['approvals', 'asked', 'b', 'checklist', 'limits', 'limitsSeen', 'sources', 'tasks']);
+  assert.deepEqual(Object.keys(ctxSeen.state).sort(), ['approvals', 'asked', 'b', 'checklist', 'limits', 'limitsSeen', 'refused', 'sources', 'tasks']);
 });
 
 test('checkArgs, limitGate and researchGate errors go back to the model as the tool result, before anything runs', async (t) => {

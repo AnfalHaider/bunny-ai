@@ -68,7 +68,8 @@ test('2: a step the model shortened or reworded is still the same step: our word
   const r2 = taskUpdate(ctx, { tasks: [{ text: 'put the rules from rules-source.md into AGENTS.md', state: 'doing' }, { text: 'run tests', state: 'todo' }] });
   assert.equal(r2.error, undefined, r2.error);
   const r3 = taskUpdate(ctx, { tasks: [{ text: 'Totally different thing', state: 'doing' }] });
-  assert.match(r3.error, /removed, reworded or reopened/, 'a step that is really gone is still refused');
+  assert.equal(r3.error, undefined, 'v0.1.23 A1: no error for a lost step');
+  assert.ok(r3.args.tasks.some((x) => x.text.startsWith('Set up this repo for me: put the rules')) && r3.args.tasks.some((x) => x.text === 'Run the tests'), 'the person\'s steps are kept silently, with their wording');
 });
 
 test('2: a step Bunny ticked from evidence stays done when the model sends the list without ticking it', (t) => {
@@ -93,14 +94,14 @@ test('3: "do not use any tools" is noticed: the reply gets no tools, no open ste
   assert.notEqual(ctx.state.noTools, true);
 });
 
-test('4: the second identical read says nothing changed and what comes next', (t) => {
+test('4: the second identical read says nothing changed (and no longer names the open step)', (t) => {
   const root = folder(t);
   const ctx = mk(root, 'x');
   ctx.state.tasks = steps('Read notes.md', 'Write out/a.md');
   assert.equal(afterTool(ctx, 'read_file', { path: 'notes.md' }, 'same text'), undefined, 'the first read adds nothing');
   const note = afterTool(ctx, 'read_file', { path: 'notes.md' }, 'same text').replace; // L5: the content is not sent again
   assert.match(note, /unchanged since you read it/i);
-  assert.match(note, /Write out\/a\.md/, 'the next open step is named');
+  assert.doesNotMatch(note, /Your next step|Write out\/a\.md/, 'v0.1.23 A1: the open step is not named');
   assert.equal(afterTool(ctx, 'read_file', { path: 'notes.md' }, 'changed text'), undefined, 'a changed file is a new read');
 });
 

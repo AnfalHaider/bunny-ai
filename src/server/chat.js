@@ -19,13 +19,13 @@ const MAX_TOOL_ROUNDS = 4;
 export const RESULT_LIMIT = 50_000;
 
 /** A numbered read cut to size: the same amount of the FILE as an unnumbered one (the "N: " prefixes are not counted), the start and the end kept, and the lines left out named. */
-function fitNumbered(s) {
+export function fitNumbered(s, limit = RESULT_LIMIT) {
   const lines = s.split('\n');
   const prefix = (l) => /^\d+: /.exec(l)?.[0].length ?? 0;
   const body = lines.reduce((n, l) => n + l.length - prefix(l) + 1, 0);
-  if (body <= RESULT_LIMIT) return s;
-  const headMax = Math.floor(RESULT_LIMIT * 0.25);
-  const tailMax = RESULT_LIMIT - headMax - 400; // room for the note, so a result already fitted is not cut again
+  if (body <= limit) return s;
+  const headMax = Math.floor(limit * 0.25);
+  const tailMax = limit - headMax - 400; // room for the note, so a result already fitted is not cut again
   let h = 0; let used = 0;
   while (h < lines.length && used + lines[h].length - prefix(lines[h]) + 1 <= headMax) { used += lines[h].length - prefix(lines[h]) + 1; h += 1; }
   let t = lines.length; used = 0;
@@ -33,7 +33,7 @@ function fitNumbered(s) {
   const num = (l) => Number(/^(\d+): /.exec(l)?.[1]);
   const from = h > 0 ? num(lines[h - 1]) + 1 : num(lines[0]);
   const to = t < lines.length ? num(lines[t]) - 1 : num(lines[lines.length - 1]);
-  if (!(from <= to) || h === 0 || t === lines.length) return `${clip(s, RESULT_LIMIT)}\n[Cut to ${RESULT_LIMIT} characters. A single very long line: read it in parts with a narrower tool, or run a command on it.]`; // one huge line: nothing to name
+  if (!(from <= to) || h === 0 || t === lines.length) return `${clip(s, limit)}\n[Cut to ${limit} characters. A single very long line: read it in parts with a narrower tool, or run a command on it.]`; // one huge line: nothing to name
   return `${lines.slice(0, h).join('\n')}\n[Lines ${from} to ${to} were left out; read them with start_line ${from} and end_line ${to}.]\n${lines.slice(t).join('\n')}`;
 }
 
@@ -81,7 +81,7 @@ export async function* streamChat({
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
   onReplyEnd = null, onFinish = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
-  onShrink = null, onRetry = null, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
+  onShrink = null, onRetry = null, onPictureFailed = null, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
 }) {
   if (fake) {
     // PV-3: with tools offered and a [[call tool {json}]] line in the person's message, the stand-in calls those tools through the real loop
@@ -102,6 +102,14 @@ export async function* streamChat({
   // The conversation grows as tools are used, so it is copied rather than
   // mutated in place.
   const conversation = messages.map((m) => ({ ...m }));
+  // Picture fallback: when a request that holds a picture gets no answer, a 5xx, or a refusal that names the picture, the same request is sent once more without it (and with a plain note to the model); later rounds of this reply send none.
+  let pictureFailed = Boolean(pictureBlocked); // a picture of this message was already left out (an earlier failure, still blocked): the reply says so too
+  const pictureEnd = () => `${PICTURE_FAILED_END}${pictureWords ? ' I only had the words the computer read from it.' : ''}`;
+  const dropPictures = () => { for (const m of conversation) { const c = stripPictures(m); if (c !== m.content) m.content = c; } };
+  // The block and the notice are set only when the request WITHOUT the picture got an answer: until then a failure may be the provider's, not the picture's (strip = the picture was cut out of a request; settle = that request was answered).
+  let pictureStripped = null; // (the conversation loses its pictures at once, so an outer retry that rebuilds the request from it sends none)
+  const pictureSettle = () => { if (!pictureStripped) return; const info = pictureStripped; pictureStripped = null; pictureFailed = true; dropPictures(); try { onPictureFailed(info); } catch { /* a notice only */ } };
+  const pictureHook = typeof onPictureFailed === 'function' ? { onPictureStrip: (info) => { pictureStripped = info; dropPictures(); }, onPictureFail: pictureSettle } : null;
   let offerTools = Array.isArray(tools) && tools.length > 0 && typeof runTool === 'function';
   let activeTools = tools; // WEB-ACCESS: narrowed to coreTools when the provider refuses the full list
   // E1: in a small window (a local server's) a long tool list is most of the room: the core tools are offered from the start, not after a refusal
@@ -155,7 +163,7 @@ export async function* streamChat({
     try {
       first = yield* streamRound({
         baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
-      }, round > 0 || typeof onRetry === 'function' ? { onRetry, retryWaits, sleep } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
+      }, round > 0 || typeof onRetry === 'function' || pictureHook ? { onRetry, retryWaits, sleep, ...pictureHook } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
     } catch (err) {
       // Two kinds of refusal can come back on the first request, each answered once: PV-1 (the tools) and W4-13b (the thinking field). Either, or both in turn.
       let refused = err;
@@ -193,6 +201,7 @@ export async function* streamChat({
       if (refused) throw refused;
     }
     let { text, toolCalls, finish, aborted, shown } = first;
+    if (!aborted || shown) pictureSettle(); // a picture cut out by an outer retry (tools, thinking) that was then answered
     if (aborted) return; // stopped: what arrived is kept, nothing more is asked
 
     // A thinking model can spend the whole reply limit thinking and stop with
@@ -253,10 +262,12 @@ export async function* streamChat({
         const note = typeof ended === 'object' && ended ? String(ended.note ?? '').trim() : '';
         if (note && !nudge) yield `\n\n${note}`; // the note is shown once, at the true end of the reply (a nudge sends the model round again, and the note comes with the next end)
         if (nudge) {
-          conversation.push({ role: 'assistant', content: text }, { role: 'user', content: `${nudge} (Your earlier words are already on the person's screen: do not write them or your summary again. Write only what is new, and put the one closing summary last.)` });
+          conversation.push({ role: 'assistant', content: text }, { role: 'user', content: ended?.bare ? nudge : `${nudge} (Your earlier words are already on the person's screen: do not write them or your summary again. Write only what is new, and put the one closing summary last.)` });
+          yield '\n\n'; // the model's next words start a new paragraph: never glued to the end of what the person already saw ("...complete.Added a line...")
           continue;
         }
       }
+      if (pictureFailed && !signal?.aborted) yield pictureEnd(); // the reply always says the picture was not seen
       if (typeof onFinish === 'function' && !signal?.aborted) onFinish({ finish, round }); // POLISH: how the last reply ended ('length' = it stopped at the token limit)
       return;
     }
@@ -309,7 +320,9 @@ export async function* streamChat({
       }
       conversation.push({ role: 'tool', tool_call_id: call.id, content: call.function.name === 'read_file' && /^\d+: /.test(result) ? fitNumbered(result) : clip(result, RESULT_LIMIT) });
     }
-    if (pictures.length) {
+    if (pictures.length && pictureFailed) {
+      conversation.push({ role: 'user', content: `The picture${pictures.length > 1 ? 's' : ''} from ${pictures.map((p) => p.name).join(', ')} could not be sent (an earlier request with a picture got no answer). ${PICTURE_NOTE}` });
+    } else if (pictures.length) {
       conversation.push({
         role: 'user',
         content: [
@@ -321,6 +334,7 @@ export async function* streamChat({
   }
   // Out of tool steps: the person still gets an answer from what was found so far.
   if (offerTools) yield* finalAnswer();
+  if (pictureFailed && !signal?.aborted) yield pictureEnd();
 
   /** One more round without tools, asking for the reply itself. */
   async function* finalAnswer() {
@@ -334,7 +348,7 @@ export async function* streamChat({
     };
     if (maxTokens) body.max_tokens = maxTokens;
     if (extraBody) Object.assign(body, extraBody);
-    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep }); // N1: a busy provider does not lose the closing report
+    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, ...pictureHook }); // N1: a busy provider does not lose the closing report
   }
 }
 
@@ -499,6 +513,31 @@ export function contextCharsFor(contextTokens, workspace = false, { real = false
 function refusesToolChoice(err) {
   return /tool_choice/i.test(String(err?.message ?? '')) || (err?.code === 'chat.http' && (err.status === 400 || err.status === 422));
 }
+/** The note the model gets where a picture was cut out, and the line the person always gets at the end of such a reply. */
+export const PICTURE_NOTE = '[The picture could not be sent to the model. You have not seen it. Do not describe it or guess what is in it. If your answer depends on it, say so.]';
+export const PICTURE_FAILED_END = '\n\nI could not see the picture itself: it could not be sent to the provider.';
+/** The message without its picture parts and with the note, or the same content when it held none. */
+function stripPictures(m) {
+  if (!Array.isArray(m?.content) || !m.content.some((p) => p?.type === 'image_url')) return m?.content;
+  const text = m.content.filter((p) => p?.type !== 'image_url').map((p) => p?.text ?? '').filter(Boolean).join('\n');
+  return `${text}${text ? '\n\n' : ''}${PICTURE_NOTE}`;
+}
+/** A copy of the messages with every picture cut out, or null when there is none. */
+function stripAll(messages) {
+  if (!Array.isArray(messages) || !messages.some((m) => Array.isArray(m?.content) && m.content.some((p) => p?.type === 'image_url'))) return null;
+  return messages.map((m) => { const c = stripPictures(m); return c === m.content ? m : { ...m, content: c }; });
+}
+/** What a picture request that did not work looks like: no answer, a server error, or a refusal that names the picture. Never a rate limit (429), a bad key or a missing model. */
+export function isPictureFailure(err) {
+  if (err?.code === 'chat.stalled') return true;
+  if (err?.code !== 'chat.http') return false;
+  if (err.status >= 500 && err.status <= 599) return true;
+  if (err.status !== 400 && err.status !== 422) return false;
+  const message = String(err?.message ?? '');
+  if (LENGTH_REFUSAL.test(message)) return false; // a context-length, token or rate-limit refusal that only mentions image tokens is not the picture's fault
+  return /image|vision|picture/i.test(message);
+}
+const LENGTH_REFUSAL = /\b(?:context (?:length|window|size)|tokens?|token limit|rate[- ]?limit(?:ed)?|quota|too many requests|maximum (?:context|length)|max(?:imum)? length|input length|prompt (?:is )?too long|too long)\b/i;
 /** A1: waits between tries of one round (milliseconds), growing; a provider's Retry-After replaces the wait when it asks for longer (up to MAX_RETRY_WAIT_MS). */
 export const RETRY_WAITS = [1_000, 3_000, 8_000];
 const MAX_RETRY_WAIT_MS = 60_000;
@@ -523,12 +562,22 @@ function abortableSleep(ms, signal) {
  */
 async function* streamRound(args, retry = null) {
   if (!retry) return yield* streamRoundOnceGen(args);
-  let shownAny = false;
+  let shownAny = false; let pictureFails = 0;
+  const answered = () => { if (typeof retry.onPictureFail === 'function') { try { retry.onPictureFail(); } catch { /* a notice only */ } } }; // the request without the picture got an answer: now the block and the notice
   for (let attempt = 0; ; attempt += 1) {
     try {
       const gen = streamRoundOnceGen(args);
-      for (;;) { const r = await gen.next(); if (r.done) return r.value; shownAny = true; yield r.value; }
+      for (;;) { const r = await gen.next(); answered(); if (r.done) return r.value; shownAny = true; yield r.value; }
     } catch (err) {
+      // a request that holds a picture: no answer or a 5xx goes once more WITH it (the usual short wait); a second failure, or a refusal (400/422) that names the picture, sends it at once without it
+      if (typeof retry.onPictureFail === 'function' && !shownAny && !args.signal?.aborted && isPictureFailure(err) && stripAll(args.body.messages)) {
+        pictureFails += 1;
+        if (err.status === 400 || err.status === 422 || pictureFails >= 2) {
+          args.body.messages = stripAll(args.body.messages); // in place: an outer retry of this round (tools, thinking) sends it without the picture too
+          if (typeof retry.onPictureStrip === 'function') { try { retry.onPictureStrip({ code: err.code, status: err.status }); } catch { /* a notice only */ } }
+          attempt -= 1; continue;
+        }
+      }
       const wait = Math.min(Math.max(err?.retryAfter ?? 0, retry.retryWaits[attempt] ?? 0), MAX_RETRY_WAIT_MS);
       if (!retryable(err) || shownAny || args.signal?.aborted || attempt >= retry.retryWaits.length || (err?.retryAfter ?? 0) > MAX_RETRY_WAIT_MS) throw err;
       if (typeof retry.onRetry === 'function') { try { retry.onRetry({ attempt: attempt + 1, of: retry.retryWaits.length, waitMs: wait, code: err.code, status: err.status }); } catch { /* a notice only */ } }
@@ -801,14 +850,14 @@ async function scriptedFetch(_url, init) {
 
 
 /** The request fields a Thinking choice adds (see src/providers/thinking.js). */
-const THINKING_KEYS = ['reasoning_effort', 'reasoning', 'thinking'];
+const THINKING_KEYS = ['reasoning_effort', 'reasoning', 'thinking', 'reasoning_budget', 'chat_template_kwargs']; // the last two are a thinking cap a person set (v0.1.23): a provider that refuses it is asked again once without it
 
 /** W4-13b: did the provider answer 400 and say the trouble is the reasoning or thinking field, which this request carries? */
 export function refusesThinking(err, body) {
   if (!err || err.code !== 'chat.http' || !THINKING_KEYS.some((k) => body && k in body)) return false;
   const m = String(err.message ?? '');
   const detail = m.split(':').slice(1).join(':');
-  const about = /\b(reasoning|thinking)(_effort)?\b[^.]{0,60}\b(not|n't|unsupported|invalid|unknown|unrecognized|cannot|can't|no support)\b|\b(not|n't|unsupported|invalid|unknown|unrecognized|no support for|does not support|doesn't support)\b[^.]{0,40}\b(reasoning|thinking)(_effort)?\b/i;
+  const about = /\b(reasoning|thinking)(_effort|_budget)?\b[^.]{0,60}\b(not|n't|unsupported|invalid|unknown|unrecognized|cannot|can't|no support)\b|\b(not|n't|unsupported|invalid|unknown|unrecognized|no support for|does not support|doesn't support)\b[^.]{0,40}\b(reasoning|thinking)(_effort|_budget)?\b|\b(chat_template_kwargs|enable_thinking)\b[^.]{0,60}\b(not|n't|unsupported|invalid|unknown|unrecognized|cannot|can't|no support|extra|unexpected)\b|\b(extra|unexpected|unrecognized|unknown)\b[^.]{0,40}\b(chat_template_kwargs|reasoning_budget)\b/i;
   return /answered (400|404|405|415|422)\b/.test(m) && about.test(detail) && !/max_tokens|context|too (large|long)|rate/i.test(detail);
 }
 
