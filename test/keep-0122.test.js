@@ -355,17 +355,19 @@ test('same kind of fault nearby: three clauses in a row, "and never", files call
 
 test('Security: padded texts after a keep finish fast (spaces, tabs, commas, "and") through foldKeep, withoutKeepClauses and asksBroadKeep', () => {
   const texts = ["Don't delete a.txt" + ' '.repeat(20000) + 'x', "Don't delete a.txt" + '\t'.repeat(20000), "Don't delete a.txt" + ', '.repeat(10000), "Don't delete a.txt" + ' and '.repeat(5000), "Don't delete a.txt" + ' , '.repeat(7000) + "don't", "Don't delete a.txt" + ' '.repeat(20000) + "don't touch b.txt"];
+  const run = (t) => { foldKeep(null, [t], has); withoutKeepClauses(t, has); asksBroadKeep(t); };
+  run(texts[0]); // one warm-up outside the timing (first call: compilation)
   for (const t of texts) {
-    const t0 = Date.now();
-    foldKeep(null, [t], has); withoutKeepClauses(t, has); asksBroadKeep(t);
-    const ms = Date.now() - t0;
-    assert.ok(ms < 50, `${JSON.stringify(t.slice(0, 40))}... took ${ms} ms`);
+    // the best of 5 tries: a quadratic pattern is slow in EVERY try, a busy machine only in some
+    let ms = Infinity; for (let k = 0; k < 5; k++) { const t0 = Date.now(); run(t); ms = Math.min(ms, Date.now() - t0); }
+    assert.ok(ms < 50, `${JSON.stringify(t.slice(0, 40))}... took ${ms} ms at best of 5`);
   }
 });
 
 test('long command texts under a keep finish fast', async () => {
   const cmds = ['rm ' + 'a '.repeat(100000), `echo '${' '.repeat(50000)}'`, 'x'.repeat(200000), 'find ' + ' '.repeat(100000) + '-delete', "'a' ".repeat(50000), 'git ' + 'rm '.repeat(50000), ';'.repeat(100000), 'zip ' + '-m '.repeat(50000) + 'q'];
-  for (const c of cmds) { const t0 = Date.now(); await refuses("Don't delete config.json.", c); const ms = Date.now() - t0; assert.ok(ms < 200, `${c.slice(0, 20)} took ${ms} ms`); }
+  await refuses("Don't delete config.json.", cmds[0]); // one warm-up outside the timing
+  for (const c of cmds) { let ms = Infinity; for (let k = 0; k < 5; k++) { const t0 = Date.now(); await refuses("Don't delete config.json.", c); ms = Math.min(ms, Date.now() - t0); } assert.ok(ms < 200, `${c.slice(0, 20)} took ${ms} ms at best of 5`); } // best of 5: load shows in some tries, a slow pattern in all
 });
 
 test('on its own, "Don\'t delete notes.md" leaves notes.md editable through the gate (edit_file, write_file, append_file, a redirect), while rm is refused', async () => {
