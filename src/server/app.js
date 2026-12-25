@@ -5145,7 +5145,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           }
           if (keptAnswer && !reply.includes(keptAnswer)) {
             const nowExist = []; // saved after the first answer and on disk now (not deleted or moved since): an earlier "the file is missing" about one of them is no longer true
-            for (const p of writtenPaths.slice(writtenAtNudge)) { try { if (workspace && p) { const full = resolve(workspace.root, p); const rel = full.slice(resolve(workspace.root).length + 1); if (full.startsWith(resolve(workspace.root) + sep) && (await stat(full)).isFile()) nowExist.push(rel); } } catch { /* gone or unreadable: it does not count */ } }
+            for (const p of writtenPaths.slice(writtenAtNudge)) { try { if (workspace && p) { const full = resolve(workspace.root, p); const rel = full.slice(resolve(workspace.root).length + 1); if (full.startsWith(resolve(workspace.root) + sep) && (await stat(full)).isFile()) nowExist.push({ p: rel, size: (await stat(full)).size }); } } catch { /* gone or unreadable: it does not count */ } }
             reply = reply.trim() ? dropRepeatedParagraphs(`${keptAnswer}\n\n${reply}`, { nowExist }) : keptAnswer;
           } // the fold runs on the two together: one closing summary (the last), what only the first said is kept as "Earlier:" // the full answer given before the nudge stays; an empty round after it is not "I stopped before writing my report"
           if (clientGone) {

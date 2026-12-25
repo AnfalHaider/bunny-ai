@@ -17,9 +17,29 @@ test('dropped: a statement that the saved file does not exist (with the empty-fo
   const out = fold('The file out/qa-report.md does not exist; the out folder is empty.', E);
   assert.doesNotMatch(out, /does not exist|is empty|Left:/, out);
 });
-test('dropped: Windows slashes in the statement, and a second absence phrase', () => {
-  const out = fold('out\\qa-report.md was not found (the out folder is empty), so the requested report could not be located.', E);
-  assert.doesNotMatch(out, /not found|located|Left:/, out);
+test('dropped: Windows slashes in the statement, with the empty-folder remark in brackets, and a citation mark', () => {
+  const out = fold('out\\qa-report.md was not found (the out folder is empty) [3][4].', E);
+  assert.doesNotMatch(out, /not found|Left:/, out);
+});
+test('dropped: the clause that only asks whether to create that same file goes with the dropped sentence', () => {
+  assert.doesNotMatch(fold('The file `out/qa-report.md` does not exist (the `out/` folder is empty); clarification is needed on whether to create it or provide its contents.', E), /clarification|Left:/);
+});
+test('kept: a following clause that asks about another file, or says something else', () => {
+  assert.match(fold('The file out/qa-report.md does not exist; clarification is needed on whether to create docs/other.md.', E), /docs\/other\.md/);
+  assert.match(fold('The file out/qa-report.md does not exist; the numbers were not checked.', E), /numbers were not checked/);
+});
+test('kept: the file is the subject only when the clause starts with it: four sentences about something else in a saved file', () => {
+  for (const x of ['The senior discount row is missing from out/qa-report.md.', 'Section two of out/qa-report.md is empty.', 'Alt text is missing in out/qa-report.md.', 'out/qa-report.md is missing the VAT finding.']) assert.match(fold(x, E), new RegExp(x.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), x);
+});
+test('kept: ten more sentences that name a saved file and say something else is missing or wrong', () => {
+  const ten = ['The VAT section is missing from out/qa-report.md.', 'No test names are listed in out/qa-report.md, they are missing.', 'out/qa-report.md lacks the steps to reproduce; they were not written.', 'The summary in out/qa-report.md is empty.', 'Two failing tests are not mentioned in out/qa-report.md.', 'I could not find the failing test mentioned in out/qa-report.md.', 'The link at the end of out/qa-report.md does not exist.', 'The heading "Findings" in out/qa-report.md was not found by the checker.', 'The source file for the rounding bug was not found, see out/qa-report.md.', 'The shipping rule was not written to out/qa-report.md.'];
+  for (const x of ten) { const out = fold(x, E); assert.ok(out.includes(x.slice(0, 40)), `${x} -> ${out}`); }
+});
+test('an "is empty" statement about a saved file needs the size: an empty saved file keeps it; a file with text drops it; a bare string list never drops it', () => {
+  assert.match(dropRepeatedParagraphs(`Changed: a.\n\nChecked: b.\n\nLeft: out/qa-report.md is empty.\n\n${LAST}`, { nowExist: [{ p: 'out/qa-report.md', size: 0 }] }), /is empty/);
+  assert.doesNotMatch(dropRepeatedParagraphs(`Changed: a.\n\nChecked: b.\n\nLeft: out/qa-report.md is empty.\n\n${LAST}`, { nowExist: [{ p: 'out/qa-report.md', size: 120 }] }), /is empty/);
+  assert.match(fold('out/qa-report.md is empty.', E), /is empty/);
+  assert.doesNotMatch(dropRepeatedParagraphs(`Changed: a.\n\nChecked: b.\n\nLeft: out/qa-report.md does not exist.\n\n${LAST}`, { nowExist: [{ p: 'out/qa-report.md', size: 0 }] }), /does not exist/);
 });
 test('dropped: a bare file name matches the saved file; so does an audit file', () => {
   assert.doesNotMatch(fold('qa-report.md is missing.', E), /missing/);
@@ -97,6 +117,7 @@ test('real chat: the file is saved and then deleted before the reply is put toge
 });
 test('kept: a sentence that already says what happened since ("was missing at the start and is now created"); text with nothing dropped is returned exactly (semicolons stay)', () => {
   assert.match(fold('out/qa-report.md was missing at the start and is now created.', E), /missing at the start/);
+  assert.match(fold('The file out/qa-report.md was not found, so the requested report could not be located.', E), /could not be located/); // a consequence after the absence phrase: not widened
   assert.match(fold('ran node --test; 4 tests failed; out/qa-report.md is listed.', E), /ran node --test; 4 tests failed; out\/qa-report\.md is listed\./);
   assert.match(fold('I will write out/qa-report.md with a section on the missing file.', E), /section on the missing file/);
 });

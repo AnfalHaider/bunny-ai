@@ -20,28 +20,41 @@ const FAILS = /\b(?:fail(?:s|ed|ing|ure|ures)?|errors?|broken|crash\w*|not|never
 const hasFail = (x) => FAILS.test(String(x).replace(/\b(?:0|no|zero|without)\s+(?:\w+\s+)?(?:fail\w*|errors?)\b/gi, ''));
 const covered = (t, ref, need) => { if (hasFail(t) && !hasFail(ref)) return false; return covered0(t, ref, need); };
 const covered0 = (t, ref, need) => { const have2 = new Set(sig(ref)); if (sig(t).some((x) => !have2.has(x))) return false; const w = words(t); const have = new Set(words(ref)); return !w.length || w.filter((x) => have.has(x)).length / w.length >= need; };
-// v0.1.23: an earlier statement that a file is missing is dropped when that file was saved after the statement and is on disk now (the caller passes only such files, as paths
-// inside the work folder). The record decides, never the wording alone: a statement with another failure in it, or one that names no file, or a file that is not on the list, stays.
-const ABSENT = /\b(?:not found|(?:does not|doesn['’]t|did not|didn['’]t|do not|don['’]t) (?:exist|appear)|(?:was|were|is|are) (?:not (?:found|created|written|saved|there|present)|missing|empty)|no such file|(?:could not|couldn['’]t|cannot|can['’]t|did not|didn['’]t) (?:find|locate|be found)|could not be (?:found|located)|nothing was written to)\b/gi;
-const FILE_NAME = /(?:[\w.-]+\/)*[\w-]+\.[a-z][a-z0-9]{0,7}\b/gi;
-const FOLDER_NAME = /([\w.-]+(?:\/[\w.-]+)*)\/?\s+(?:folder|directory)\b/gi;
+// v0.1.23: an earlier statement that a file is missing is dropped when that file was saved after the statement and is on disk now (the caller passes only such files, as { p: path inside the work folder, size }).
+// The record decides, never the wording alone, and the named file must be the SUBJECT of the statement: the clause starts with it and the absence phrase follows at once ("out/qa.md does not exist", "the file out/qa.md was not found",
+// "I could not find out/qa.md", "the out folder is empty"). "out/qa.md is missing the VAT row", "section two of out/qa.md is empty", "alt text is missing in index.html" are about something else and stay.
 const slashes = (x) => String(x).replace(/[`*]/g, '').replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+const NAME = String.raw`((?:[\w.-]+\/)*[\w-]+\.[a-z][a-z0-9]{0,7})`;
+const OPEN = String.raw`^(?:(?:the|a|an)\s+)?(?:(?:file|report|document)\s+)?`; const WHERE = String.raw`(?:\s+(?:in|from)\s+the\s+(?:workspace|folder|directory|project))?$`;
+const SUBJECT = new RegExp(`${OPEN}${NAME}(?:\\s+file)?\\s+(?:(?:does not|doesn't|did not|didn't|do not|don't)\\s+(?:exist|appear)|(?:was|were|is|are)\\s+not\\s+(?:found|created|written|saved)|could not be (?:found|located)|(?:was|were|is|are)\\s+(missing|empty))${WHERE}`);
+const COULD_NOT = new RegExp(`^(?:i\\s+|we\\s+)?(?:could not|couldn't|cannot|can't|did not|didn't)\\s+(?:find|locate)\\s+(?:the\\s+)?(?:(?:file|report|document)\\s+)?${NAME}${WHERE}`);
+const NOTHING_TO = new RegExp(`^nothing was written to ${NAME}$`);
+const FOLDER_EMPTY = /^(?:the\s+)?([\w.-]+(?:\/[\w.-]+)*)\/?\s+(?:folder|directory)\s+(?:is|was)\s+empty$/;
+const entryOf = (e) => (typeof e === 'string' ? { p: slashes(e), size: undefined } : { p: slashes(e.p), size: e.size });
+/** The files an absence statement is about when it is a stale one (every file it names is saved and there now), else null. */
 function staleAbsence(sentence, exist) {
-  const s = slashes(sentence);
-  if (!ABSENT.test(s)) return false; ABSENT.lastIndex = 0;
-  const files = [...s.matchAll(FILE_NAME)].map((m) => m[0]); const folders = [...s.matchAll(FOLDER_NAME)].map((m) => m[1]);
-  if (!files.length && !folders.length) return false; // nothing named: the wording alone never decides
-  if (hasFail(s.replace(ABSENT, ' '))) return false; // another failure in the same sentence stays
-  if (/\bnow\b|\b(?:is|was|has been|then)\s+(?:then\s+)?(?:created|written|saved)\b|\bexists\b/.test(s)) return false; // it already says what happened since: not a stale statement, a history
-  const there = (f) => exist.some((e) => e === f || (f.includes('/') ? e.endsWith(`/${f}`) : e.split('/').pop() === f));
-  const parent = (d) => exist.some((e) => e.startsWith(`${d}/`) || e.includes(`/${d}/`));
-  return files.every(there) && folders.every(parent);
+  const text = slashes(sentence).replace(/\[\d+\]/g, ' '); const pieces = [text.replace(/\([^)]*\)/g, ' '), ...[...text.matchAll(/\(([^)]*)\)/g)].map((m) => m[1])].map((x) => x.replace(/\s+/g, ' ').trim().replace(/[.!?;,:]+$/, '').trim()).filter(Boolean);
+  if (!pieces.length) return null;
+  const find = (f) => exist.find((e) => e.p === f || (f.includes('/') ? e.p.endsWith(`/${f}`) : e.p.split('/').pop() === f));
+  const names = [];
+  for (const c of pieces) {
+    let m; let ok = false;
+    if ((m = SUBJECT.exec(c))) { const e = find(m[1]); ok = Boolean(e) && (m[2] !== 'empty' || (e.size ?? 0) > 0); if (ok) names.push(m[1]); }
+    else if ((m = COULD_NOT.exec(c)) || (m = NOTHING_TO.exec(c))) { ok = Boolean(find(m[1])); if (ok) names.push(m[1]); }
+    else if ((m = FOLDER_EMPTY.exec(c))) { ok = exist.some((e) => e.p.startsWith(`${m[1]}/`) || e.p.includes(`/${m[1]}/`)); if (ok) names.push(m[1]); }
+    if (!ok) return null;
+  }
+  return names;
 }
+// the clause after a dropped one that only asks whether to create that same file ("; clarification is needed on whether to create it") goes with it
+const ASKS_TO_CREATE = (c, names) => { const t = slashes(c); if (!/\b(?:whether|if)\b[^.]*\b(?:create|write|generate|make)\b/.test(t)) return false; const other = [...t.matchAll(new RegExp(NAME, 'g'))].map((m) => m[1]); return other.every((o) => names.includes(o)); };
 function dropStale(text, exist) { // only the sentences it drops are cut; the rest is returned exactly as it was
   const parts = text.split(/((?<=[.!?])\s+|;\s+)/); // sentences at even places, the gaps between them at odd places
-  let any = false; const out = [];
+  let any = false; const out = []; let last = null; // last: the files of the sentence dropped just before, and whether a ";" follows it
   for (let i = 0; i < parts.length; i += 2) {
-    if (parts[i].trim() && staleAbsence(parts[i], exist)) { any = true; continue; }
+    const names = parts[i].trim() ? staleAbsence(parts[i], exist) : null; const followsSemi = i > 0 && /^;/.test(parts[i - 1]);
+    if (names || (last && followsSemi && ASKS_TO_CREATE(parts[i], last))) { any = true; last = names ?? last; continue; }
+    last = null;
     if (out.length) out.push(parts[i - 1]);
     out.push(parts[i]);
   }
@@ -89,7 +102,7 @@ function dropEarlierSummaries(raw, nowExist = []) {
 const norm = (p) => p.replace(/\s+/g, ' ').trim().toLowerCase();
 export function dropRepeatedParagraphs(text, { nowExist = [] } = {}) {
   const whole = String(text ?? ''); if (whole.length > 100000) return whole; // a reply this long is returned as it is: no pass over it may freeze the app
-  const raw = dropEarlierSummaries(whole, nowExist.map(slashes));
+  const raw = dropEarlierSummaries(whole, nowExist.map(entryOf));
   if (!raw.includes('\n\n')) return raw;
   const parts = raw.split(/(\n{2,})/); // paragraphs and the gaps between them
   const seen = new Map();
