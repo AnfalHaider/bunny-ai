@@ -1,0 +1,77 @@
+gate @ bcf9b998
+
+== PASS  conflict markers  (1s)
+   
+
+== PASS  request guard stays on  (0s)
+   
+
+== PASS  help pictures listed  (0s)
+   help pictures: 25 listed, each shown and described the same way
+
+== PASS  css matches its build  (0s)
+   src/ui/app.css matches its build
+
+== PASS  unit tests  (882s)
+   ℹ tests 232
+   ℹ suites 0
+   ℹ pass 232
+   ℹ fail 0
+   ℹ cancelled 0
+   ℹ skipped 0
+   ℹ todo 0
+   ℹ duration_ms 685389.4091
+
+== PASS  end-to-end tests  (780s)
+     3 skipped
+     769 passed (12.9m)
+   [WebServer] credits: custom-lt2-credits-1798228701279 refused a request (attempt 1, 2 left, max_tokens 1024, auto true)
+   [WebServer] credits: custom-lt2-credits-1798228701842 refused a request (attempt 1, 2 left, max_tokens 1024, auto true)
+   [WebServer] credits: custom-lt2-credits-1798228701842 refused a request (attempt 2, 1 left, max_tokens 1024, auto true)
+   [WebServer] credits: custom-lt2-credits-1798228701842 refused a request (attempt 3, 0 left, max_tokens 1024, auto true)
+   [WebServer] credits: custom-lt2-credits-1798228702353 refused a request (attempt 1, 2 left, max_tokens 1024, auto true)
+   [pictures] › e2e\pictures.spec.js:69:5 › folder-trust.png › folder-trust.png matches its screen
+   totals: 769 passed, 0 failed, 0 flaky, 3 skipped, 0 did not run
+
+== PASS  window-only walk in the real window  (34s)
+      actual:   {"out":{"ok":true,"kind":"list"},"refused":[]}
+   PASS  R8 connectors
+      expected: /api/mcp answers through the page's own client, with no window-only refusal
+      actual:   {"out":{"ok":true,"kind":"list"},"refused":[]}
+   PASS  R9 schedules
+      expected: /api/schedules answers through the page's own client, with no window-only refusal
+      actual:   {"out":{"ok":true,"kind":"list"},"refused":[]}
+   PASS  G0 control: a window-only write over plain HTTP is refused (the request guard is on)
+      expected: 403 request.windowOnly
+      actual:   {"status":403,"body":"request.windowOnly"}
+   
+   26/26 pages and reads clean
+
+== PASS  file dialogs in the real window (Attach, Save as)  (7s)
+   PASS  D1 Attach opens the chooser with a real window and the chosen file appears in the composer
+      expected: one open dialog, given a real BrowserWindow; the file name shown; no "chooser did not open" error
+      actual:   {"dlg":[{"kind":"open","title":"Add files or images","realWindow":true}],"text":{"error":"","hasName":true}}
+   PASS  D2 Save as for a made file opens the dialog with a real window and the file lands at the chosen path
+      expected: ok:true saved:true, one save dialog given a real BrowserWindow, same bytes at the path
+      actual:   {"answer":{"ok":true,"saved":true},"saves":[{"kind":"save","title":"Save as","realWindow":true}],"landed":true}
+   
+   2 of 2 passed
+
+== PASS  memory check  (0s)
+   always-loaded instructions: ~2836 tokens
+   check OK
+
+== PASS  dependency audit (high+, owner exceptions)  (3s)
+   0 high finding(s) excused by the committed exceptions file, 0 not
+   exception not counted: entry 1 (GHSA-fc5q-39xc-vjpf): expired on 2026-12-17
+   exception not counted: entry 2 (GHSA-g3hv-75wg-m249): expired on 2026-12-17
+   exception not counted: entry 3 (GHSA-g3hv-75wg-m249): expired on 2026-12-17
+
+== PASS  dependency audit of what ships (moderate+)  (1s)
+   found 0 vulnerabilities
+
+== PASS  secret scan  (1400 tracked files)
+
+== PASS  git hooks wired
+
+GATE PASSED: 13/13 checks passed
