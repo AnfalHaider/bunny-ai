@@ -292,10 +292,11 @@ const MESSAGE_KEYS = ['content', 'attachments', 'providerId', 'model', 'retry', 
 const pick = (b, keys) => Object.fromEntries(keys.filter((k) => Object.hasOwn(b, k)).map((k) => [k, b[k]]));
 /**
  * R4: who may pick the folder a chat, project or schedule works in. ONE check for every folder write and the card's answer; nothing else decides it.
- * Strict: only Bunny's own window on this PC, never a device at any level. `kind` is 'chat', 'project' or 'schedule'. The middle form (a chat's folder
- * from an Everything device) exists only as the constant below, switched on by a code change, never by a setting or an environment variable.
+ * The window may. A Chats-level device (bunnyRemote) never. An Everything device (bunnyDevice) only for kind 'chat' ('project' and 'schedule' stay with the window),
+ * through the constant below, which a code change alone can turn off; never a setting or an environment variable. Whatever the level, the folder itself must still be one
+ * the PC window chose in this launch (folderToStore).
  */
-const DEVICE_MAY_PICK_CHAT_FOLDER = false;
+const DEVICE_MAY_PICK_CHAT_FOLDER = true; // the owner's word, 2026-12-27: "Yes, as today": a phone set to Everything may choose a CHAT's folder (one the PC window chose this launch); project and schedule folders stay PC only
 export function mayPickFolder(req, kind) {
   if (req?.bunnyRemote) return false;
   if (req?.bunnyDevice) return DEVICE_MAY_PICK_CHAT_FOLDER && kind === 'chat';

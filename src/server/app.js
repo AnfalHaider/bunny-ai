@@ -459,7 +459,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
     return true;
   };
   /** The window writes a chat's folder (add, the same again, change, remove). Returns { session } or { status, body }. */
-  const writeChatFolder = async (id, stored) => {
+  const writeChatFolder = async (id, stored, by = 'window') => {
     const before = await sessions.get(id);
     if (!before) throw new Error('Session not found');
     const next = stored || null;
@@ -468,7 +468,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
     if (before.worktree && !same) return { status: 409, body: { code: 'folder.copyOpen', message: "Finish this chat's copy first." } };
     if (had && !same) { await stopEverythingOf(id); previews.closeFor(id).catch(() => {}); } // a reply that holds a workspace, its helpers, its programs and its preview end before the folder changes
     const session = await sessions.update(id, { folder: next, workMode: next ? 'code' : 'chat' });
-    for (const p of pendingCapabilities.values()) if (p.sessionId === id && p.capability === 'code_mode') p.folderWritten = true; // the card's grant needs a window write made during it
+    for (const p of pendingCapabilities.values()) if (p.sessionId === id && p.capability === 'code_mode') p.folderWrittenBy = by; // the card's grant needs a folder write made during it by the one who answers it
     return { session };
   };
   // W2-9: a chat's own copy of its project (ADR-002)
@@ -2286,6 +2286,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (!pending || pending.sessionId !== capabilityMatch[1]) {
         return sendJson(res, 404, { code: 'capability.gone', message: 'That question is no longer waiting' });
       }
+      if (pending.capability === 'code_mode' && (req.bunnyRemote || req.bunnyDevice) && !mayPickFolder(req, 'chat')) return sendJson(res, 403, { code: 'folder.windowOnly', message: FOLDER_FROM_DEVICE_MESSAGE }); // R4: the folder card is answered by whoever may pick a chat's folder
       // R1: a device answers only the cards that stay inside its own chat; computer use, building tools and switching things on change what Bunny may do, and stay with the window
       if (req.bunnyRemote && !REMOTE_CAPABILITIES.includes(pending.capability)) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
       { const body = await readBody(req); pending.resolve({ ...(body && typeof body === 'object' ? body : {}), from: req.bunnyRemote || req.bunnyDevice ? 'device' : 'window' }); } // R4: where the answer came from (the folder card is granted only from the window)
@@ -2392,7 +2393,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (sessionSettingMatch[2] === 'folder') {
           const stored = await folderToStore((await readBody(req)).value);
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
-          const done = await writeChatFolder(sessionSettingMatch[1], stored);
+          const done = await writeChatFolder(sessionSettingMatch[1], stored, req.bunnyDevice ? 'device' : 'window');
           if (done.status) return sendJson(res, done.status, done.body);
           return sendJson(res, 200, { ...done.session, context: sessions.context(done.session) });
         }
@@ -2577,7 +2578,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           const stored = await folderToStore(patch.folder);
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           delete patch.folder;
-          const done = await writeChatFolder(sessionMatch[1], stored);
+          const done = await writeChatFolder(sessionMatch[1], stored, req.bunnyDevice ? 'device' : 'window');
           if (done.status) return sendJson(res, done.status, done.body);
         }
         const session = await noteRemoteMode(req, await sessions.update(sessionMatch[1], patch));
@@ -3678,7 +3679,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const askCapability = (capability, reason, title = CAPABILITIES[capability], extra = null) => new Promise((resolveAnswer) => {
         const cid = randomUUID();
         const timer = waitNudges({ kind: 'capability', title: CAPABILITIES[capability] ?? title }); // W6-25: waits, then nudges
-        const entry = { sessionId: id, capability, folderWritten: false, resolve: (a) => { timer.stop(); pendingCapabilities.delete(cid); resolveAnswer({ ...(a && typeof a === 'object' ? a : {}), folderWritten: entry.folderWritten === true }); } }; // R4: folderWritten is the server's own mark, never the page's
+        const entry = { sessionId: id, capability, folderWrittenBy: null, resolve: (a) => { timer.stop(); pendingCapabilities.delete(cid); resolveAnswer({ ...(a && typeof a === 'object' ? a : {}), folderWritten: entry.folderWrittenBy !== null && entry.folderWrittenBy === a?.from }); } }; // R4: folderWritten is the server's own mark, true only when the one who answers is the one who wrote the folder during this card; never the page's
         pendingCapabilities.set(cid, entry);
         res.once('close', () => pendingCapabilities.get(cid)?.resolve({ granted: false }));
         send('capability', { id: cid, capability, title, reason: String(reason ?? '').slice(0, capability === 'switch_on_added' ? 1800 : capability === 'pc_search' ? 800 : 400), hasFolder: Boolean(folder?.ok), ...(extra ?? {}) });
@@ -3817,7 +3818,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           ? { ...(copyPlan ? { copy: { ...describeBatch(copyPlan.batches[0], copyPlan.skipped, { total: copyPlan.batches.reduce((n, b) => n + b.length, 0), more: copyPlan.batches.length > 1 }), batches: copyPlan.batches.length } } : {}), ...(permissionMode === 'plan' ? { planNote: true } : {}), ...(req.bunnyRemote || req.bunnyDevice ? { fromDevice: true } : {}) }
           : null);
         // R4: the folder card grants only a yes from the window, with a folder the window wrote during this card, that the re-read chat still holds with its stored mark
-        if (!answer.granted || (capability === 'code_mode' && (answer.from === 'device' || answer.folderWritten !== true))) return `The person said no. Do not ask for this again; carry on without it, or say plainly what you could not do. ${stillCan(toolDefinitions.map((d) => d.function?.name))}`.trim();
+        if (!answer.granted || (capability === 'code_mode' && answer.folderWritten !== true)) return `The person said no. Do not ask for this again; carry on without it, or say plainly what you could not do. ${stillCan(toolDefinitions.map((d) => d.function?.name))}`.trim();
         if (capability === 'code_mode') {
           const fresh = await sessions.get(id);
           if (!(fresh?.folder || fresh?.worktree) || fresh.workMode !== 'code') return 'No folder was chosen, so Code mode is not on yet.';

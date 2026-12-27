@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http, { createServer } from 'node:http';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp, post } from './helpers.js';
@@ -46,13 +46,16 @@ async function world(t, steps = [], options = {}) {
   t.after(() => Promise.all([folderDir, otherDir].map((d) => rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))));
   const p = await provider(t, steps);
   const started = await startApp(t, { fake: false, lanAddress: '127.0.0.1', ...options });
-  await post(started.base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: p.url });
-  return { ...started, folderDir, otherDir, seen: p.seen };
+  const connectBody = JSON.stringify({ apiKey: 'sk-test-000000000000', baseUrl: p.url });
+  if (options.folderPickerOnly) await started.app.adminFetch('/api/providers/openai/connect', { method: 'POST', headers: J, body: connectBody });
+  else await post(started.base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: p.url });
+  return { ...started, folderDir, otherDir, seen: p.seen, locked: Boolean(options.folderPickerOnly) };
 }
 
 /** A device signed in over the LAN at `level`; returns device(method, path, body). */
 async function makeDevice(t, w, level) {
-  const on = await (await fetch(`${w.base}/api/remote`, { method: 'PUT', headers: J, body: JSON.stringify({ enabled: true, passcode: PASS }) })).json();
+  const winFetch = (path, init) => (w.locked ? w.app.adminFetch(path, init) : fetch(`${w.base}${path}`, init)); // with the window lock on, the PC's own requests carry the admin secret
+  const on = await (await winFetch('/api/remote', { method: 'PUT', headers: J, body: JSON.stringify({ enabled: true, passcode: PASS }) })).json();
   t.after(() => w.app.remote.disable());
   const url = on.url.replace(/\/$/, ''); const host = new URL(url).host;
   const lan = (method, path, headers, body) => new Promise((resolve, reject) => {
@@ -65,14 +68,19 @@ async function makeDevice(t, w, level) {
   const page = await lan('GET', '/src/ui/index.html', { host, cookie: signed });
   const csrf = /name="bunny-csrf" content="([a-f0-9]+)"/.exec(page.text)[1];
   const devId = w.app.remote.list()[0].id;
-  assert.equal((await fetch(`${w.base}/api/remote/devices/${devId}/level`, { method: 'PATCH', headers: J, body: JSON.stringify({ level }) })).status, 200);
-  return (method, path, body) => lan(method, path, { host, cookie: signed, origin: `http://${host}`, 'x-bunny-csrf': csrf }, body);
+  assert.equal((await winFetch(`/api/remote/devices/${devId}/level`, { method: 'PATCH', headers: J, body: JSON.stringify({ level }) })).status, 200);
+  const setLevel = async (next) => { assert.equal((await winFetch(`/api/remote/devices/${devId}/level`, { method: 'PATCH', headers: J, body: JSON.stringify({ level: next }) })).status, 200); };
+  const device = (method, path, body) => lan(method, path, { host, cookie: signed, origin: `http://${host}`, 'x-bunny-csrf': csrf }, body);
+  device.setLevel = setLevel;
+  return device;
 }
 
 const windowPatch = (w, path, body) => fetch(`${w.base}${path}`, { method: 'PATCH', headers: J, body: JSON.stringify(body) });
 const setFolder = (w, id, value) => windowPatch(w, `/api/sessions/${id}/setting/folder`, { value });
+const winF = (w, path, init) => (w.locked ? w.app.adminFetch(path, init) : fetch(`${w.base}${path}`, init));
 async function say(w, id, extra = {}) {
-  const res = await fetch(`${w.base}/api/sessions/${id}/messages`, { method: 'POST', headers: J, body: JSON.stringify({ content: 'go', providerId: 'openai', model: 'gpt-4o', ...extra }) });
+  const res = await winF(w, `/api/sessions/${id}/messages`, { method: 'POST', headers: J, body: JSON.stringify({ content: 'go', providerId: 'openai', model: 'gpt-4o', ...extra }) });
+  if (process.env.R4DEBUG && res.status !== 200) console.log('say status', res.status, await res.clone().text());
   const events = []; let buf = '';
   const reader = res.body.getReader(); const dec = new TextDecoder();
   for (;;) {
@@ -199,38 +207,127 @@ test('6. a branch copy has what its parent had, never more', async (t) => {
   await say(w, kidHeld.body.id); assert.equal(hasFileTools(lastTools(w)), false);
 });
 
-test('8. strict: an Everything device picks no folder (chat, create, project, schedule); a Chats device neither', async (t) => {
+test('8. a Chats device picks no folder for a chat, project or schedule; an Everything device picks none for a project or schedule; the one check says so', async (t) => {
   const w = await world(t);
   const read = async (id) => (await (await fetch(`${w.base}/api/sessions/${id}`)).json());
   const noFolder = await chat(w);
   const held = await chat(w); await w.app.sessions.update(held.id, { folder: w.otherDir, workMode: 'chat' });
   const project = (await post(w.base, '/api/projects', { name: 'p' })).body;
   const schedule = (await post(w.base, '/api/schedules', { name: 's', prompt: 'x', every: 'daily', time: '09:00' })).body;
+  const refused = async (level, what, r) => { assert.equal(r.status, 403, `${level}: ${what}`); };
   for (const level of ['everything', 'chats']) {
     const device = await makeDevice(t, w, level);
-    const refused = async (what, r) => { assert.equal(r.status, 403, `${level}: ${what}`); };
-    await refused('set a no-folder chat\'s folder', await device('PATCH', `/api/sessions/${noFolder.id}/setting/folder`, { value: w.folderDir }));
-    await refused('PATCH a chat\'s folder', await device('PATCH', `/api/sessions/${noFolder.id}`, { folder: w.folderDir }));
-    await refused('change a held chat\'s folder', await device('PATCH', `/api/sessions/${held.id}/setting/folder`, { value: w.folderDir }));
-    await refused('remove a chat\'s folder', await device('PATCH', `/api/sessions/${held.id}`, { folder: '' }));
-    await refused('create a chat in a folder', await device('POST', '/api/sessions', { title: 'd', folder: w.folderDir }));
-    await refused('a project\'s folder', await device('PATCH', `/api/projects/${project.id}`, { folder: w.folderDir }));
-    await refused('a new project with a folder', await device('POST', '/api/projects', { name: 'q', folder: w.folderDir }));
-    if (schedule?.id) await refused('a schedule\'s folder', await device('PATCH', `/api/schedules/${schedule.id}`, { folder: w.folderDir }));
-    assert.equal((await read(noFolder.id)).folder ?? null, null);
-    assert.equal((await read(held.id)).folder, w.otherDir);
-    assert.equal((await read(noFolder.id)).workMode, 'chat');
-    await say(w, held.id); assert.equal(hasFileTools(lastTools(w)), false, `${level}: tools stay off`);
+    await refused(level, 'a project\'s folder', await device('PATCH', `/api/projects/${project.id}`, { folder: w.folderDir }));
+    await refused(level, 'a new project with a folder', await device('POST', '/api/projects', { name: 'q', folder: w.folderDir }));
+    if (schedule?.id) await refused(level, 'a schedule\'s folder', await device('PATCH', `/api/schedules/${schedule.id}`, { folder: w.folderDir }));
+    if (level === 'chats') {
+      await refused(level, 'set a no-folder chat\'s folder', await device('PATCH', `/api/sessions/${noFolder.id}/setting/folder`, { value: w.folderDir }));
+      await refused(level, 'PATCH a chat\'s folder', await device('PATCH', `/api/sessions/${noFolder.id}`, { folder: w.folderDir }));
+      await refused(level, 'remove a chat\'s folder', await device('PATCH', `/api/sessions/${held.id}`, { folder: '' }));
+      await refused(level, 'create a chat in a folder', await device('POST', '/api/sessions', { title: 'd', folder: w.folderDir }));
+    }
     w.app.remote.disable();
   }
-  const noDevice = { bunnyDevice: true }; const window = {}; const remote = { bunnyRemote: true };
-  for (const kind of ['chat', 'project', 'schedule']) {
-    assert.equal(mayPickFolder(window, kind), true); assert.equal(mayPickFolder(noDevice, kind), false); assert.equal(mayPickFolder(remote, kind), false);
-  }
+  assert.equal((await read(noFolder.id)).folder ?? null, null);
+  assert.equal((await read(held.id)).folder, w.otherDir);
+  assert.equal((await read(noFolder.id)).workMode, 'chat');
+  await say(w, held.id); assert.equal(hasFileTools(lastTools(w)), false, 'tools stay off');
+  const everything = { bunnyDevice: true }; const window = {}; const chats = { bunnyRemote: true };
+  assert.deepEqual(['chat', 'project', 'schedule'].map((k) => mayPickFolder(window, k)), [true, true, true]);
+  assert.deepEqual(['chat', 'project', 'schedule'].map((k) => mayPickFolder(everything, k)), [true, false, false], 'the Everything level: a chat only');
+  assert.deepEqual(['chat', 'project', 'schedule'].map((k) => mayPickFolder(chats, k)), [false, false, false], 'the Chats level: nothing');
 });
 
-test.skip('8b. middle: an Everything device picks a chat folder (written, skipped until the owner says so; switched on only by a code change)', async () => {
-  // chat writes by an Everything device would set code; project and schedule stay 403; a Chats device stays 403.
+test('8b. an Everything device picks a chat folder the PC window chose this launch: saved, stored code, tools in that folder only; nothing else changes', async (t) => {
+  const w = await world(t, [], { folderPickerOnly: true });
+  assert.equal(await w.app.chooseFolder(w.folderDir), true, 'the window chose this folder');
+  const read = async (id) => w.app.sessions.get(id);
+  const mk = async () => (await w.app.sessions.create({ title: 'phone', providerId: 'openai', model: 'gpt-4o', workMode: 'chat' }));
+  const everything = await makeDevice(t, w, 'everything');
+  // PATCH of a chat: a folder the window chose = saved with code; one nobody chose = 403 and nothing changes
+  const a = await mk();
+  const typed = await everything('PATCH', `/api/sessions/${a.id}/setting/folder`, { value: w.otherDir });
+  assert.equal(typed.status, 403); assert.equal(typed.json().code, 'folder.notChosen');
+  assert.deepEqual([(await read(a.id)).folder ?? null, (await read(a.id)).workMode], [null, 'chat']);
+  const mode = (await read(a.id)).permissionMode;
+  const ok = await everything('PATCH', `/api/sessions/${a.id}/setting/folder`, { value: w.folderDir });
+  assert.equal(ok.status, 200, ok.text);
+  const after = await read(a.id);
+  assert.ok(after.folder); assert.equal(after.workMode, 'code'); assert.equal(after.permissionMode, mode, 'the permission mode did not loosen');
+  await say(w, a.id); assert.equal(hasFileTools(lastTools(w)), true, 'tools work in the folder the window chose');
+  // PATCH through the chat route, create with such a folder, and the same two results
+  const b = await mk();
+  assert.equal((await everything('PATCH', `/api/sessions/${b.id}`, { folder: w.otherDir })).status, 403);
+  assert.equal((await everything('PATCH', `/api/sessions/${b.id}`, { folder: w.folderDir })).status, 200);
+  assert.equal((await read(b.id)).workMode, 'code');
+  assert.equal((await everything('POST', '/api/sessions', { title: 'x', folder: w.otherDir })).status, 403);
+  const created = await everything('POST', '/api/sessions', { title: 'x', folder: w.folderDir });
+  assert.equal(created.status, 200); assert.deepEqual([created.json().workMode, Boolean(created.json().folder)], ['code', true]);
+  // removing it from the device is allowed at this level, and the chat then stores chat
+  assert.equal((await everything('PATCH', `/api/sessions/${b.id}`, { folder: '' })).status, 200);
+  assert.deepEqual([(await read(b.id)).folder ?? null, (await read(b.id)).workMode], [null, 'chat']);
+  // a held chat (a folder that had no tools): the device's write turns tools on, as the person's own pick would
+  const held = await mk(); await w.app.sessions.update(held.id, { folder: w.folderDir, workMode: 'chat' });
+  await say(w, held.id); assert.equal(hasFileTools(lastTools(w)), false);
+  assert.equal((await everything('PATCH', `/api/sessions/${held.id}/setting/folder`, { value: w.folderDir })).status, 200);
+  assert.equal((await read(held.id)).workMode, 'code');
+  // project and schedule folders from the same device stay with the window
+  const project = (await w.app.adminFetch('/api/projects', { method: 'POST', headers: J, body: JSON.stringify({ name: 'p' }) }).then((r) => r.json()));
+  assert.equal((await everything('PATCH', `/api/projects/${project.id}`, { folder: w.folderDir })).status, 403);
+  assert.equal((await everything('POST', '/api/projects', { name: 'q', folder: w.folderDir })).status, 403);
+  // lowered to Chats: the next pick is refused at once
+  everything.setLevel && await everything.setLevel('chats');
+  const c = await mk();
+  const lowered = await everything('PATCH', `/api/sessions/${c.id}/setting/folder`, { value: w.folderDir });
+  assert.equal(lowered.status, 403); assert.equal((await read(c.id)).folder ?? null, null);
+  assert.equal((await everything('POST', '/api/sessions', { title: 'y', folder: w.folderDir })).status, 403);
+  // signed out (device access off): nothing is saved
+  w.app.remote.disable();
+  const d = await mk();
+  const off = await everything('PATCH', `/api/sessions/${d.id}/setting/folder`, { value: w.folderDir }).catch(() => ({ status: 0 }));
+  assert.notEqual(off.status, 200); assert.equal((await read(d.id)).folder ?? null, null);
+});
+
+test('8c. the folder card from an Everything device: its yes counts only after ITS OWN folder write during the card, never copies files, and a Chats device cannot answer', async (t) => {
+  const ask = { name: 'request_capability', args: { capability: 'code_mode', reason: 'to read' } };
+  const scenarios = ['device-wrote-device-yes', 'window-wrote-device-yes', 'device-no-write-yes', 'chats-device-yes'];
+  for (const scenario of scenarios) {
+    const w = await world(t, [ask, { name: 'list_files', args: { path: '.' } }], { folderPickerOnly: true });
+    await w.app.chooseFolder(w.folderDir);
+    const s = await w.app.sessions.create({ title: 'phone card', providerId: 'openai', model: 'gpt-4o', workMode: 'chat', permissionMode: 'ask' });
+    await w.app.artifacts.create({ sessionId: s.id, title: 'Note', kind: 'markdown', content: '# note' });
+    const device = await makeDevice(t, w, scenario === 'chats-device-yes' ? 'chats' : 'everything');
+    const res = await winF(w, `/api/sessions/${s.id}/messages`, { method: 'POST', headers: J, body: JSON.stringify({ content: 'go', providerId: 'openai', model: 'gpt-4o' }) });
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = ''; const tools = []; let card = null; let answerStatus = null;
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let cut;
+      while ((cut = buf.indexOf('\n\n')) !== -1) {
+        const frame = buf.slice(0, cut); buf = buf.slice(cut + 2);
+        const event = /^event: (.*)$/m.exec(frame)?.[1]; const data = /^data: (.*)$/m.exec(frame)?.[1]; if (!event || !data) continue;
+        const d = JSON.parse(data);
+        if (event === 'tool') tools.push(d);
+        if (event === 'capability') {
+          card = d;
+          const answerPath = `/api/sessions/${s.id}/capability/${d.id}`;
+          if (scenario === 'device-wrote-device-yes') await device('PATCH', `/api/sessions/${s.id}/setting/folder`, { value: w.folderDir });
+          if (scenario === 'window-wrote-device-yes') await w.app.adminFetch(`/api/sessions/${s.id}/setting/folder`, { method: 'PATCH', headers: J, body: JSON.stringify({ value: w.folderDir }) });
+          const r = await device('POST', answerPath, { granted: true, copyFiles: true });
+          answerStatus = r.status;
+          if (scenario === 'chats-device-yes') await w.app.adminFetch(answerPath, { method: 'POST', headers: J, body: JSON.stringify({ granted: false }) }); // the window ends the card
+        }
+      }
+    }
+    assert.ok(card, `${scenario}: the card was shown`);
+    assert.ok(card.copy && card.copy.count === 1, `${scenario}: the window-started card lists the made file`);
+    const ran = tools.some((x) => x.tool === 'List .' && x.status !== 'denied');
+    const entries = (await readdir(w.folderDir));
+    assert.deepEqual(entries, [], `${scenario}: nothing was copied into the folder`);
+    if (scenario === 'device-wrote-device-yes') assert.equal(ran, true, 'its own write + its yes: the reply goes on with file tools');
+    else assert.equal(ran, false, `${scenario}: no grant`);
+    if (scenario === 'chats-device-yes') assert.equal(answerStatus, 403);
+  }
 });
 
 test('9. the folder card: a yes grants only from the window, with a folder the window wrote during this card', async (t) => {

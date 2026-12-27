@@ -286,7 +286,7 @@ test('signed in: a HttpOnly SameSite=Strict cookie, the app\'s pages WITHOUT the
   assert.equal(noCsrf.json().code, 'request.csrf');
   const wrongCsrf = await lan(url, { method: 'POST', path: '/api/sessions', headers: { ...authed, origin: `http://${host}`, 'x-bunny-csrf': 'f'.repeat(48) }, body: { title: 'x' } });
   assert.equal(wrongCsrf.status, 403);
-  // R4: a device never picks a folder: a chat asked for with one is refused (it used to be made without it), and no device sets a work mode
+  // R4: a Chats-level device (the default level of this test) never picks a folder: a chat asked for with one is refused (it used to be made without it), and no device sets a work mode. The Everything level is tested in folder-decides 8b/8c
   const withFolder = await lan(url, { method: 'POST', path: '/api/sessions', headers: { ...authed, origin: `http://${host}`, 'x-bunny-csrf': csrf }, body: { title: 'From my phone', folder: 'C:\\Users', permissionMode: 'auto', workMode: 'code' } });
   assert.equal(withFolder.status, 403);
   const made = await lan(url, { method: 'POST', path: '/api/sessions', headers: { ...authed, origin: `http://${host}`, 'x-bunny-csrf': csrf }, body: { title: 'From my phone', permissionMode: 'auto', workMode: 'code' } });
@@ -513,10 +513,10 @@ test('R1: a device answers code_mode and leave_plan_mode cards but never compute
 
 test('R3: a device cannot attach a folder, project or anything else to a chat; only the chat\'s own title, modes, effort, model and provider change', async (t) => {
   const d = await deviceSetup(t);
-  assert.equal((await lan(d.url, { method: 'POST', path: '/api/sessions', headers: d.w, body: { title: 'Phone', folder: d.folder } })).status, 403, 'R4: a folder in a device\'s new chat is refused');
+  assert.equal((await lan(d.url, { method: 'POST', path: '/api/sessions', headers: d.w, body: { title: 'Phone', folder: d.folder } })).status, 403, 'R4: a folder in a Chats-level device\'s new chat is refused');
   const made = await (await lan(d.url, { method: 'POST', path: '/api/sessions', headers: d.w, body: { title: 'Phone', projectId: 'p', branch: 'x', pinned: true, agent: 'helper' } })).json();
   assert.deepEqual([made.folder, made.projectId, made.branch, made.pinned, made.agent], [null, null, null, false, undefined]);
-  assert.equal((await lan(d.url, { method: 'PATCH', path: '/api/sessions/' + made.id, headers: d.w, body: { title: 'Renamed', folder: d.folder } })).status, 403, 'R4: a folder in a device\'s change is refused');
+  assert.equal((await lan(d.url, { method: 'PATCH', path: '/api/sessions/' + made.id, headers: d.w, body: { title: 'Renamed', folder: d.folder } })).status, 403, 'R4: a folder in a Chats-level device\'s change is refused');
   const patched = await lan(d.url, { method: 'PATCH', path: '/api/sessions/' + made.id, headers: d.w, body: { title: 'Renamed', projectId: 'p', branch: 'x', pinned: true, archived: true, permissionMode: 'plan', effort: 'high' } });
   assert.equal(patched.status, 200, patched.text);
   const after = await (await fetch(d.base + '/api/sessions/' + made.id)).json();
