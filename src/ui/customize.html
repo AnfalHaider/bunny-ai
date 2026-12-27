@@ -13,17 +13,38 @@
 <meta name="apple-mobile-web-app-title" content="Bunny">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Customize — Bunny AI</title>
+<title>Tools — Bunny AI</title>
 <link rel="stylesheet" href="./app.css" />
 <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<style>
+  /* R6 Tools: page styles stay with the page */
+  .place-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+  .cz-read { margin: 8px 0 4px; white-space: normal; }
+  .cz-read p { margin: 0 0 6px; }
+  /* a Discover row has no "..." menu, so its Add stays on a narrow screen (app.css hides it there) */
+  #cz-list.is-discover .tr-primary { display: inline-block; }
+  @container (max-width: 420px) { #cz-list.is-discover .tr-right { flex-direction: column; gap: 4px; } }
+</style>
 </head>
 <body>
 <!-- Connectors (MCP servers), skills and plugins in one place.
      Connectors and skills use the same stores as Automation; a plugin is a bundle
      of connectors and skills, recorded in settings.plugins so it can be removed as one. -->
 <main class="page cz-page">
-  <h1>Customize</h1>
-  <p class="sub">Connectors, skills and plugins the model can use in your chats</p>
+  <div class="place-head">
+    <div><h1>Tools</h1><p class="sub" id="cz-sub">Services and programs Bunny can use in your chats.</p></div>
+    <div class="cz-add-wrap">
+      <button class="btn btn-primary btn-sm" id="cz-add" aria-haspopup="menu" aria-expanded="false">＋ Add</button>
+      <div class="menu down cz-add-menu" id="cz-add-menu" role="menu" hidden>
+        <button class="menu-item" role="menuitem" data-add="connector"><span class="label">Connector<small>An MCP server reached over https</small></span></button>
+        <button class="menu-item" role="menuitem" data-add="skill"><span class="label">Skill<small>Instructions the model follows when it is on</small></span></button>
+        <button class="menu-item" role="menuitem" data-add="github"><span class="label">Plugin from GitHub<small>Paste a repository link: its skills and connectors are added</small></span></button>
+        <button class="menu-item" role="menuitem" data-add="address"><span class="label">Add from address…<small>A link, a package name or a skill file</small></span></button>
+        <button class="menu-item" role="menuitem" data-add="plugin"><span class="label">Plugin from file<small>A .json bundle of connectors and skills</small></span></button>
+      </div>
+      <input type="file" id="cz-plugin-file" accept=".json,application/json" hidden />
+    </div>
+  </div>
   <!-- 0.1.19 (design-pass2, finding 12): the safety words show on the Connectors tab only, one line and the rest behind a link -->
   <div class="cz-safety" id="cz-safety">
     <p class="sub" id="cz-address-help">Connectors are checked before they run, and every call is checked again. <a href="#cz-how" id="cz-how-link">How connectors are checked</a></p>
@@ -44,17 +65,6 @@
       <button data-scope="discover" aria-pressed="false">Discover</button>
     </div>
     <input class="input sm cz-search" id="cz-search" type="search" placeholder="Search" aria-label="Search" />
-    <div class="cz-add-wrap">
-      <button class="btn btn-primary btn-sm" id="cz-add" aria-haspopup="menu" aria-expanded="false">＋ Add</button>
-      <div class="menu down cz-add-menu" id="cz-add-menu" role="menu" hidden>
-        <button class="menu-item" role="menuitem" data-add="connector"><span class="label">Connector<small>An MCP server reached over https</small></span></button>
-        <button class="menu-item" role="menuitem" data-add="skill"><span class="label">Skill<small>Instructions the model follows when it is on</small></span></button>
-        <button class="menu-item" role="menuitem" data-add="github"><span class="label">Plugin from GitHub<small>Paste a repository link: its skills and connectors are added</small></span></button>
-        <button class="menu-item" role="menuitem" data-add="address"><span class="label">Add from address…<small>A link, a package name or a skill file</small></span></button>
-        <button class="menu-item" role="menuitem" data-add="plugin"><span class="label">Plugin from file<small>A .json bundle of connectors and skills</small></span></button>
-      </div>
-      <input type="file" id="cz-plugin-file" accept=".json,application/json" hidden />
-    </div>
   </div>
 
   <!-- add forms -->
@@ -110,6 +120,7 @@
   import { keyBox } from './connector-key.js';
   import { askConfirm, askPath } from './confirm.js';
   import { ux } from './ux-words.js';
+  import { PLACES_STRINGS, PLACES_CATALOG } from './i18n-places.js';
   applyEmbed();
 
   const $ = (id) => document.getElementById(id);
@@ -133,6 +144,7 @@
         instructions: 'Explain things in plain words a smart non-specialist understands. Lead with the answer, use one concrete example, define any term you cannot avoid, and keep it short.' },
       { name: 'Test writer', description: 'Writes focused tests for a function',
         instructions: 'When asked for tests, cover the normal case, the edge cases and one failure case. Name each test after the promise it checks. Use the project test framework if one is visible.' },
+      ...PLACES_CATALOG.skills,
     ],
     plugins: [
       { name: 'Developer docs pack', description: 'DeepWiki and Context7 connectors plus a skill that cites its sources',
@@ -142,6 +154,7 @@
         ],
         skills: [{ name: 'Cite sources', description: 'Says where an answer came from',
           instructions: 'When you use a connector to answer, name the source (repository, library and page) next to the claim it supports.' }] },
+      ...PLACES_CATALOG.plugins,
     ],
   };
 
@@ -327,6 +340,15 @@
 
   const hostOrUrl = (url) => String(url ?? '').replace(/^https?:\/\//, '');
 
+  // F8: what a skill or pack will tell the model, in full, on the row before Add
+  const reading = new Set();
+  function fullText(item) {
+    const parts = view.kind === 'skills' ? [item] : item.skills;
+    const links = (item.connectors ?? []).map((c) => el('p', { text: `Connector ${c.name}: ${c.url}` }));
+    return el('div', { className: 'cz-read' }, ...(view.kind === 'plugins' ? [el('p', { text: item.description })] : []), ...links,
+      ...parts.map((s) => el('p', {}, el('b', { text: view.kind === 'plugins' ? `${s.name}: ` : '' }), s.instructions)));
+  }
+
   function paintDiscover() {
     const list = $('cz-list');
     const have = (url) => data.connectors.some((c) => c.url === url);
@@ -339,7 +361,11 @@
       else { added = havePlugin(item.name); add = () => install(item); }
       list.append(row({
         name: item.name, chips: [{ text: 'No sign-in' }], dim: item.desc ?? item.description,
-        status: added ? el('span', { className: 'tr-chip is-ok', text: '✓ Added' }) : null,
+        extra: reading.has(item.name) ? fullText(item) : null,
+        status: view.kind === 'connectors' ? (added ? el('span', { className: 'tr-chip is-ok', text: '✓ Added' }) : null) : el('span', {},
+          el('button', { type: 'button', className: 'btn btn-ghost btn-sm', 'aria-expanded': String(reading.has(item.name)), 'aria-label': `Read ${item.name}`, text: reading.has(item.name) ? 'Close' : 'Read',
+            onclick: () => { if (!reading.delete(item.name)) reading.add(item.name); paint(); document.querySelector(`[aria-label="Read ${item.name}"]`)?.focus(); } }),
+          added ? el('span', { className: 'tr-chip is-ok', text: '✓ Added' }) : null),
         primary: added ? null : { label: 'Add', run: async (e) => {
           const button = e.currentTarget;
           if (button.disabled) return;
@@ -356,6 +382,8 @@
     list.replaceChildren();
     shownIds = [];
     $('cz-all').hidden = view.scope !== 'yours';
+    list.classList.toggle('is-discover', view.scope === 'discover');
+    $('cz-sub').textContent = PLACES_STRINGS.en[`places.tools.${view.kind}`];
     if (view.scope === 'yours') paintYours(); else paintDiscover();
     const count = list.children.length;
     $('cz-col-name').textContent = `${count} ${count === 1 ? { connectors: 'connector', skills: 'skill', plugins: 'plugin' }[view.kind] : view.kind}`;

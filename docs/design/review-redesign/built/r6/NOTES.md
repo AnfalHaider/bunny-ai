@@ -14,3 +14,11 @@ Pictures here use an invented profile and a made-up key.
 Not checked: any end-to-end run (waiting for a slot), a keyboard-only walk, contrast measurement.
 
 Still to do in R6: Tools (with F8), Schedules, Projects, Artifacts.
+
+## Tools (`src/ui/customize.html`), with F8
+
+- Title "Tools", a line that names the open tab, Add at the top. The safety words on Connectors are unchanged.
+- Discover: three skills and two packs added. "Read" shows the full text of a skill or pack before Add.
+- At 360 px a Discover row keeps its Add button (before this change the narrow layout hid it).
+- Playwright: not listed. It needs its shipped lock in the server, a real run and Security's look.
+- Server messages still call this page "Customize" (`Bunny's Customize (Settings)`): Builder D's files.

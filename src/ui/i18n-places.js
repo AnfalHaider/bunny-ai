@@ -33,6 +33,9 @@ export const PLACES_STRINGS = {
     'places.models.more': "More providers",
     'places.models.otherServer': "Use another server",
     'places.models.showAll': "Show all {count}",
+    'places.tools.connectors': "Services and programs Bunny can use in your chats.",
+    'places.tools.skills': "Instructions Bunny follows when a job needs them.",
+    'places.tools.plugins': "Bundles of skills and connectors.",
     'places.more': "More about this",
     'places.n.address': "Keep the same address",
     'places.n.answers': "How you like answers",
@@ -105,4 +108,40 @@ export const PLACES_STRINGS = {
     'places.set.work': "How Bunny works",
     'places.set.you': "You",
   },
+};
+
+// F8 (spec 45127984, passed by Security): our own skills and packs for Discover. Instructions only; each full text is readable before Add.
+export const PLACES_CATALOG = {
+  skills: [
+    { name: "Spreadsheet helper", description: "Formulas and clean-ups, with the cells named",
+      instructions: "When asked about a spreadsheet, first say which sheet and columns you are using. Give formulas with cell references and say what each does in one line. When cleaning data, list every change before making it and keep the original. Offer a chart only when it answers the question." },
+    { name: "Meeting notes", description: "Decisions, actions and open questions from rough notes",
+      instructions: "Turn a transcript or rough notes into: decisions, actions (who, what, by when), open questions. Use only what the text says. Where a name or date is missing, write 'not said'." },
+    { name: "Presentation maker", description: "An outline first, then short slides",
+      instructions: "Before making slides, give an outline: one point per slide. Keep a slide to a title and at most five short lines. Put detail in speaker notes. Ask for the audience if it is not clear." },
+  ],
+  plugins: [
+    { name: "Web designer", description: "Five skills for planning and checking a web page", connectors: [], skills: [
+      { name: "Page plan", description: "Sections and one action",
+      instructions: "Before building a page, list its sections, what each is for and the one action the page asks for." },
+      { name: "Layout and type", description: "One type scale, one spacing scale",
+      instructions: "Use one type scale and one spacing scale. Check 360 px wide first." },
+      { name: "Colour and contrast", description: "Readable in light and dark",
+      instructions: "Text contrast at least 4.5 to 1, in light and dark. State the pairs you chose." },
+      { name: "Accessibility check", description: "Headings, labels, keyboard, focus, alt text",
+      instructions: "Check headings in order, labels on controls, keyboard use, focus visible, alt text; report each failure with its fix." },
+      { name: "Plain web copy", description: "In the reader's words",
+      instructions: "Say what the thing does in the reader's words. Short sentences. No claims that cannot be checked." },
+    ] },
+    { name: "Bookkeeping", description: "Helps keep records. It is not tax or accounting advice.", connectors: [], skills: [
+      { name: "Invoice reader", description: "Lists an invoice and checks the sum",
+      instructions: "List supplier, number, dates, lines, tax and total. Check the sum and say if it does not match. Never guess a missing figure." },
+      { name: "Receipts to sheet", description: "One row per receipt",
+      instructions: "One row per receipt: date, seller, amount, currency, category, file. Mark unreadable ones." },
+      { name: "Month summary", description: "Totals by category and what is missing",
+      instructions: "Total by category, compare with last month if given, list what is missing." },
+      { name: "Chasing letter", description: "Drafts a reminder, never sends",
+      instructions: "Draft a polite reminder with the invoice number, amount and date due. Draft only; never send." },
+    ] },
+  ],
 };
