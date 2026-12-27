@@ -273,22 +273,25 @@ test('a reply can be kept as an artifact beside the chat', async ({ page }) => {
 });
 
 test('an artifact keeps every version and can restore an older one', async ({ page }) => {
+  // WB9: the actions are in the artifact's ⋯ menu
+  const menu = async (name) => { await page.locator('#artifact-view').getByRole('button', { name: 'Artifact menu' }).click(); await page.locator('#artifact-view').getByRole('menuitem', { name }).click(); };
   await connectAndChat(page, 'make me something');
   await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
   await expect(page.locator('#artifact-view')).toBeVisible();
 
   // Editing is its own mode, opened from the Edit button.
-  await page.locator('#artifact-view').getByRole('button', { name: 'Edit' }).click();
+  await menu('Edit');
   const editor = page.locator('.artifact-edit');
   await editor.fill('version two');
   await page.getByRole('button', { name: 'Save new version' }).click();
   await expect(page.locator('#artifact-view .tag')).toContainText('v2');
 
   // Restore the first version: the old content comes back as a new version.
+  await menu('Versions…');
   await page.locator('#artifact-view select').selectOption('0');
   await page.getByRole('button', { name: 'Restore' }).click();
   await expect(page.locator('#artifact-view .tag')).toContainText('v3');
-  await page.locator('#artifact-view').getByRole('button', { name: 'Edit' }).click();
+  await menu('Edit');
   await expect(page.locator('.artifact-edit')).toHaveValue(/This is a local test reply/);
 });
 
@@ -297,10 +300,12 @@ test('an artifact can be starred and deleted', async ({ page }) => {
   await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
   await expect(page.locator('#artifact-view')).toBeVisible();
 
-  await page.getByRole('button', { name: /Star$/ }).click();
+  await page.locator('#artifact-view').getByRole('button', { name: 'Artifact menu' }).click(); // WB9: the star is in the ⋯ menu
+  await page.locator('#artifact-view').getByRole('menuitem', { name: 'Add to favourites' }).click();
   await expect(page.locator('#artifact-list')).toContainText('★');
 
-  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.locator('#artifact-view').getByRole('button', { name: 'Artifact menu' }).click();
+  await page.locator('#artifact-view').getByRole('menuitem', { name: 'Delete' }).click();
   await page.locator('.confirm-modal .confirm-go').click(); // the app's own confirm dialog (UX-AUDIT 1)
   await expect(page.locator('#artifact-count')).toHaveText('0');
 });
@@ -334,7 +339,8 @@ test('an artifact can be opened on its own', async ({ page, context }) => {
   await expect(page.locator('#artifact-view')).toBeVisible();
 
   const popupPromise = context.waitForEvent('page');
-  await page.locator('#artifact-view').getByRole('button', { name: 'Open', exact: true }).click();
+  await page.locator('#artifact-view').getByRole('button', { name: 'Artifact menu' }).click();
+  await page.locator('#artifact-view').getByRole('menuitem', { name: 'Open in browser' }).click();
   const popup = await popupPromise;
   await popup.waitForLoadState('domcontentloaded');
   expect(popup.url()).toContain('/raw');

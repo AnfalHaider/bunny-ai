@@ -28,3 +28,14 @@
 .app { --pane-w: 468px; }
 .wb-head { gap: 0; padding-inline: var(--sp-2); }
 .wb-tab { padding-inline: 7px; font-size: var(--fs-sm); }
+.artifact-actions.wb-menu-wrap { position: relative; }
+.wb-menu { position: absolute; top: 100%; inset-inline-end: 0; z-index: var(--z-menu); min-width: 220px; }
+.wb-menu[hidden] { display: none; }
+.wb-menu .menu-item.danger { color: var(--bad); }
+.artifact-version[hidden] { display: none; }
+.wb-term-strip { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--line); }
+.wb-term-strip .terminal-tabs { flex: 1; min-width: 0; border: 0; }
+@media (max-width: 760px) { .wb-menu .menu-item, .wb-term-strip .icon-btn { min-height: 44px; } }
+.wb-menu-wrap .menu.wb-menu { inset-inline: auto 0; top: calc(100% + 4px); bottom: auto; transform: none; }
+.terminal-content > .wb-term-strip { border-top-color: #ffffff1f; color: #d7d7de; }
+.wb-term-strip .icon-btn { color: inherit; }
