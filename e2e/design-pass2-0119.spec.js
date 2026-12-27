@@ -45,8 +45,9 @@ test('13 + 19: a schedule reads "every hour" / "every day" / "every N hours" / "
   await page.locator('#schedule-every').fill('90');
   await expect(page.locator('#schedule-every-said')).toHaveText('= every 90 min');
   // 19: the same job is not offered twice
+  await expect(page.getByRole('button', { name: 'Add a schedule' })).toHaveCount(1); // the one in the open dialog
+  await page.goto('/src/ui/settings.html?embed=1&section=bunny'); // R7: the memory list is in Settings, Memory
   await expect(page.getByRole('button', { name: 'Add a memory' })).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Add a schedule' })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Remember', exact: true })).toHaveCount(0);
 });
 
@@ -86,7 +87,7 @@ test('16: Settings → Permissions: one paragraph, the rest behind "How rules wo
   await expect(how).not.toHaveAttribute('open', '');
   // Security (N1): "A guard rail, not a sandbox" stays visible above the rules, not behind the fold
   await expect(rules.locator('> p.lead')).toHaveCount(2);
-  await expect(rules.locator('> p.lead').first()).toContainText('Deny always wins');
+  await expect(rules.locator('> p.lead').first()).toContainText('A Never rule wins over Ask, and Ask wins over Allow.'); // R7: "Deny" reads "Never"
   await expect(rules.locator('> p.lead').nth(1)).toContainText('A guard rail, not a sandbox.');
   await expect(rules.locator('> p.lead').nth(1)).toBeVisible();
   await expect(how.locator('p.lead')).toHaveCount(3);
@@ -163,9 +164,14 @@ test('23: on a phone choosing a chat closes the drawer; the chat "..." menu clos
 
 test('24: Settings → Providers reads Connected, Bunny local, Popular providers, and the custom provider form last', async ({ page }) => {
   await page.goto('/src/ui/providers.html?embed=1');
-  const order = await page.evaluate(() => [...document.querySelectorAll('main h2')].map((h) => h.textContent.trim()));
-  const at = (re) => order.findIndex((t) => re.test(t));
-  expect([at(/Connected/), at(/on this PC/), at(/Popular/), at(/custom provider/i)]).toEqual([0, 1, 2, 3]);
+  // R6: the headings as drawn, and "Use another server" (the custom provider form) after them all
+  const names = await page.evaluate(() => [...document.querySelectorAll('main h2, #custom-details > summary')].map((h) => h.textContent.trim()));
+  const at = (re) => names.findIndex((n) => re.test(n));
+  expect(at(/^Connected/)).toBeGreaterThanOrEqual(0);
+  expect(at(/^On this PC/)).toBeGreaterThan(at(/^Connected/));
+  expect(at(/^More providers/)).toBeGreaterThan(at(/^On this PC/));
+  expect(at(/^Use another server/)).toBeGreaterThan(at(/^More providers/));
+  expect(at(/^Use another server/)).toBe(names.length - 1);
 });
 
 test('26 + 28 + 22: on a phone the delete dialog is centred and its buttons are at least 44 px high', async ({ page, request }) => {
