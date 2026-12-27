@@ -23,7 +23,7 @@ const NL = String.fromCharCode(10);
 const rows = [];
 const row = async (id, name, fn) => {
   const t = Date.now(); let v = 'PASS', note = '';
-  try { note = (await fn()) ?? ''; } catch (e) { v = 'FAIL'; note = String(e.message).split(NL)[0] + ' @' + String(e.stack).split(NL).find((l) => l.includes('q2-panes2'))?.replace(/.*q2-panes2-walk.mjs/, 'line'); }
+  try { note = (await fn()) ?? ''; } catch (e) { v = 'FAIL';note = String(e.message).split(NL)[0] + ' @' + String(e.stack).split(NL).find((l) => l.includes('q2-panes2'))?.replace(/.*q2-panes2-walk.mjs/, 'line'); }
   rows.push({ id, name, verdict: v, note, ms: Date.now() - t }); console.log(v.padEnd(5), id.padEnd(9), name, '::', String(note).slice(0, 270));
 };
 const ok = (c, m) => { if (!c) throw new Error(m); };
@@ -44,7 +44,8 @@ const model = createServer((req, res) => {
     if (/run server/.test(asked)) return end(tools === 0 ? call('start_process', { command: 'node -e "setInterval(function(){},1000)"' }) : frame({ content: 'Started.' }));
     if (/make plan/.test(asked)) {
       if (tools === 0) return end(call('update_tasks', { tasks: [{ text: 'Look' }, { text: 'Write' }, { text: 'Check' }] }));
-      if (tools === 1) return end(call('update_tasks', { tasks: [{ text: 'Look', done: true }, { text: 'Write' }, { text: 'Check' }] }));
+      if (tools === 1) return end(call('read_file', { path: 'src/greet.js' })); // Bunny ticks a step only after work was done for it
+      if (tools === 2) return end(call('update_tasks', { tasks: [{ text: 'Look', done: true }, { text: 'Write' }, { text: 'Check' }] }));
       return end(frame({ content: 'Planned.' }));
     }
     return end(frame({ content: 'ok' }));
@@ -112,7 +113,9 @@ const startChat = async (page, folder, phone, auto = false) => {
   if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click(); await page.locator('input[aria-label="Folder path"]').fill(folder); await page.getByRole('button', { name: 'Use folder' }).click(); await page.waitForTimeout(500);
   await page.locator('#mode-button').click(); await page.locator('#mode-menu button', { hasText: 'Auto' }).first().click();
 };
-const send = async (page, text) => { await page.locator('#pane [data-close]:visible').first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(200); await page.locator('#input').fill(text); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 25000 }).catch(() => {}); await page.waitForTimeout(900); };
+// starting a program asks first (and may ask to confine the folder): answered the way a person does
+const allow = async (page) => { const b = page.getByRole('button', { name: 'Allow', exact: true }); for (let i = 0; i < 3 && await b.first().waitFor({ timeout: 4000 }).then(() => true).catch(() => false); i += 1) { await b.first().click(); await page.waitForTimeout(600); } };
+const send = async (page, text) => { await page.locator('#pane [data-close]:visible').first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(200); await page.locator('#input').fill(text); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); if (text === 'run server') await allow(page); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 25000 }).catch(() => {}); await page.waitForTimeout(900); };
 const open = async (page, view) => { await page.locator('#pane [data-close]:visible').first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(200); await bench(page, view).catch(async (e) => { throw new Error('toolbar button blocked: ' + String(e).split(NL).filter((l) => /intercept|not visible|outside|enabled|stable/.test(l)).slice(0, 2).join(' | ')); }); await page.waitForTimeout(700); };
 const over = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -128,7 +131,7 @@ for (const [kind, git] of [['git', true], ['plain', false]]) {
       await pane.locator('.checkpoint-card').first().locator('.change-row').click(); ok((await pane.locator('.diff-line.add').count()) > 0, 'no added lines in the diff'); ok((await pane.locator('.diff-line.del, .diff-line.remove').count()) >= 0, '');
       const edited = await pane.locator('.checkpoint-card').first().locator('.change-row .path').innerText(); eq(edited.trim(), 'src/greet.js', 'newest card path');
       ok((await over(page)) <= 1, 'horizontal overflow ' + (await over(page)));
-      await pane.locator('.checkpoint-card').nth(1).getByRole('button', { name: 'Rewind to before this' }).click(); await page.locator('.rewind-modal').getByRole('button', { name: 'Go back', exact: true }).click(); await page.waitForTimeout(1200);
+      await pane.locator('.checkpoint-card').nth(1).getByRole('button', { name: 'Rewind to before this' }).click(); await page.locator('.rewind-modal').getByRole('button', { name: 'Go back', exact: true }).click(); await page.waitForTimeout(1200); await page.locator('.rewind-modal').getByRole('button', { name: 'Close', exact: true }).click(); // the card stays open to offer Undo the rewind
       ok(!existsSync(join(dir, 'note.txt')), 'note.txt still on disk after Undo'); return flat.join(' | ').slice(0, 160);
     });
     await row(`FI-${tag}`, `Files (${tag}): tree, a file opens read-only with line numbers, Bunny's edit is marked`, async () => {
