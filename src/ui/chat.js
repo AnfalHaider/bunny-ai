@@ -4310,6 +4310,7 @@ async function saveFolder(picked) {
 
 /** The folder chip's pick: the same lines as the card when they apply, then the save. True only when the folder was saved. A pick here copies nothing. */
 async function chooseFolder() {
+  if (isDevicePage()) { flashStatus(say('folderAsk.devHead'), 6000); return false; } // a phone or another device has no folder picker: the folder is chosen on the PC
   const picked = await pickFolderChecked();
   if (!picked) return false;
   return confirmPick({ picked, mode: currentPermissionMode, say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });

@@ -149,3 +149,38 @@ test('26: the files are copied only after the folder\'s trust question is answer
   const t = await (await request.get(`/api/folder-trust?folder=${encodeURIComponent(dir)}`)).json();
   expect(t.auto, 'the copy button wrote no trust record').toBe(null);
 });
+
+test('the permission mode does not loosen when a folder is picked (Smart stays Smart, Ask stays Ask)', async ({ page, request }) => {
+  await resetProfile(request);
+  for (const [setting, label] of [['smart', 'Smart'], ['ask', 'Manual']]) {
+    await request.put('/api/settings', { data: { defaultPermissionMode: setting } });
+    await page.goto('/');
+    await expect(page.locator('#mode-label')).toHaveText(label);
+    const dir = folderWith({ 'a.txt': 'x' });
+    await page.locator('#folder-chip').click();
+    await typePath(page, dir);
+    await expect(page.locator('#folder-chip')).toHaveAttribute('title', /Working folder/);
+    await expect(page.locator('#mode-label')).toHaveText(label);
+  }
+});
+
+test('on a phone or another device there is no folder picker: the chip and the card say to choose it on the computer', async ({ page, request }) => {
+  await resetProfile(request);
+  await request.put('/api/settings', { data: { defaultPermissionMode: 'ask' } });
+  await connectModel(request, [{ tool: ['request_capability', { capability: 'code_mode', reason: 'edit files' }] }, { final: 'ok' }]);
+  await page.route('**/index.html*', async (route) => { // the page a signed-in device is served carries the CSRF meta
+    const res = await route.fetch(); const html = (await res.text()).replace('<head>', '<head><meta name="bunny-csrf" content="0000">');
+    await route.fulfill({ response: res, body: html });
+  });
+  await page.goto('/');
+  await expect(page.locator('#greeting')).toBeVisible();
+  await page.locator('#folder-chip').click();
+  await expect(page.getByRole('dialog', { name: 'Choose a folder' })).toHaveCount(0);
+  await expect(page.locator('input[aria-label="Folder path"]')).toHaveCount(0);
+  await ask(page, 'edit my files');
+  const card = page.locator('.folder-card');
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await expect(card).toContainText('Choose the folder on the computer.');
+  await expect(card.getByRole('button', { name: /Choose a folder/ })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Not now' }).click();
+});
