@@ -1,4 +1,4 @@
-// R7: the settings page holds the ten sections of the approved drawing, and every new string is in all four languages.
+// R7: the settings page holds the ten sections of the approved drawing, and every new string is in i18n-places.js (English only, owner 2026-11-24).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -13,12 +13,10 @@ test('Settings has the ten sections, in the drawing order, and the old names sti
   assert.match(html, /OLD_SECTIONS = \{ models: 'code', quickask: 'desktop' \}/);
 });
 
-test('every places.* string of the page is in en, es, fr and ar, and English matches the page', () => {
+test('every places.* string of the page is in the table, with the words the page shows', () => {
   const used = [...html.matchAll(/data-i18n="(places\.[^"]+)"[^>]*>([^<]*)/g)];
   assert.ok(used.length > 60);
   for (const [, key, words] of used) assert.equal(PLACES_STRINGS.en[key], words, key);
-  const keys = Object.keys(PLACES_STRINGS.en).sort();
-  for (const code of ['es', 'fr', 'ar']) assert.deepEqual(Object.keys(PLACES_STRINGS[code]).sort(), keys, code);
 });
 
 test('what a person must know before Auto shows at the choice, not only under "More about this"', () => {
