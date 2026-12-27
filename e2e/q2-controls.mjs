@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { bench } from './bench.js';
 
 const BASE = process.env.BASE, OUT = process.env.OUT;
 if (!(await (await fetch(BASE + '/api/health')).json()).fake) throw new Error('refusing: not an invented profile');
@@ -228,18 +229,18 @@ await row('T1', 'Export', 'downloads the chat as Markdown', async () => {
 await row('T2', 'Popout', 'opens this chat in its own window', async () => {
   const [pop] = await Promise.all([ctx.waitForEvent('page', { timeout: 5000 }), page.locator('#popout').click()]); await pop.waitForLoadState().catch(() => {}); const u = pop.url(); await pop.close(); ok(/s=|index\.html/.test(u), 'url ' + u);
 });
-for (const [view, label] of [['overview', 'Session overview'], ['terminal', 'Terminal'], ['diff', 'Changes'], ['browser', 'Browser'], ['file', 'Files'], ['tasks', 'Tasks and plan']]) {
-  await row(`T3-${view}`, `Toolbar: ${label}`, 'opens its pane; second click closes it', async () => {
-    const btn = page.locator(`.toolbar [data-view="${view}"], #rail-toggle[data-view="${view}"]`).first(); await btn.click(); await page.waitForTimeout(350);
-    const pane = view === 'overview' ? '#rail' : '#side-pane'; ok(await visible(pane), 'pane not visible'); eq(await btn.getAttribute('aria-pressed'), 'true', 'aria-pressed');
+for (const [view, label] of [['overview', 'Overview'], ['terminal', 'Terminal'], ['diff', 'Changes'], ['browser', 'Browser'], ['file', 'Files'], ['artifacts', 'Artifacts']]) {
+  await row(`T3-${view}`, `Workbench tab: ${label}`, 'opens its pane; the Workbench button closes it', async () => {
+    const btn = page.locator('#rail-toggle'); await bench(page, view); await page.waitForTimeout(350);
+    const pane = view === 'overview' ? '#rail' : view === 'artifacts' ? '#artifacts' : '#side-pane'; ok(await visible(pane), 'pane not visible'); eq(await btn.getAttribute('aria-pressed'), 'true', 'aria-pressed');
     await shot(`pane-${view}`); await btn.click(); await page.waitForTimeout(300); ok(!(await visible(pane)), 'second click did not close');
   });
 }
 await row('T4', 'Pane layout menu', 'dock left/right/bottom, fill, side by side, new window', async () => {
-  await page.locator('.toolbar [data-view="tasks"]').click(); await page.waitForTimeout(300);
-  const lay = page.locator('#side-pane button[aria-label="Panel layout"]:visible').first(); await lay.click(); await page.waitForTimeout(200);
+  await bench(page, 'diff'); await page.waitForTimeout(300);
+  const lay = page.locator('#pane button[aria-label="Panel layout"]:visible').first(); await lay.click(); await page.waitForTimeout(200);
   const out = [];
-  for (const [label, cls] of [['Dock left', 'pane-left'], ['Fill the chat area', 'pane-fill'], ['Dock bottom', 'pane-bottom'], ['Dock right', null]]) {
+  for (const [label, cls] of [['Dock left', 'pane-left'], ['Dock bottom', 'pane-bottom'], ['Dock right', null]]) {
     await page.locator(`#pane-layout-menu [aria-label="${label}"]`).click(); await page.waitForTimeout(250);
     const has = await page.evaluate((c) => c ? document.querySelector('.app, #app')?.classList.contains(c) : !document.querySelector('.app, #app')?.classList.contains('pane-left') && !document.querySelector('.app, #app')?.classList.contains('pane-bottom'), cls); out.push(`${label}:${has}`);
     if (cls && !has) throw new Error(`${label} did not apply (${cls})`);

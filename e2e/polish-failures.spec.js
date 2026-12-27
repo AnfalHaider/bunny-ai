@@ -69,7 +69,7 @@ test('S3: a trusted folder that cannot be removed says so, and stays in the list
 
 test('N3: "Open in your browser" that fails says so', async ({ page }) => {
   await page.addInitScript(() => { window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => { throw new Error('No browser is set up'); } }; });
-  await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+  await page.goto('/src/ui/settings.html?embed=1&section=devices'); // the row is in Phone and browser since R7
   await page.locator('#open-browser').click();
   await expect(page.locator('#open-browser-pointer')).toContainText("Couldn't open your browser: No browser is set up.");
 });

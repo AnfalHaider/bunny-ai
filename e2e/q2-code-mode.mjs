@@ -11,6 +11,7 @@ import { mkdtempSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { bench } from './bench.js';
 
 const BASE = process.env.BASE, OUT = process.env.OUT;
 if (!(await (await fetch(BASE + '/api/health')).json()).fake) throw new Error('refusing: not an invented profile');
@@ -80,8 +81,8 @@ log('undo bar:', await page.locator('.undo-bar').allInnerTexts());
 log('last reply:', (await page.locator('.msg.assistant .body').last().innerText()).slice(0, 120));
 await page.screenshot({ path: `${OUT}/q2-after-write.png` });
 
-for (const [view, label] of [['diff', 'Changes'], ['file', 'Files'], ['tasks', 'Tasks'], ['browser', 'Browser'], ['terminal', 'Terminal']]) {
-  await page.locator(`.toolbar [data-view="${view}"]`).click(); await page.waitForTimeout(500);
+for (const [view, label] of [['diff', 'Changes'], ['file', 'Files'], ['overview', 'Tasks (in Overview)'], ['browser', 'Browser'], ['terminal', 'Terminal']]) {
+  await bench(page, view); await page.waitForTimeout(500);
   const panel = view === 'diff' ? '#pane-diff' : `#pane-${view}`;
   const text = (await page.locator(panel).innerText()).replace(/\s+/g, ' ').slice(0, 160);
   log(`pane ${label}: visible=${await page.locator(panel).isVisible()} text="${text}"`);
@@ -89,7 +90,7 @@ for (const [view, label] of [['diff', 'Changes'], ['file', 'Files'], ['tasks', '
   await page.screenshot({ path: `${OUT}/q2-pane-${view}.png` });
 }
 log('Plan tab visible to a person:', await page.locator('#tab-plan').isVisible(), '| tab strip visible:', await page.locator('.side-pane-tabs').isVisible(), '| Plan pane text:', (await page.locator('#pane-plan').evaluate((e) => e.textContent)).replace(/\s+/g, ' ').trim());
-await page.locator('.toolbar [data-view="overview"], #rail-toggle').first().click(); await page.waitForTimeout(500);
+await bench(page, 'overview'); await page.waitForTimeout(500);
 log('Session overview text:', (await page.locator('#rail').innerText()).replace(/\s+/g, ' | '));
 await page.screenshot({ path: `${OUT}/q2-session-rail.png` });
 
@@ -100,7 +101,7 @@ log('(a) run_command "npx serve -l 3001 &" result cards:', JSON.stringify(cmdCar
 await page.screenshot({ path: `${OUT}/q2-amp.png` });
 
 // ---- (b) the browser opened before the server is up ----
-await page.locator('.toolbar [data-view="browser"]').click(); await page.waitForTimeout(400);
+await bench(page, 'browser'); await page.waitForTimeout(400);
 await page.locator('#browser-url').fill('localhost:3001'); await page.locator('#browser-url').press('Enter'); await page.waitForTimeout(3000);
 log('(b) browser pane after opening localhost:3001 with nothing listening:', (await page.locator('#browser-tabs-content').innerText()).replace(/\s+/g, ' ').slice(0, 300));
 const frames = page.frames().map((f) => f.url()).filter((u) => !u.startsWith(BASE));

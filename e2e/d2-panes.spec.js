@@ -177,15 +177,12 @@ test('Session: folder, branch, model, permissions, effort, tokens and messages a
 test.describe('on a 390 px phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('the Changes and Files rows are in the ⋯ sheet with 44 px rows (phone layout v3), and open their pane', async ({ page }) => {
+  test('Changes and Files are 44 px Workbench tabs, reached from the ⋯ sheet or the bar, and open their pane', async ({ page }) => {
     await page.goto('/');
     for (const view of ['diff', 'file']) {
-      await page.locator('#more-button').click();
-      const row = page.locator('#more-menu').getByRole('menuitem', { name: view === 'diff' ? 'Changes' : 'Files' });
-      await expect(row).toBeVisible();
-      const box = await row.boundingBox();
+      await bench(page, view);
+      const box = await page.locator(`#wb-tabs [data-view="${view}"]`).boundingBox();
       expect(box.height).toBeGreaterThanOrEqual(43.5);
-      await row.click();
       await expect(page.locator(view === 'diff' ? '#pane-diff' : '#pane-file')).toBeVisible();
       await page.locator('#pane [data-close]:visible').first().click(); // the pane replaces the thread; Close returns to it
       await expect(page.locator('#pane')).not.toHaveClass(/is-open/);
