@@ -35,7 +35,13 @@
   .key-dlg .field input { width: 100%; }
   .key-dlg .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
   .modellist li .tag { margin-left: 8px; }
+  .prov-said { display: flex; gap: 6px; margin: 4px 0 0; font-size: var(--fs-md); line-height: 1.35; }
   .prov-said:empty { display: none; }
+  .prov-said.is-ok { color: var(--ok-text); }
+  .prov-said.is-plain { color: var(--text-dim); }
+  .prov-said.is-bad { color: var(--bad-text); }
+  .key-dlg .actions button { min-height: 44px; padding: 0 16px; }
+  .key-dlg #key-cancel { border: 1px solid var(--field-line); border-radius: 8px; background: transparent; color: var(--text); }
   .prov-menu details > div > button, .prov-menu > div > button { display: flex; width: 100%; justify-content: flex-start; text-align: start; }
 </style>
 </head>
@@ -94,6 +100,7 @@
   <form id="key-form">
     <h2 id="key-title">Change the key</h2>
     <label class="field" for="key-input"><span>New API key</span><input class="input" id="key-input" type="password" autocomplete="off" spellcheck="false" required /></label>
+    <p class="hint">The old key is replaced only if the new one is accepted. Bunny keeps it encrypted on this computer and never shows it again.</p>
     <p class="hint" id="key-note" role="status"></p>
     <div class="err" id="key-err" role="alert"></div>
     <div class="actions"><button type="button" id="key-cancel">Cancel</button><button type="submit" class="primary" id="key-save">Save</button></div>
@@ -310,8 +317,8 @@
       right.append(el('span', { className: 'tag', textContent: p.custom ? 'Custom' : p.kind === 'local' ? 'Local' : 'API key' }));
       right.append(el('span', { className: 'hint' }, el('span', { className: 'dot' }), el('span', { textContent: p.maskedKey || 'ready' })));
       const menu = el('div', {});
-      const said = el('p', { className: 'hint prov-said', role: 'status' });
-      said.textContent = state.said.get(p.id) ?? '';
+      const said = el('p', { className: 'prov-said', role: 'status' });
+      say1(said, state.said.get(p.id) ?? '');
       const item = (text, run) => el('button', { className: 'ghost', textContent: text, 'aria-label': `${text.replace('…', '')}: ${p.name}`, onclick: (e) => { e.currentTarget.closest('details').open = false; run(); } });
       menu.append(item('Test connection', () => testConnection(p, said)));
       if (p.kind === 'apiKey') menu.append(item('Change key…', () => openKey(p)));
@@ -404,11 +411,20 @@
   }
 
   // ---- F7: test the connection, change the key, show the models ----
+  /** The answer of a test, said with its sign: a tick for a key or server that answered, a warning for one that could not check or did not work. */
+  function say1(node, text) {
+    const tone = /^(Connected\.|The key was changed)/.test(text) ? 'ok' : /^(Reached|Testing)/.test(text) ? 'plain' : 'bad';
+    node.className = `prov-said is-${tone}`;
+    node.replaceChildren();
+    if (text) node.append(el('span', { textContent: tone === 'ok' ? '✓' : text === 'Testing…' ? '…' : '⚠', 'aria-hidden': 'true' }), el('span', { textContent: text }));
+  }
   async function testConnection(p, said) {
-    said.textContent = 'Testing…';
-    try { said.textContent = (await sendJSON(`/api/providers/${p.id}/test`, 'POST', {})).message; }
-    catch (ex) { said.textContent = ex.message ?? 'The test could not be run.'; }
-    state.said.set(p.id, said.textContent);
+    say1(said, 'Testing…');
+    let text;
+    try { text = (await sendJSON(`/api/providers/${p.id}/test`, 'POST', {})).message; }
+    catch (ex) { text = ex.message ?? 'The test could not be run.'; }
+    state.said.set(p.id, text); // stays until the next action on this provider
+    say1(said, text);
   }
 
   /** The whole list, asked for again. */
