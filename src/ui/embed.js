@@ -11,7 +11,15 @@ import { installFocusTrap } from './focus-trap.js';
 
 export function applyEmbed() {
   const params = new URLSearchParams(location.search);
-  if (params.get('embed') !== '1') return false;
+  if (params.get('embed') !== '1') {
+    // a page opened by its own address on a phone: the way back is at the top, and a button's size
+    const links = document.querySelector('main.page .page-links');
+    if (links && window.matchMedia?.('(max-width: 760px)').matches) {
+      links.parentElement.prepend(links);
+      for (const a of links.querySelectorAll('a')) a.style.cssText = 'display:inline-flex;align-items:center;min-height:44px;font-size:var(--fs-base)';
+    }
+    return false;
+  }
   document.documentElement.classList.add('embedded');
   const section = params.get('section');
   if (section) {

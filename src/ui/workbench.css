@@ -89,8 +89,14 @@
 @media (min-width: 701px) {
   .composer-row .row-chips { display: contents; }
   .composer-row #branch-chip, .composer-row #mode-button { flex: none; }
-  .composer-row #folder-chip { flex: 0 1000 auto; min-width: 34px; }
+  .composer-row #folder-chip { flex: 0 1000 auto; min-width: 92px; } /* the icon and a few letters: never a sliver of a name */
+  .composer-row #folder-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .composer-row .picker { flex: 0 1 auto; min-width: 100px; } /* about six characters of the model name; its tip has the whole name */
+}
+/* a narrow row keeps the folder's icon alone, whole; the name is in the chip's tip and at the top */
+@container (max-width: 560px) {
+  .composer-row #folder-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .composer-row #folder-chip { min-width: 34px; flex-shrink: 0; }
 }
 /* a long status message shortens instead of pushing the chat column sideways */
 .topbar #status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
