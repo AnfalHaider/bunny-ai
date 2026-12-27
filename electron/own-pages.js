@@ -49,9 +49,9 @@ export function openDecision(url, origin) {
 
 /** The window options of each kind. `preload` is only ever given to 'bunny'; a 'plain' window is sandboxed, isolated and has no preload at all. */
 export function childWindowOptions(kind, { icon, bunnyPreferences }) {
-  if (kind === 'bunny') return { icon, autoHideMenuBar: true, backgroundColor: '#faf9f6', webPreferences: bunnyPreferences() };
+  if (kind === 'bunny') return { icon, autoHideMenuBar: true, backgroundColor: '#ffffff', webPreferences: bunnyPreferences() };
   return {
-    icon, autoHideMenuBar: true, backgroundColor: '#faf9f6',
+    icon, autoHideMenuBar: true, backgroundColor: '#ffffff',
     webPreferences: { preload: undefined, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   };
 }

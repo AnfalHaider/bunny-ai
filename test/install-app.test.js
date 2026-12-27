@@ -147,8 +147,8 @@ test('the pages: fill the screen (viewport-fit=cover) and keep clear of the notc
   const built = await readFile(new URL('../src/ui/app.css', import.meta.url), 'utf8');
   assert.match(built, /safe-area-inset-top/, 'the built stylesheet has it');
   const manifest = JSON.parse(await readFile(new URL('../src/ui/manifest.webmanifest', import.meta.url), 'utf8'));
-  assert.deepEqual([manifest.theme_color, manifest.background_color], ['#faf9f6', '#faf9f6']);
+  assert.deepEqual([manifest.theme_color, manifest.background_color], ['#ffffff', '#ffffff']);
   const index = await readFile(new URL('../src/ui/index.html', import.meta.url), 'utf8');
-  assert.match(index, /theme-color" content="#141518" media="\(prefers-color-scheme: dark\)"/);
+  assert.match(index, /theme-color" content="#1b1527" media="\(prefers-color-scheme: dark\)"/);
   assert.doesNotMatch(index + JSON.stringify(manifest), /#6a4fd8.*theme/i, 'no violet title bar');
 });

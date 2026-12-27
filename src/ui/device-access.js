@@ -112,14 +112,14 @@ export function chooseLevel(doc, { label, current = 'chats', first = true } = {}
         const on = level === picked;
         o.input.checked = on;
         o.label.style.borderColor = on ? ACCENT : LINE;
-        o.label.style.background = on ? 'var(--accent-soft,rgba(106,79,216,.08))' : 'var(--bg,#faf9f6)';
+        o.label.style.background = on ? 'var(--accent-soft,rgba(106,79,216,.08))' : 'var(--bg,#ffffff)';
       }
       warn.replaceChildren();
       if (picked === 'everything') warn.append(warningBox(doc, { title: 'Before you give Everything', idle: true }));
       go.textContent = picked === 'everything' ? 'Give Everything' : (first ? 'Keep Chats' : 'Use Chats');
       // as drawn (btn pri / btn bad): Keep Chats is the filled dark button; Give Everything, the one dangerous choice, is the red-outlined one on the surface colour, never filled
       go.className = picked === 'everything' ? 'btn bad' : 'btn pri';
-      go.style.cssText = picked === 'everything' ? `background:var(--surface,#fff);border:1px solid ${BAD};color:${BAD}` : 'background:var(--ink,#1f2023);color:var(--on-ink,#faf9f6);border:1px solid var(--ink,#1f2023)';
+      go.style.cssText = picked === 'everything' ? `background:var(--surface,#fff);border:1px solid ${BAD};color:${BAD}` : 'background:var(--ink,#1f2023);color:var(--on-ink,#ffffff);border:1px solid var(--ink,#1f2023)';
     };
     for (const level of ['chats', 'everything']) {
       const input = make(doc, 'input', { type: 'radio', name: 'device-level', value: level, style: 'margin-top:3px' });

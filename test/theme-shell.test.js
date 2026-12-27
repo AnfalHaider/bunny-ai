@@ -16,7 +16,7 @@ test('the preload offers setTheme and main answers theme:set only for Bunny page
   assert.match(handler, /paintWindows\(\)/);
   assert.match(main, /nativeTheme\.themeSource = \['light', 'dark'\]\.includes\(prefs\.theme\)/, 'the next start opens in the last chosen theme');
   assert.match(main, /backgroundColor: windowColor\(\)/, 'no fixed light window colour is left');
-  assert.doesNotMatch(main, /backgroundColor: '#faf9f6'/);
+  assert.doesNotMatch(main, /backgroundColor: '#ffffff'/);
 });
 
 test('every Settings page applies the saved appearance and has the boot script that sets the theme before the first paint', async () => {

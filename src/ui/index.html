@@ -8,8 +8,8 @@
 <link rel="stylesheet" href="./app.css" />
 <link rel="icon" href="./icon.svg" type="image/svg+xml" />
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#141518" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1527" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
@@ -172,6 +172,8 @@
           <h1 class="greeting" id="greeting"></h1>
           <h2 class="empty-title" data-i18n="chat.startTitle">Start a conversation</h2>
           <p class="empty-sub" id="empty-text" data-i18n="chat.startText">Type below to start.</p>
+          <div class="starters" id="starters" role="group" data-i18n-label="chat.starters" aria-label="Ways to start" hidden></div>
+          <section class="waiting" id="waiting" aria-labelledby="waiting-h" hidden><h2 id="waiting-h" data-i18n="chat.waiting">Waiting for you</h2><div id="waiting-list"></div></section>
         </div>
         <div class="thread-inner" id="messages"></div>
       </div>
@@ -182,6 +184,7 @@
       <div class="prompt-suggestions" id="prompt-suggestions" hidden aria-label="Suggested next messages"></div>
       <!-- phone width: the top bar's status text shows here, one dim line above the composer (the top bar hides it) -->
       <div class="status-line" id="status-line" aria-hidden="true"></div>
+      <div class="peek-anchor" aria-hidden="true"><svg viewBox="0 0 150 128" aria-hidden="true"><g class="ear eL"><rect x="38" y="0" width="27" height="78" rx="13.5" fill="#6a4fd8"/><rect x="46" y="11" width="11" height="52" rx="5.5" fill="#cfc2ff"/></g><g class="ear eR"><rect x="84" y="0" width="27" height="78" rx="13.5" fill="#6a4fd8"/><rect x="92" y="11" width="11" height="52" rx="5.5" fill="#cfc2ff"/></g><path d="M18 128c0-42 24-66 57-66s57 24 57 66Z" fill="#6a4fd8"/><g class="lid"><circle cx="54" cy="98" r="5.5" fill="#fff"/><circle cx="96" cy="98" r="5.5" fill="#fff"/></g><path d="M70 107h10l-5 6Z" fill="#ffb68a"/></svg></div>
       <div class="composer" id="composer">
         <div class="slash menu up" id="slash" hidden role="listbox" aria-label="Commands"></div>
         <div class="pending-files" id="pending-files" hidden></div>

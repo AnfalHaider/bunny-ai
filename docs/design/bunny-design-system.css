@@ -19,43 +19,45 @@
 /* -------------------------------------------------------------------------
    1. TOKENS
    ------------------------------------------------------------------------- */
+/* R1 (2026-12-27): the approved drawing's colours (docs/design/review-redesign/style.css). Same token names, new values. */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
 
   /* surfaces */
-  --bg:            #faf9f6;  /* app canvas, thread */
-  --bg-sidebar:    #f3f1ec;  /* sidebar, user bubble, code wells */
+  --bg:            #ffffff;  /* app canvas, thread */
+  --bg-sidebar:    #f0ecfa;  /* sidebar, user bubble, code wells */
   --surface:       #ffffff;  /* composer, cards, menus, modals, inputs */
-  --hover:         #efece6;  /* row / icon hover, active tool button */
-  --line:          #e6e2da;  /* hairlines, borders */
-  --line-strong:   #d6d1c6;  /* input borders on focus-less state, dividers in menus */
+  --hover:         #e9e3fc;  /* row / icon hover, active tool button */
+  --line:          #e0daf0;  /* hairlines, borders */
+  --line-strong:   #c9c0e2;  /* input borders, dividers in menus */
 
   /* text */
-  --text:          #1f2023;  /* primary */
-  --text-dim:      #62666f;  /* secondary, labels, meta  (AA on --bg) */
-  --text-faint:    #8a8e96;  /* placeholders, key hints, disabled ONLY */
+  --text:          #221a36;  /* primary */
+  --text-dim:      #5f5676;  /* secondary, labels, meta */
+  --text-faint:    #655b7d;  /* placeholders, key hints (4.5:1 on every surface) */
 
   /* brand & intent */
-  --accent:        #6a4fd8;  /* violet: selection, focus, toggles, brand mark */
-  --accent-hover:  #5a3fc8;
-  --accent-soft:   rgba(106, 79, 216, .08);
-  --accent-ring:   rgba(106, 79, 216, .35);
+  --accent:        #6a4fd8;  /* violet: selection, focus, toggles, brand mark, the primary action */
+  --accent-hover:  #573cc4;
+  --accent-soft:   #e9e3fc;
+  --accent-ring:   rgba(106, 79, 216, .45);
   --on-accent:     #ffffff;
-  --ink:           #1f2023;  /* send button, primary buttons */
-  --on-ink:        #faf9f6;
+  --ink:           #6a4fd8;  /* primary buttons and the send button: the violet of the drawing */
+  --on-ink:        #ffffff;
 
-  --ok:            #1f9d6a;  /* healthy, added lines, passed */
-  --warn:          #c07a12;  /* waiting on you, provider switched */
-  --bad:           #cf3f55;  /* down, removed lines, errors, destructive */
-  --ok-text:       #146c49;  /* the same colours as small text on the light canvas (4.5:1 or better) */
-  --warn-text:     #825408;
-  --bad-text:      #b02a40;  /* errors and destructive links as small text (4.5:1 or better) */
+  --ok:            #146040;  /* healthy, added lines, passed */
+  --warn:          #f07a2c;  /* waiting on you (fills, dots) */
+  --bad:           #ad2c46;  /* down, removed lines, errors, destructive */
+  --ok-text:       #146040;
+  --warn-text:     #96390a;
+  --bad-text:      #ad2c46;
   --on-bad:        #ffffff;  /* text on a solid --bad-text button (Delete chat) */
+  --on-warn:       #2a1206;  /* text on a solid --warn fill (the "needs you" dot) */
   --run:           #2f7fd6;  /* running */
-  --ok-soft:       rgba(31, 157, 106, .12);
-  --warn-soft:     rgba(192, 122, 18, .10);
-  --bad-soft:      rgba(207, 63, 85, .10);
+  --ok-soft:       #e2f5eb;
+  --warn-soft:     #fff0e5;
+  --bad-soft:      #fdeaee;
 
   /* terminal is always dark */
   --term-bg:       #16171b;
@@ -65,74 +67,83 @@
   --term-bad:      #f07a8c;
 
   /* elevation */
-  --shadow-sm:     0 1px 2px rgba(0, 0, 0, .05);
-  --shadow-pop:    0 1px 2px rgba(0, 0, 0, .04), 0 8px 28px rgba(0, 0, 0, .08);
-  --shadow-modal:  0 24px 64px rgba(0, 0, 0, .18);
-  --scrim:         rgba(20, 21, 24, .32);
+  --shadow-sm:     0 1px 2px rgba(34, 20, 70, .06);
+  --shadow-pop:    0 2px 6px rgba(34, 20, 70, .08), 0 14px 40px rgba(34, 20, 70, .18);
+  --shadow-modal:  0 24px 64px rgba(34, 20, 70, .26);
+  --scrim:         rgba(27, 18, 51, .38);
+  --switch-off:    #8d83a8;  /* an off switch: 3:1 against the surface */
+  --switch-on:     #6a4fd8;  /* an on switch (white knob: 4.5:1) */
+  --toast-bg:      #2a1d52;  /* toasts: dark violet with white text in both themes */
 }
 
+/* R1: the dark values of the drawing */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg:            #141518;
-  --bg-sidebar:    #1a1b1f;
-  --surface:       #1f2025;
-  --hover:         #26272d;
-  --line:          #2c2d33;
-  --line-strong:   #3a3b42;
-  --text:          #ececee;
-  --text-dim:      #a0a2aa;
-  --text-faint:    #6e717a;
+  --bg:            #1b1527;
+  --bg-sidebar:    #15101f;
+  --surface:       #251e35;
+  --hover:         #2f2546;
+  --line:          #3a304e;
+  --line-strong:   #51446b;
+  --text:          #f0ecf8;
+  --text-dim:      #b3a9c8;
+  --text-faint:    #9d92b6;
   --accent:        #b3a1ff;
-  --accent-hover:  #c4b5ff;
-  --accent-soft:   rgba(179, 161, 255, .10);
-  --accent-ring:   rgba(179, 161, 255, .40);
-  --on-accent:     #15121f;
-  --ink:           #ececee;
-  --on-ink:        #141518;
-  --ok:            #53cf9b;
-  --warn:          #e9ad52;
-  --bad:           #f07a8c;
-  --ok-text:       #53cf9b;
-  --warn-text:     #e9ad52;
-  --bad-text:      #f07a8c;
-  --on-bad:        #15121f;
+  --accent-hover:  #c6b8ff;
+  --accent-soft:   #362b58;
+  --accent-ring:   rgba(179, 161, 255, .5);
+  --on-accent:     #1b1233;
+  --ink:           #b3a1ff;
+  --on-ink:        #1b1233;
+  --ok:            #6fd6a6;
+  --warn:          #f58a44;
+  --bad:           #ff91a4;
+  --ok-text:       #6fd6a6;
+  --warn-text:     #ffab78;
+  --bad-text:      #ff91a4;
+  --on-bad:        #2b0b14;
+  --on-warn:       #2a1206;
   --run:           #6cb0ff;
-  --ok-soft:       rgba(83, 207, 155, .12);
-  --warn-soft:     rgba(233, 173, 82, .12);
-  --bad-soft:      rgba(240, 122, 140, .12);
-  --shadow-sm:     0 1px 2px rgba(0, 0, 0, .3);
-  --shadow-pop:    0 8px 28px rgba(0, 0, 0, .45);
-  --shadow-modal:  0 24px 64px rgba(0, 0, 0, .6);
-  --scrim:         rgba(0, 0, 0, .55);
+  --ok-soft:       #1b3a30;
+  --warn-soft:     #41281c;
+  --bad-soft:      #45202c;
+  --shadow-sm:     0 1px 2px rgba(0, 0, 0, .35);
+  --shadow-pop:    0 8px 28px rgba(0, 0, 0, .5);
+  --shadow-modal:  0 24px 64px rgba(0, 0, 0, .62);
+  --scrim:         rgba(8, 5, 16, .62);
+  --switch-off:    #7a6e96;
+  --switch-on:     #8b72f0;
+  --toast-bg:      #2a1d52;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     color-scheme: dark;
-    --bg: #141518; --bg-sidebar: #1a1b1f; --surface: #1f2025; --hover: #26272d;
-    --line: #2c2d33; --line-strong: #3a3b42; --text: #ececee; --text-dim: #a0a2aa;
-    --text-faint: #6e717a; --accent: #b3a1ff; --accent-hover: #c4b5ff;
-    --accent-soft: rgba(179,161,255,.10); --accent-ring: rgba(179,161,255,.40);
-    --on-accent: #15121f; --ink: #ececee; --on-ink: #141518;
-    --ok: #53cf9b; --warn: #e9ad52; --bad: #f07a8c; --run: #6cb0ff; --ok-text: #53cf9b; --warn-text: #e9ad52; --bad-text: #f07a8c; --on-bad: #15121f;
-    --ok-soft: rgba(83,207,155,.12); --warn-soft: rgba(233,173,82,.12); --bad-soft: rgba(240,122,140,.12);
-    --shadow-sm: 0 1px 2px rgba(0,0,0,.3); --shadow-pop: 0 8px 28px rgba(0,0,0,.45);
-    --shadow-modal: 0 24px 64px rgba(0,0,0,.6); --scrim: rgba(0,0,0,.55);
+    --bg: #1b1527; --bg-sidebar: #15101f; --surface: #251e35; --hover: #2f2546;
+    --line: #3a304e; --line-strong: #51446b; --text: #f0ecf8; --text-dim: #b3a9c8;
+    --text-faint: #9d92b6; --accent: #b3a1ff; --accent-hover: #c6b8ff;
+    --accent-soft: #362b58; --accent-ring: rgba(179,161,255,.5);
+    --on-accent: #1b1233; --ink: #b3a1ff; --on-ink: #1b1233;
+    --ok: #6fd6a6; --warn: #f58a44; --bad: #ff91a4; --run: #6cb0ff; --ok-text: #6fd6a6; --warn-text: #ffab78; --bad-text: #ff91a4; --on-bad: #2b0b14; --on-warn: #2a1206;
+    --ok-soft: #1b3a30; --warn-soft: #41281c; --bad-soft: #45202c;
+    --shadow-sm: 0 1px 2px rgba(0,0,0,.35); --shadow-pop: 0 8px 28px rgba(0,0,0,.5);
+    --shadow-modal: 0 24px 64px rgba(0,0,0,.62); --scrim: rgba(8,5,16,.62); --switch-off: #7a6e96; --switch-on: #8b72f0; --toast-bg: #2a1d52;
   }
 }
 
 :root {
   /* type */
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
-  --fs-2xs: 11px;   /* section labels in menus */
-  --fs-xs:  12px;   /* meta, hints, badges, tool lines */
-  --fs-sm:  12.5px; /* secondary rows, chips, pickers */
-  --fs-md:  13px;   /* sidebar rows, pane rows, buttons */
-  --fs-base:14px;   /* body, messages, inputs */
-  --fs-lg:  16px;   /* page section titles */
-  --fs-xl:  22px;   /* page titles */
-  --fs-2xl: 28px;   /* empty-state greeting */
+  --font-sans: "Bunny Source Sans 3", "Segoe UI", system-ui, sans-serif;   /* R1: the default text font (bundled). A font chosen in Settings replaces it (api.js applyAppearance) */
+  --font-head: "Bunny Nunito", ui-rounded, "Segoe UI", system-ui, sans-serif; /* headings, the greeting, dialog titles */
+  --font-mono: "Bunny JetBrains Mono", "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+  --fs-2xs: 12px;   /* section labels in menus */
+  --fs-xs:  12.5px; /* meta, hints, badges, tool lines */
+  --fs-sm:  13.5px; /* secondary rows, chips, pickers */
+  --fs-md:  14.5px; /* sidebar rows, pane rows, buttons */
+  --fs-base:15.5px; /* body, messages, inputs */
+  --fs-lg:  17px;   /* page section titles */
+  --fs-xl:  23px;   /* page titles */
+  --fs-2xl: 34px;   /* empty-state greeting */
   --fw-regular: 400;
   --fw-medium:  500;
   --fw-semibold:600;
@@ -146,13 +157,13 @@
   --sp-16: 32px; --sp-20: 40px;
 
   /* radius */
-  --r-xs: 4px;    /* inline code, small tags */
-  --r-sm: 6px;    /* tabs, file rows */
-  --r-md: 8px;    /* rows, buttons, inputs, sidebar items */
-  --r-lg: 10px;   /* menu items, option rows */
-  --r-xl: 12px;   /* menus, cards */
-  --r-2xl: 14px;  /* ask card, user bubble */
-  --r-3xl: 18px;  /* composer */
+  --r-xs: 5px;    /* inline code, small tags */
+  --r-sm: 8px;    /* tabs, file rows */
+  --r-md: 10px;   /* rows, buttons, inputs, sidebar items */
+  --r-lg: 12px;   /* menu items, option rows */
+  --r-xl: 15px;   /* menus, cards */
+  --r-2xl: 18px;  /* ask card, user bubble, dialogs */
+  --r-3xl: 20px;  /* composer */
   --r-pill: 999px;
 
   /* layout */
@@ -188,6 +199,7 @@ body {
   text-rendering: optimizeLegibility;
 }
 h1, h2, h3, h4, h5, h6, p, ul, ol { margin: 0; padding: 0; }
+h1, h2, h3 { font-family: var(--font-head); line-height: 1.2; text-wrap: balance; }
 ul, ol { list-style: none; }
 a { color: inherit; text-decoration: none; }
 a.link { color: var(--accent); }
@@ -393,26 +405,26 @@ body:has(> .app) { overflow: hidden; }
    ------------------------------------------------------------------------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-3);
-  height: 32px; padding: 0 var(--sp-6);
+  height: 36px; padding: 0 13px;
   border-radius: var(--r-md);
-  font-size: var(--fs-md); font-weight: var(--fw-medium);
-  background: var(--bg-sidebar); color: var(--text);
-  border: 1px solid transparent;
+  font-size: var(--fs-md); font-weight: var(--fw-semibold);
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--line-strong);
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast);
   white-space: nowrap;
 }
 .btn:hover { background: var(--hover); }
-.btn-primary { background: var(--ink); color: var(--on-ink); }
-.btn-primary:hover { background: var(--ink); opacity: .88; }
-.btn-accent { background: var(--accent); color: var(--on-accent); }
+.btn-primary { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-accent { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .btn-accent:hover { background: var(--accent-hover); }
-.btn-ghost { background: transparent; color: var(--text-dim); }
+.btn-ghost { background: transparent; color: var(--text-dim); border-color: transparent; }
 .btn-ghost:hover { background: var(--hover); color: var(--text); }
 .btn-outline { background: transparent; border-color: var(--line); }
 .btn-outline:hover { background: var(--hover); }
-.btn-danger { background: transparent; color: var(--bad); }
+.btn-danger { background: transparent; color: var(--bad-text); border-color: transparent; }
 .btn-danger:hover { background: var(--bad-soft); }
-.btn-sm { height: 28px; padding: 0 var(--sp-5); font-size: var(--fs-sm); }
+.btn-sm { height: 30px; padding: 0 var(--sp-5); font-size: var(--fs-sm); }
 .btn svg { width: var(--icon-sm); height: var(--icon-sm); }
 
 .icon-btn {
@@ -774,24 +786,24 @@ body:has(> .app) { overflow: hidden; }
    12. FORMS
    ------------------------------------------------------------------------- */
 .input, .select, .textarea {
-  width: 100%; height: 34px; padding: 0 var(--sp-5);
+  width: 100%; height: 38px; padding: 0 var(--sp-6);
   background: var(--surface); color: var(--text);
-  border: 1px solid var(--line); border-radius: var(--r-md);
+  border: 1px solid var(--line-strong); border-radius: var(--r-md);
   font-size: var(--fs-md); outline: none;
   transition: border-color var(--t-fast), box-shadow var(--t-fast);
 }
 .textarea { height: auto; min-height: 76px; padding: var(--sp-4) var(--sp-5); line-height: var(--lh-base); resize: vertical; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .input::placeholder, .textarea::placeholder { color: var(--text-faint); }
-.input:hover, .select:hover, .textarea:hover { border-color: var(--line-strong); }
+.input:hover, .select:hover, .textarea:hover { border-color: var(--text-faint); }
 .input:focus, .select:focus, .textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .select {
   appearance: none; padding-right: 28px; cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8e96' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238f84ab' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 8px center; background-size: 14px;
 }
 .select.quiet { width: auto; height: 28px; border-color: transparent; background-color: transparent; font-size: var(--fs-sm); color: var(--text-dim); }
 .select.quiet:hover { background-color: var(--hover); }
-.input.sm, .select.sm { height: 28px; font-size: var(--fs-sm); }
+.input.sm, .select.sm { height: 30px; font-size: var(--fs-sm); }
 
 .field { display: flex; flex-direction: column; gap: var(--sp-3); }
 .field-label { font-size: var(--fs-md); font-weight: var(--fw-medium); }
@@ -803,19 +815,19 @@ body:has(> .app) { overflow: hidden; }
 
 /* toggle switch: <button class="toggle" role="switch" aria-checked="true"> */
 .toggle {
-  position: relative; width: 30px; height: 18px; flex: none;
-  border-radius: var(--r-pill); background: var(--line-strong);
+  position: relative; width: 44px; height: 26px; flex: none;
+  border-radius: var(--r-pill); background: var(--switch-off);
   transition: background var(--t-fast);
 }
 .toggle::after {
-  content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
   border-radius: var(--r-pill); background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25);
   transition: left var(--t-fast) var(--ease);
 }
-.toggle.is-on, .toggle[aria-checked="true"] { background: var(--accent); }
-.toggle.is-on::after, .toggle[aria-checked="true"]::after { left: 14px; }
+.toggle.is-on, .toggle[aria-checked="true"] { background: var(--switch-on); }
+.toggle.is-on::after, .toggle[aria-checked="true"]::after { left: 21px; }
 
-input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 15px; height: 15px; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); width: 17px; height: 17px; }
 
 /* -------------------------------------------------------------------------
    13. SETTINGS-STYLE PAGES  (providers, settings, automation)
@@ -888,11 +900,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .modal {
   width: min(560px, calc(100vw - 32px));
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--r-xl); box-shadow: var(--shadow-modal);
+  border-radius: var(--r-3xl); box-shadow: var(--shadow-modal);
   overflow: hidden;
 }
 .modal-head { padding: var(--sp-8) var(--sp-10) var(--sp-2); }
-.modal-title { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.modal-title { font-family: var(--font-head); font-size: var(--fs-xl); font-weight: 800; line-height: 1.2; }
 .modal-sub { margin-top: var(--sp-2); font-size: var(--fs-md); color: var(--text-dim); }
 .modal-body { padding: var(--sp-6) var(--sp-10); display: flex; flex-direction: column; gap: var(--sp-5); }
 .modal-foot { padding: var(--sp-6) var(--sp-10) var(--sp-8); display: flex; justify-content: flex-end; gap: var(--sp-4); }
@@ -912,12 +924,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
   z-index: var(--z-toast);
   display: flex; align-items: center; gap: var(--sp-5);
   padding: var(--sp-5) var(--sp-8);
-  background: var(--ink); color: var(--on-ink);
-  border-radius: var(--r-lg); box-shadow: var(--shadow-modal);
+  background: var(--toast-bg); color: #fff; border: 1px solid var(--line-strong);
+  border-radius: var(--r-xl); box-shadow: var(--shadow-modal);
   font-size: var(--fs-md);
   animation: bunny-pop var(--t-base) var(--ease);
 }
-.toast.error { background: var(--bad); color: #fff; }
+.toast.error { background: var(--bad-text); color: var(--on-bad); border-color: transparent; }
 
 /* -------------------------------------------------------------------------
    15. RESPONSIVE

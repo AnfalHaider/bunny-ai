@@ -3,8 +3,8 @@
 <head>
 <script src="./theme-boot.js"></script>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#141518" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1527" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
@@ -121,7 +121,7 @@
       <div class="row">
         <div class="meta-col"><div class="name">Interface font</div><div class="desc">The font of menus, buttons and your messages.</div></div>
         <div class="right"><select class="appearance" data-key="interfaceFont" aria-label="Interface font">
-          <option value="system">Default · System</option><optgroup label="Sans"><option value="sans" style="font-family:'Segoe UI'">Segoe UI</option><option value="inter" style="font-family:'Bunny Inter'">Inter</option><option value="source-sans-3" style="font-family:'Bunny Source Sans 3'">Source Sans 3</option><option value="ibm-plex-sans" style="font-family:'Bunny IBM Plex Sans'">IBM Plex Sans</option></optgroup><optgroup label="Easy to read"><option value="atkinson-hyperlegible" style="font-family:'Bunny Atkinson Hyperlegible'">Atkinson Hyperlegible</option><option value="lexend" style="font-family:'Bunny Lexend'">Lexend</option></optgroup><optgroup label="Rounded"><option value="nunito" style="font-family:'Bunny Nunito'">Nunito</option><option value="quicksand" style="font-family:'Bunny Quicksand'">Quicksand</option></optgroup><optgroup label="Serif"><option value="serif" style="font-family:Georgia,serif">Serif</option><option value="lora" style="font-family:'Bunny Lora'">Lora</option><option value="literata" style="font-family:'Bunny Literata'">Literata</option><option value="source-serif-4" style="font-family:'Bunny Source Serif 4'">Source Serif 4</option><option value="noto-serif" style="font-family:'Bunny Noto Serif'">Noto Serif</option></optgroup><optgroup label="Monospace"><option value="mono" style="font-family:Consolas,monospace">Monospace</option><option value="jetbrains-mono" style="font-family:'Bunny JetBrains Mono'">JetBrains Mono</option><option value="ibm-plex-mono" style="font-family:'Bunny IBM Plex Mono'">IBM Plex Mono</option></optgroup>
+          <option value="bunny">Default · Source Sans 3 and Nunito</option><option value="system">System font (Segoe UI)</option><optgroup label="Sans"><option value="sans" style="font-family:'Segoe UI'">Segoe UI</option><option value="inter" style="font-family:'Bunny Inter'">Inter</option><option value="source-sans-3" style="font-family:'Bunny Source Sans 3'">Source Sans 3</option><option value="ibm-plex-sans" style="font-family:'Bunny IBM Plex Sans'">IBM Plex Sans</option></optgroup><optgroup label="Easy to read"><option value="atkinson-hyperlegible" style="font-family:'Bunny Atkinson Hyperlegible'">Atkinson Hyperlegible</option><option value="lexend" style="font-family:'Bunny Lexend'">Lexend</option></optgroup><optgroup label="Rounded"><option value="nunito" style="font-family:'Bunny Nunito'">Nunito</option><option value="quicksand" style="font-family:'Bunny Quicksand'">Quicksand</option></optgroup><optgroup label="Serif"><option value="serif" style="font-family:Georgia,serif">Serif</option><option value="lora" style="font-family:'Bunny Lora'">Lora</option><option value="literata" style="font-family:'Bunny Literata'">Literata</option><option value="source-serif-4" style="font-family:'Bunny Source Serif 4'">Source Serif 4</option><option value="noto-serif" style="font-family:'Bunny Noto Serif'">Noto Serif</option></optgroup><optgroup label="Monospace"><option value="mono" style="font-family:Consolas,monospace">Monospace</option><option value="jetbrains-mono" style="font-family:'Bunny JetBrains Mono'">JetBrains Mono</option><option value="ibm-plex-mono" style="font-family:'Bunny IBM Plex Mono'">IBM Plex Mono</option></optgroup>
         </select></div>
       </div>
       <div class="row">
@@ -979,7 +979,7 @@
   const showAppearance = (s) => {
     current = s;
     for (const el of document.querySelectorAll('.appearance')) {
-      const fallback = { codeThemeLight: 'bunny-light', codeThemeDark: 'bunny-dark', interfaceFont: 'system', responseFont: 'match', transcriptSize: 'medium', transcriptWidth: 'narrow', motion: 'system' }[el.dataset.key] ?? '';
+      const fallback = { codeThemeLight: 'bunny-light', codeThemeDark: 'bunny-dark', interfaceFont: 'bunny', responseFont: 'match', transcriptSize: 'medium', transcriptWidth: 'narrow', motion: 'system' }[el.dataset.key] ?? '';
       el.value = s[el.dataset.key] ?? fallback;
     }
     paintPreview($('code-preview-light'), $('code-theme-light').value, false);

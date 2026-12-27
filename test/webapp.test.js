@@ -13,8 +13,8 @@ const pngSize = async (rel) => { const b = await readFile(new URL(`../src/ui/${r
 test('the manifest: name, short name, scope and start at "/", standalone, the design colours, and icons of 192 and 512 px (plain and maskable) that exist at their sizes', async () => {
   const m = JSON.parse(await read('manifest.webmanifest'));
   assert.deepEqual([m.name, m.short_name, m.start_url, m.scope, m.display], ['Bunny AI', 'Bunny', '/', '/', 'standalone']);
-  assert.equal(m.background_color, '#faf9f6');
-  assert.equal(m.theme_color, '#faf9f6');
+  assert.equal(m.background_color, '#ffffff');
+  assert.equal(m.theme_color, '#ffffff');
   for (const [size, purpose] of [[192, 'any'], [512, 'any'], [192, 'maskable'], [512, 'maskable']]) {
     const icon = m.icons.find((i) => i.sizes === `${size}x${size}` && i.purpose === purpose);
     assert.ok(icon, `${purpose} ${size}`);
@@ -150,8 +150,8 @@ test('pages that Bunny serves to a browser link the manifest and carry the theme
   for (const page of ['index.html', 'signin.html', 'offline.html', 'settings.html', 'providers.html', 'automation.html', 'customize.html']) {
     const html = await read(page);
     assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/, page);
-    assert.match(html, /<meta name="theme-color" content="#faf9f6" media="\(prefers-color-scheme: light\)">/, page);
-    assert.match(html, /<meta name="theme-color" content="#141518" media="\(prefers-color-scheme: dark\)">/, page);
+    assert.match(html, /<meta name="theme-color" content="#ffffff" media="\(prefers-color-scheme: light\)">/, page);
+    assert.match(html, /<meta name="theme-color" content="#1b1527" media="\(prefers-color-scheme: dark\)">/, page);
     assert.match(html, /<link rel="apple-touch-icon" href="\/icons\/apple-touch-icon\.png">/, page);
     assert.match(html, /<meta name="apple-mobile-web-app-capable" content="yes">/, page);
     assert.match(html, /apple-mobile-web-app-status-bar-style/, page);

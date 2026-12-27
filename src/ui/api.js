@@ -230,7 +230,7 @@ export function applyTheme(theme) {
   tellDesktop(forced || 'system');
 }
 
-const THEME_COLORS = { light: '#faf9f6', dark: '#141518' };
+const THEME_COLORS = { light: '#ffffff', dark: '#1b1527' };
 /** The browser bar colour follows the chosen theme, not only the system's: a chosen theme gets a meta of its own first in the head; "System" removes it so the pages' media rules decide. */
 function syncThemeColor(forced) {
   const head = document.head;
@@ -252,8 +252,11 @@ function tellDesktop(theme) {
 // ---------------------------------------------------------------------------
 // Appearance: fonts, transcript size and width, motion, and the colours of code.
 
+// R1 (2026-12-27): the default look is Source Sans 3 (text) and Nunito (headings), set by the stylesheet. The settings file keeps only what a person changed, so a key that is missing means
+// "never chose" and gets the new default; any saved value stays exactly as chosen, including 'system' (the old stack, now spelled out here) and 'bunny' (the new default, chosen on purpose).
 const FONTS = {
-  system: null,
+  bunny: null,
+  system: '"Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
   serif: 'Georgia, "Cambria", "Times New Roman", serif',
   sans: '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
   mono: 'ui-monospace, "Cascadia Code", Consolas, monospace',
@@ -310,7 +313,9 @@ export function applyAppearance(settings = {}) {
   applyTheme(settings.theme ?? 'system');
   const root = document.documentElement;
   const set = (name, value) => (value ? root.style.setProperty(name, value) : root.style.removeProperty(name));
-  set('--font-sans', FONTS[settings.interfaceFont] ?? null);
+  const chosenFont = FONTS[settings.interfaceFont] ?? null; // null: never chosen (or 'bunny'): the stylesheet's new default
+  set('--font-sans', chosenFont);
+  set('--font-head', chosenFont); // a chosen font also keeps the headings it chose
   const reply = settings.responseFont && settings.responseFont !== 'match' ? FONTS[settings.responseFont] : null;
   set('--font-reply', reply);
   set('--fs-transcript', SIZES[settings.transcriptSize] ?? null);

@@ -8,11 +8,11 @@
 /* ---------- generic buttons the JS creates: button.primary / .ghost / .danger / .small ---------- */
 button.primary, .actions > button[type="submit"], form button[type="submit"] {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-3);
-  height: 32px; padding: 0 var(--sp-6); border-radius: var(--r-md);
+  height: 36px; padding: 0 13px; border-radius: var(--r-md);
   background: var(--ink); color: var(--on-ink);
-  font-size: var(--fs-md); font-weight: var(--fw-medium);
+  font-size: var(--fs-md); font-weight: var(--fw-semibold);
 }
-button.primary:hover, form button[type="submit"]:hover { opacity: .88; }
+button.primary:hover, form button[type="submit"]:hover { background: var(--accent-hover); }
 button.ghost {
   display: inline-flex; align-items: center; gap: var(--sp-3);
   height: 30px; padding: 0 var(--sp-5); border-radius: var(--r-md);
@@ -395,8 +395,8 @@ main.page h2 + .group, main.page p.sub + .group { margin-top: var(--sp-6); }
 .page select:focus, .page input:focus, .page textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 /* only plain, unstyled buttons (e.g. "Check for updates"); styled ones keep their own look */
 .page :not(.mode-switch) > button:not([class]) {
-  height: 32px; padding: 0 var(--sp-6); border-radius: var(--r-md);
-  background: var(--ink); color: var(--on-ink); font-size: var(--fs-md); font-weight: var(--fw-medium);
+  height: 36px; padding: 0 13px; border-radius: var(--r-md);
+  background: var(--ink); color: var(--on-ink); font-size: var(--fs-md); font-weight: var(--fw-semibold);
 }
 .page a { color: var(--accent); }
 .page a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -435,10 +435,10 @@ main.page h2 + p.sub { margin-bottom: var(--sp-6); }
 
 /* toggle used on settings (label > input[type=checkbox] inside .switch) */
 .switch { position: relative; display: inline-flex; align-items: center; gap: var(--sp-4); cursor: pointer; }
-.switch input { appearance: none; width: 30px; height: 18px; border-radius: var(--r-pill); background: var(--line-strong); position: relative; cursor: pointer; transition: background var(--t-fast); margin: 0; }
-.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: var(--r-pill); background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left var(--t-fast) var(--ease); }
-.switch input:checked { background: var(--accent); }
-.switch input:checked::after { left: 14px; }
+.switch input { appearance: none; width: 44px; height: 26px; border-radius: var(--r-pill); background: var(--switch-off); position: relative; cursor: pointer; transition: background var(--t-fast); margin: 0; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: var(--r-pill); background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left var(--t-fast) var(--ease); }
+.switch input:checked { background: var(--switch-on); }
+.switch input:checked::after { left: 21px; }
 
 
 /* ===================================================================   ACCOUNT MENU (sidebar footer) and SETTINGS WINDOW
@@ -556,11 +556,11 @@ html.embedded .cz-bar { margin-top: 0; }
 .tr-right .switch { display: inline-flex; align-items: center; margin: 0; }
 .tr-right .switch > span { display: none; }
 .tr-right .switch input[type="checkbox"] {
-  -webkit-appearance: none; appearance: none; width: 38px; height: 22px; border-radius: 99px; background: var(--line-strong); position: relative; cursor: pointer; margin: 0; flex: none; transition: background var(--t-fast);
+  -webkit-appearance: none; appearance: none; width: 44px; height: 26px; border-radius: 99px; background: var(--switch-off); position: relative; cursor: pointer; margin: 0; flex: none; transition: background var(--t-fast);
 }
-.tr-right .switch input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left var(--t-fast) var(--ease); }
-.tr-right .switch input[type="checkbox"]:checked { background: var(--accent); }
-.tr-right .switch input[type="checkbox"]:checked::after { left: 19px; }
+.tr-right .switch input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left var(--t-fast) var(--ease); }
+.tr-right .switch input[type="checkbox"]:checked { background: var(--switch-on); }
+.tr-right .switch input[type="checkbox"]:checked::after { left: 21px; }
 .tr-right .switch input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tr-more { position: relative; display: inline-flex; }
 .tr-mn { width: 28px; height: 28px; border-radius: var(--r-md); display: grid; place-items: center; color: var(--text-dim); font-weight: 700; letter-spacing: 1px; border: 0; background: none; cursor: pointer; font: inherit; }
@@ -1755,3 +1755,37 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .fr-skip { font-size: var(--fs-xs); text-align: right; padding-top: 8px; border-top: 1px solid var(--line); }
 .fr-skip .fr-link { color: var(--text-dim); }
 @media (pointer: coarse) { .fr-prompt, .fr-opts .btn { min-height: 44px; } }
+
+/* ===== R1 (2026-12-27): the new-chat screen: greeting on the left, the bunny peeking over the message box, four starters, "Waiting for you" ===== */
+.empty-state:not(:has(.first-run)) { align-items: flex-start; text-align: start; justify-content: center; min-height: 40vh; width: 100%; max-width: 760px; margin-inline: auto; padding-top: var(--sp-8); }
+.empty-state:not(:has(.first-run)) .greeting { font-family: var(--font-head); font-size: clamp(28px, 4.6vw, 42px); font-weight: 800; letter-spacing: -.01em; line-height: 1.12; margin-inline: 0; max-width: 20ch; }
+.empty-state:not(:has(.first-run)) .greeting-more { margin-inline: 0; max-width: 40ch; }
+.empty-state:not(:has(.first-run)) .empty-title, .empty-state:not(:has(.first-run)) .empty-sub { margin-inline: 0; }
+.starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px var(--sp-10); width: 100%; margin-top: var(--sp-10); }
+.starters[hidden], .waiting[hidden] { display: none; }
+.starter { display: flex; align-items: center; gap: var(--sp-6); min-height: 44px; padding: var(--sp-5); border-radius: var(--r-lg); text-align: start; font-size: var(--fs-base); color: var(--text); }
+.starter:hover { background: var(--bg-sidebar); }
+.starter svg { width: 19px; height: 19px; color: var(--accent); }
+.starter span { min-width: 0; overflow-wrap: anywhere; }
+.waiting { width: 100%; margin-top: var(--sp-12); }
+.waiting h2 { font-size: var(--fs-lg); margin-bottom: var(--sp-4); }
+.wait-row { display: flex; align-items: center; gap: var(--sp-6); width: 100%; min-height: 48px; padding: var(--sp-5) var(--sp-7); border: 1px solid var(--warn); border-radius: var(--r-xl); background: var(--warn-soft); text-align: start; }
+.wait-row + .wait-row { margin-top: var(--sp-3); }
+.wait-row:hover { border-color: var(--warn-text); }
+.wait-dot { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--warn); color: var(--on-warn); font: 800 12px/1 var(--font-head); }
+.wait-text { display: grid; min-width: 0; }
+.wait-text b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wait-text small { color: var(--warn-text); font-size: var(--fs-sm); }
+/* the bunny sits behind the message box's top edge: only on a new chat, and only its head and ears show */
+.peek-anchor { display: none; }
+.main.is-empty:not(:has(.first-run)) .peek-anchor { display: block; position: relative; max-width: var(--thread-max); height: 0; margin: 0 auto; }
+.peek-anchor svg { position: absolute; right: 26px; bottom: -29px; width: 150px; height: 128px; overflow: visible; pointer-events: none; }
+.main.is-empty .composer { z-index: 1; }
+.peek-anchor .ear { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .3s cubic-bezier(.3, 1.6, .5, 1); }
+.peek-anchor .eL { transform: rotate(-9deg); } .peek-anchor .eR { transform: rotate(26deg); }
+.main:has(.composer-input:focus) .peek-anchor .eR { transform: rotate(9deg); }
+.peek-anchor .lid { animation: bunny-blink 5s infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes bunny-blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(.1); } }
+@media (max-width: 700px) { .starters { grid-template-columns: minmax(0, 1fr); } .peek-anchor svg { width: 104px; height: 96px; right: 10px; bottom: -27px; } }
+@media (prefers-reduced-motion: reduce) { .peek-anchor .lid { animation: none; } .peek-anchor .ear { transition: none; } }
+:root[data-motion="reduced"] .peek-anchor .lid { animation: none; } :root[data-motion="reduced"] .peek-anchor .ear { transition: none; }

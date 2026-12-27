@@ -1,0 +1,27 @@
+ok   light  6.51:1  --bad-text on canvas
+ok   light  7.28:1  --warn-text on canvas
+ok   light  7.56:1  --ok-text on canvas
+ok   light  5.61:1  --bad-text on sidebar
+ok   light  6.27:1  --warn-text on sidebar
+ok   light  6.51:1  --ok-text on sidebar
+ok   light  6.51:1  --bad-text on surface
+ok   light  7.28:1  --warn-text on surface
+ok   light  7.56:1  --ok-text on surface
+ok   light  6.51:1  destructive button (--on-bad on --bad-text)
+ok   light  5.25:1  tag "needs you" (--warn-text on 20% --warn)
+ok   light  5.12:1  tag "ready" (--ok-text on 16% --ok)
+ok   light  4.67:1  tag "failed" (--bad-text on 10-12% --bad)
+ok   dark   8.32:1  --bad-text on canvas
+ok   dark   9.59:1  --warn-text on canvas
+ok   dark  10.01:1  --ok-text on canvas
+ok   dark   8.74:1  --bad-text on sidebar
+ok   dark  10.08:1  --warn-text on sidebar
+ok   dark  10.52:1  --ok-text on sidebar
+ok   dark   7.48:1  --bad-text on surface
+ok   dark   8.62:1  --warn-text on surface
+ok   dark   9.00:1  --ok-text on surface
+ok   dark   8.48:1  destructive button (--on-bad on --bad-text)
+ok   dark   7.24:1  tag "needs you" (--warn-text on 20% --warn)
+ok   dark   7.69:1  tag "ready" (--ok-text on 16% --ok)
+ok   dark   7.17:1  tag "failed" (--bad-text on 10-12% --bad)
+every pair is 4.5:1 or better

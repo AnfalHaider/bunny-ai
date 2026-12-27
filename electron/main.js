@@ -60,7 +60,7 @@ const startFolders = createStartFolders({ read: () => prefs.chooserFolders, writ
 // THEME-APPLY: the window's own colours (behind the page, the title bar, the browser pane's tabs) follow the chosen theme. nativeTheme makes every page in the
 // window (the browser pane's sites too) see the same prefers-color-scheme, and the native frame take the same look; the last choice is kept so the next start
 // opens in the right colours (no light flash before a dark page).
-const WINDOW_COLORS = { light: '#faf9f6', dark: '#141518' };
+const WINDOW_COLORS = { light: '#ffffff', dark: '#1b1527' };
 const windowColor = () => (nativeTheme.shouldUseDarkColors ? WINDOW_COLORS.dark : WINDOW_COLORS.light);
 nativeTheme.themeSource = ['light', 'dark'].includes(prefs.theme) ? prefs.theme : 'system';
 function paintWindows() {

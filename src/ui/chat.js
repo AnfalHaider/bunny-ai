@@ -121,6 +121,10 @@ function icon(name) {
     artifact: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16"/>',
     read: '<path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
     chevron: '<path d="m6 9 6 6 6-6"/>',
+    folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>',
   }[name] ?? '';
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -867,6 +871,7 @@ async function loadSessions() {
   announceFinishedChats(rows);
   state.sessions = rows;
   renderSidebar();
+  if (!state.messages?.length) paintStart(); // "Waiting for you" follows the chat list
   refreshPalette(); // the chat list can arrive after the palette opened: its chat matches follow it
   watchWorkingChats();
 }
@@ -1296,7 +1301,7 @@ function paintMessages() {
   const empty = state.messages.length === 0;
   $('empty').hidden = !empty;
   $('main')?.classList.toggle('is-empty', empty);
-  if (empty) paintGreeting();
+  if (empty) { paintGreeting(); paintStart(); }
   renderTitle();
   // D-2: consecutive tool steps between two pieces of narration are ONE group line, collapsed once finished.
   let run = [];
@@ -1480,6 +1485,36 @@ function paintGreeting() {
   }
   const key = hour < 12 ? 'chat.greetingMorning' : hour < 18 ? 'chat.greetingAfternoon' : 'chat.greetingEvening';
   el.textContent = name ? `${say(key)}, ${name}` : say(key);
+}
+
+/**
+ * R1: the new-chat screen's four starters and "Waiting for you". No new server call: the starters are the first-run examples (i18n keys) plus one more, and the waiting list is the chat list
+ * already loaded (a chat whose reply needs the person). A starter puts its words in the box; nothing is sent.
+ */
+const STARTERS = [['firstRun.prompt1', 'folder'], ['firstRun.prompt2', 'list'], ['firstRun.prompt3', 'search'], ['chat.starter4', 'globe']];
+function paintStart() {
+  const starters = $('starters'); const waiting = $('waiting');
+  if (!starters || !waiting) return;
+  const ready = !state.firstRun && (state.models?.length ?? 0) > 0; // the first-run card has its own examples; with no model the box cannot take them
+  starters.hidden = !ready;
+  if (ready && !starters.childElementCount) {
+    for (const [key, ic] of STARTERS) {
+      const text = say(key);
+      const b = button('', { className: 'starter', 'data-starter': key });
+      b.append(icon(ic), element('span', { textContent: text }));
+      b.addEventListener('click', () => { const input = $('input'); input.value = text; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); });
+      starters.append(b);
+    }
+  }
+  const rows = state.incognito ? [] : (state.sessions ?? []).filter((s) => s.replyStatus === 'needs-you' && s.id !== state.sessionId && !s.archived).slice(0, 3);
+  waiting.hidden = !rows.length;
+  const list = $('waiting-list'); list.replaceChildren();
+  for (const s of rows) {
+    const b = button('', { className: 'wait-row', 'data-session': s.id });
+    b.append(element('span', { className: 'wait-dot', textContent: '!', 'aria-hidden': 'true' }), element('span', { className: 'wait-text' }, element('b', { textContent: s.title || say('chat.new') }), element('small', { textContent: say('chat.needsYou') })));
+    b.addEventListener('click', () => goToChat(s.id));
+    list.append(b);
+  }
 }
 
 /** The title in the topbar: the chat's name, or the new-chat state. */
@@ -4457,7 +4492,7 @@ function paintFirstRun() {
   const empty = $('empty');
   const input = $('input');
   document.getElementById('first-run')?.remove();
-  if (!empty || !state.firstRun) { if (input?.dataset.firstRunOff) { input.disabled = false; input.placeholder = say('chat.placeholder'); delete input.dataset.firstRunOff; } return; }
+  if (!empty || !state.firstRun) { if (input?.dataset.firstRunOff) { input.disabled = false; input.placeholder = say('chat.placeholder'); delete input.dataset.firstRunOff; } paintStart(); return; }
   const connected = state.models.length > 0;
   const named = connected ? (state.selected?.providerName ?? state.models[0]?.providerName ?? '') : '';
   const card = buildFirstRun(document, {
@@ -4474,6 +4509,7 @@ function paintFirstRun() {
   input.placeholder = connected ? say('chat.placeholder') : say('firstRun.placeholder');
   input.dataset.firstRunOff = '1';
   paintGreeting();
+  paintStart();
 }
 
 /** The first message was sent, or "Hide this": the card goes and does not come back. */
@@ -4485,6 +4521,7 @@ function endFirstRun() {
   for (const sel of ['.empty-title', '#empty-text']) { const el = $('empty')?.querySelector(sel); if (el) el.hidden = false; }
   paintFirstRun();
   paintGreeting();
+  paintStart();
 }
 
 async function showAllModels() {

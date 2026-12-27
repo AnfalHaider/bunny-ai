@@ -45,7 +45,7 @@ export function showNotRunning(doc = globalThis.document, { check = () => global
   const wrap = doc.createElement('div');
   wrap.id = 'bunny-not-running';
   wrap.setAttribute('role', 'alert');
-  wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:var(--bg,#faf9f6);color:var(--text,#1f2023);font:15px/1.55 system-ui,sans-serif;padding:24px;text-align:center';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:var(--bg,#ffffff);color:var(--text,#1f2023);font:15px/1.55 system-ui,sans-serif;padding:24px;text-align:center';
   const box = doc.createElement('div');
   box.style.cssText = 'max-width:460px';
   const h = doc.createElement('h1');
