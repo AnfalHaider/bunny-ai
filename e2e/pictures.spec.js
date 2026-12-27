@@ -24,7 +24,7 @@ test.beforeAll(async ({ request }) => {
 async function begin(page, request, entry) {
   await resetProfile(request);
   await request.put('/api/settings', { data: {
-    displayName: 'Sam', callName: 'Sam', theme: entry.theme, interfaceFont: 'inter', responseFont: 'inter', codeFont: 'Bunny JetBrains Mono', motion: 'reduced',
+    displayName: 'Sam', callName: 'Sam', theme: entry.theme, interfaceFont: 'bunny', responseFont: 'match', codeFont: 'Bunny JetBrains Mono', motion: 'reduced', // 'bunny' and 'match': the app's own default fonts
     transcriptSize: 'medium', transcriptWidth: 'narrow', language: 'en', codeThemeLight: 'bunny-light', codeThemeDark: 'bunny-dark', autoContinueSteps: 500, autoContinueMinutes: 120, firstReplyWaitSeconds: 30, fallbackWhenBusy: true,
     // the shipped defaults of what a scene may have changed (resetProfile does not touch settings, so one scene's change would reach the next picture): the Auto check on, instruction files followed and not yet trusted
     autoJudgeEnabled: true, folderRulesEnabled: true, folderRulesTrusted: [],
