@@ -19,6 +19,7 @@
 <style>
   /* R7 settings: page styles stay with the page (existing tokens only) */
   .desc.warn { color: var(--warn, #b45309); }
+  .q-miss { display: none !important; }
 </style>
 </head>
 <body>
@@ -28,6 +29,7 @@
   <h1>Settings</h1>
   <p class="sub">Local preferences for this machine</p>
 
+  <p class="desc" id="q-none" role="status" hidden></p>
   <section data-section="profile">
     <h2 data-i18n="places.set.you">You</h2>
       <h3 class="grp-head" data-i18n="places.set.profile">Profile</h3>
@@ -864,6 +866,8 @@
   const tt = (key, vars) => fill(t(key, document.documentElement.lang || 'en'), vars);
   import { applyEmbed } from './embed.js';
   import { askConfirm } from './confirm.js';
+  import { filterSettings } from './settings-search.js';
+  import { PLACES_STRINGS } from './i18n-places.js';
   import { ux } from './ux-words.js';
 
   // the old section names still open the section that holds their settings now
@@ -873,6 +877,20 @@
   else if (OLD_SECTIONS[asked.get('section')]) asked.set('section', OLD_SECTIONS[asked.get('section')]);
   if (location.search && `?${asked}` !== location.search) history.replaceState(null, '', `?${asked}`);
   applyEmbed();
+
+  // R7: search finds one setting. The window that shows this page sends what is typed; ?q= starts with it.
+  let query = new URLSearchParams(location.search).get('q') ?? '';
+  const runSearch = () => {
+    const found = filterSettings(document, query);
+    const none = document.getElementById('q-none');
+    none.hidden = !query.trim() || found > 0;
+    none.textContent = none.hidden ? '' : PLACES_STRINGS.en['places.search.none'].replace('{q}', () => query.trim());
+  };
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.data?.type !== 'bunny:settings-search') return;
+    query = String(e.data.q ?? '');
+    runSearch();
+  });
 
   const $ = (id) => document.getElementById(id);
   const theme = $('theme');
@@ -2075,6 +2093,7 @@
     ]) storage.append(kvRow(k, v));
 
     await bootDesktop();
+    runSearch(); // the rows that are filled from the server are there now
   };
 
   boot();

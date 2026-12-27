@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PLACES_STRINGS } from '../src/ui/i18n-places.js';
+import { matches } from '../src/ui/settings-search.js';
 
 const html = await readFile(new URL('../src/ui/settings.html', import.meta.url), 'utf8');
 
@@ -22,4 +23,10 @@ test('every places.* string of the page is in en, es, fr and ar, and English mat
 
 test('what a person must know before Auto shows at the choice, not only under "More about this"', () => {
   assert.match(html, /id="auto-warning"[^>]*hidden>In Auto, commands run without asking, and a command can read anything your Windows account can, Bunny's saved keys included\.</);
+});
+
+test('search matches every word, in any order, and nothing else', () => {
+  assert.equal(matches('Wait for a first reply', 'reply WAIT'), true);
+  assert.equal(matches('Wait for a first reply', 'wait theme'), false);
+  assert.equal(matches('anything', '  '), true);
 });
