@@ -149,7 +149,7 @@ test('search finds a chat by what was said in it', async ({ page }) => {
 test('a chat can be exported as Markdown', async ({ page }) => {
   await connectAndChat(page, 'export this conversation');
   const download = page.waitForEvent('download');
-  await page.locator('#export').click();
+  await page.getByRole('button', { name: 'Chat options' }).click(); await page.getByRole('menuitem', { name: 'Export' }).click();
   await page.getByRole('dialog', { name: 'Export this chat' }).locator('[data-format="markdown"]').click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/\.md$/);
