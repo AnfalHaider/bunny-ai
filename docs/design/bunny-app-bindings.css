@@ -1876,7 +1876,14 @@ textarea.bad, input.bad { border-color: var(--bad); }
 }
 @media (min-width: 701px) { .main.is-empty .composer .picker-panel { bottom: auto; top: calc(100% + 8px); max-height: max(260px, calc(100dvh - 400px)); } }
 /* a short screen (a phone on its side) keeps room above the box even on a new chat */
-@media (max-height: 460px) { .main.is-empty .thread { flex: 1 0 auto; min-height: 180px; } }
+@media (max-height: 560px) {
+  /* a short window: the new chat screen keeps only the greeting and the box, so the box and the row under it are always whole on the screen (the starters and "Waiting for you" are one scroll away) */
+  .main.is-empty .thread { padding-top: var(--sp-3); }
+  .main.is-empty .peek-anchor, .main.is-empty .greeting-more { display: none; }
+  .main.is-empty .greeting { font-size: 24px; margin: 0 0 var(--sp-3); }
+  .main.is-empty .dock { margin-top: var(--sp-3); padding-bottom: var(--sp-3); }
+  .main.is-empty .home-extra { display: none !important; }
+}
 /* the account menu has more rows now (Import, Archived): on a short screen it scrolls inside the window instead of running off the top */
 @media (max-height: 460px) { .account-menu { max-height: calc(100dvh - 64px); overflow-y: auto; } }
 
