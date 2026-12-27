@@ -102,3 +102,51 @@ test('the point Undo all goes back to is the oldest reply not already undone', (
   assert.equal(undoAllPoint(messages), 'two');
   assert.equal(undoAllPoint([msg('user'), msg('assistant', 'one', true)]), null);
 });
+
+// A file changed BETWEEN two replies that both touch it is named and left alone unless ticked (0.1.23's Rewind overwrote it).
+async function between(t, personDoes, { first = 'original\nbunny 1\n', second = 'original\nbunny 2\n' } = {}) {
+  const f = await fixture(t);
+  await f.write('a.txt', 'original\n');
+  const c1 = await f.reply({ 'a.txt': first });
+  await personDoes(f);
+  const c2 = await f.reply({ 'a.txt': second });
+  return { f, list: [c1, c2], act: (await plan({ cps: [c1, c2], root: f.root })).files[0] };
+}
+const WHY = 'This file was changed between replies, by you or by a command.';
+const marked = (a) => assert.deepEqual([a.action, a.why], ['changed', WHY]);
+
+test('edited between replies: named, not overwritten; "Put back anyway" and "Undo the rewind" still work', async (t) => {
+  const { f, list, act } = await between(t, (x) => x.write('a.txt', 'typed by hand\n'));
+  marked(act);
+  const left = await f.go(list);
+  assert.equal(await f.read('a.txt'), 'original\nbunny 2\n');
+  assert.deepEqual(left.left, ['a.txt']);
+  const r = await f.go(list, ['a.txt']);
+  assert.equal(await f.read('a.txt'), 'original\n');
+  await f.go([await f.cps.get(SID, r.undoId)]);
+  assert.equal(await f.read('a.txt'), 'original\nbunny 2\n');
+});
+
+test('deleted between replies, created between replies, and only the line endings differing are all named', async (t) => {
+  marked((await between(t, (x) => rm(join(x.root, 'a.txt')))).act);
+  marked((await between(t, (x) => x.write('a.txt', 'made by hand\n'), { first: null })).act);
+  marked((await between(t, (x) => x.write('a.txt', 'original\r\nbunny 1\r\n'))).act);
+});
+
+test('nothing to compare with counts as changed: no "after", or no copy of how it was', async (t) => {
+  const { f, list } = await between(t, async () => {});
+  assert.equal((await plan({ cps: list, root: f.root })).files[0].action, 'restore', 'untouched between: as before');
+  const [c1, c2] = list;
+  marked((await plan({ cps: [{ ...c1, after: null }, c2], root: f.root })).files[0]);
+  const noCopy = (c) => ({ ...c, files: c.files.map(({ data, ...e }) => e) });
+  marked((await plan({ cps: [c1, noCopy(c2)], root: f.root })).files[0]);
+  const lost = (await plan({ cps: [noCopy(c1), c2], root: f.root })).files[0];
+  assert.deepEqual([lost.action, lost.why], ['refused', 'Bunny has no copy of how it was.']);
+});
+
+test('one-reply Undo is unchanged: only an edit made after that reply is named', async (t) => {
+  const { f, list } = await between(t, (x) => x.write('a.txt', 'typed by hand\n'));
+  assert.equal((await plan({ cps: [list[1]], root: f.root })).files[0].action, 'restore');
+  await f.go([list[1]]);
+  assert.equal(await f.read('a.txt'), 'typed by hand\n');
+});

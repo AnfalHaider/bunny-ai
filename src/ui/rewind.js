@@ -86,6 +86,7 @@ function previewBlock(plan, { ticks, headline }) {
       const box = el('input', { type: 'checkbox', 'aria-label': `Put back ${f.path} anyway` });
       box.addEventListener('change', () => { if (box.checked) ticks.add(f.path); else ticks.delete(f.path); });
       row.append(el('span', { className: 'rewind-name', textContent: f.path }), el('label', { className: 'rewind-tick' }, box, ' Put back anyway'));
+      if (f.why) row.append(el('span', { className: 'rewind-why', textContent: f.why }));
     } else row.append(el('span', { className: 'rewind-name', textContent: f.path }), el('span', { className: 'rewind-how', textContent: fileWords(f) }));
     block.append(row);
   }

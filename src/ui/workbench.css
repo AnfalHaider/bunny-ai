@@ -5,3 +5,4 @@
 .changes-more .changes-banner { margin: var(--sp-3) 0 0; }
 .pane-fill-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 @media (max-width: 760px) { .changes-head .btn { min-height: 44px; } .pane-fill-btn { display: none; } }
+.rewind-why { grid-column: 1 / -1; color: var(--text-dim); }
