@@ -53,10 +53,10 @@ async function world(t, steps = [], options = {}) {
 }
 
 /** A device signed in over the LAN at `level`; returns device(method, path, body). */
-async function makeDevice(t, w, level) {
+async function makeDevice(t, w, level, { second = null } = {}) {
   const winFetch = (path, init) => (w.locked ? w.app.adminFetch(path, init) : fetch(`${w.base}${path}`, init)); // with the window lock on, the PC's own requests carry the admin secret
-  const on = await (await winFetch('/api/remote', { method: 'PUT', headers: J, body: JSON.stringify({ enabled: true, passcode: PASS }) })).json();
-  t.after(() => w.app.remote.disable());
+  const on = second ?? await (await winFetch('/api/remote', { method: 'PUT', headers: J, body: JSON.stringify({ enabled: true, passcode: PASS }) })).json();
+  if (!second) t.after(() => w.app.remote.disable());
   const url = on.url.replace(/\/$/, ''); const host = new URL(url).host;
   const lan = (method, path, headers, body) => new Promise((resolve, reject) => {
     const u = new URL(url);
@@ -67,11 +67,11 @@ async function makeDevice(t, w, level) {
   const signed = String(signin.headers['set-cookie']?.[0] ?? '').split(';')[0];
   const page = await lan('GET', '/src/ui/index.html', { host, cookie: signed });
   const csrf = /name="bunny-csrf" content="([a-f0-9]+)"/.exec(page.text)[1];
-  const devId = w.app.remote.list()[0].id;
+  const devId = w.app.remote.list().at(-1).id; // the device just signed in
   assert.equal((await winFetch(`/api/remote/devices/${devId}/level`, { method: 'PATCH', headers: J, body: JSON.stringify({ level }) })).status, 200);
   const setLevel = async (next) => { assert.equal((await winFetch(`/api/remote/devices/${devId}/level`, { method: 'PATCH', headers: J, body: JSON.stringify({ level: next }) })).status, 200); };
   const device = (method, path, body) => lan(method, path, { host, cookie: signed, origin: `http://${host}`, 'x-bunny-csrf': csrf }, body);
-  device.setLevel = setLevel;
+  device.setLevel = setLevel; device.on = on;
   return device;
 }
 
@@ -339,6 +339,39 @@ test('8d. in plain-browser dev mode too, a device saves only a folder the window
   assert.equal((await post(w.base, '/api/folder/check', { folder: w.folderDir })).status, 200); // the window's check is the choosing
   assert.equal((await device('PATCH', `/api/sessions/${a.id}/setting/folder`, { value: w.folderDir })).status, 200);
   assert.equal((await w.app.sessions.get(a.id)).workMode, 'code');
+});
+
+test('8e. the card is answered by the same device that wrote the folder: device A writes and device B answers gives nothing; A writes and A answers does; the window answering a device-marked card gives nothing', async (t) => {
+  const ask = { name: 'request_capability', args: { capability: 'code_mode', reason: 'to read' } };
+  for (const scenario of ['A-writes-B-answers', 'A-writes-A-answers', 'A-writes-window-answers']) {
+    const w = await world(t, [ask, { name: 'list_files', args: { path: '.' } }], { folderPickerOnly: true });
+    await w.app.chooseFolder(w.folderDir);
+    const s = await w.app.sessions.create({ title: 'two phones', providerId: 'openai', model: 'gpt-4o', workMode: 'chat', permissionMode: 'ask' });
+    const A = await makeDevice(t, w, 'everything');
+    const B = await makeDevice(t, w, 'everything', { second: A.on });
+    const res = await winF(w, `/api/sessions/${s.id}/messages`, { method: 'POST', headers: J, body: JSON.stringify({ content: 'go', providerId: 'openai', model: 'gpt-4o' }) });
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = ''; const tools = [];
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let cut;
+      while ((cut = buf.indexOf('\n\n')) !== -1) {
+        const frame = buf.slice(0, cut); buf = buf.slice(cut + 2);
+        const event = /^event: (.*)$/m.exec(frame)?.[1]; const data = /^data: (.*)$/m.exec(frame)?.[1]; if (!event || !data) continue;
+        const d = JSON.parse(data);
+        if (event === 'tool') tools.push(d);
+        if (event === 'capability') {
+          const answerPath = `/api/sessions/${s.id}/capability/${d.id}`;
+          assert.equal((await A('PATCH', `/api/sessions/${s.id}/setting/folder`, { value: w.folderDir })).status, 200);
+          if (scenario === 'A-writes-A-answers') await A('POST', answerPath, { granted: true });
+          else if (scenario === 'A-writes-B-answers') await B('POST', answerPath, { granted: true });
+          else await w.app.adminFetch(answerPath, { method: 'POST', headers: J, body: JSON.stringify({ granted: true }) });
+        }
+      }
+    }
+    const ran = tools.some((x) => x.tool === 'List .' && x.status !== 'denied');
+    assert.equal(ran, scenario === 'A-writes-A-answers', scenario);
+  }
 });
 
 test('9. the folder card: a yes grants only from the window, with a folder the window wrote during this card', async (t) => {

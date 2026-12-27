@@ -28,7 +28,8 @@ import { initBrowserPane } from './browser-pane.js';
 import { initPaneLayout } from './pane-layout.js';
 import { initWorkPanes } from './work-panes.js';
 import { reachable } from './browser-pane.js';
-import { isDevicePage } from './browser-mode.js';
+import { deviceLevel, isDevicePage } from './browser-mode.js';
+import { projectEditForm } from './project-form.js';
 import { chooseLevel, everythingDevices, isSettingChange } from './device-access.js';
 import { newEvents, paintChip, shownEvents } from './remote-notice.js';
 import { closePanel, openPanel } from './remote-panel.js';
@@ -284,6 +285,7 @@ function renderComposerHeader() {
   const held = Boolean(state.sessionId && state.session?.folder && !state.session?.worktree && !['code', 'delegate', 'cowork'].includes(state.session?.workMode)); // R4: a folder stored on the chat that is not working (an older chat)
   if (folderText) folderText.textContent = folder ? `${folder.split(/[\\/]/).filter(Boolean).pop()}${held ? ' · Not in use' : ''}` : say('composer.noFolder');
   $('folder-chip')?.classList.toggle('is-held', held);
+  if ($('folder-chip')) $('folder-chip').style.display = devicePicks() ? '' : 'none'; // a Chats device has no folder chip
   const frUsed = state.sessionId ? frCounts.get(state.sessionId) ?? 0 : 0; // FOLDER-RULES: the instruction files this chat's folder has, counted when the trust card or the folder card loaded them
   $('folder-chip')?.setAttribute('title', held ? `${say('folderAsk.chipOld')} (${folder})` : folder ? `Working folder: ${folder}${frUsed ? ` · ${frUsed} instruction file${frUsed === 1 ? '' : 's'}` : ''}` : 'Choose a folder to work in');
   // W2-9: a chat with its own copy shows the copy's branch in the accent colour, with "own copy"
@@ -1212,66 +1214,14 @@ function renderProjects() {
   host.append(button('＋', { id: 'new-project', 'aria-label': 'New project', className: 'ghost' }));
 
   if (current && state.projectEdit === current.id) {
-    const form = element('form', { className: 'project-form', 'aria-label': `Edit project ${current.name}` });
-    const name = element('input', { value: current.name, placeholder: 'Project name', 'aria-label': 'Project name' });
-    const instructions = element('textarea', {
-      rows: 3, placeholder: 'Standing instructions (optional)', 'aria-label': 'Project instructions',
-    });
-    instructions.value = current.instructions ?? '';
-    const err = element('div', { className: 'err', role: 'alert' });
-    const close = () => { state.projectEdit = null; renderProjects(); };
-    // PROJECT-CONTEXT: the project's folder, the two switches, its memory, and where its text goes
-    let folderValue = current.folder ?? '';
-    const folderText = element('span', { className: 'pm-folder', textContent: folderValue || 'No folder: new chats here start with no folder' });
-    const pick = button('Change', { className: 'ghost small', onclick: async () => {
-      let picked = null;
-      if (window.bunnyDesktop?.pickFolder) picked = await window.bunnyDesktop.pickFolder();
-      else picked = await askForPath(folderValue);
-      if (!picked) return;
-      try { const r = await sendJSON('/api/folder/check', 'POST', { folder: picked }); folderValue = r.folder; folderText.textContent = folderValue; } catch (ex) { err.textContent = ex.message; }
-    } });
-    const noFolder = button('Remove', { className: 'ghost small', onclick: () => { folderValue = ''; folderText.textContent = 'No folder: new chats here start with no folder'; } });
-    const useMem = element('input', { type: 'checkbox', id: 'project-use-memory' });
-    useMem.checked = current.useMemory !== false;
-    const shareRecent = element('input', { type: 'checkbox', id: 'project-share-recent' });
-    shareRecent.checked = current.shareRecent !== false;
-    form.append(name, element('div', { className: 'pm-folder-row' }, element('b', { textContent: 'Folder (optional)' }), folderText, pick, noFolder),
-      element('p', { className: 'modal-sub', textContent: 'New chats here use this folder.' }));
-    form.append(instructions, element('label', { className: 'pm-tick' }, useMem, ' Use project memory'), element('label', { className: 'pm-tick' }, shareRecent, ' Share recent work between chats'),
-      memoryPanel(current, { onChange: () => {} }),
-      element('p', { className: 'modal-sub', textContent: PROVIDER_SENTENCE }));
-    form.append(element('div', { className: 'actions' },
-      button('Save', { type: 'submit', className: 'primary' }),
-      button('Cancel', { className: 'ghost', onclick: close }),
-      button('Delete project', {
-        className: 'ghost danger-text',
-        onclick: async () => {
-          const count = state.sessions.filter((s) => s.projectId === current.id).length;
-          if (!(await askConfirm({ title: say('confirm.deleteProject.title', { name: current.name }), lines: [say(count === 1 ? 'confirm.deleteProject.one' : 'confirm.deleteProject.many', { n: count })], action: say('confirm.deleteProject.go') })).ok) return;
-          try {
-            await sendJSON(`/api/projects/${current.id}`, 'DELETE');
-            state.projectEdit = null;
-            state.projectId = null;
-            await loadProjects();
-            await loadSessions();
-            flashStatus(`Deleted the project "${current.name}"`);
-          } catch (ex) { err.textContent = ex.message; }
-        },
-      })), err);
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!name.value.trim()) { name.focus(); return; }
-      try {
-        await sendJSON(`/api/projects/${current.id}`, 'PATCH', { name: name.value, instructions: instructions.value, folder: folderValue, useMemory: useMem.checked, shareRecent: shareRecent.checked });
-        state.projectEdit = null;
-        await loadProjects();
-        renderSidebar();
-        flashStatus('Project saved');
-      } catch (ex) { err.textContent = ex.message; }
+    const { form, focus } = projectEditForm(current, {
+      element, button, say, sendJSON, askForPath, askConfirm, memoryPanel, providerSentence: PROVIDER_SENTENCE, chatCount: state.sessions.filter((s) => s.projectId === current.id).length,
+      onClose: () => { state.projectEdit = null; renderProjects(); },
+      onSaved: async () => { state.projectEdit = null; await loadProjects(); renderSidebar(); flashStatus('Project saved'); },
+      onDeleted: async () => { const gone = current.name; state.projectEdit = null; state.projectId = null; await loadProjects(); await loadSessions(); flashStatus(`Deleted the project "${gone}"`); },
     });
     host.append(form);
-    name.focus();
-    name.select();
+    focus();
   }
 
   if (state.projectOpen) {
@@ -2668,7 +2618,7 @@ function showLiveCapability(bodyEl, info) {
   if (info.capability === 'code_mode' || info.capability === 'copy_files') {
     const sid = state.sessionId; // the card belongs to the chat it appeared in
     const card = buildFolderCard(info, {
-      say, element, button, device: isDevicePage(), mode: currentPermissionMode, pick: () => pickFolderChecked(sid), write: saveFolder,
+      say, element, button, device: !devicePicks(), onDevice: isDevicePage(), mode: currentPermissionMode, pick: () => pickFolderChecked(sid), write: saveFolder,
       nameOf: (path) => String(path).split(/[\\/]/).filter(Boolean).pop() ?? String(path),
       subfolderHint: () => state.session?.title ?? '',
       answer: (body) => sendJSON(`/api/sessions/${sid}/capability/${info.id}`, 'POST', body),
@@ -4140,7 +4090,11 @@ function applyWorkMode(mode) {
 
 function bindModeSwitch() {
   applyWorkMode('chat');
+  if (isDevicePage()) deviceLevel().then((level) => { state.deviceLevel = level; renderComposerHeader(); }).catch(() => {}); // R4: only an Everything device has a folder chip
 }
+
+/** The window may pick a folder; a device only at the Everything level (the server decides again on every write). */
+const devicePicks = () => !isDevicePage() || state.deviceLevel === 'everything';
 
 function syncModeMenu() {
   const value = $('permission-mode')?.value ?? 'smart';
@@ -4303,17 +4257,17 @@ async function saveFolder(picked) {
     flashStatus(`Working in ${picked.folder}`);
     return true;
   } catch (err) {
-    $('error').textContent = err.message;
+    $('error').textContent = isDevicePage() && err.code === 'folder.notChosen' ? say('folderAsk.devFirst') : err.message;
     return false;
   }
 }
 
 /** The folder chip's pick: the same lines as the card when they apply, then the save. True only when the folder was saved. A pick here copies nothing. */
 async function chooseFolder() {
-  if (isDevicePage()) { flashStatus(say('folderAsk.devHead'), 6000); return false; } // a phone or another device has no folder picker: the folder is chosen on the PC
+  if (!devicePicks()) { flashStatus(say('folderAsk.devHead'), 6000); return false; } // a Chats device never picks a folder
   const picked = await pickFolderChecked();
   if (!picked) return false;
-  return confirmPick({ picked, mode: currentPermissionMode, say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
+  return confirmPick({ picked, mode: currentPermissionMode, device: isDevicePage(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
 }
 
 /** Read the folder's git branch again and save the branch only: never the folder, so it cannot turn a held chat into a working one. */
