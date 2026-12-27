@@ -83,15 +83,15 @@ test('Settings: every section in the window opens its page, and the search narro
   await open(page);
   await page.locator('#settings-open').click();
   const sections = await page.locator('#settings-nav-list button.nav-row[data-section]:visible').evaluateAll((e) => e.map((x) => x.dataset.section));
-  // SETTINGS-OVERHAUL: the drawing's 12 sections plus Providers and abilities, Customize and Automation, which stay their own pages; no Language (English only)
-  expect(sections).toEqual(['profile', 'appearance', 'bunny', 'quickask', 'capabilities', 'providers', 'models', 'customize', 'automation', 'permissions', 'code', 'desktop', 'usage', 'about']);
+  // R6: the ten rows (Models, Tools and Schedules open from the sidebar); no Language (English only)
+  expect(sections).toEqual(['profile', 'appearance', 'bunny', 'permissions', 'code', 'capabilities', 'desktop', 'devices', 'usage', 'about']);
   for (const s of sections) {
     await page.locator(`#settings-nav-list button.nav-row[data-section="${s}"]`).click();
     await expect(page.locator('#settings-frame')).toHaveAttribute('src', /settings\.html|providers\.html|customize\.html|automation\.html/);
     await expect.poll(async () => (await page.frameLocator('#settings-frame').locator('body').innerText()).trim().length, { message: s }).toBeGreaterThan(20);
   }
   await page.locator('#settings-search').fill('theme');
-  await expect(page.locator('#settings-nav-list button.nav-row:visible')).toHaveText(['Appearance']);
+  await expect(page.locator('#settings-nav-list button.nav-row:visible')).toHaveText(['Look and feel']);
   await page.keyboard.press('Escape');
   await expect(page.locator('#settings-frame')).toBeHidden();
 });
