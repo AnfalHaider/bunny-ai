@@ -53,7 +53,7 @@ test('the card pins the exact version and integrity, installs the WHOLE tree int
   const lockCall = w.npmCalls.find((c) => c.args.includes('--package-lock-only'));
   for (const need of ['--ignore-scripts', '--omit=dev']) assert.ok(lockCall.args.includes(need), need);
   assert.ok(lockCall.args.some((a) => a === '--registry=https://registry.npmjs.org/'), 'only the public registry');
-  assert.ok(lockCall.args.some((a) => /^--userconfig=.*empty\.npmrc$/.test(a)) && lockCall.args.some((a) => /^--globalconfig=.*empty\.npmrc$/.test(a)), "the person's .npmrc (tokens, private registries) is never read");
+  assert.ok(lockCall.args.some((a) => /^--userconfig=.*empty-user\.npmrc$/.test(a)) && lockCall.args.some((a) => /^--globalconfig=.*empty-global\.npmrc$/.test(a)), "the person's .npmrc (tokens, private registries) is never read");
   assert.ok(lockCall.args.some((a) => /^--cache=/.test(a) && a.includes('npm-home')), "npm's cache is a folder Bunny makes, not the person's");
   assert.ok(lockCall.env.HOME.startsWith(work) && lockCall.env.npm_config_cache.startsWith(work));
   const ci = w.npmCalls.find((c) => c.args[0] === 'ci'); assert.ok(ci, 'npm ci ran at card time'); assert.ok(ci.args.includes('--ignore-scripts') && ci.args.includes('--omit=dev'));
@@ -307,4 +307,15 @@ test('PIN-1: a pin card too long to show whole pins the connector SWITCHED OFF (
   assert.equal((await post(base, `/api/mcp/${made.body.id}/pin/${card.token}`, {})).status, 200);
   const after = (await json(base, '/api/mcp')).body[0];
   assert.equal(after.command, 'node'); assert.equal(after.enabled, false, 'a pin from a card that could not be shown whole is never switched on');
+});
+
+test('the real npm accepts the isolation arguments (two different empty config files) and reads only the registry Bunny names', async (t) => {
+  const work = await tmp();
+  let program; try { program = npmProgram(work); } catch { t.skip('npm is not installed here'); return; }
+  const home = join(work, 'npm-home', 'real'); await mkdir(home, { recursive: true });
+  const iso = npmIsolation(home);
+  assert.notEqual(iso.empty, iso.emptyGlobal, 'the user and global config are two different files');
+  await writeFile(iso.empty, ''); await writeFile(iso.emptyGlobal, '');
+  const out = await runNpmWith(program)(['config', 'get', 'registry', ...iso.args], { cwd: work, env: iso.env }); // needs no network
+  assert.equal(out.trim(), 'https://registry.npmjs.org/');
 });
