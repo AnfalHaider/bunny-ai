@@ -65,9 +65,10 @@ for (const [os, from, to] of [['light', 'light', 'dark'], ['dark', 'dark', 'ligh
       const told = (await page.evaluate(() => window.__told)).filter((v, k, a) => k === 0 || v !== a[k - 1]);
       expect(told, 'the desktop shell hears the old theme, then the new one, and nothing else').toEqual([from, to]);
 
-      // the page the person opens in the Settings window next (Providers, Automation, My tools) is already in the new theme
-      for (const section of ['providers', 'automation', 'customize']) {
-        await page.locator(`#settings-nav-list [data-section="${section}"]`).click();
+      // the page the person opens next from the sidebar (Models, Schedules, Tools) is already in the new theme
+      for (const [place, section] of [['#nav-models', 'providers'], ['#nav-schedules', 'automation'], ['#nav-tools', 'customize']]) {
+        await page.locator('#settings-close').click();
+        await page.locator(place).click();
         await expect.poll(() => page.frames().some((fr) => fr.url().includes(`/${section}.html`)), { timeout: 5000 }).toBe(true);
         const f = page.frames().find((fr) => fr.url().includes(`/${section}.html`));
         await f.waitForLoadState('load');
