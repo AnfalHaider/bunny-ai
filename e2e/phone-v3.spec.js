@@ -107,21 +107,21 @@ for (const w of [360, 390, 412]) {
     await expect(page.locator('.settings-body')).toBeHidden();
     const rows = page.locator('#settings-nav-list [data-section]');
     // SETTINGS-OVERHAUL (approved drawing): its 12 sections (Profile, Appearance, Memory and instructions, Models, Capabilities, Quick ask, Permissions, Code chats, Desktop app, Usage and data, About) plus the three pages the drawing left as they were (Providers and abilities, Customize, Automation). Language is gone (English only).
-    expect((await rows.allInnerTexts()).map((t) => t.trim())).toEqual(['Profile', 'Appearance', 'Memory and instructions', 'Quick ask', 'Capabilities', 'Providers and abilities', 'Models', 'Customize', 'Automation', 'Permissions', 'Code chats', 'Desktop app', 'Usage and data', 'About']);
+    expect((await rows.allInnerTexts()).map((t) => t.trim())).toEqual(['You', 'Look and feel', 'Memory', 'Permissions', 'How Bunny works', 'Abilities', 'Desktop and Quick ask', 'Phone and browser', 'Usage and data', 'About']);
     for (const h of await rows.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) expect(h).toBeGreaterThanOrEqual(45.5);
     for (const b of await rows.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; }))) { expect(b[0]).toBeGreaterThanOrEqual(0); expect(b[1]).toBeLessThanOrEqual(w + 0.5); }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
     await shot(page, `settings-${w}x740-list`);
     await page.locator('#settings-search').fill('theme');
-    await expect(rows.filter({ hasText: 'Appearance' })).toBeVisible();
-    await expect(rows.filter({ hasText: 'Providers and abilities' })).toBeHidden();
+    await expect(rows.filter({ hasText: 'Look and feel' })).toBeVisible();
+    await expect(rows.filter({ hasText: 'Permissions' })).toBeHidden();
     await page.locator('#settings-search').fill('');
-    await rows.filter({ hasText: 'Appearance' }).click();
+    await rows.filter({ hasText: 'Look and feel' }).click();
     await expect(win).toHaveAttribute('data-page', 'section');
     await expect(page.locator('.settings-body')).toBeVisible();
     await expect(page.locator('.settings-nav')).toBeHidden();
     await expect(page.locator('#settings-back')).toBeVisible();
-    await expect(page.locator('#settings-section-name')).toHaveText('Appearance');
+    await expect(page.locator('#settings-section-name')).toHaveText('Look and feel');
     const f = await box(page, '#settings-frame');
     expect(f.width).toBeGreaterThanOrEqual(w - 1);
     await expect(page.frameLocator('#settings-frame').locator('[data-section="appearance"]')).toBeVisible({ timeout: 10000 });

@@ -4772,6 +4772,7 @@ function bindAccountMenu() {
     if (open) menu.querySelector('.menu-item')?.focus();
   });
   menu.querySelector('[data-action="palette"]')?.addEventListener('click', () => { closeAccountMenu(); openPalette(); });
+  menu.querySelector('[data-action="shortcuts"]')?.addEventListener('click', () => { closeAccountMenu(); openShortcuts(document); });
   menu.querySelector('[data-action="quit"]')?.addEventListener('click', () => window.bunnyDesktop?.quit());
   menu.addEventListener('click', (e) => { if (e.target.closest('.menu-item')) closeAccountMenu(); }); // a chosen row closes the menu
   menu.addEventListener('keydown', (e) => {
@@ -4798,6 +4799,17 @@ const PALETTE_COMMANDS = [
   { name: 'Tools', hint: 'Connectors, skills and plugins', run: () => openSettings('customize') },
   { name: 'Models', hint: 'Connected providers and their models', run: () => openSettings('providers') },
   { name: 'Projects', hint: 'Choose or make a project', run: () => { $('projects').hidden = false; $('project-filter')?.focus(); } },
+  { name: 'Look and feel', hint: 'Theme, text size, motion', run: () => openSettings('appearance') },
+  { name: 'Memory', hint: 'What Bunny remembers about you', run: () => openSettings('bunny') },
+  { name: 'Permissions', hint: 'What Bunny may do without asking', run: () => openSettings('permissions') },
+  { name: 'How Bunny works', hint: 'Code, plans and limits', run: () => openSettings('code') },
+  { name: 'Abilities', hint: 'Computer use, search and building tools', run: () => openSettings('capabilities') },
+  { name: 'Desktop and Quick ask', hint: 'The window, start-up and Quick ask', run: () => openSettings('desktop') },
+  { name: 'Phone and browser', hint: 'Other devices that may use Bunny', run: () => openSettings('devices') },
+  { name: 'Usage and data', hint: 'Use, exports and deleting data', run: () => openSettings('usage') },
+  { name: 'About Bunny AI', hint: 'Version and updates', run: () => openSettings('about') },
+  { name: 'All projects', hint: 'The Projects page', run: () => openSettings('projects') },
+  { name: 'All artifacts', hint: 'The Artifacts page', run: () => openSettings('artifacts') },
   { name: 'Keyboard shortcuts', hint: 'See every key that does something (Ctrl+/)', run: () => openShortcuts(document) },
 ];
 

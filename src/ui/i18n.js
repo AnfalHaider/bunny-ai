@@ -114,7 +114,7 @@ const en = {
   'import.hint': 'Paste a transcript, or choose a file exported from another tool.',
   'import.run': 'Import',
   'import.cancel': 'Cancel',
-  'palette.placeholder': 'Search commands and chats…',
+  'palette.placeholder': 'Search chats, places and settings',
   'settings.language': 'Language',
   'settings.notifications': 'Notify me when a reply is ready',
   'settings.language.hint': 'The interface language. Everything stays on this machine.',
