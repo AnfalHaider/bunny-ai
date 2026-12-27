@@ -142,3 +142,20 @@ test('W3-6: uninstalling a plugin signs its remote connectors out, so no sign-in
   assert.deepEqual(signedOut.sort(), ['c-Context7', 'c-DeepWiki']);
   assert.equal(servers.size, 0);
 });
+
+// F8 (Security): one of our packs adds exactly its listed skills, leaves permissions and trusted folders alone, and removing it removes exactly those.
+test('our skill packs add their own skills and nothing else, and leave with them', async (t) => {
+  const { PLACES_CATALOG } = await import('../src/ui/i18n-places.js');
+  const { call } = await start(t);
+  const guarded = async () => { const s = (await call('/api/settings')).body; return [s.defaultPermissionMode, s.permissionRules, s.trustedFolders]; };
+  const before = await guarded();
+  await call('/api/skills', 'POST', { name: 'My own', description: '', instructions: 'Mine.', enabled: true });
+  for (const pack of PLACES_CATALOG.plugins) {
+    const installed = await call('/api/plugins', 'POST', pack);
+    assert.equal(installed.status, 200, pack.name);
+    assert.deepEqual((await call('/api/skills')).body.map((s) => s.name).sort(), ['My own', ...pack.skills.map((s) => s.name)].sort());
+    assert.deepEqual(await guarded(), before);
+    await call(`/api/plugins/${installed.body.plugin.id}`, 'DELETE');
+    assert.deepEqual((await call('/api/skills')).body.map((s) => s.name), ['My own']);
+  }
+});

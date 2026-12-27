@@ -22,3 +22,8 @@ Still to do in R6: Tools (with F8), Schedules, Projects, Artifacts.
 - At 360 px a Discover row keeps its Add button (before this change the narrow layout hid it).
 - Playwright: not listed. It needs its shipped lock in the server, a real run and Security's look.
 - Server messages still call this page "Customize" (`Bunny's Customize (Settings)`): Builder D's files.
+
+## After Design's review (2026-12-27)
+
+- Discover: one column of buttons (Read, then Add or Added); names, tags and lines wrap; the opened text no longer repeats the description. Drawn descriptions used, except Bookkeeping's row, which keeps "Helps keep records. It is not tax or accounting advice." so it shows before Add.
+- Models: one line instead of seven when nothing fits; a fixed label column; Bunny local has a letter avatar. `models-failed-*` shows a provider that failed (answer made up for the picture).

@@ -29,6 +29,8 @@ export const PLACES_STRINGS = {
     'places.models.nothing': "Nothing connected",
     'places.models.noModel': 'No model for this',
     'places.models.freeOnly': 'Only free models are counted. Settings, How Bunny works, can show all of them.',
+    'places.models.noneYet': 'No model fits yet. Connect a provider to see what Best pick would use.',
+    'places.models.noneFits': 'No model fits yet.',
     'places.models.voice': "Windows voice",
     'places.models.more': "More providers",
     'places.models.otherServer': "Use another server",
@@ -116,15 +118,15 @@ export const PLACES_STRINGS = {
 // F8 (spec 45127984, passed by Security): our own skills and packs for Discover. Instructions only; each full text is readable before Add.
 export const PLACES_CATALOG = {
   skills: [
-    { name: "Spreadsheet helper", description: "Formulas and clean-ups, with the cells named",
+    { name: "Spreadsheet helper", description: "Formulas, clean-up and charts",
       instructions: "When asked about a spreadsheet, first say which sheet and columns you are using. Give formulas with cell references and say what each does in one line. When cleaning data, list every change before making it and keep the original. Offer a chart only when it answers the question." },
-    { name: "Meeting notes", description: "Decisions, actions and open questions from rough notes",
+    { name: "Meeting notes", description: "Turns a transcript into actions",
       instructions: "Turn a transcript or rough notes into: decisions, actions (who, what, by when), open questions. Use only what the text says. Where a name or date is missing, write 'not said'." },
-    { name: "Presentation maker", description: "An outline first, then short slides",
+    { name: "Presentation maker", description: "Outlines, then slides",
       instructions: "Before making slides, give an outline: one point per slide. Keep a slide to a title and at most five short lines. Put detail in speaker notes. Ask for the audience if it is not clear." },
   ],
   plugins: [
-    { name: "Web designer", description: "Five skills for planning and checking a web page", connectors: [], skills: [
+    { name: "Web designer", description: "5 skills: page plan, layout and type, colour and contrast, accessibility check, plain web copy", connectors: [], skills: [
       { name: "Page plan", description: "Sections and one action",
       instructions: "Before building a page, list its sections, what each is for and the one action the page asks for." },
       { name: "Layout and type", description: "One type scale, one spacing scale",

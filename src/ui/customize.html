@@ -21,9 +21,17 @@
   .place-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
   .cz-read { margin: 8px 0 4px; white-space: normal; }
   .cz-read p { margin: 0 0 6px; }
-  /* a Discover row has no "..." menu, so its Add stays on a narrow screen (app.css hides it there) */
-  #cz-list.is-discover .tr-primary { display: inline-block; }
-  @container (max-width: 420px) { #cz-list.is-discover .tr-right { flex-direction: column; gap: 4px; } }
+  .cz-acts { display: grid; grid-template-columns: 64px 76px; gap: 8px; align-items: center; justify-items: stretch; }
+  .cz-acts > * { justify-content: center; text-align: center; }
+  #cz-list.is-discover .tr-row.is-reading { align-items: start; }
+  #cz-list.is-discover .tr-l1 { flex-wrap: wrap; }
+  #cz-list.is-discover .tr-l1 b, #cz-list.is-discover .tr-l2 { white-space: normal; overflow: visible; }
+  @container (max-width: 420px) {
+    .cz-acts { grid-template-columns: 76px; gap: 4px; }
+    .cz-acts > .cz-none { display: none; }
+    #cz-list.is-discover .tr-l1 b { flex: 1 0 100%; } /* the name, then its tag on the next line */
+    #cz-list.is-discover .tr-l1 .tr-chip { max-width: 100%; }
+  }
 </style>
 </head>
 <body>
@@ -345,7 +353,7 @@
   function fullText(item) {
     const parts = view.kind === 'skills' ? [item] : item.skills;
     const links = (item.connectors ?? []).map((c) => el('p', { text: `Connector ${c.name}: ${c.url}` }));
-    return el('div', { className: 'cz-read' }, ...(view.kind === 'plugins' ? [el('p', { text: item.description })] : []), ...links,
+    return el('div', { className: 'cz-read' }, ...links,
       ...parts.map((s) => el('p', {}, el('b', { text: view.kind === 'plugins' ? `${s.name}: ` : '' }), s.instructions)));
   }
 
@@ -359,21 +367,25 @@
       if (view.kind === 'connectors') { added = have(item.url); add = () => sendJSON('/api/mcp', 'POST', { name: item.name, url: item.url, enabled: true }); }
       else if (view.kind === 'skills') { added = haveSkill(item.name); add = () => sendJSON('/api/skills', 'POST', { ...item, enabled: true }); }
       else { added = havePlugin(item.name); add = () => install(item); }
-      list.append(row({
+      // "added" is judged by name, so something of the person's own with the same name shows as Added
+      const press = async (e) => {
+        const button = e.currentTarget;
+        if (button.disabled) return;
+        button.disabled = true; button.textContent = 'Adding…'; showError('');
+        try { await add(); } catch (err) { showError(`${item.name} could not be added: ${err.message}`); }
+        await load();
+      };
+      const read = view.kind === 'connectors' ? el('span', { className: 'cz-none' })
+        : el('button', { type: 'button', className: 'btn btn-ghost btn-sm', 'aria-expanded': String(reading.has(item.name)), 'aria-label': `Read ${item.name}`, text: reading.has(item.name) ? 'Close' : 'Read',
+          onclick: () => { if (!reading.delete(item.name)) reading.add(item.name); paint(); document.querySelector(`[aria-label="Read ${item.name}"]`)?.focus(); } });
+      const made = row({
         name: item.name, chips: [{ text: 'No sign-in' }], dim: item.desc ?? item.description,
         extra: reading.has(item.name) ? fullText(item) : null,
-        status: view.kind === 'connectors' ? (added ? el('span', { className: 'tr-chip is-ok', text: '✓ Added' }) : null) : el('span', {},
-          el('button', { type: 'button', className: 'btn btn-ghost btn-sm', 'aria-expanded': String(reading.has(item.name)), 'aria-label': `Read ${item.name}`, text: reading.has(item.name) ? 'Close' : 'Read',
-            onclick: () => { if (!reading.delete(item.name)) reading.add(item.name); paint(); document.querySelector(`[aria-label="Read ${item.name}"]`)?.focus(); } }),
-          added ? el('span', { className: 'tr-chip is-ok', text: '✓ Added' }) : null),
-        primary: added ? null : { label: 'Add', run: async (e) => {
-          const button = e.currentTarget;
-          if (button.disabled) return;
-          button.disabled = true; button.textContent = 'Adding…'; showError('');
-          try { await add(); } catch (err) { showError(`${item.name} could not be added: ${err.message}`); }
-          await load();
-        } },
-      }));
+        status: el('span', { className: 'cz-acts' }, read,
+          added ? el('span', { className: 'tr-chip is-ok', text: '✓ Added' }) : el('button', { type: 'button', className: 'btn btn-sm', text: 'Add', onclick: press })),
+      });
+      if (reading.has(item.name)) made.classList.add('is-reading');
+      list.append(made);
     }
   }
 
