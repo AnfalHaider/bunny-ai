@@ -20,6 +20,18 @@ export function dayTimeText(date, now = new Date()) {
   return `${day} ${clockText(date)}`;
 }
 
+/** The next time a fixed schedule would run after now, for the form to say before it is added (the server decides the real one). */
+export function nextTime(type, time, day, now = new Date()) {
+  const [h, m] = String(time).split(':').map(Number);
+  if (!Number.isInteger(h) || !Number.isInteger(m)) return null;
+  for (let i = 0; i <= 8; i += 1) {
+    const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, h, m);
+    const on = type === 'daily' || (type === 'weekdays' ? at.getDay() >= 1 && at.getDay() <= 5 : at.getDay() === day);
+    if (on && at > now) return at;
+  }
+  return null;
+}
+
 export function everyText(minutes, code = 'en') {
   const m = Math.round(Number(minutes));
   if (!Number.isFinite(m) || m < 1) return fill(t('schedule.everyMin', code), { n: String(minutes) });

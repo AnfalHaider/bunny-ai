@@ -146,3 +146,10 @@ test('Run now: window only, one run for two presses, a paused task runs and stay
   assert.match(row.lastResult, /provider is not connected/);
   assert.equal((await post(base, '/api/schedules/00000000-0000-0000-0000-000000000000/run', {})).status, 404);
 });
+
+test('the form says the same next time the server would', async () => {
+  const { nextTime } = await import('../src/ui/schedule-text.js');
+  for (const [when, now] of [[daily(), at(27, 8)], [{ type: 'weekdays', time: '09:00' }, at(25, 12)], [{ type: 'weekly', time: '16:00', day: 5 }, at(25, 16)]]) {
+    assert.equal(nextTime(when.type, when.time, when.day, new Date(now)).toISOString(), nextRun({ enabled: true, when }, now));
+  }
+});

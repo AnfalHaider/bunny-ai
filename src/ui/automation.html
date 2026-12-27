@@ -37,6 +37,9 @@
   .sch-dlg .every[hidden], .sch-dlg .rowb[hidden], .sch-dlg label[hidden] { display: none; }
   .sch-dlg .rowb { display: flex; flex-wrap: wrap; gap: 12px; }
   .sch-dlg .rowb label { flex: 1 1 140px; }
+  .sch-dlg .sch-when { display: flex; flex-wrap: wrap; margin-top: 4px; }
+  .sch-dlg #schedule-clock p { margin: 0 0 4px; }
+  .sch-dlg .sch-when button { padding-inline: var(--sp-4); }
   .sch-dlg .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   @media (max-width: 700px) { .sch-tabs button, .sch-dlg .actions button, .place-head button { min-height: 44px; } }
 </style>
@@ -69,19 +72,23 @@
       <h2 id="schedule-dialog-title" data-i18n="places.sch.newSchedule">New schedule</h2>
       <label><span>Name</span><input class="input" id="schedule-name" aria-label="Schedule name" /></label>
       <label><span data-i18n="places.sch.what">What should Bunny do?</span><textarea class="textarea" id="schedule-prompt" rows="3" aria-label="Schedule prompt"></textarea></label>
-      <label><span>When</span>
-        <select class="input" id="schedule-when" aria-label="When">
-          <option value="every">Every few minutes or hours</option>
-          <option value="daily">Every day</option>
-          <option value="weekdays">Weekdays</option>
-          <option value="weekly">One day a week</option>
-        </select></label>
+      <div><span>When</span>
+        <div class="mode-switch sch-when" id="schedule-when" role="group" aria-label="When">
+          <button type="button" data-when="every" aria-pressed="true">Every few minutes or hours</button>
+          <button type="button" data-when="daily" aria-pressed="false">Every day</button>
+          <button type="button" data-when="weekdays" aria-pressed="false">Weekdays</button>
+          <button type="button" data-when="weekly" aria-pressed="false">One day a week</button>
+        </div></div>
       <div class="rowb" id="schedule-times" hidden>
         <label id="schedule-day-wrap"><span>On</span>
           <select class="input" id="schedule-day" aria-label="Day of the week">
             <option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option>
           </select></label>
         <label><span>At</span><input class="input" id="schedule-time" type="time" value="08:00" aria-label="Time" /></label>
+      </div>
+      <div id="schedule-clock" hidden>
+        <p><b id="schedule-next"></b></p>
+        <p class="hint">Times use this PC's clock. If Bunny is closed at that time, it runs once when it is back if it is less than 2 hours late (a task with a folder, or one that runs in Auto) or less than 12 hours late (text only); otherwise the run is skipped and the list says so.</p>
       </div>
       <div class="every" id="schedule-every-row"><span>Every</span><input class="input" id="schedule-every" type="number" min="1" value="60" aria-label="Every how many minutes" /><span>min</span><small class="every-said" id="schedule-every-said" aria-live="polite"></small></div>
       <span class="err" data-err role="alert"></span>
@@ -123,7 +130,7 @@
   import { applyEmbed } from './embed.js';
   import { tightRow } from './tight-rows.js';
   import { applyLanguage } from './i18n.js';
-  import { everyText, whenText, dayTimeText, clockText } from './schedule-text.js';
+  import { everyText, whenText, dayTimeText, clockText, nextTime } from './schedule-text.js';
   import { askConfirm } from './confirm.js';
   import { ux } from './ux-words.js';
   import { PLACES_STRINGS } from './i18n-places.js';
@@ -232,18 +239,25 @@
   const pageLang = () => (document.documentElement.lang || 'en').slice(0, 2); // the schedule words follow the page language
   const sayEvery = () => { $('schedule-every-said').textContent = `= ${everyText(Number($('schedule-every').value) || 60, pageLang())}`; };
   $('schedule-every').addEventListener('input', sayEvery);
+  let whenType = 'every';
   function paintWhen() {
-    const type = $('schedule-when').value;
-    $('schedule-every-row').hidden = type !== 'every';
-    $('schedule-times').hidden = type === 'every';
-    $('schedule-day-wrap').hidden = type !== 'weekly';
+    for (const button of $('schedule-when').children) button.setAttribute('aria-pressed', String(button.dataset.when === whenType));
+    $('schedule-every-row').hidden = whenType !== 'every';
+    $('schedule-times').hidden = whenType === 'every';
+    $('schedule-clock').hidden = whenType === 'every';
+    $('schedule-day-wrap').hidden = whenType !== 'weekly';
+    if (whenType === 'every') return;
+    const next = nextTime(whenType, $('schedule-time').value, Number($('schedule-day').value));
+    $('schedule-next').textContent = next ? `Next: ${dayTimeText(next)}` : '';
   }
-  $('schedule-when').addEventListener('change', paintWhen);
+  $('schedule-when').addEventListener('click', (e) => { const to = e.target.dataset.when; if (to) { whenType = to; paintWhen(); } });
+  $('schedule-time').addEventListener('input', paintWhen);
+  $('schedule-day').addEventListener('change', paintWhen);
 
   // ---- the two "New" dialogs ----
   for (const [button, dialog] of [['new-schedule', 'schedule-dialog'], ['new-rule', 'hook-dialog']]) {
     const dlg = $(dialog);
-    $(button).addEventListener('click', () => { dlg.querySelector('form').reset(); dlg.querySelector('[data-err]').textContent = ''; sayEvery(); paintWhen(); dlg.showModal(); });
+    $(button).addEventListener('click', () => { dlg.querySelector('form').reset(); dlg.querySelector('[data-err]').textContent = ''; sayEvery(); whenType = 'every'; paintWhen(); dlg.showModal(); });
     dlg.querySelector('[data-cancel]').addEventListener('click', () => dlg.close());
   }
   function onAdd(formId, url, body, render) {
@@ -263,8 +277,8 @@
     });
   }
   // the server checks the time again and refuses a bad one; nothing is written then
-  const whenOf = () => ($('schedule-when').value === 'every' ? { everyMinutes: Number($('schedule-every').value) || 60 }
-    : { when: { type: $('schedule-when').value, time: $('schedule-time').value, day: Number($('schedule-day').value) } });
+  const whenOf = () => (whenType === 'every' ? { everyMinutes: Number($('schedule-every').value) || 60 }
+    : { when: { type: whenType, time: $('schedule-time').value, day: Number($('schedule-day').value) } });
   onAdd('schedule-form', '/api/schedules', () => ({ name: $('schedule-name').value, prompt: $('schedule-prompt').value, ...whenOf() }), renderSchedules);
   onAdd('hook-form', '/api/hooks', () => ({ name: $('hook-name').value, event: $('hook-event').value, command: $('hook-command').value }), renderHooks);
 
