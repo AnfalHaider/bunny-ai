@@ -22,12 +22,14 @@ test('with no model, the empty chat offers one "Add a provider" button', async (
 
 test('the Providers page order is Connected, Bunny local, Popular providers, and the custom provider form last (design-pass2, 24)', async ({ page }) => {
   await page.goto('/src/ui/providers.html');
-  const order = await page.evaluate(() => [...document.querySelectorAll('main h2')].map((h) => h.textContent.trim()));
-  const at = (re) => order.findIndex((t) => re.test(t));
-  expect(at(/Connected/)).toBeGreaterThanOrEqual(0);
-  expect(at(/on this PC/)).toBeGreaterThan(at(/Connected/));
-  expect(at(/Popular/)).toBeGreaterThan(at(/on this PC/));
-  expect(at(/custom provider/i)).toBeGreaterThan(at(/Popular/));
+  // R6: the headings as drawn, and "Use another server" (the custom provider form) after them all
+  const names = await page.evaluate(() => [...document.querySelectorAll('main h2, #custom-details > summary')].map((h) => h.textContent.trim()));
+  const at = (re) => names.findIndex((n) => re.test(n));
+  expect(at(/^Connected/)).toBeGreaterThanOrEqual(0);
+  expect(at(/^On this PC/)).toBeGreaterThan(at(/^Connected/));
+  expect(at(/^More providers/)).toBeGreaterThan(at(/^On this PC/));
+  expect(at(/^Use another server/)).toBeGreaterThan(at(/^More providers/));
+  expect(at(/^Use another server/)).toBe(names.length - 1);
 });
 
 test.describe('on a phone', () => {

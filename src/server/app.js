@@ -34,6 +34,7 @@ import { offlineProbe, offlineDiscover } from '../providers/offline.js';
 import { createSessionStore } from './sessions.js';
 import { NEEDS_PROVIDER_MESSAGE, speechProvider, transcribe } from './transcribe.js'; // VOICE-INPUT
 import { createProjectStore } from './projects.js';
+import { addRefusal, createProjectFiles } from './projectFiles.js';
 import { assemble as assembleProjectContext, recentWorkPart } from './projectContext.js';
 import { createArtifactStore } from './artifacts.js';
 import { normaliseAttachments, prepareAttachments, safeName, toModelMessage } from './attachments.js';
@@ -53,6 +54,7 @@ import { redactDeep, redactError } from './redactKey.js';
 import { thinkingBody, modelThinkingBody, validCapValue } from '../providers/thinking.js';
 import { createConnectorSignIn, NEEDS_SIGN_IN, KEY_REFUSED } from './connectorSignIn.js';
 import { createScheduleStore } from './scheduler.js';
+import { nextRun } from './scheduleTimes.js';
 import { createHookStore, EVENTS as HOOK_EVENTS } from './hooks.js';
 import { createSkillStore } from './skills.js';
 import { listTools as httpListTools, callTool as httpCallTool, connectorTools, mcpResultText, connectorInstructions, isReadOnlyTool, relistReason, RETRY_FAILED_MS, outsideTrust } from './mcp.js';
@@ -377,6 +379,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   const folderTrust = createFolderTrust({ file: join(dataDir, 'folder-trust.json') }); // F12: the folders trusted for Auto, by real path
   let judgeDownUntil = 0; // F12: while Bunny's check could not answer, Smart starts every chat in Ask (never plain Auto)
   const projects = createProjectStore({ file: join(dataDir, 'projects.json') });
+  const projectFiles = createProjectFiles({ dataDir, rules: () => settings.permissionRules });
+  const chosenFiles = new Set(); // F6: files the person chose in the file window this launch (desktop app)
+  const chooseFile = async (path) => { const r = await projectFiles.readOne(path); const why = addRefusal(r); if (!why) chosenFiles.add(r.path.toLowerCase()); return why ? { ok: false, why } : { ok: true }; };
   const artifacts = createArtifactStore({ dir: join(dataDir, 'artifacts') });
   const copyRecords = createCopyRecord({ dir: join(dataDir, 'folder-copies') }); // R4: what was copied into a folder for each chat, once
   const MADE_MIME = { '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
@@ -491,6 +496,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
    * PROJECT-CONTEXT: what a chat in a project is given (P1 to P5). P5 is built once, at the start of a chat, and kept with it; `freeze` builds it when the chat has none yet.
    * @returns {Promise<{project: object|null, built: object}>}
    */
+  // F6: a device sees the chosen files' names only, never their paths
+  const projectSeenBy = (req, p) => (p?.files && (req.bunnyRemote || req.bunnyDevice) ? { ...p, files: p.files.map((f) => ({ name: f.name })) } : p);
   const projectContextFor = async (session, { freeze = false, folderText = '' } = {}) => {
     const project = session.projectId ? await projects.get(session.projectId) : null;
     let recent = typeof session.projectRecent === 'string' ? session.projectRecent : null;
@@ -509,7 +516,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       }
       if (freeze) await sessions.update(session.id, { projectRecent: recent });
     }
-    const built = assembleProjectContext({ standing: settings.instructions, project, recent: recent ?? '', folderText, chatOn: session.projectContext !== false, memoryOn: settings.memoryEnabled !== false, incognito: Boolean(session.incognito) });
+    const chosen = project?.files?.length && session.projectContext !== false ? (await projectFiles.read(project)).text : ''; // F6: read fresh every reply
+    const built = assembleProjectContext({ standing: settings.instructions, project, recent: recent ?? '', folderText, filesText: chosen, chatOn: session.projectContext !== false, memoryOn: settings.memoryEnabled !== false, incognito: Boolean(session.incognito) });
     return { project, built };
   };
   // FOLDER-RULES + ONE-INSTRUCTIONS (v0.1.15): the folder's instructions files, ONE set for every engine (see folderRules.js). FROZEN BY CONTENT (Security's replacement for PG-4's instructions part): at Follow them the exact
@@ -779,22 +787,30 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   }
 
   async function runDuePass() {
-    const due = await schedules.due();
     const results = [];
-    for (const schedule of due) {
-      if (schedulesInFlight.has(schedule.id)) continue;
-      schedulesInFlight.add(schedule.id);
-      try {
+    for (const schedule of await schedules.due()) {
+      if (!schedulesInFlight.has(schedule.id)) await runOne(schedule, results);
+    }
+    return results;
+  }
+
+  /** One run of one schedule, for the timed pass and for Run now (manual). It is in the in-flight set from its first line. */
+  async function runOne(schedule, results = [], { manual = false } = {}) {
+    schedulesInFlight.add(schedule.id);
+    // mark(result, how) writes the outcome; a failed Run now does not count toward the pause
+    const mark = (result, how = {}) => schedules.markRun(schedule.id, result, { ...how, manual });
+    try {
+      await schedules.start(schedule.id, { slot: schedule.dueSlot ?? null, late: schedule.dueLate ?? false });
         const providerId = schedule.providerId ?? settings.providerId;
         const model = schedule.model ?? settings.model;
         if (!providerId || !model) {
-          await schedules.markRun(schedule.id, 'failed: no provider or model chosen', { ok: false });
-          continue;
+          await mark('failed: no provider or model chosen', { ok: false });
+          return;
         }
         const provider = registry.list().find((p) => p.id === providerId);
         if (!provider || provider.status !== 'connected') {
-          await schedules.markRun(schedule.id, 'failed: the provider is not connected', { ok: false });
-          continue;
+          await mark('failed: the provider is not connected', { ok: false });
+          return;
         }
         // The run goes through the normal chat route, so it has the same tools a chat has:
         // look-only unless the task was set up to make changes, and never a card to answer.
@@ -811,9 +827,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           let answered = null; let failedEvent = null; let first = true;
           const candidates = await scheduleCandidates({ providerId, model, job });
           if (!candidates.length) {
-            await schedules.markRun(schedule.id, 'failed: every model that could do this is resting after a refusal (no credits, a rate limit or not available). It is tried again when it is next due; or choose another model for this schedule.', { ok: false });
+            await mark('failed: every model that could do this is resting after a refusal (no credits, a rate limit or not available). It is tried again when it is next due; or choose another model for this schedule.', { ok: false });
             results.push({ schedule: schedule.id, session: run.id, text: '', failed: true });
-            continue;
+            return;
           }
           for (const c of candidates) {
             const res = await fetch(`http://127.0.0.1:${port}/api/sessions/${run.id}/messages`, {
@@ -837,13 +853,13 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
             // no model could finish: this is a failure, not a result (the words that did arrive are kept after it)
             // E4 (Builder C): a run that errored is a FAILED run, whether or not some text came first; three in a row pause the task (the counting is in scheduler.js)
             const reason = failedEvent.message ?? 'the run failed';
-            await schedules.markRun(schedule.id, `${text ? 'stopped' : 'failed'}: ${reason}${text ? `\n${text.slice(0, 300)}` : ''}${skippedText ? `\n${skippedText}` : ''}`, { ok: false });
+            await mark(`${text ? 'stopped' : 'failed'}: ${reason}${text ? `\n${text.slice(0, 300)}` : ''}${skippedText ? `\n${skippedText}` : ''}`, { ok: false });
             results.push({ schedule: schedule.id, session: run.id, text, failed: true });
-            continue;
+            return;
           }
-          await schedules.markRun(schedule.id, `${moved}${skippedText ? `${text.slice(0, 300)}\n${skippedText}` : text.slice(0, 500)}`); // a replaced model is not a failed run: ok stays true
+          await mark(`${moved}${skippedText ? `${text.slice(0, 300)}\n${skippedText}` : text.slice(0, 500)}`); // a replaced model is not a failed run: ok stays true
           results.push({ schedule: schedule.id, session: run.id, text, skipped });
-          continue;
+          return;
         }
         const session = await sessions.create({ title: schedule.name, providerId, model });
         await sessions.append(session.id, { role: 'user', content: schedule.prompt });
@@ -861,15 +877,13 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           assembled += delta;
         }
         await sessions.append(session.id, { role: 'assistant', content: assembled });
-        await schedules.markRun(schedule.id, assembled.slice(0, 500));
+        await mark(assembled.slice(0, 500));
         results.push({ schedule: schedule.id, session: session.id, text: assembled });
-      } catch (err) {
-        await schedules.markRun(schedule.id, `failed: ${redactSecrets(err.message)}`, { ok: false });
-      } finally {
-        schedulesInFlight.delete(schedule.id);
-      }
+    } catch (err) {
+      await mark(`failed: ${redactSecrets(err.message)}`, { ok: false });
+    } finally {
+      schedulesInFlight.delete(schedule.id);
     }
-    return results;
   }
 
   // POLISH S6: a provider whose model list could not be read is remembered here, so the picker can say so (and offer a retry) instead of the provider just being gone
@@ -1161,6 +1175,28 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         return sendJson(res, 200, result);
       } catch (err) {
         return sendJson(res, 400, { code: err.code ?? 'disconnect.failed', message: err.message });
+      }
+    }
+
+    // F7: test the connection, change the key. The window's alone, an Everything device included. Nothing but the new key (and the yes) is read from the body.
+    const testMatch = path.match(/^\/api\/providers\/([a-z0-9-]+)\/test$/);
+    const keyMatch = path.match(/^\/api\/providers\/([a-z0-9-]+)\/key$/);
+    if ((testMatch && method === 'POST') || (keyMatch && method === 'PUT')) {
+      if (windowOnly(req, res)) return;
+      if (req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
+      try {
+        if (testMatch) { const tested = await registry.test(testMatch[1]); await persistConnections(); return sendJson(res, 200, tested); }
+        const body = await readBody(req);
+        const result = await registry.replaceKey(keyMatch[1], body?.apiKey, { unverified: body?.unverified === true });
+        if (result.saved) {
+          unavailable.clearKeyRest(keyMatch[1]);
+          await persistConnections();
+        }
+        return sendJson(res, 200, result);
+      } catch (err) {
+        // only our own fixed words go back: an unknown error could hold the key
+        const known = err?.name === 'ConnectError' || /^[a-zA-Z]+\.[a-zA-Z]+$/.test(String(err?.code ?? ''));
+        return sendJson(res, 400, { code: known ? err.code : 'provider.failed', message: known ? err.message : 'That did not work. The key you had is unchanged.' });
       }
     }
 
@@ -1475,7 +1511,39 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
     }
 
     // ---- projects ----
-    if (path === '/api/projects' && method === 'GET') return sendJson(res, 200, await projects.list());
+    if (path === '/api/projects' && method === 'GET') {
+      return sendJson(res, 200, (await projects.list()).map((p) => projectSeenBy(req, p)));
+    }
+    // F6: "Files Bunny always reads". The window's alone, an Everything device included.
+    const filesMatch = path.match(/^\/api\/projects\/([a-f0-9-]{36})\/files(?:\/(\d))?$/);
+    if (filesMatch) {
+      const [, pid, n] = filesMatch;
+      const project = await projects.get(pid);
+      if (!project) return sendJson(res, 404, { code: 'project.notFound', message: 'No such project' });
+      const device = req.bunnyRemote || req.bunnyDevice;
+      if (method === 'GET' && n === undefined) {
+        if (device) return sendJson(res, 200, { files: (project.files ?? []).map((f) => ({ name: f.name })) });
+        const found = await projectFiles.read(project);
+        return sendJson(res, 200, { files: found.files.map((f, i) => ({ name: f.name, path: project.files[i].path, ok: f.ok, size: f.ok ? f.size : 0, why: f.ok ? (f.cut ? 'cut at 32 KB' : '') : f.why })), total: found.total });
+      }
+      if (windowOnly(req, res)) return;
+      if (device) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
+      try {
+        if (method === 'DELETE' && n !== undefined) { await projects.removeFile(pid, Number(n)); return sendJson(res, 200, { ok: true }); }
+        if (method === 'POST' && n === undefined) {
+          const asked = String((await readBody(req))?.path ?? '');
+          // in the desktop app the path comes only from the file window
+          if (folderPickerOnly && !chosenFiles.has(asked.toLowerCase())) return sendJson(res, 403, { code: 'files.notChosen', message: 'Choose the file with "Add a file" first.' });
+          const r = await projectFiles.readOne(asked);
+          if (addRefusal(r)) return sendJson(res, 400, { code: `files.${r.code ?? 'big'}`, message: addRefusal(r) });
+          await projects.addFile(pid, { path: r.path, name: r.name });
+          return sendJson(res, 200, { ok: true });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { code: err.code ?? 'files.failed', message: err.message });
+      }
+      return sendJson(res, 404, { code: 'request.notFound', message: 'No such thing' });
+    }
     if (path === '/api/projects' && method === 'POST') {
       try {
         const body = await readBody(req);
@@ -1486,7 +1554,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           body.folder = stored;
         }
-        return sendJson(res, 200, await projects.create(body));
+        return sendJson(res, 200, projectSeenBy(req, await projects.create(body)));
       } catch (err) {
         return sendJson(res, 400, { code: err.code ?? 'project.failed', message: err.message });
       }
@@ -1502,7 +1570,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           patch.folder = stored;
         }
-        return sendJson(res, 200, await projects.update(projectMatch[1], patch));
+        return sendJson(res, 200, projectSeenBy(req, await projects.update(projectMatch[1], patch)));
       } catch (err) {
         return sendJson(res, 404, { code: err.code ?? 'project.failed', message: err.message });
       }
@@ -1570,7 +1638,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       try { const set = session.folder || session.worktree ? await followedFolderRules(session, {}, await effectiveRoot(session)) : null; if (set) folderText = bunnyNote(set.files); } catch { folderText = ''; }
       const { project, built } = await projectContextFor(session, { folderText });
       const device = req.bunnyRemote ?? req.bunnyDevice;
-      return sendJson(res, 200, { project: project ? { id: project.id, name: project.name } : null, enabled: session.projectContext !== false, cut: built.cut, size: built.size, parts: built.parts.map((p) => ({ n: p.n, title: p.title, size: p.size, state: p.state, ...(device && req.bunnyRemote ? {} : { text: p.text }) })) });
+      return sendJson(res, 200, { project: project ? { id: project.id, name: project.name } : null, enabled: session.projectContext !== false, cut: built.cut, size: built.size, parts: built.parts.map((p) => ({ n: p.n, title: p.title, size: p.size, state: p.state, ...((device && req.bunnyRemote) || (p.n === 6 && (req.bunnyRemote || req.bunnyDevice)) ? {} : { text: p.text }) })) }); // F6: no device reads the chosen files' text
     }
 
     // ---- artifacts ----
@@ -1797,7 +1865,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
     }
 
     // ---- schedules ----
-    if (path === '/api/schedules' && method === 'GET') return sendJson(res, 200, await schedules.list());
+    if (path === '/api/schedules' && method === 'GET') return sendJson(res, 200, (await schedules.list()).map((s) => ({ ...s, running: schedulesInFlight.has(s.id), next: nextRun(s, Date.now()) })));
     if (path === '/api/schedules' && method === 'POST') {
       try {
         const body = await readBody(req);
@@ -1812,6 +1880,19 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         return sendJson(res, 400, { code: err.code ?? 'schedule.failed', message: err.message });
       }
     }
+    // F2: Run now. Window only (windowOnly.js). It answers at once; the row says "Running…" until the run is done.
+    const runMatch = path.match(/^\/api\/schedules\/([a-f0-9-]{36})\/run$/);
+    if (runMatch && method === 'POST') {
+      const schedule = await schedules.get(runMatch[1]);
+      if (!schedule) return sendJson(res, 404, { code: 'schedule.notFound', message: 'No such schedule' });
+      const refuse = (code, message) => sendJson(res, 409, { code, message });
+      if (!(schedule.providerId ?? settings.providerId) || !(schedule.model ?? settings.model)) return refuse('schedule.noModel', 'No model is set for this task.');
+      if (schedule.folder && !(await stat(schedule.folder).then((x) => x.isDirectory(), () => false))) return refuse('schedule.folderGone', 'The folder this task works in is gone.');
+      // nothing may be awaited between this check and runOne adding the id, or two presses make two runs
+      if (schedulesInFlight.has(schedule.id)) return refuse('schedule.running', 'This task is already running.');
+      runOne({ ...schedule }, [], { manual: true }).catch(() => {});
+      return sendJson(res, 202, { ok: true });
+    }
     const scheduleMatch = path.match(/^\/api\/schedules\/([a-f0-9-]{36})$/);
     if (scheduleMatch && method === 'PATCH') {
       try {
@@ -1824,7 +1905,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         }
         return sendJson(res, 200, await schedules.update(scheduleMatch[1], patch));
       } catch (err) {
-        return sendJson(res, 404, { code: err.code ?? 'schedule.failed', message: err.message });
+        return sendJson(res, err.code === 'schedule.badTime' ? 400 : 404, { code: err.code ?? 'schedule.failed', message: err.message });
       }
     }
     if (scheduleMatch && method === 'DELETE') {
@@ -5703,6 +5784,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
     getSettings: () => settings,
     siteRules: () => rulesFor(settings.permissionRules, null).filter((r) => r.kind === 'domain'), // PG1-c: the browser panel (electron/main.js) judges every request with these
     chooseFolder,
+    chooseFile,
     dataDir,
     apiToken: guard.token,
     /** For the Electron main process only: a request that carries both the token and the window-only secret. */

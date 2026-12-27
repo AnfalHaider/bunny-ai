@@ -27,7 +27,7 @@ export const WINDOW_ONLY_ROUTES = [
   [WRITES, `^/api/install(/${UUID})?$`],  // Add from address: check, answer the card, cancel (window only)
   [WRITES, `^/api/mcp(/${UUID}(/call|/key|/pin(/${UUID})?)?)?$`],  // connectors: add, enable, change, remove, call, key, pin this version (IA-9)
   [WRITES, `^/api/connectors(/.*)?$`],                      // connector sign-in (W3-6)
-  [WRITES, `^/api/schedules(/${UUID})?$`],                  // schedules
+  [WRITES, `^/api/schedules(/${UUID}(/run)?)?$`],           // schedules, and Run now (F2)
   [WRITES, `^/api/hooks(/${UUID})?$`],                      // hooks run commands
   [WRITES, `^/api/skills(/${UUID})?$`],                     // skills are instructions the model follows
   [['POST'], '^/api/plugins/install$'],
@@ -36,6 +36,7 @@ export const WINDOW_ONLY_ROUTES = [
   [['DELETE', 'PATCH'], `^/api/plugins/${UUID}$`],         // uninstall a plugin (W4-10), switch one on or off as a whole (W4-11 P-5)
   [['DELETE'], '^/api/tools/[a-z][a-z0-9_]{1,39}$'],        // custom tools
   [['POST', 'DELETE'], `^/api/sessions/${UUID}/worktree(/finish)?$`], // a chat's own copy of its project (W2-9): it makes and removes folders and branches
+  [WRITES, `^/api/projects/${UUID}/files(/\\d)?$`],            // F6: the files a project always sends to the model
   [WRITES, `^/api/projects/${UUID}/memory(/${UUID})?$`],       // PROJECT-CONTEXT: what a project keeps is written only from Bunny's window
   [['POST'], `^/api/sessions/${UUID}/project-memory$`],      // PROJECT-CONTEXT: Keep on a suggestion
   [['POST'], '^/api/worktrees/remove$'],                    // removing a leftover copy (W2-9)
@@ -48,7 +49,8 @@ export const WINDOW_ONLY_ROUTES = [
   [['POST'], '^/api/terminal/(create|write|resize|kill)$'], // a terminal runs commands
   [['POST'], '^/api/providers/custom$'],                    // where model traffic goes
   [['DELETE'], '^/api/providers/custom-[a-z0-9-]+$'],
-  [['POST'], '^/api/providers/[a-z0-9-]+/(connect|disconnect)$'],
+  [['POST'], '^/api/providers/[a-z0-9-]+/(connect|disconnect|test)$'],
+  [['PUT'], '^/api/providers/[a-z0-9-]+/key$'],              // F7: a new key for a connected provider
   [WRITES, '^/api/account/(github|google)(/.*)?$'],         // sign-ins and sign-outs
   [['POST'], '^/api/oauth/[a-z0-9-]+/(start|finish)$'],     // provider sign-in
   [['GET'], '^/api/remote/log$'],                           // DEVICE-FULL R-DF2: what devices did; read only in Bunny's window

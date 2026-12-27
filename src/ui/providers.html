@@ -29,6 +29,20 @@
   .prov-menu > div { position: absolute; inset-inline-end: 0; z-index: 5; display: flex; flex-direction: column; gap: 4px; min-width: 160px; padding: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
   .q-more { display: none !important; }
   #connected { overflow: visible; } /* the options menu may hang below the last row */
+  .key-dlg { border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin: auto; width: min(440px, calc(100% - 24px)); background: var(--surface); color: var(--text); }
+  .key-dlg::backdrop { background: var(--scrim); }
+  .key-dlg h2 { margin: 0 0 12px !important; font-size: var(--fs-lg); }
+  .key-dlg .field input { width: 100%; }
+  .key-dlg .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .modellist li .tag { margin-left: 8px; }
+  .prov-said { display: flex; gap: 6px; margin: 4px 0 0; font-size: var(--fs-md); line-height: 1.35; }
+  .prov-said:empty { display: none; }
+  .prov-said.is-ok { color: var(--ok-text); }
+  .prov-said.is-plain { color: var(--text-dim); }
+  .prov-said.is-bad { color: var(--bad-text); }
+  .key-dlg .actions button { min-height: 44px; padding: 0 16px; }
+  .key-dlg #key-cancel { border: 1px solid var(--field-line); border-radius: 8px; background: transparent; color: var(--text); }
+  .prov-menu details > div > button, .prov-menu > div > button { display: flex; width: 100%; justify-content: flex-start; text-align: start; }
 </style>
 </head>
 <body>
@@ -82,6 +96,17 @@
   <p class="note page-links"><a href="./index.html">← Back to chat</a></p>
 </main>
 
+<dialog class="key-dlg" id="key-dialog" aria-labelledby="key-title">
+  <form id="key-form">
+    <h2 id="key-title">Change the key</h2>
+    <label class="field" for="key-input"><span>New API key</span><input class="input" id="key-input" type="password" autocomplete="off" spellcheck="false" required /></label>
+    <p class="hint">The old key is replaced only if the new one is accepted. Bunny keeps it encrypted on this computer and never shows it again.</p>
+    <p class="hint" id="key-note" role="status"></p>
+    <div class="err" id="key-err" role="alert"></div>
+    <div class="actions"><button type="button" id="key-cancel">Cancel</button><button type="submit" class="primary" id="key-save">Save</button></div>
+  </form>
+</dialog>
+
 <script type="module">
   import { getJSON, sendJSON, esc, applyAppearance } from './api.js';
   import { applyEmbed } from './embed.js';
@@ -97,7 +122,7 @@
   // The page speaks the language chosen in Settings.
   try { const saved = await getJSON('/api/settings'); applyAppearance(saved); applyLanguage(saved.language ?? 'en'); } catch { /* English it is */ }
 
-  const state = { providers: [], openForm: null, showAll: false, models: new Map(), errors: new Map() };
+  const state = { providers: [], openForm: null, showAll: false, models: new Map(), errors: new Map(), said: new Map(), allModels: new Set() };
   const FIRST = 4; // providers offered before "Show all"
 
   // Object.assign sets JS properties. Properties like `aria-label` and
@@ -292,6 +317,12 @@
       right.append(el('span', { className: 'tag', textContent: p.custom ? 'Custom' : p.kind === 'local' ? 'Local' : 'API key' }));
       right.append(el('span', { className: 'hint' }, el('span', { className: 'dot' }), el('span', { textContent: p.maskedKey || 'ready' })));
       const menu = el('div', {});
+      const said = el('p', { className: 'prov-said', role: 'status' });
+      say1(said, state.said.get(p.id) ?? '');
+      const item = (text, run) => el('button', { className: 'ghost', textContent: text, 'aria-label': `${text.replace('…', '')}: ${p.name}`, onclick: (e) => { e.currentTarget.closest('details').open = false; run(); } });
+      menu.append(item('Test connection', () => testConnection(p, said)));
+      if (p.kind === 'apiKey') menu.append(item('Change key…', () => openKey(p)));
+      menu.append(item('Show models', () => showModels(p)));
       menu.append(el('button', {
         className: 'danger',
         textContent: 'Disconnect',
@@ -314,6 +345,7 @@
         }));
       }
       right.append(el('details', { className: 'prov-menu' }, el('summary', { textContent: '⋯', 'aria-label': `Options for ${p.name}` }), menu));
+      row.querySelector('.meta-col').append(said);
       connectedEl.append(row);
 
       const slot = el('div', { className: 'row', style: 'display:block' },
@@ -358,17 +390,101 @@
     await Promise.all(modelSlots.map(async ([p, slot]) => {
       const models = await loadModels(p.id);
       slot.replaceChildren();
+      slot.dataset.models = p.id;
       if (!models.length) {
         slot.append(el('div', { className: 'desc', textContent: 'No models were returned. The key may be unverified, or the provider is rate limiting.' }));
         return;
       }
-      const list = el('ul', { className: 'modellist' });
-      const fold = el('details', { className: 'how-rules' }, el('summary', { textContent: `${models.length} models available` }), list);
-      for (const m of models.slice(0, 8)) list.append(el('li', { textContent: m.id }));
-      if (models.length > 8) list.append(el('li', { textContent: `+ ${models.length - 8} more` }));
-      slot.append(fold);
+      slot.append(modelFold(models, state.allModels.has(p.id)));
     }));
   }
+
+  function modelFold(models, all) {
+    const list = el('ul', { className: 'modellist' });
+    const fold = el('details', { className: 'how-rules' }, el('summary', { textContent: `${models.length} models available` }), list);
+    for (const m of all ? models : models.slice(0, 8)) {
+      list.append(el('li', {}, el('span', { textContent: m.id }), m.free === true ? el('span', { className: 'tag', textContent: 'Free' }) : ''));
+    }
+    if (!all && models.length > 8) list.append(el('li', { textContent: `+ ${models.length - 8} more` }));
+    fold.open = all;
+    return fold;
+  }
+
+  // ---- F7: test the connection, change the key, show the models ----
+  /** The answer of a test, said with its sign: a tick for a key or server that answered, a warning for one that could not check or did not work. */
+  function say1(node, text) {
+    const tone = /^(Connected\.|The key was changed)/.test(text) ? 'ok' : /^(Reached|Testing)/.test(text) ? 'plain' : 'bad';
+    node.className = `prov-said is-${tone}`;
+    node.replaceChildren();
+    if (text) node.append(el('span', { textContent: tone === 'ok' ? '✓' : text === 'Testing…' ? '…' : '⚠', 'aria-hidden': 'true' }), el('span', { textContent: text }));
+  }
+  async function testConnection(p, said) {
+    say1(said, 'Testing…');
+    let text;
+    try { text = (await sendJSON(`/api/providers/${p.id}/test`, 'POST', {})).message; }
+    catch (ex) { text = ex.message ?? 'The test could not be run.'; }
+    state.said.set(p.id, text); // stays until the next action on this provider
+    if (text === 'Connected. The key was accepted.') { p.keyVerified = true; said.closest('.row')?.querySelector('.tag.warn')?.remove(); }
+    say1(said, text);
+  }
+
+  /** The whole list, asked for again. */
+  async function showModels(p) {
+    const slot = document.querySelector(`[data-models="${p.id}"]`);
+    try {
+      const models = await getJSON(`/api/providers/${p.id}/models?refresh=1`);
+      state.models.set(p.id, models);
+      state.allModels.add(p.id);
+      const fold = modelFold(models, true);
+      slot?.replaceChildren(fold);
+      fold.querySelector('summary').focus();
+    } catch (ex) {
+      slot?.replaceChildren(el('div', { className: 'err', role: 'alert', textContent: ex.message ?? 'The list could not be read.' }));
+    }
+  }
+
+  const keyDialog = document.getElementById('key-dialog');
+  let keyFor = null;
+  let keyUncheckable = false; // the provider cannot check this key: the next press says "replace anyway"
+  function paintKey(note = '', error = '') {
+    document.getElementById('key-note').textContent = note;
+    document.getElementById('key-err').textContent = error;
+    document.getElementById('key-save').textContent = keyUncheckable ? 'Replace anyway' : 'Save';
+    document.getElementById('key-cancel').textContent = keyUncheckable ? 'Keep the old key' : 'Cancel';
+  }
+  function openKey(p) {
+    keyFor = p;
+    keyUncheckable = false;
+    document.getElementById('key-title').textContent = `Change the key for ${p.name}`;
+    document.getElementById('key-input').value = '';
+    paintKey();
+    keyDialog.showModal();
+  }
+  keyDialog.addEventListener('close', () => { document.getElementById('key-input').value = ''; });
+  document.getElementById('key-cancel').addEventListener('click', () => keyDialog.close());
+  document.getElementById('key-input').addEventListener('input', () => { if (keyUncheckable) { keyUncheckable = false; paintKey(); } });
+  document.getElementById('key-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const save = document.getElementById('key-save');
+    save.disabled = true;
+    paintKey('Checking the new key…');
+    try {
+      const result = await sendJSON(`/api/providers/${keyFor.id}/key`, 'PUT', { apiKey: document.getElementById('key-input').value, ...(keyUncheckable ? { unverified: true } : {}) });
+      if (result.saved) {
+        state.said.set(keyFor.id, 'The key was changed.');
+        state.models.delete(keyFor.id);
+        keyDialog.close();
+        await reload();
+        return;
+      }
+      keyUncheckable = true;
+      paintKey('This provider cannot check a key without using it, so the new one has not been saved. Your old key is still in use.');
+    } catch (ex) {
+      paintKey('', `${ex.message ?? 'The key could not be changed.'} Your old key is still in use.`);
+    } finally {
+      save.disabled = false;
+    }
+  });
 
   // What "Best pick" would answer with, read only: the same ranking the message box uses, over the same models.
   async function renderBest() {

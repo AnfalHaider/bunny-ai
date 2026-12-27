@@ -331,6 +331,15 @@ const attachPicker = createAttachPicker({
 const chooserGate = createChooserGate({ allowedSender: (event) => isOwn(event.senderFrame?.url ?? '') });
 ipcMain.handle('dialog:pickFiles', chooserGate.guard((event, sessionId) => attachPicker(event, sessionId), { ok: false, message: 'A file chooser is already open.' }));
 
+// F6: a project's file comes only from this window's file dialog; the server checks it and remembers the choice
+ipcMain.handle('dialog:pickProjectFile', chooserGate.guard(async (event) => {
+  const owner = BrowserWindow.fromWebContents(event.sender) ?? win;
+  const result = await dialog.showOpenDialog(owner, { title: 'Choose a text file for this project', defaultPath: startFolders.startIn('folder'), properties: ['openFile'] });
+  const path = result.canceled ? null : result.filePaths[0];
+  if (!path) return null;
+  const got = await bunnyApp?.chooseFile(path).catch(() => ({ ok: false, why: 'it could not be read' }));
+  return got?.ok ? { ok: true, path } : { ok: false, why: got?.why ?? 'Bunny is not ready' };
+}));
 ipcMain.handle('dialog:pickFolder', chooserGate.guard(async (event) => {
   const owner = BrowserWindow.fromWebContents(event.sender) ?? win;
   const result = await dialog.showOpenDialog(owner, { title: 'Choose a folder to work in', defaultPath: startFolders.startIn('folder'), properties: ['openDirectory'] }); // a real path in the Folder box, so it can be typed into

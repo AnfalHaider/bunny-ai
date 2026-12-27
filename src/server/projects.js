@@ -67,6 +67,28 @@ export function createProjectStore({ file }) {
     return project;
   }
 
+  /** F6: only the window's routes call these; create and update never take `files` from a body. */
+  async function addFile(id, { path, name }) {
+    await load();
+    const project = projects.find((p) => p.id === id);
+    if (!project) throw refused('No such project', 'project.notFound');
+    const files = project.files ?? [];
+    if (files.some((f) => f.path.toLowerCase() === path.toLowerCase())) throw refused('That file is already added.', 'files.twice');
+    if (files.length >= 10) throw refused('A project can have 10 files. Remove one to add another.', 'files.full');
+    project.files = [...files, { path, name, addedAt: new Date().toISOString() }];
+    await persist();
+    return project;
+  }
+  async function removeFile(id, index) {
+    await load();
+    const project = projects.find((p) => p.id === id);
+    if (!project?.files?.[index]) throw refused('No such file', 'files.notFound');
+    project.files.splice(index, 1);
+    if (!project.files.length) delete project.files;
+    await persist();
+    return project;
+  }
+
   async function update(id, patch) {
     await load();
     const project = projects.find((p) => p.id === id);
@@ -161,5 +183,5 @@ export function createProjectStore({ file }) {
     return n;
   }
 
-  return { list, get, create, update, remove, memoryList, memoryAdd, memoryUpdate, memoryRemove, memoryClear };
+  return { list, get, create, update, remove, addFile, removeFile, memoryList, memoryAdd, memoryUpdate, memoryRemove, memoryClear };
 }

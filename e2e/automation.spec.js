@@ -35,7 +35,7 @@ test('an MCP server is added and refused when it is not an address', async ({ pa
   await openAdd(page, 'connector');
   const form = page.locator('#cz-connector-form');
 
-  await form.getByLabel('Connector name').fill('files');
+  await form.getByLabel('Connector name', { exact: true }).fill('files'); // the program form has a name field of its own, hidden here
   await form.getByLabel('Connector address').fill('ftp://not-an-address');
   await form.getByRole('button', { name: 'Add connector' }).click();
   await expect(form.locator('[data-err]')).toContainText(/http/i);
@@ -84,7 +84,7 @@ test('a skill is added and switched on', async ({ page }) => {
 
   const row = page.locator('#cz-list .tr-row', { hasText: 'pirate' });
   await expect(row).toBeVisible();
-  const box = row.locator('.switch input[type="checkbox"]');
+  const box = row.getByRole('switch'); // Tools rows have a switch button
   await expect(box).toBeChecked(); // a skill added in Tools starts on
   await box.click();
   await expect(box).not.toBeChecked();

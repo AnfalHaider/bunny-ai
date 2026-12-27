@@ -38,3 +38,46 @@ Still to do in R6: Tools (with F8), Schedules, Projects, Artifacts.
 | PL14, PL16 | Remote servers and skills: in Tools only. Old `#servers`, `#skills` and `#memory` links are forwarded |
 
 Differences from the drawing: a rule still has a name (the server keeps one); "When" offers only every N minutes, and there is no "Run now", until F1 and F2 have their server part.
+
+## Added: F1 fixed times and F2 Run now (Schedules)
+
+| Item | Built | Commit |
+|---|---|---|
+| F1: every day, weekdays, one day a week; "Next: …", "Ran late: …", "Missed …", "Did not finish."; 2 h / 12 h late limits; a bad stored time pauses | yes | 8d076524, a0c3de46, 96ddc231 |
+| F2: Run now; asks first when the task may make changes; window only; one run at a time; a failed Run now does not count toward the pause | yes | a0c3de46, ba1e28cb, 96ddc231 |
+
+Pictures: schedules-*, schedules-run-now-*, schedules-new-* (light and dark, 360 and 1360).
+Differences: times follow this PC's format ("8:00 AM"); on a phone the row's lines wrap and the buttons sit under them.
+Not checked: no end-to-end run yet; Run now in the real desktop window (the window-only secret); a real clock change on this PC (the tests use two time zones).
+
+## Added: F7 provider menu (Models)
+
+Test connection, Change key… and Show models (with Free tags) beside Disconnect. A new key is tried at the stored address first;
+until it passes the old one stays in use; one the provider cannot check needs "Replace anyway". A request carrying a key never
+follows a redirect. Both routes are window only and refused to every device.
+Pictures: models-menu-*, models-tested-*, models-list-*, models-key-*, models-key-unchecked-*.
+Not checked: no end-to-end run; a real provider; the real desktop window; the local and sign-in kinds by hand.
+
+## Added: Projects (`src/ui/projects.html`)
+
+List with folder and chat count, "New project" (name, folder, instructions, the provider sentence), and one project opened with the
+same edit form the sidebar uses (project-form.js): memory, the two switches, delete.
+Waiting on Builder D: the nav row, the "New chat in this project" and refresh messages in chat.js, the own-pages entry.
+Not built yet: F6 "Files Bunny always reads".
+
+## Added: F6 "Files Bunny always reads" (project page)
+
+Add a file (asks before the first one), Remove, the line "N files, X KB, sent with every message in this project to the provider
+of the model each chat uses". 10 files, 32 KB each, 64 KB in all; read fresh at every reply through one handle; sent as quoted data,
+never in the system text. Refused at add and at every read: links, network and removable drives, cloud-synced folders, Bunny's
+data, secrets, Deny rules, anything not UTF-8 text.
+Differences: the folder's own instruction files are not repeated here (they are followed from a chat); the provider is said as
+"the provider of the model each chat uses" with today's one in brackets when one is chosen.
+Cloud-only files: Node cannot tell them apart without opening them, so the spec's fallback is used (the sync folders are refused).
+A Google Drive that mounts its own drive letter is not recognised.
+Pictures: projects-files-*, projects-files-ask-*.
+Not checked: the real desktop file window; a real provider or engine; what "What this chat was given" shows; a device by hand.
+
+After Design's first look: the folder's label, path and buttons on their own lines, one label weight; the F6 box as drawn (count line
+always shown, first-add notice on the empty box, limits line, Add off at ten). New pictures: projects-empty-*, projects-inapp-*
+(framed by the test, the app's nav row is not wired yet).

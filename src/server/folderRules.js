@@ -26,10 +26,11 @@ export const cleanName = (name) => String(name ?? '').replace(/[\u0000-\u001f\u0
 
 /** The text of a file as it goes in the note: the fence words out of it (so a file cannot close its own fence) and C0 controls out (tab and newline kept). */
 export function cleanText(text) {
-  return String(text ?? '')
-    .replace(/<<<FOLDER FILE|FOLDER FILE>>>/g, ' ')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+  // eslint-disable-next-line no-control-regex
+  let out = String(text ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ''); // first: a control character inside a fence word must not survive the removal
+  // "[fence]" shares no character with a fence word, so nothing can join across it: one pass is enough, however the file nests them
+  out = out.replace(/<<<FOLDER FILE|FOLDER FILE>>>/g, '[fence]');
+  return out;
 }
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');

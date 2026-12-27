@@ -28,6 +28,18 @@
   .sch-dlg label { display: grid; gap: 4px; }
   .sch-dlg .every { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .sch-dlg .every input { width: 110px; }
+  /* when it runs next and what was missed must be readable on a phone: the lines wrap, the buttons go under */
+  #schedule-list .tr-l2 { white-space: normal; overflow-wrap: anywhere; }
+  @media (max-width: 560px) {
+    #schedule-list .tr-row.tr-nobox { grid-template-columns: 28px minmax(0, 1fr); }
+    #schedule-list .tr-right { grid-column: 2; justify-content: flex-start; }
+  }
+  .sch-dlg .every[hidden], .sch-dlg .rowb[hidden], .sch-dlg label[hidden] { display: none; }
+  .sch-dlg .rowb { display: flex; flex-wrap: wrap; gap: 12px; }
+  .sch-dlg .rowb label { flex: 1 1 140px; }
+  .sch-dlg .sch-when { display: flex; flex-wrap: wrap; margin-top: 4px; }
+  .sch-dlg #schedule-clock p { margin: 0 0 4px; }
+  .sch-dlg .sch-when button { padding-inline: var(--sp-4); }
   .sch-dlg .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   @media (max-width: 700px) { .sch-tabs button, .sch-dlg .actions button, .place-head button { min-height: 44px; } }
 </style>
@@ -60,8 +72,25 @@
       <h2 id="schedule-dialog-title" data-i18n="places.sch.newSchedule">New schedule</h2>
       <label><span>Name</span><input class="input" id="schedule-name" aria-label="Schedule name" /></label>
       <label><span data-i18n="places.sch.what">What should Bunny do?</span><textarea class="textarea" id="schedule-prompt" rows="3" aria-label="Schedule prompt"></textarea></label>
-      <!-- F1 adds its fixed times here, as other choices of "When"; until the server takes them only the interval is shown -->
-      <div class="every"><span>Every</span><input class="input" id="schedule-every" type="number" min="1" value="60" aria-label="Every how many minutes" /><span>min</span><small class="every-said" id="schedule-every-said" aria-live="polite"></small></div>
+      <div><span>When</span>
+        <div class="mode-switch sch-when" id="schedule-when" role="group" aria-label="When">
+          <button type="button" data-when="every" aria-pressed="true">Every few minutes or hours</button>
+          <button type="button" data-when="daily" aria-pressed="false">Every day</button>
+          <button type="button" data-when="weekdays" aria-pressed="false">Weekdays</button>
+          <button type="button" data-when="weekly" aria-pressed="false">One day a week</button>
+        </div></div>
+      <div class="rowb" id="schedule-times" hidden>
+        <label id="schedule-day-wrap"><span>On</span>
+          <select class="input" id="schedule-day" aria-label="Day of the week">
+            <option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option>
+          </select></label>
+        <label><span>At</span><input class="input" id="schedule-time" type="time" value="08:00" aria-label="Time" /></label>
+      </div>
+      <div id="schedule-clock" hidden>
+        <p><b id="schedule-next"></b></p>
+        <p class="hint">Times use this PC's clock. If Bunny is closed at that time, it runs once when it is back if it is less than 2 hours late (a task with a folder, or one that runs in Auto) or less than 12 hours late (text only); otherwise the run is skipped and the list says so.</p>
+      </div>
+      <div class="every" id="schedule-every-row"><span>Every</span><input class="input" id="schedule-every" type="number" min="1" value="60" aria-label="Every how many minutes" /><span>min</span><small class="every-said" id="schedule-every-said" aria-live="polite"></small></div>
       <span class="err" data-err role="alert"></span>
       <div class="actions"><button type="button" class="btn btn-ghost btn-sm" data-cancel>Cancel</button><button type="submit" class="btn btn-primary btn-sm">Add a schedule</button></div>
     </form>
@@ -85,6 +114,7 @@
     </form>
   </dialog>
 
+  <p class="hint" id="automation-said" role="status"></p>
   <span class="err" id="automation-error" role="alert"></span>
 
   <p class="note page-links"><a href="./index.html">← Back to chat</a> · <a href="./settings.html">Settings</a></p>
@@ -100,7 +130,8 @@
   import { applyEmbed } from './embed.js';
   import { tightRow } from './tight-rows.js';
   import { applyLanguage } from './i18n.js';
-  import { everyText } from './schedule-text.js';
+  import { everyText, whenText, dayTimeText, clockText, nextTime } from './schedule-text.js';
+  import { askConfirm } from './confirm.js';
   import { ux } from './ux-words.js';
   import { PLACES_STRINGS } from './i18n-places.js';
   import { shownCommand } from './mask-secrets.js';
@@ -111,7 +142,7 @@
   for (const node of document.querySelectorAll('[data-i18n^="places."]')) node.textContent = PLACES_STRINGS.en[node.dataset.i18n] ?? node.textContent;
 
   // TIGHT-ROWS (tight-rows.js): name over one dim line, the switch at the right, Delete in the "..." menu
-  function row(name, detail, isOn, path, render, toggleLabel, extra = null) {
+  function row(name, detail, isOn, path, render, toggleLabel, extra = null, action = null) {
     const toggle = document.createElement('label');
     toggle.className = 'switch';
     const box = document.createElement('input');
@@ -127,7 +158,7 @@
     const state = document.createElement('span');
     state.textContent = isOn ? 'on' : 'off';
     toggle.append(box, state);
-    return tightRow(document, { name, chips: [], dim: detail ?? '', extra, toggleNode: toggle, boxSpace: false, items: [{ label: 'Delete', danger: true, run: () => change('DELETE') }] });
+    return tightRow(document, { name, chips: [], dim: detail ?? '', extra, status: action, toggleNode: toggle, boxSpace: false, items: [{ label: 'Delete', danger: true, run: () => change('DELETE') }] });
   }
 
   function quiet(text) {
@@ -145,15 +176,51 @@
   }
 
   // ---- schedules ----
+  const line = (text, tone = '') => Object.assign(document.createElement('div'), { className: `tr-status${tone}`, textContent: text, title: text });
+  const slotText = (slot, withDay) => { const at = new Date(slot); return withDay ? `${at.toLocaleDateString('en', { weekday: 'short' })} ${clockText(at)}` : clockText(at); };
+
+  /** The line under a row when its last run needs saying. */
+  function stateLines(s) {
+    if (s.running) return [line('Running…', ' tr-note')];
+    if (s.unfinished) return [line('Did not finish. Bunny closed while it was running. That run is not repeated.')];
+    if (s.missed) return [line(`Missed ${slotText(s.missed, true)}: Bunny was not running.`, ' tr-note')];
+    const late = s.late ? [line(`Ran late: it was due at ${slotText(s.late, false)}.`, ' tr-note')] : [];
+    const said = s.pausedReason ? `Paused after ${s.failures ?? 3} failed runs: ${String(s.pausedReason).replace(/^\d+ runs in a row failed\. The last: /, '').replace(/\.$/, '')}. Turn it on to try again.` : s.lastFailed ? `The last run failed: ${String(s.lastResult ?? '').replace(/^(failed|stopped): /, '').split('\n')[0].slice(0, 160)}` : /^Ran on /.test(String(s.lastResult ?? '')) ? String(s.lastResult).split('\n')[0].slice(0, 220) : ''; // LT-2: a task whose own model did not answer says which model ran it
+    return said ? [...late, line(said, /^Ran on /.test(said) ? ' tr-note' : '')] : late;
+  }
+
+  async function runNow(s) {
+    $('automation-error').textContent = '';
+    $('automation-said').textContent = '';
+    // a task that may change files asks first; closing the question starts nothing
+    if (s.permissionMode === 'auto') {
+      const where = s.folder ? `This task may change files in ${s.folder} without asking.` : 'This task may make changes without asking.';
+      if (!(await askConfirm({ title: `Run "${s.name}" now?`, lines: [where], action: 'Run now', danger: false })).ok) return;
+    }
+    try {
+      await sendJSON(`/api/schedules/${s.id}/run`, 'POST', {});
+      $('automation-said').textContent = 'Started. Its chat is the newest in your list.';
+    } catch (err) { showError(err); }
+    await renderSchedules();
+  }
+
+  let again = null;
   async function renderSchedules() {
     const rows = await getJSON('/api/schedules');
     const host = $('schedule-list');
     host.replaceChildren(); // after the await, so two paints in a row cannot double the list
+    clearTimeout(again);
+    if (rows.some((s) => s.running)) again = setTimeout(() => renderSchedules().catch(showError), 3000);
     if (!rows.length) { host.append(quiet(ux('automation.empty.schedules'))); return; }
     for (const s of rows) {
-      const status = s.pausedReason ? `Paused after ${s.failures ?? 3} failed runs: ${String(s.pausedReason).replace(/^\d+ runs in a row failed\. The last: /, '').replace(/\.$/, '')}. Turn it on to try again.` : s.lastFailed ? `The last run failed: ${String(s.lastResult ?? '').replace(/^(failed|stopped): /, '').split('\n')[0].slice(0, 160)}` : /^Ran on /.test(String(s.lastResult ?? '')) ? String(s.lastResult).split('\n')[0].slice(0, 220) : ''; // LT-2: a task whose own model did not answer says which model ran it
-      const extra = status ? Object.assign(document.createElement('div'), { className: /^Ran on /.test(status) ? 'tr-status tr-note' : 'tr-status', textContent: status, title: status }) : null;
-      host.append(row(s.name, `${everyText(s.everyMinutes, pageLang())} · ${s.prompt}`, s.enabled, `/api/schedules/${s.id}`, renderSchedules, 'Scheduled', extra));
+      const lines = stateLines(s);
+      const extra = lines.length > 1 ? Object.assign(document.createElement('div'), {}) : lines[0] ?? null;
+      if (lines.length > 1) extra.append(...lines);
+      const when = s.when ? [whenText(s.when), s.next ? `Next: ${dayTimeText(new Date(s.next))}` : ''] : [everyText(s.everyMinutes, pageLang())];
+      const run = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-sm sch-run', textContent: 'Run now', disabled: Boolean(s.running) });
+      run.setAttribute('aria-label', `Run ${s.name} now`);
+      run.addEventListener('click', () => runNow(s));
+      host.append(row(s.name, [...when, s.prompt].filter(Boolean).join(' · '), s.enabled, `/api/schedules/${s.id}`, renderSchedules, 'Scheduled', extra, run));
     }
   }
 
@@ -172,11 +239,25 @@
   const pageLang = () => (document.documentElement.lang || 'en').slice(0, 2); // the schedule words follow the page language
   const sayEvery = () => { $('schedule-every-said').textContent = `= ${everyText(Number($('schedule-every').value) || 60, pageLang())}`; };
   $('schedule-every').addEventListener('input', sayEvery);
+  let whenType = 'every';
+  function paintWhen() {
+    for (const button of $('schedule-when').children) button.setAttribute('aria-pressed', String(button.dataset.when === whenType));
+    $('schedule-every-row').hidden = whenType !== 'every';
+    $('schedule-times').hidden = whenType === 'every';
+    $('schedule-clock').hidden = whenType === 'every';
+    $('schedule-day-wrap').hidden = whenType !== 'weekly';
+    if (whenType === 'every') return;
+    const next = nextTime(whenType, $('schedule-time').value, Number($('schedule-day').value));
+    $('schedule-next').textContent = next ? `Next: ${dayTimeText(next)}` : '';
+  }
+  $('schedule-when').addEventListener('click', (e) => { const to = e.target.dataset.when; if (to) { whenType = to; paintWhen(); } });
+  $('schedule-time').addEventListener('input', paintWhen);
+  $('schedule-day').addEventListener('change', paintWhen);
 
   // ---- the two "New" dialogs ----
   for (const [button, dialog] of [['new-schedule', 'schedule-dialog'], ['new-rule', 'hook-dialog']]) {
     const dlg = $(dialog);
-    $(button).addEventListener('click', () => { dlg.querySelector('form').reset(); dlg.querySelector('[data-err]').textContent = ''; sayEvery(); dlg.showModal(); });
+    $(button).addEventListener('click', () => { dlg.querySelector('form').reset(); dlg.querySelector('[data-err]').textContent = ''; sayEvery(); whenType = 'every'; paintWhen(); dlg.showModal(); });
     dlg.querySelector('[data-cancel]').addEventListener('click', () => dlg.close());
   }
   function onAdd(formId, url, body, render) {
@@ -195,7 +276,10 @@
       finally { button.disabled = false; }
     });
   }
-  onAdd('schedule-form', '/api/schedules', () => ({ name: $('schedule-name').value, prompt: $('schedule-prompt').value, everyMinutes: Number($('schedule-every').value) || 60 }), renderSchedules);
+  // the server checks the time again and refuses a bad one; nothing is written then
+  const whenOf = () => (whenType === 'every' ? { everyMinutes: Number($('schedule-every').value) || 60 }
+    : { when: { type: whenType, time: $('schedule-time').value, day: Number($('schedule-day').value) } });
+  onAdd('schedule-form', '/api/schedules', () => ({ name: $('schedule-name').value, prompt: $('schedule-prompt').value, ...whenOf() }), renderSchedules);
   onAdd('hook-form', '/api/hooks', () => ({ name: $('hook-name').value, event: $('hook-event').value, command: $('hook-command').value }), renderHooks);
 
   // ---- the two views ----
