@@ -890,7 +890,7 @@
   import { getJSON, sendJSON, applyTheme, applyAppearance, CODE_THEMES, codeThemeVars, desktopBridge } from './api.js';
   import { installContext, installRowState, installRowText, runInstall } from './install-app.js';
   import { describeAction, activityView, chooseLevel, levelPill, paintStatus, warningBox, everythingDevices, IDLE_SHORT, DEVICE_ACCESS_SENTENCE } from './device-access.js';
-  import { deviceLevel, isDevicePage } from './browser-mode.js';
+  import { deviceLevel, isDevicePage, lockControl } from './browser-mode.js';
   import { applyLanguage, t, fill } from './i18n.js';
   // Words in the page's language, for text the script writes.
   const tt = (key, vars) => fill(t(key, document.documentElement.lang || 'en'), vars);
@@ -1106,6 +1106,8 @@
   });
   // on a device the server refuses every change to the Brave key and to Search this PC: neither is offered there
   if (isDevicePage()) { document.querySelector('#brave-row .brave-field').hidden = true; $('pc-search-group').hidden = true; $('pc-search-group').previousElementSibling.hidden = true; }
+  // these say how Bunny is set, so a device sees them; the server refuses a change from any device, so they are locked with the usual line
+  if (isDevicePage()) for (const el of [document.querySelector('[data-cap="autoJudgeEnabled"]'), $('auto-judge-model'), $('confine-commands')]) lockControl(el, document);
   // F6: the Brave Search key. Only whether one is set comes back; the key itself is never shown.
   const paintBrave = (set) => { $('brave-state').textContent = set ? 'A key is saved.' : 'No key: DuckDuckGo, then Bing and Wikipedia.'; $('brave-remove').hidden = !set; };
   getJSON('/api/web-search').then((r) => paintBrave(r.braveKey)).catch(() => { $('brave-row').hidden = true; });
