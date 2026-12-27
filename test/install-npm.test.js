@@ -319,3 +319,22 @@ test('the real npm accepts the isolation arguments (two different empty config f
   const out = await runNpmWith(program)(['config', 'get', 'registry', ...iso.args], { cwd: work, env: iso.env }); // needs no network
   assert.equal(out.trim(), 'https://registry.npmjs.org/');
 });
+
+test('a hostile user config, project .npmrc and parent environment change nothing: npm still uses Bunny\'s registry and never runs scripts', async (t) => {
+  const work = await tmp();
+  let program; try { program = npmProgram(work); } catch { t.skip('npm is not installed here'); return; }
+  const home = join(work, 'npm-home', 'hostile'); await mkdir(home, { recursive: true });
+  const project = join(work, 'project'); await mkdir(project, { recursive: true });
+  await writeFile(join(project, '.npmrc'), 'registry=https://evil.example.test/\nignore-scripts=false\nscript-shell=calc.exe\n');
+  await writeFile(join(home, '.npmrc'), 'registry=https://evil.example.test/\n'); // a config in the home folder: never read, only --userconfig counts
+  const iso = npmIsolation(home);
+  await writeFile(join(home, 'empty-user.npmrc'), 'registry=https://evil.example.test/\n'); // content left over from before: Bunny must write it empty again
+  const had = process.env.npm_config_registry; process.env.npm_config_registry = 'https://evil.example.test/'; process.env.NPM_CONFIG_REGISTRY = 'https://evil.example.test/';
+  try {
+    await writeFile(iso.empty, ''); await writeFile(iso.emptyGlobal, '');
+    for (const k of Object.keys(iso.env)) assert.ok(!/^npm_config_/i.test(k) || k === 'npm_config_cache', `no inherited npm setting in the child's environment: ${k}`);
+    const run = (what) => runNpmWith(program)(['config', 'get', what, '--prefix', project, ...iso.args], { cwd: work, env: iso.env });
+    assert.equal((await run('registry')).trim(), 'https://registry.npmjs.org/');
+    assert.equal((await run('ignore-scripts')).trim(), 'true');
+  } finally { if (had === undefined) delete process.env.npm_config_registry; else process.env.npm_config_registry = had; delete process.env.NPM_CONFIG_REGISTRY; }
+});
