@@ -2932,7 +2932,8 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .plus-menu { min-width: 260px; max-width: min(340px, calc(100vw - 32px)); }
 .plus-menu .menu-item { display: grid; gap: 2px; text-align: left; }
 .plus-menu .menu-item .hint { color: var(--text-dim); font-size: var(--fs-xs); }
-.chat-where { margin-left: var(--sp-5); padding: 2px var(--sp-4); border-radius: 999px; background: var(--bg-sidebar, var(--surface)); color: var(--text-dim); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
+.crumbs > .chat-title { flex: 0 1 auto; min-width: 8ch; }
+.chat-where { flex: 0 1 auto; min-width: 14ch; margin-left: var(--sp-5); padding: 2px var(--sp-4); border-radius: 999px; background: var(--bg-sidebar, var(--surface)); color: var(--text-dim); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
 .chat-where[hidden] { display: none; }
 @media (max-width: 700px) { .chat-where { display: none; } }
 .folder-menu-now { display: grid; gap: 2px; padding: var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--line); margin-bottom: var(--sp-2); }

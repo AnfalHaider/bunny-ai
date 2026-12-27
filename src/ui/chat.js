@@ -222,6 +222,7 @@ function renderComposerHeader() {
   const copyBranch = state.sessionId ? state.session?.worktree?.branch ?? null : null;
   if (branchText) branchText.textContent = copyBranch ? `${copyBranch} · own copy` : (branch ?? say('composer.noBranch'));
   $('branch-chip')?.classList.toggle('on', Boolean(copyBranch));
+  $('branch-chip')?.setAttribute('title', copyBranch ? `Branch ${copyBranch} (this chat's own copy)` : branch ? `Branch ${branch}` : 'Branch'); // the name is in the tip when the chip is too narrow to show it
   // the top bar names the folder and the branch beside the title ("own copy" after the branch of a chat with its own copy); not for a chat whose folder is not in use, not on a Chats device
   const where = $('chat-where');
   if (where) {
