@@ -47,6 +47,7 @@ import { exportPdf } from './export-pdf.js';
 import { askConfirm } from './confirm.js';
 import { buildFolderCard, confirmPick } from './folder-card.js';
 import { openFolderMenu } from './folder-menu.js';
+import { openOptionsMenu } from './options-menu.js';
 import { buildFirstRun } from './first-run.js';
 import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered, codeReadyOnly } from './model-abilities.js';
 
@@ -4741,6 +4742,12 @@ async function boot() {
     }
   });
   $('export').addEventListener('click', () => exportChooser());
+  // TB5 / TB8: on a wide window Export and Open in its own window are items of the ⋯ Chat options menu (the two buttons stay, hidden, and are what the items press)
+  $('chat-options')?.addEventListener('click', () => {
+    if (document.getElementById('chat-options-menu')) { document.getElementById('chat-options-menu').remove(); $('chat-options').setAttribute('aria-expanded', 'false'); return; }
+    openOptionsMenu({ anchor: $('chat-options'), label: 'Chat options', choose: (id) => $(id === 'export' ? 'export' : 'popout')?.click(),
+      items: [{ id: 'export', label: say('chat.export') }, { id: 'popout', label: 'Open in its own window' }] });
+  });
   $('popout').addEventListener('click', () => {
     // The chat gets its own window, with its own sidebar.
     const target = state.sessionId ? `./index.html?s=${state.sessionId}` : './index.html';

@@ -84,9 +84,12 @@ for (const w of [480, 600, 720]) {
   });
 }
 
-test('from 900 px nothing changes: every control is on the bar and the ⋯ button is not shown', async ({ page }) => {
+test('from 900 px the bar keeps the Workbench; Export and Open in its own window are in the Chat options menu; the phone ⋯ button is not shown', async ({ page }) => {
   await load(page, 1100, 760);
-  for (const sel of ['#export', '#rail-toggle', '#popout']) expect(await page.locator(sel).first().isVisible(), sel).toBe(true);
+  expect(await page.locator('#rail-toggle').first().isVisible()).toBe(true);
+  for (const sel of ['#export', '#popout']) expect(await page.locator(sel).first().isVisible(), sel).toBe(false);
+  await page.locator('#chat-options').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Export', 'Open in its own window']);
   expect(await page.locator('#more-button').isVisible()).toBe(false);
 });
 
