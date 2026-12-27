@@ -94,9 +94,8 @@ test('a skill is added and switched on', async ({ page }) => {
 
 test('the automation screen is reachable from the chat screen', async ({ page }) => {
   await page.goto('/');
-  // Providers and Automation live in the Settings window, not the sidebar.
-  await page.locator('#settings-open').click();
-  await page.locator('#settings-nav-list [data-section="automation"]').click();
+  // R6: Schedules is a place in the sidebar, no longer a row in Settings
+  await page.locator('#nav-schedules').click();
   const frame = page.frameLocator('#settings-frame');
   await expect(frame.locator('#new-schedule')).toBeVisible();
 });

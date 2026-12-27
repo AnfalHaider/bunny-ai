@@ -14,6 +14,9 @@ test('a project is made, opened, saved and deleted from the Projects page', asyn
   await form.getByLabel('Project name').fill('Invented shop two');
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('#projects-said')).toHaveText('Project saved');
+  // saving keeps the project open, under its new name; the list has it too
+  await expect(page.locator('#project-name')).toHaveText('Invented shop two');
+  await page.locator('#all-projects').click();
   await page.getByRole('button', { name: 'Open Invented shop two' }).click();
   await form.getByRole('button', { name: 'Delete project' }).click();
   await page.locator('.confirm-modal .confirm-go').click();
