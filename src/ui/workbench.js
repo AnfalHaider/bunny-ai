@@ -99,7 +99,7 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     if (!host) return;
     const view = state.terminalView ?? 'shell';
     if (view !== 'shell' && !programs.some((p) => p.id === view)) state.terminalView = 'shell';
-    host.hidden = !programs.length;
+    host.hidden = false;
     $('terminal-input')?.closest('.terminal-input-row')?.toggleAttribute('hidden', (state.terminalView ?? 'shell') !== 'shell');
     const key = JSON.stringify([state.terminalView ?? 'shell', programs.map((p) => [p.id, p.running])]);
     if (host.dataset.key === key) return;
@@ -113,7 +113,7 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
       if (running !== undefined) b.prepend(element('span', { className: `dot${running ? '' : ' is-off'}`, 'aria-hidden': 'true' }));
       return b;
     };
-    host.replaceChildren(tab('shell', say('terminal.shell')));
+    host.replaceChildren(tab('shell', 'Terminal 1'));
     for (const p of programs) {
       host.append(tab(p.id, `${say('terminal.ai')}: ${p.command.slice(0, 40)}`, p.running));
       if (p.running && (state.terminalView ?? 'shell') === p.id) {
@@ -176,9 +176,9 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     } else {
       for (const a of sessionArtifacts) {
         const row = element('button', {
-          type: 'button', className: 'rail-row link', 'aria-label': `${say('rail.openOutputs')}: ${a.title}`,
+          type: 'button', className: 'rail-row link', 'aria-label': `${say('rail.openOutputs')}: ${a.givenName ?? a.title}`,
         });
-        row.append(element('span', { className: 'rail-value', textContent: a.title }));
+        row.append(element('span', { className: 'rail-value', textContent: a.givenName ?? a.title }));
         row.append(element('span', { className: 'tag', textContent: a.kind }));
         row.addEventListener('click', () => { if (!state.artifactOpen) toggleArtifacts(); showArtifact(a.id); });
         outputs.append(row);
@@ -227,6 +227,12 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     state.artifacts = await getJSON('/api/artifacts');
     $('artifact-count').textContent = String(state.artifacts.length);
     renderArtifactList();
+    // cards already in the chat take the person's own name, or give it back
+    for (const card of document.querySelectorAll('.artifact-card[data-artifact]')) {
+      const a = state.artifacts.find((x) => x.id === card.dataset.artifact);
+      const title = card.querySelector('.artifact-card-title');
+      if (a && title) { title.textContent = a.givenName ?? card.dataset.title; card.querySelector('button')?.setAttribute('aria-label', `Open ${title.textContent}`); }
+    }
   }
 
   const ARTIFACT_KIND = { html: { label: 'Page', mark: '</>' }, code: { label: 'Code', mark: '{ }' }, markdown: { label: 'Document', mark: '¶' } };
@@ -261,6 +267,7 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
       const item = button('', { className: `menu-item${tone ? ` ${tone}` : ''}`, role: 'menuitem' });
       item.append(element('span', { className: 'label', textContent: text }));
       item.addEventListener('click', () => { close(true); run(); });
+      if (tone === 'danger') menu.append(element('hr'));
       menu.append(item);
     }
     opener.addEventListener('click', () => {
@@ -275,7 +282,7 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
       if (e.key === 'Escape') { e.stopPropagation(); close(true); return; }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       e.preventDefault();
-      const items = [...menu.children];
+      const items = [...menu.querySelectorAll('[role="menuitem"]')];
       items[(items.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
     });
     wrap.append(opener, menu);
@@ -364,8 +371,26 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     const head = element('div', { className: 'artifact-head' },
       iconButton('back', 'All artifacts', closeArtifactView, { className: 'icon-btn artifact-back' }),
       element('div', { className: 'artifact-heading' },
-        element('h3', { id: 'artifact-title', textContent: summary?.name ?? artifact.title, title: artifact.title }),
+        element('h3', { id: 'artifact-title', textContent: summary?.name ?? artifact.title, title: summary?.givenName ?? artifact.title }),
         element('span', { className: 'tag', textContent: `${kind.label} · v${artifact.versions.length}` })));
+
+    const startRename = () => {
+      const input = element('input', { className: 'input sm artifact-rename', value: summary?.name ?? artifact.title, maxLength: 120, 'aria-label': 'Artifact name', 'aria-describedby': 'artifact-rename-hint' });
+      const form = element('form', { className: 'artifact-rename-form' }, input,
+        element('button', { type: 'submit', className: 'btn btn-primary btn-sm', textContent: 'Save' }),
+        button('Cancel', { className: 'btn btn-ghost btn-sm', onclick: () => renderArtifactView(artifact, { mode: view }) }),
+        element('p', { className: 'hint', id: 'artifact-rename-hint', textContent: 'Leave it empty to use the automatic name.' }));
+      form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); renderArtifactView(artifact, { mode: view }); } });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const updated = await sendJSON(`/api/artifacts/${artifact.id}`, 'PATCH', { givenName: input.value });
+        await refresh(updated, view);
+        renderRail();
+      });
+      head.replaceWith(form);
+      input.focus();
+      input.select();
+    };
 
     // ---- toolbar: Preview | Code, version, actions ----
     const bar = element('div', { className: 'artifact-bar' });
@@ -422,6 +447,7 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
       ['Open in browser', () => window.open(`/api/artifacts/${artifact.id}/raw`, '_blank', 'noopener')],
       ['Save or print', print],
       [artifact.starred ? 'Remove from favourites' : 'Add to favourites', star],
+      ['Rename', startRename],
       ['Edit', () => renderArtifactView(artifact, { mode: 'edit' })],
       artifact.versions.length > 1 ? ['Versions…', () => { versions.hidden = false; restore.hidden = Number(versions.value) === artifact.versions.length - 1; versions.focus(); }] : null,
       ['Delete', remove, 'danger'],

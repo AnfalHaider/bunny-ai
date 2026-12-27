@@ -472,3 +472,22 @@ test('the project name is a second line on its chats, and the + beside the chose
   const saved = await (await request.get(`/api/sessions/${sessionId}`)).json();
   expect(saved.projectId).toBe(project.id);
 });
+
+test('an artifact can be renamed, and the name is kept through an edit', async ({ page }) => {
+  await connectAndChat(page, 'make me something');
+  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  const menu = async (name) => { await page.locator('#artifact-view').getByRole('button', { name: 'Artifact menu' }).click(); await page.locator('#artifact-view').getByRole('menuitem', { name }).click(); };
+  await menu('Rename');
+  await page.getByRole('textbox', { name: 'Artifact name' }).fill('Grocery <b>run</b>');
+  await page.getByRole('textbox', { name: 'Artifact name' }).press('Enter');
+  await expect(page.locator('#artifact-title')).toHaveText('Grocery <b>run</b>'); // shown as text, never as HTML
+  await expect(page.locator('#artifact-list')).toContainText('Grocery <b>run</b>');
+  await menu('Edit');
+  await page.locator('.artifact-edit').fill('# Another heading');
+  await page.getByRole('button', { name: 'Save new version' }).click();
+  await expect(page.locator('#artifact-title')).toHaveText('Grocery <b>run</b>');
+  await menu('Rename');
+  await page.getByRole('textbox', { name: 'Artifact name' }).fill('');
+  await page.getByRole('textbox', { name: 'Artifact name' }).press('Enter');
+  await expect(page.locator('#artifact-title')).toHaveText('Another heading');
+});

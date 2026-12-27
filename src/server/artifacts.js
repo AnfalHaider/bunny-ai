@@ -15,6 +15,10 @@ import { resolveArtifact, artifactName } from '../ui/artifact-content.js';
 const ID_PATTERN = /^[a-f0-9-]{36}$/;
 const KINDS = new Set(['html', 'code', 'markdown']);
 
+// The person's own name: no control or text-direction characters (they can make a name read as something else), 120 at most.
+const givenNameOf = (text) => [...String(text ?? '').replace(/[\p{Cc}\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]+/gu, (m) => (/[\n\r\t]/.test(m) ? ' ' : ''))
+  .replace(/ {2,}/g, ' ').trim()].slice(0, 120).join('').trim();
+
 export function createArtifactStore({ dir }) {
   const fileFor = (id) => join(dir, `${id}.json`);
 
@@ -63,7 +67,8 @@ export function createArtifactStore({ dir }) {
       preview: String(current?.content ?? '').replace(/\s+/g, ' ').slice(0, 120),
       // what the content really is, and a readable name for lists
       shownKind: resolveArtifact(current?.content ?? '', artifact.kind).kind,
-      name: artifactName(current?.content ?? '', artifact.title),
+      name: artifact.givenName || artifactName(current?.content ?? '', artifact.title),
+      ...(artifact.givenName ? { givenName: artifact.givenName } : {}),
       createdAt: artifact.createdAt,
       updatedAt: artifact.updatedAt,
     };
@@ -108,6 +113,11 @@ export function createArtifactStore({ dir }) {
     const artifact = await get(requireId(id));
     if (!artifact) throw Object.assign(new Error('No such artifact'), { code: 'artifact.notFound' });
     if (patch.title !== undefined) artifact.title = String(patch.title).trim().slice(0, 120) || artifact.title;
+    // Beside the content, never in it: a new version or Restore keeps it, and an empty one goes back to the automatic name.
+    if (typeof patch.givenName === 'string') {
+      const given = givenNameOf(patch.givenName);
+      if (given) artifact.givenName = given; else delete artifact.givenName;
+    }
     if (patch.kind !== undefined && KINDS.has(patch.kind)) artifact.kind = patch.kind;
     if (patch.language !== undefined) artifact.language = String(patch.language).slice(0, 40);
     if (patch.starred !== undefined) artifact.starred = Boolean(patch.starred);

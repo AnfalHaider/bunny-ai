@@ -39,3 +39,14 @@
 .wb-menu-wrap .menu.wb-menu { inset-inline: auto 0; top: calc(100% + 4px); bottom: auto; transform: none; }
 .terminal-content > .wb-term-strip { border-top-color: #ffffff1f; color: #d7d7de; }
 .wb-term-strip .icon-btn { color: inherit; }
+.wb-menu .menu-item { min-height: 40px; }
+.wb-menu hr { border: 0; border-top: 1px solid var(--line); margin: var(--sp-2) 0; }
+.artifact-rename-form { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); }
+.artifact-rename-form .input { flex: 1; min-width: 160px; }
+.artifact-rename-form .hint { flex-basis: 100%; margin: 0; }
+.terminal-content > .wb-term-strip .terminal-tab { color: #d7d7de; }
+.terminal-content > .wb-term-strip .terminal-tab.is-active, .terminal-content > .wb-term-strip .terminal-tab:hover { background: #ffffff1f; color: #fff; }
+.wb-term-strip .terminal-tabs { flex: 0 1 auto; }
+.wb-term-strip { justify-content: flex-start; }
+@media (max-width: 760px) { .artifact-rename-form .input, .artifact-rename-form .btn, .wb-term-strip .terminal-tab { min-height: 44px; } }
+@media (max-width: 760px) { #file-content .tree-row { min-height: 40px; } }
