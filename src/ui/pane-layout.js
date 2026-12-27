@@ -3,9 +3,10 @@
  *   - the panel can be dragged wider or narrower (or taller, when docked at the bottom);
  *   - it can be docked right, left or bottom, or expanded to fill the chat area;
  *   - "Open in new window" pops the browser tab (or the chat) into its own window;
- *   - the sidebar can be hidden (Ctrl+B).
+ *   - the sidebar can be hidden (Ctrl+B in the desktop app).
  * Choices are remembered in localStorage.
  */
+import { desktopKeyAction, isDesktopApp } from './desktop-keys.js';
 const $ = (id) => document.getElementById(id);
 const KEY = 'bunny.paneLayout';
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } };
@@ -27,7 +28,7 @@ export function initPaneLayout({ onNewWindow } = {}) {
     const toggle = $('sidebar-collapse');
     if (toggle) {
       toggle.setAttribute('aria-pressed', String(!state.sidebarHidden));
-      toggle.title = `${state.sidebarHidden ? 'Show' : 'Hide'} sidebar (Ctrl+B)`;
+      toggle.title = `${state.sidebarHidden ? 'Show' : 'Hide'} sidebar${isDesktopApp() ? ' (Ctrl+B)' : ''}`;
       toggle.setAttribute('aria-label', state.sidebarHidden ? 'Show sidebar' : 'Hide sidebar');
     }
     document.querySelectorAll('[data-dock]').forEach((b) => b.classList.toggle('is-selected', b.dataset.dock === dock));
@@ -121,7 +122,7 @@ export function initPaneLayout({ onNewWindow } = {}) {
   }
   $('sidebar-collapse')?.addEventListener('click', toggleSidebar);
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleSidebar(); }
+    if (desktopKeyAction(e) === 'sidebar') { e.preventDefault(); toggleSidebar(); }
   });
 
   apply();
