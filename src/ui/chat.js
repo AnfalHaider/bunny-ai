@@ -39,6 +39,9 @@ import { bindPhoneBar } from './phone-bar.js';
 import { afterCreditsFailure, attemptsAfterCredits } from './credit-fallback.js';
 import { installFocusTrap } from './focus-trap.js';
 import { openShortcuts } from './shortcuts.js';
+import { openExportDialog } from './export-dialog.js';
+import { desktopKeyAction } from './desktop-keys.js';
+import { exportPdf } from './export-pdf.js';
 import { askConfirm } from './confirm.js';
 import { buildFolderCard, confirmPick } from './folder-card.js';
 import { buildFirstRun } from './first-run.js';
@@ -1161,7 +1164,7 @@ function renderSessionMenu(s) {
       }
     }
   }
-  menu.append(item('Export', () => exportChat(s.id)));
+  menu.append(item('Export', () => exportChooser(s.id)));
 
   menu.append(item(s.archived ? 'Unarchive' : 'Archive', async () => {
     await sendJSON(`/api/sessions/${s.id}`, 'PATCH', { archived: !s.archived });
@@ -3708,18 +3711,32 @@ async function compactChat() {
   }
 }
 
-async function exportChat(id = state.sessionId) {
+/** The "Export" entries open one small window with Markdown, JSON and PDF; /export keeps saving Markdown at once. */
+function exportChooser(id = state.sessionId) {
+  if (typeof id !== 'string' || !id) id = state.sessionId;
   if (!id) { $('error').textContent = 'Start a chat before exporting.'; return; }
+  openExportDialog({
+    say: (k) => (k === 'export.title' ? 'Export this chat' : 'Close'),
+    run: async (format) => {
+      if (format === 'pdf') { const r = await exportPdf(id); return r.ok ? '' : (r.message || 'Could not export this chat.'); }
+      return (await exportChat(id, format)) ? '' : 'Could not export this chat.';
+    },
+  });
+}
+
+async function exportChat(id = state.sessionId, format = 'markdown') {
+  if (!id) { $('error').textContent = 'Start a chat before exporting.'; return false; }
   // A plain download link cannot carry the page's token, so fetch the file and save it from memory.
-  const res = await fetch(`/api/sessions/${id}/export?format=markdown`);
-  if (!res.ok) { $('error').textContent = 'Could not export this chat.'; return; }
-  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? `${id}.md`;
+  const res = await fetch(`/api/sessions/${id}/export?format=${format === 'json' ? 'json' : 'markdown'}`);
+  if (!res.ok) { $('error').textContent = 'Could not export this chat.'; return false; }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? `${id}.${format === 'json' ? 'json' : 'md'}`;
   const href = URL.createObjectURL(await res.blob());
   const link = element('a', { href, download: name });
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(href), 10_000);
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -4772,6 +4789,7 @@ function bindAccountMenu() {
     if (open) menu.querySelector('.menu-item')?.focus();
   });
   menu.querySelector('[data-action="palette"]')?.addEventListener('click', () => { closeAccountMenu(); openPalette(); });
+  menu.querySelector('[data-action="shortcuts"]')?.addEventListener('click', () => { closeAccountMenu(); openShortcuts(document); });
   menu.querySelector('[data-action="quit"]')?.addEventListener('click', () => window.bunnyDesktop?.quit());
   menu.addEventListener('click', (e) => { if (e.target.closest('.menu-item')) closeAccountMenu(); }); // a chosen row closes the menu
   menu.addEventListener('keydown', (e) => {
@@ -4789,7 +4807,7 @@ const PALETTE_COMMANDS = [
   { name: 'New chat', hint: 'Start a fresh conversation', run: () => startNewChat() },
   { name: 'Incognito chat', hint: 'Start a chat that is never saved', run: () => startNewChat({ incognito: true }) },
   { name: 'Compact this chat', hint: 'Summarise the thread to free context', run: () => compactChat() },
-  { name: 'Export this chat', hint: 'Download the transcript as Markdown', run: () => exportChat() },
+  { name: 'Export this chat', hint: 'Save the transcript as Markdown, JSON or PDF', run: () => exportChooser() },
   { name: 'Toggle artifacts', hint: 'Show or hide the artifact panel', run: () => toggleArtifacts() },
   { name: 'Import a chat', hint: 'Bring in a transcript from another tool', run: () => openImport() },
   { name: 'Settings', hint: 'Open settings', run: () => openSettings('profile') },
@@ -4798,6 +4816,17 @@ const PALETTE_COMMANDS = [
   { name: 'Tools', hint: 'Connectors, skills and plugins', run: () => openSettings('customize') },
   { name: 'Models', hint: 'Connected providers and their models', run: () => openSettings('providers') },
   { name: 'Projects', hint: 'Choose or make a project', run: () => { $('projects').hidden = false; $('project-filter')?.focus(); } },
+  { name: 'Look and feel', hint: 'Theme, text size, motion', run: () => openSettings('appearance') },
+  { name: 'Memory', hint: 'What Bunny remembers about you', run: () => openSettings('bunny') },
+  { name: 'Permissions', hint: 'What Bunny may do without asking', run: () => openSettings('permissions') },
+  { name: 'How Bunny works', hint: 'Code, plans and limits', run: () => openSettings('code') },
+  { name: 'Abilities', hint: 'Computer use, search and building tools', run: () => openSettings('capabilities') },
+  { name: 'Desktop and Quick ask', hint: 'The window, start-up and Quick ask', run: () => openSettings('desktop') },
+  { name: 'Phone and browser', hint: 'Other devices that may use Bunny', run: () => openSettings('devices') },
+  { name: 'Usage and data', hint: 'Use, exports and deleting data', run: () => openSettings('usage') },
+  { name: 'About Bunny AI', hint: 'Version and updates', run: () => openSettings('about') },
+  { name: 'All projects', hint: 'The Projects page', run: () => openSettings('projects') },
+  { name: 'All artifacts', hint: 'The Artifacts page', run: () => openSettings('artifacts') },
   { name: 'Keyboard shortcuts', hint: 'See every key that does something (Ctrl+/)', run: () => openShortcuts(document) },
 ];
 
@@ -4999,7 +5028,7 @@ async function boot() {
       $('sidebar-toggle')?.setAttribute('aria-expanded', 'false');
     }
   });
-  $('export').addEventListener('click', exportChat);
+  $('export').addEventListener('click', () => exportChooser());
   $('popout').addEventListener('click', () => {
     // The chat gets its own window, with its own sidebar.
     const target = state.sessionId ? `./index.html?s=${state.sessionId}` : './index.html';
@@ -5087,6 +5116,15 @@ async function boot() {
   $('zoom-in')?.addEventListener('click', (e) => { e.stopPropagation(); stepZoom(1); });
   $('zoom-out')?.addEventListener('click', (e) => { e.stopPropagation(); stepZoom(-1); });
   $('zoom-reset')?.addEventListener('click', (e) => { e.stopPropagation(); setZoom(1); });
+
+  // Desktop app only: Ctrl+N a new chat, Ctrl+J the Workbench (Ctrl+B, the sidebar, is in pane-layout.js). Not while a dialog is open.
+  document.addEventListener('keydown', (e) => {
+    const action = desktopKeyAction(e);
+    if (action !== 'new-chat' && action !== 'workbench') return;
+    if (document.querySelector('.modal-backdrop:not([hidden]), .palette-backdrop:not([hidden])')) return;
+    e.preventDefault();
+    if (action === 'new-chat') startNewChat(); else toggleSidePane();
+  });
 
   // The command palette: Ctrl+K, or Ctrl+/ on some keyboards.
   document.addEventListener('keydown', (e) => {

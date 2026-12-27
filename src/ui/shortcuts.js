@@ -4,10 +4,15 @@
 const mac = (nav = globalThis.navigator) => /Mac/i.test(nav?.platform ?? '');
 
 /** @returns {{ group: string, items: { keys: string, does: string }[] }[]} */
-export function shortcutGroups(isMac = mac()) {
+export function shortcutGroups(isMac = mac(), desktop = false) {
   const mod = isMac ? '⌘' : 'Ctrl';
   return [
     { group: 'Anywhere', items: [
+      ...(desktop ? [
+        { keys: `${mod}+N`, does: 'Start a new chat' },
+        { keys: `${mod}+J`, does: 'Open or close the Workbench' },
+        { keys: `${mod}+B`, does: 'Show or hide the sidebar' },
+      ] : []),
       { keys: `${mod}+K`, does: 'Open the command palette' },
       { keys: `${mod}+,`, does: 'Open or close Settings' },
       { keys: `${mod}+/`, does: 'Show this list' },
@@ -31,7 +36,7 @@ export function openShortcuts(doc = document) {
   const close = make('button', { type: 'button', className: 'btn btn-primary', textContent: 'Close' });
   close.setAttribute('data-esc', '');
   const body = make('div', { className: 'modal-body shortcuts' });
-  for (const g of shortcutGroups()) {
+  for (const g of shortcutGroups(mac(), Boolean(globalThis.window?.bunnyDesktop))) {
     body.append(make('h4', { className: 'shortcuts-group', textContent: g.group }));
     const list = make('dl', { className: 'shortcuts-list' });
     for (const it of g.items) list.append(make('dt', {}, make('kbd', { textContent: it.keys })), make('dd', { textContent: it.does }));

@@ -49,7 +49,7 @@ export function createGitCommit({ git, filterDrivers, isSecretPath }) {
           const norm = (x) => (process.platform === 'win32' ? resolve(x).toLowerCase() : resolve(x));
           const back = (await readFile(join(abs, 'gitdir'), 'utf8').catch(() => '')).trim();
           const common = (await readFile(join(abs, 'commondir'), 'utf8').catch(() => '')).trim();
-          if (!back || !common || norm(back) !== norm(join(dir, '.git')) || common !== '../..' || norm(resolve(abs, common)) !== norm(join(copyRepo, '.git'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+          if (!back || !common || norm(resolve(abs, back)) !== norm(join(dir, '.git')) || common !== '../..' || norm(resolve(abs, common)) !== norm(join(copyRepo, '.git'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
           await refuseAlternates(join(copyRepo, '.git'));
         }
         else {
