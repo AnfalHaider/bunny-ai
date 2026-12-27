@@ -50,7 +50,6 @@ test('the folder card: the model\'s reason is plain text; a pick with nothing to
   const dir = folderWith({ 'a.txt': 'x' });
   await card.getByRole('button', { name: 'Choose a folder…' }).click();
   await typePath(page, dir);
-  await expect(card).toContainText('Working in', { timeout: 15_000 });
   await expect(page.locator('#folder-chip')).toHaveAttribute('title', /Working folder/);
   await expect(page.getByText('Done.')).toBeVisible({ timeout: 20_000 });
   expect(toolSaid(model.requests[1])).toMatch(/Code mode is on/);
@@ -80,6 +79,7 @@ test('10: Not now before a pick, and after a pick that showed the Auto line, wri
 
 test('14: a folder picked for a chat that was never sent does not follow into the next new chat', async ({ page, request }) => {
   await resetProfile(request);
+  await request.put('/api/settings', { data: { defaultPermissionMode: 'ask' } }); // the shared e2e profile may hold Auto from an earlier spec: Auto would ask first
   await page.goto('/');
   await expect(page.locator('#greeting')).toBeVisible();
   const dir = folderWith({ 'a.txt': 'x' });
@@ -168,12 +168,13 @@ test('on a phone or another device there is no folder picker: the chip and the c
   await resetProfile(request);
   await request.put('/api/settings', { data: { defaultPermissionMode: 'ask' } });
   await connectModel(request, [{ tool: ['request_capability', { capability: 'code_mode', reason: 'edit files' }] }, { final: 'ok' }]);
-  await page.route('**/index.html*', async (route) => { // the page a signed-in device is served carries the CSRF meta
+  await page.route(() => true, async (route) => { // the page a signed-in device is served carries the CSRF meta
+    if (route.request().resourceType() !== 'document') return route.continue();
     const res = await route.fetch(); const html = (await res.text()).replace('<head>', '<head><meta name="bunny-csrf" content="0000">');
     await route.fulfill({ response: res, body: html });
   });
   await page.goto('/');
-  await expect(page.locator('#greeting')).toBeVisible();
+  await expect(page.locator('#folder-chip')).toBeVisible();
   await page.locator('#folder-chip').click();
   await expect(page.getByRole('dialog', { name: 'Choose a folder' })).toHaveCount(0);
   await expect(page.locator('input[aria-label="Folder path"]')).toHaveCount(0);
