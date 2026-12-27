@@ -1965,6 +1965,8 @@ textarea.bad, input.bad { border-color: var(--bad); }
 /* TB5/TB8: on a wide window Export and Open in its own window are in the \u22ef Chat options menu */
 #chat-options { display: none; }
 @media (min-width: 900px) { .toolbar #chat-options { display: inline-grid; place-items: center; } .toolbar #export, .toolbar #popout { display: none; } .toolbar #export + .tool-sep { display: none; } }
+.account-device { margin: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-5); border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn-text); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.account-device[hidden] { display: none; }
 .chat-where { flex: 0 1 auto; min-width: 14ch; margin-left: var(--sp-5); padding: 2px var(--sp-4); border-radius: 999px; background: var(--bg-sidebar, var(--surface)); color: var(--text-dim); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
 .chat-where[hidden] { display: none; }
 @media (max-width: 700px) { .chat-where { display: none; } }

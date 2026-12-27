@@ -30,7 +30,7 @@ import { initWorkPanes } from './work-panes.js';
 import { reachable } from './browser-pane.js';
 import { deviceLevel, isDevicePage } from './browser-mode.js';
 import { projectEditForm } from './project-form.js';
-import { chooseLevel, everythingDevices, isSettingChange } from './device-access.js';
+import { chooseLevel, everythingDevices, isSettingChange, statusParts } from './device-access.js';
 import { newEvents, paintChip, shownEvents } from './remote-notice.js';
 import { closePanel, openPanel } from './remote-panel.js';
 import { showUpdateBar, watchInstall, watchUpdates } from './install-app.js';
@@ -3043,6 +3043,9 @@ function watchRemote() {
   const paint = () => {
     const list = shownEvents(last, events, shutoffAck);
     paintChip(document, last, chipOpts(list));
+    // TB9 / A7: a line in the Me menu says the same thing while a device has Everything (same words as the chip and the status line)
+    const line = $('account-device');
+    if (line) { const parts = last?.enabled ? statusParts(last) : null; line.hidden = !parts?.strong; line.textContent = parts?.strong ?? ''; }
     // the tray tooltip says what the chip says (fixed fields; the shell makes the words)
     const top = list[list.length - 1];
     const sig = top ? `${top.kind}|${top.label ?? ''}` : '';
