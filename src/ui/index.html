@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <title>Bunny AI</title>
 <link rel="stylesheet" href="./app.css" />
+<link rel="stylesheet" href="./workbench.css" />
 <link rel="icon" href="./icon.svg" type="image/svg+xml" />
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -133,24 +134,9 @@
       <div class="toolbar">
         <button id="export" class="tool-text" data-i18n="chat.export">Export</button>
         <span class="tool-sep"></span>
-        <button id="rail-toggle" class="icon-btn" data-view="overview" aria-pressed="false" aria-controls="rail" aria-label="Session overview" title="Session overview">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>
-        </button>
-        <span class="tool-sep"></span>
-        <button class="icon-btn" data-view="terminal" aria-label="Terminal" title="Terminal">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l5 5-5 5M12 18h8"/></svg>
-        </button>
-        <button class="icon-btn" data-view="diff" aria-label="Changes" title="Changes">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M12 8v6M9 11h6M9 17h6"/></svg>
-        </button>
-        <button class="icon-btn" data-view="browser" aria-label="Browser" title="Browser">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/></svg>
-        </button>
-        <button class="icon-btn" data-view="file" aria-label="Files" title="Files">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>
-        </button>
-        <button class="icon-btn" data-view="tasks" aria-label="Tasks and plan" title="Tasks and plan">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l2 2 3-3M4 13l2 2 3-3M12 7h8M12 14h8M12 20h8"/></svg>
+        <button id="rail-toggle" class="tool-text wb-btn" aria-pressed="false" aria-controls="pane" aria-label="Workbench" title="Open the Workbench">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14 5v14"/></svg>
+          <span class="wb-label">Workbench</span>
         </button>
         <button id="popout" class="icon-btn" data-i18n-label="chat.popout" aria-label="Open this chat in its own window" title="Open in its own window">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
@@ -265,11 +251,25 @@
   </main>
 
   <!-- ================= RIGHT PANE (one view at a time) ================= -->
-  <aside class="pane" id="pane" aria-label="Side panel">
+  <aside class="pane" id="pane" aria-label="Workbench">
+    <div class="wb-head">
+      <div class="wb-tabs" id="wb-tabs" role="tablist" aria-label="Workbench">
+        <button type="button" class="wb-tab" role="tab" aria-selected="false" data-view="overview">Overview</button>
+        <button type="button" class="wb-tab" role="tab" aria-selected="false" data-view="diff">Changes</button>
+        <button type="button" class="wb-tab" role="tab" aria-selected="false" data-view="file">Files</button>
+        <button type="button" class="wb-tab" role="tab" aria-selected="false" data-view="browser">Browser</button>
+        <button type="button" class="wb-tab" role="tab" aria-selected="false" data-view="terminal">Terminal</button>
+        <button type="button" class="wb-tab" role="tab" aria-selected="false" data-view="artifacts">Artifacts</button>
+      </div>
+      <button class="icon-btn" id="artifacts-close" data-close aria-label="Close panel" title="Close">✕</button>
+    </div>
 
     <!-- Session overview (chat.js: renderRail) -->
     <section class="pane-view rail" id="rail" hidden aria-label="Session overview">
-      <div class="pane-head"><b>Session</b><span class="end"><button class="icon-btn" data-close aria-label="Close panel">✕</button></span></div>
+      <div class="pane-section wb-plan">
+        <h5>Plan</h5>
+        <div class="tasks-content" id="tasks-content"><div class="pane-empty tasks-empty"><span data-i18n="pane.tasksEmpty">No tasks yet.</span></div></div>
+      </div>
       <div class="pane-section">
         <h5>Where</h5>
         <div class="kv"><span class="k">Environment</span><span class="v" data-i18n="rail.thisComputer">This computer</span></div>
@@ -285,7 +285,7 @@
         <div class="kv"><span class="k">Effort</span><span class="v" id="rail-effort"></span></div>
       </div>
       <div class="pane-section">
-        <h5>Context and cost</h5>
+        <h5>Space in this chat</h5>
         <div class="pane-row"><span data-i18n="chat.context">Context</span><span class="end"><span id="rail-context-text">0%</span> <span class="meter"><span id="rail-context-fill"></span></span></span></div>
         <div class="kv"><span class="k">Tokens</span><span class="v" id="rail-tokens"></span></div>
         <div class="kv"><span class="k">Messages</span><span class="v" id="rail-messages"></span></div>
@@ -296,26 +296,23 @@
         <div id="rail-running"><div class="rail-empty">Nothing running.</div></div>
       </div>
       <div class="pane-section">
-        <h5 data-i18n="rail.connectors">Connectors</h5>
+        <h5>Connectors in this chat</h5>
         <div id="rail-connectors"></div>
       </div>
       <div class="pane-section">
-        <h5 data-i18n="rail.outputs">Outputs</h5>
+        <h5>Made in this chat</h5>
         <div id="rail-outputs"></div>
       </div>
     </section>
 
     <!-- Tools: terminal, changes, browser, files, tasks, plan -->
     <section class="pane-view side-pane" id="side-pane" hidden aria-label="Tools">
-      <div class="tabs side-pane-tabs" role="tablist">
+      <div class="tabs side-pane-tabs" hidden>
         <button class="tab side-pane-tab" role="tab" data-pane="terminal" id="tab-terminal" data-i18n="pane.terminal">Terminal</button>
         <button class="tab side-pane-tab" role="tab" data-pane="diff" id="tab-diff" data-i18n="pane.diff">Diff</button>
         <button class="tab side-pane-tab" role="tab" data-pane="browser" id="tab-browser" data-i18n="pane.browser">Browser</button>
         <button class="tab side-pane-tab" role="tab" data-pane="file" id="tab-file" data-i18n="pane.file">File</button>
-        <button class="tab side-pane-tab" role="tab" data-pane="tasks" id="tab-tasks" data-i18n="pane.tasks">Tasks</button>
         <button class="tab side-pane-tab" role="tab" data-pane="artifacts" id="tab-artifacts" data-i18n="pane.artifacts" hidden>Artifacts</button>
-        <span class="spacer"></span>
-        <button class="icon-btn" data-close aria-label="Close panel">✕</button>
       </div>
 
       <div class="side-pane-panel" id="pane-terminal" hidden>
@@ -375,11 +372,6 @@
         <div class="file-content" id="file-content"><div class="pane-empty file-empty"><span data-i18n="pane.fileEmpty">Open a file to read it.</span></div></div>
       </div>
 
-      <div class="side-pane-panel" id="pane-tasks" hidden>
-        <div class="tasks-content" id="tasks-content"><div class="pane-empty tasks-empty"><span data-i18n="pane.tasksEmpty">No tasks yet.</span></div></div>
-      </div>
-
-
       <div class="side-pane-panel" id="pane-artifacts" hidden>
         <div class="artifact-list" id="pane-artifact-list"></div>
       </div>
@@ -387,7 +379,6 @@
 
     <!-- Artifacts (chat.js: renderArtifactList / renderArtifactView) -->
     <section class="pane-view artifacts" id="artifacts" hidden aria-label="Artifacts">
-      <div class="pane-head artifacts-head"><b data-i18n="chat.artifacts">Artifacts</b><span class="end"><button id="artifacts-close" class="icon-btn" aria-label="Close artifacts">✕</button></span></div>
       <div class="artifact-list" id="artifact-list"></div>
       <div class="artifact-view" id="artifact-view"></div>
     </section>
@@ -463,11 +454,6 @@
     <button class="layout-opt" data-dock="left" title="Dock left" aria-label="Dock left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="5" width="17" height="14" rx="2"/><rect x="5.5" y="7" width="5" height="10" rx="1" fill="currentColor" stroke="none"/></svg></button>
     <button class="layout-opt" data-dock="right" title="Dock right" aria-label="Dock right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="5" width="17" height="14" rx="2"/><rect x="13.5" y="7" width="5" height="10" rx="1" fill="currentColor" stroke="none"/></svg></button>
     <button class="layout-opt" data-dock="bottom" title="Dock bottom" aria-label="Dock bottom"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="5" width="17" height="14" rx="2"/><rect x="5.5" y="12" width="13" height="5" rx="1" fill="currentColor" stroke="none"/></svg></button>
-  </div>
-  <div class="menu-title">Fill and arrange</div>
-  <div class="layout-row">
-    <button class="layout-opt" data-fill="true" title="Fill the chat area" aria-label="Fill the chat area"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="5" width="17" height="14" rx="2"/><rect x="5.5" y="7" width="13" height="10" rx="1" fill="currentColor" stroke="none"/></svg></button>
-    <button class="layout-opt" data-fill="false" title="Side by side with the chat" aria-label="Side by side with the chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M12 5v14"/></svg></button>
   </div>
   <div class="menu-sep"></div>
   <button class="menu-item" data-action="window"><span class="label">Open in new window</span></button>

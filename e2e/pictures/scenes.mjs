@@ -158,6 +158,7 @@ export const scenes = {
   'settings-wait': async (page, api) => {
     await api.open('/src/ui/settings.html?embed=1&section=code'); // How Bunny works
     await page.waitForSelector('#wait-select');
+    await page.locator('.group:has(#wait-row) > .row', { hasText: 'Test mode' }).evaluate((el) => { el.style.display = 'none'; }); // the last row: the help does not talk about it
     await page.locator('.group:has(#wait-row)').scrollIntoViewIfNeeded();
   },
 

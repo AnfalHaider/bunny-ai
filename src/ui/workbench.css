@@ -1,0 +1,30 @@
+/* R5 Workbench: the looks of the panel's tabs and panes. Loaded after app.css (which is built from the design files), so these rules sit with the Workbench. */
+.changes-head { flex-wrap: wrap; }
+.changes-head .changes-acts { margin-inline-start: auto; display: flex; gap: var(--sp-3); flex-wrap: wrap; }
+.changes-more { margin: 0 var(--sp-6) var(--sp-4); }
+.changes-more .changes-banner { margin: var(--sp-3) 0 0; }
+.pane-fill-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+@media (max-width: 760px) { .changes-head .btn { min-height: 44px; } .pane-fill-btn { display: none; } }
+.rewind-why { grid-column: 1 / -1; color: var(--text-dim); }
+.wb-btn { display: inline-flex; align-items: center; gap: var(--sp-3); }
+.wb-btn svg { width: 17px; height: 17px; }
+.wb-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+@media (max-width: 899px) { .wb-btn .wb-label { display: none; } .wb-btn { min-width: 40px; min-height: 40px; justify-content: center; } }
+.pane.is-open { display: flex; flex-direction: column; }
+.pane:not(.is-open) > .wb-head { display: none; }
+.pane > .pane-view { flex: 1; min-height: 0; height: auto; }
+.wb-head { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4) 0; border-bottom: 1px solid var(--line); flex: none; }
+.wb-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.wb-tab { padding: var(--sp-4) var(--sp-4); white-space: nowrap; color: var(--text-dim); font-size: var(--fs-md); border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; }
+.wb-tab:hover { color: var(--text); }
+.wb-tab[aria-selected="true"] { color: var(--text); font-weight: var(--fw-medium); border-bottom-color: var(--accent); }
+.wb-tab:focus-visible { outline-offset: -3px; }
+.wb-head > .icon-btn { flex: none; margin-bottom: var(--sp-2); }
+.side-pane-tabs[hidden] { display: none; }
+.wb-plan:has(.tasks-empty) { display: none; }
+.wb-plan .tasks-content { overflow: visible; flex: none; padding: 0; }
+@media (max-width: 760px) { .wb-tab, .wb-head > .icon-btn { min-height: 44px; } }
+/* six tabs and three buttons fit at the width the panel opens with */
+.app { --pane-w: 468px; }
+.wb-head { gap: 0; padding-inline: var(--sp-2); }
+.wb-tab { padding-inline: 7px; font-size: var(--fs-sm); }

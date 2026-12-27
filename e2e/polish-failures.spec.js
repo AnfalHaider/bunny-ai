@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { bench } from './bench.js';
 import { createServer } from 'node:http';
 import { resetProfile } from './helpers.js';
 
@@ -68,7 +69,7 @@ test('S3: a trusted folder that cannot be removed says so, and stays in the list
 
 test('N3: "Open in your browser" that fails says so', async ({ page }) => {
   await page.addInitScript(() => { window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => { throw new Error('No browser is set up'); } }; });
-  await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+  await page.goto('/src/ui/settings.html?embed=1&section=devices'); // the row is in Phone and browser since R7
   await page.locator('#open-browser').click();
   await expect(page.locator('#open-browser-pointer')).toContainText("Couldn't open your browser: No browser is set up.");
 });
@@ -84,7 +85,7 @@ test('S4: a program that does not stop says so, and its Stop button stays', asyn
   await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click();
   await page.locator('#input').fill('hello'); await page.locator('#send').click();
   await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
-  await page.locator('[data-view="terminal"]').first().click();
+  await bench(page, 'terminal');
   await page.locator('.terminal-tab', { hasText: 'npm run dev' }).click();
   const stop = page.getByRole('button', { name: 'Stop npm run dev' });
   await expect(stop).toBeVisible();

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { bench } from './bench.js';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -29,7 +30,7 @@ test('Commit in the Changes tab commits the ticked file and nothing is pushed', 
   await page.locator('#input').fill('write a note');
   await page.locator('#send').click();
   await expect(page.getByText('Written.')).toBeVisible({ timeout: 30_000 });
-  await page.locator('[data-view="diff"]').click();
+  await bench(page, 'diff');
   await page.locator('#commit-open').click();
   const dialog = page.getByRole('dialog', { name: 'Commit changes' });
   await expect(dialog).toBeVisible();

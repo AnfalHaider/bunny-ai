@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
+import { bench } from './bench.js';
 
 const BASE = process.env.BASE, OUT = process.env.OUT;
 if (!(await (await fetch(BASE + '/api/health')).json()).fake) throw new Error('refusing: not an invented profile');
@@ -83,8 +84,8 @@ const setFolder = async (dir) => { await page.locator('#mode-code').click(); awa
 const setMode = async (label) => { await page.locator('#mode-button').click(); await page.locator('#mode-menu button', { hasText: label }).first().click(); await page.waitForTimeout(300); };
 const send = async (t, wait = 20000) => { await page.locator('#input').fill(t); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); await page.locator('#stop').waitFor({ state: 'hidden', timeout: wait }).catch(() => {}); await page.waitForTimeout(500); };
 const lastSession = async () => { const l = await (await fetch(BASE + '/api/sessions')).json(); const x = await (await fetch(`${BASE}/api/sessions/${l[0].id}`)).json(); return `[session mode=${x.permissionMode} work=${x.workMode} folder=${x.folder ? 'set' : 'none'} msgs=${(x.messages ?? []).map((m) => m.kind ?? m.role).join(',')}]`; };
-const openPane = async (view) => { await page.locator(`.toolbar [data-view="${view}"]`).click(); await page.waitForTimeout(450); };
-const closePane = async () => { await page.locator('#side-pane [data-close]:visible, #rail [data-close]:visible').first().click().catch(() => {}); await page.waitForTimeout(200); };
+const openPane = async (view) => { await bench(page, view); await page.waitForTimeout(450); };
+const closePane = async () => { await page.locator('#pane [data-close]:visible').first().click().catch(() => {}); await page.waitForTimeout(200); };
 
 // ---------- Terminal ----------
 await fresh('chat');
@@ -164,7 +165,7 @@ await row('CM3', '(e) Files pane', 'lists the folder; clicking a file reads it',
   ok(/README\.md/.test(t), `the folder holds README.md, the pane says "${t}"`);
 });
 await row('CM4', '(f) Session pane', 'shows environment, folder/branch, model, mode, message and token counts, changed files, tasks, processes', async () => {
-  await closePane(); await page.locator('#rail-toggle').click(); await page.waitForTimeout(500); const t = (await page.locator('#rail').innerText()).replace(/\s+/g, ' ').trim(); await shot('session');
+  await closePane(); await bench(page, 'overview'); await page.waitForTimeout(500); const t = (await page.locator('#rail').innerText()).replace(/\s+/g, ' ').trim(); await shot('session');
   const want = ['main', 'bunny-q2-git', 'Auto', 'scripted|Scripted|bunny-code', 'message', 'token|Token'];
   const missing = want.filter((w) => !new RegExp(w).test(t)); ok(!missing.length, `shows only "${t}"; missing: ${missing.join(', ')}`);
 });
@@ -192,7 +193,7 @@ await row('CM8', 'Permission mode Accept edits', 'edits go through, commands sti
 
 // ---------- tasks, artifacts ----------
 await row('PN6', 'Tasks pane shows the plan and ticks it off', 'checklist with progress, also under the reply', async () => {
-  await fresh('chat'); await send('plan it'); await openPane('tasks'); const t = (await page.locator('#tasks-content').innerText()).replace(/\s+/g, ' '); await shot('tasks'); ok(/Look/.test(t) && /Write/.test(t) && /1 of 3|1\/3/.test(t), 'pane says: ' + t.slice(0, 120));
+  await fresh('chat'); await send('plan it'); await openPane('overview'); const t = (await page.locator('#tasks-content').innerText()).replace(/\s+/g, ' '); await shot('tasks'); ok(/Look/.test(t) && /Write/.test(t) && /1 of 3|1\/3/.test(t), 'pane says: ' + t.slice(0, 120));
   const plan = (await page.locator('#pane-plan').evaluate((e) => e.textContent)).replace(/\s+/g, ' ').trim(); return `Plan pane (not reachable from the toolbar) says: "${plan}"`;
 });
 await closePane();

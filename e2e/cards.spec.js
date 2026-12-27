@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { bench } from './bench.js';
 import { createServer } from 'node:http';
 import { resetProfile } from './helpers.js';
 
@@ -145,6 +146,8 @@ test('the plan shows as a checklist that ticks off, and in the Tasks pane', asyn
   await expect(items.first()).toHaveClass(/is-done/);
   await expect(items.last()).not.toHaveClass(/is-done/);
   await expect(page.locator('#tasks-content')).toContainText('1 of 2 done');
+  await bench(page, 'overview'); // the Tasks pane is the Plan in Overview now (R5)
+  await expect(page.locator('#rail #tasks-content')).toBeVisible();
 });
 
 test('a helper gets a card that links to its own nested chat', async ({ page }) => {

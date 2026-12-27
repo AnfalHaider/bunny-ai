@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { bench } from './bench.js';
 import { createServer } from 'node:http';
 import { mkdtempSync, writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -83,7 +84,7 @@ test('Changes: a new file and an edited file show with +/- counts, the diff open
   await open(page); await useFolder(page, dir); await pickMode(page, 'Auto');
   await send(page, 'write note');
   await send(page, 'edit greet');
-  await page.locator('.toolbar [data-view="diff"]').click();
+  await bench(page, 'diff');
   const pane = page.locator('#diff-content');
   await expect(pane.locator('.changes-head .badge')).toHaveText('2 files');
   await expect(pane.locator('.changes-banner')).toContainText('with or without git');
@@ -105,7 +106,7 @@ test('W2-3: a multi_edit of three changes is one checkpoint with one file row, a
   const dir = project();
   await open(page); await useFolder(page, dir); await pickMode(page, 'Auto');
   await send(page, 'multi edit please');
-  await page.locator('.toolbar [data-view="diff"]').click();
+  await bench(page, 'diff');
   const pane = page.locator('#diff-content');
   await expect(pane.locator('.changes-head .badge')).toHaveText('1 file');
   await expect(pane.locator('.checkpoint-card')).toHaveCount(1);
@@ -120,7 +121,7 @@ test('W2-3: a multi_edit of three changes is one checkpoint with one file row, a
 
 test('Changes: empty chat says "No changes yet."', async ({ page }) => {
   await open(page);
-  await page.locator('.toolbar [data-view="diff"]').click();
+  await bench(page, 'diff');
   await expect(page.locator('#diff-content .diff-empty')).toHaveText('No changes yet.');
 });
 
@@ -128,7 +129,7 @@ test('Files: the tree lists the folder, a file opens with line numbers, and a fi
   const dir = project();
   await open(page); await useFolder(page, dir); await pickMode(page, 'Auto');
   // before any message the chosen folder can already be browsed
-  await page.locator('.toolbar [data-view="file"]').click();
+  await bench(page, 'file');
   await expect(page.locator('#file-content .tree-row[data-path="README.md"]')).toBeVisible();
   await send(page, 'write note'); // the pane is open: it refreshes by itself when the reply is saved
   const tree = page.locator('#file-content');
@@ -176,15 +177,12 @@ test('Session: folder, branch, model, permissions, effort, tokens and messages a
 test.describe('on a 390 px phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('the Changes and Files rows are in the ⋯ sheet with 44 px rows (phone layout v3), and open their pane', async ({ page }) => {
+  test('Changes and Files are 44 px Workbench tabs, reached from the ⋯ sheet or the bar, and open their pane', async ({ page }) => {
     await page.goto('/');
     for (const view of ['diff', 'file']) {
-      await page.locator('#more-button').click();
-      const row = page.locator('#more-menu').getByRole('menuitem', { name: view === 'diff' ? 'Changes' : 'Files' });
-      await expect(row).toBeVisible();
-      const box = await row.boundingBox();
+      await bench(page, view);
+      const box = await page.locator(`#wb-tabs [data-view="${view}"]`).boundingBox();
       expect(box.height).toBeGreaterThanOrEqual(43.5);
-      await row.click();
       await expect(page.locator(view === 'diff' ? '#pane-diff' : '#pane-file')).toBeVisible();
       await page.locator('#pane [data-close]:visible').first().click(); // the pane replaces the thread; Close returns to it
       await expect(page.locator('#pane')).not.toHaveClass(/is-open/);

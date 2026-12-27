@@ -64,6 +64,9 @@ async function currentState(abs) {
   return h ? { kind: 'file', hash: h.hash } : { kind: 'refused', why: 'It cannot be read.' };
 }
 
+/** The hash of how a reply found a file ('absent' when it was not there, null when there is no copy to tell). */
+const beforeHash = (e) => (!e.existed ? 'absent' : typeof e.data === 'string' ? sha(Buffer.from(e.data, 'base64')) : null);
+
 /**
  * @param {object} o
  * @param {object[]} o.cps  the checkpoints to go back over, oldest first (not yet put back)
@@ -73,10 +76,14 @@ export async function plan({ cps, root, dataDir = null, deny = null, tooOld = fa
   // the state to put back is the BEFORE copy in the OLDEST checkpoint that touched the path; "after" is the NEWEST one's
   const first = new Map();
   const last = new Map();
+  const between = new Set(); // changed from one reply to the next, by the person or a command (or there is nothing to compare)
   for (const cp of cps) {
     const rootOk = sameFolder(cp.root, root);
     for (const f of cp.files ?? []) {
       if (!first.has(f.path)) first.set(f.path, { entry: f, cp, rootOk });
+      const prev = last.get(f.path);
+      // unknown counts as changed: no "after" from the earlier reply, or no copy of how this reply found the file
+      if (prev && (!prev.after || beforeHash(f) !== prev.after.hash)) between.add(f.path);
       last.set(f.path, { cp, after: cp.after?.[f.path] ?? null, rootOk });
     }
   }
@@ -90,10 +97,12 @@ export async function plan({ cps, root, dataDir = null, deny = null, tooOld = fa
     const cur = await currentState(abs);
     if (cur.kind === 'refused') { files.push({ ...item, action: 'refused', why: cur.why }); continue; }
     if (entry.skipped) { files.push({ ...item, action: 'big' }); continue; }
-    const wanted = entry.existed ? sha(Buffer.from(entry.data, 'base64')) : 'absent';
+    const wanted = beforeHash(entry);
+    if (wanted === null) { files.push({ ...item, action: 'refused', why: 'Bunny has no copy of how it was.' }); continue; }
     if (cur.hash === wanted) { files.push({ ...item, action: 'same' }); continue; }
     const after = last.get(abs).after;
     if (!after || after.hash !== cur.hash) { files.push({ ...item, action: 'changed', why: after ? 'Changed since this chat\'s replies.' : 'Bunny cannot tell whether this changed since.' }); continue; }
+    if (between.has(abs)) { files.push({ ...item, action: 'changed', why: 'This file was changed between replies, by you or by a command.' }); continue; }
     files.push({ ...item, action: entry.existed ? 'restore' : 'delete' });
   }
   return { replies: cps.length, files, commandsRan: cps.some((c) => c.commands === true), tooOld, _entries: first };

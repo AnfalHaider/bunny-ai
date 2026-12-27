@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
+import { bench } from './bench.js';
 
 const BASE = process.env.BASE, OUT = process.env.OUT, TOKEN = process.env.BUNNY_API_TOKEN;
 if (!(await (await fetch(BASE + '/api/health')).json()).fake) throw new Error('refusing: not an invented profile');
@@ -111,8 +112,8 @@ const startChat = async (page, folder, phone, auto = false) => {
   if (!phone) await page.locator('#mode-code').click(); if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click(); await page.locator('input[aria-label="Folder path"]').fill(folder); await page.getByRole('button', { name: 'Use folder' }).click(); await page.waitForTimeout(500);
   await page.locator('#mode-button').click(); await page.locator('#mode-menu button', { hasText: 'Auto' }).first().click();
 };
-const send = async (page, text) => { await page.locator('#side-pane [data-close]:visible, #rail [data-close]:visible').first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(200); await page.locator('#input').fill(text); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 25000 }).catch(() => {}); await page.waitForTimeout(900); };
-const open = async (page, view) => { await page.locator('#side-pane [data-close]:visible, #rail [data-close]:visible').first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(200); await page.locator(`.toolbar [data-view="${view}"], #rail-toggle[data-view="${view}"]`).first().click({ timeout: 4000 }).catch(async (e) => { throw new Error('toolbar button blocked: ' + String(e).split(NL).filter((l) => /intercept|not visible|outside|enabled|stable/.test(l)).slice(0, 2).join(' | ')); }); await page.waitForTimeout(700); };
+const send = async (page, text) => { await page.locator('#pane [data-close]:visible').first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(200); await page.locator('#input').fill(text); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 25000 }).catch(() => {}); await page.waitForTimeout(900); };
+const open = async (page, view) => { await page.locator('#pane [data-close]:visible').first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(200); await bench(page, view).catch(async (e) => { throw new Error('toolbar button blocked: ' + String(e).split(NL).filter((l) => /intercept|not visible|outside|enabled|stable/.test(l)).slice(0, 2).join(' | ')); }); await page.waitForTimeout(700); };
 const over = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 for (const [kind, git] of [['git', true], ['plain', false]]) {
@@ -138,7 +139,7 @@ for (const [kind, git] of [['git', true], ['plain', false]]) {
       if (size !== 'phone') { await pane.locator('.tree-row[data-path="src"]').click(); await pane.locator('.tree-row[data-path="src/greet.js"]').click(); await page.waitForTimeout(400); eq((await pane.locator('.file-head .file-name').innerText()).trim(), 'src/greet.js', 'file name'); } else { const back = await pane.locator('button', { hasText: /back|files|tree/i }).count(); ok(back > 0, 'on a phone a file replaces the tree and there is no Back control'); } ok((await over(page)) <= 1, 'horizontal overflow');
     });
     await row(`SE-${tag}`, `Session (${tag}): folder, branch, model, mode, effort, context, tokens, connectors, running programs`, async () => {
-      await send(page, 'run server'); await page.waitForTimeout(1500); await page.locator('.toolbar [data-view="overview"], #rail-toggle').first().click(); await page.waitForTimeout(700); await page.screenshot({ path: `${OUT}/p2-${tag}-session.png`, fullPage: true });
+      await send(page, 'run server'); await page.waitForTimeout(1500); await bench(page, 'overview'); await page.waitForTimeout(700); await page.screenshot({ path: `${OUT}/p2-${tag}-session.png`, fullPage: true });
       const t = async (id) => (await page.locator(`#rail ${id}`).innerText().catch(() => '(missing)')).replace(/\s+/g, ' ').trim();
       const v = { folder: await t('#rail-folder'), branch: await t('#rail-branch'), model: await t('#rail-model'), mode: await t('#rail-mode'), effort: await t('#rail-effort'), tokens: await t('#rail-tokens'), messages: await t('#rail-messages'), running: await t('#rail-running') };
       ok(/bunny-q2p/.test(v.folder), 'folder: ' + v.folder); ok(git ? /main/.test(v.branch) : /Not a git folder/.test(v.branch), 'branch: ' + v.branch); ok(/bunny|scripted/i.test(v.model), 'model: ' + v.model); ok(/Auto/.test(v.mode), 'mode: ' + v.mode); ok(/Medium|Low|High|Max/.test(v.effort), 'effort: ' + v.effort);
@@ -146,7 +147,7 @@ for (const [kind, git] of [['git', true], ['plain', false]]) {
       await page.request.post(`${BASE}/api/processes/p1/stop`, { headers: { 'x-bunny-token': TOKEN } }).catch(() => {}); return JSON.stringify(v).slice(0, 220);
     });
     await row(`PL-${tag}`, `Plan (${tag}): no dead pane remains and Tasks shows the plan`, async () => {
-      await send(page, 'make plan'); await open(page, 'tasks');
+      await send(page, 'make plan'); await open(page, 'overview');
       const dead = await page.evaluate(() => { const toolbar = new Set([...document.querySelectorAll('[data-view]')].map((b) => b.dataset.view)); return [...document.querySelectorAll('.side-pane-panel')].map((p) => p.id.replace('pane-', '')).filter((id) => id !== 'artifacts' && !toolbar.has(id)); });
       ok(!dead.length, 'panes that nothing opens: ' + dead.join(', '));
       const tasks = (await page.locator('#tasks-content').innerText()).replace(/\s+/g, ' '); ok(/Look/.test(tasks) && /Write/.test(tasks) && /Check/.test(tasks) && /1 of 3|1\/3/.test(tasks), 'the Tasks pane: ' + tasks.slice(0, 100)); await page.screenshot({ path: `${OUT}/p2-${tag}-plan.png`, fullPage: true });
@@ -157,7 +158,7 @@ for (const [kind, git] of [['git', true], ['plain', false]]) {
 }
 // Auto's pick in the Session pane
 await row('SE-auto', "Session: with Auto model on, the pane shows which model Auto picked", async () => {
-  const [ctx, page] = await mk('desktop', 'light'); await startChat(page, project(false), false, true); await send(page, 'hello'); await page.locator('#rail-toggle').click(); await page.waitForTimeout(700);
+  const [ctx, page] = await mk('desktop', 'light'); await startChat(page, project(false), false, true); await send(page, 'hello'); await bench(page, 'overview'); await page.waitForTimeout(700);
   const t = (await page.locator('#rail').innerText()).replace(/\s+/g, ' '); await ctx.close(); ok(/Auto/i.test(t) && /bunny/i.test(t), 'rail: ' + t.slice(0, 260)); return t.slice(0, 160);
 });
 writeFileSync(`${OUT}/panes2.json`, JSON.stringify(rows, null, 1));

@@ -9,6 +9,52 @@ import { askConfirm } from './confirm.js';
 import { JOBS, whyPicked } from './model-abilities.js';
 
 export function createWorkbench({ $, state, element, button, icon, say, flashStatus, projectName, showSettingsSection, currentView, openView, syncPaneButtons }) {
+  // ---- the one Workbench button and its named tabs (R5) ----
+  // chat.js wires every [data-view] to openView and marks the open one; here that mark becomes the tab's "selected" and the button's "pressed".
+  const BENCH = 'bunny.bench.tab';
+  function bindBench() {
+    const list = $('wb-tabs');
+    const opener = $('rail-toggle');
+    if (!list || !opener) return;
+    const tabs = [...list.querySelectorAll('[role="tab"]')];
+    const sync = () => {
+      const on = tabs.find((t) => t.classList.contains('is-active'));
+      for (const t of tabs) {
+        t.removeAttribute('aria-pressed');
+        t.setAttribute('aria-selected', String(t === on));
+        t.tabIndex = t === (on ?? tabs[0]) ? 0 : -1;
+      }
+      opener.setAttribute('aria-pressed', String(Boolean(on)));
+      opener.classList.toggle('is-active', Boolean(on));
+      opener.title = on ? 'Close the Workbench' : 'Open the Workbench';
+      if (on) { localStorage.setItem(BENCH, on.dataset.view); on.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }
+    };
+    new MutationObserver(sync).observe(list, { subtree: true, attributes: true, attributeFilter: ['class', 'aria-pressed'] });
+    // a press on the tab already showing keeps it (openView would close the panel)
+    list.addEventListener('click', (e) => { if (e.target.closest('[role="tab"]')?.dataset.view === currentView()) e.stopPropagation(); }, true);
+    list.addEventListener('keydown', (e) => {
+      const at = tabs.indexOf(e.target);
+      if (at < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const shown = tabs.filter((t) => !t.hidden);
+      const i = shown.indexOf(e.target);
+      const next = e.key === 'Home' ? shown[0] : e.key === 'End' ? shown.at(-1) : shown[(i + (e.key === 'ArrowRight' ? 1 : -1) + shown.length) % shown.length];
+      next.focus();
+      next.click();
+    });
+    opener.addEventListener('click', () => {
+      if (currentView()) { openView(null); return; }
+      const last = tabs.find((t) => t.dataset.view === localStorage.getItem(BENCH) && !t.hidden);
+      (last ?? tabs[0]).click();
+    });
+    // Artifacts can be switched off in Abilities: its tab goes with the sidebar row
+    const row = $('artifacts-toggle');
+    const tab = tabs.find((t) => t.dataset.view === 'artifacts');
+    if (row && tab) new MutationObserver(() => { tab.hidden = row.hidden; }).observe(row, { attributes: true, attributeFilter: ['hidden'] });
+    sync();
+  }
+  bindBench();
+
   async function terminalStart({ fresh = false } = {}) {
     if (state.terminalId && !fresh) return;
     if (state.terminalId) terminalStop();
@@ -98,7 +144,6 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     // The artifact panel takes the same right edge, so the rail steps aside.
     const open = state.railOpen && !state.artifactOpen && !state.sidePaneOpen;
     rail.hidden = !open;
-    toggle.title = state.railOpen ? say('rail.hide') : say('rail.show');
     syncPaneButtons();
     if (!open) return;
 
