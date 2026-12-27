@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parsePypiSpec, preparePypi, describePypi, installPypi, discardPypi, pickWheel, pipEnv, PIP_FLAGS } from '../src/server/pypiSource.js';
+import { parsePypiSpec, preparePypi, describePypi, installPypi, discardPypi, pickWheel, pipEnv, PIP_FLAGS, INDEX } from '../src/server/pypiSource.js';
 import { makeZip } from './helpers-archives.js';
 
 // INSTALL-ANYWHERE IA-3: a pinned PyPI connector, wheels only all the way down. PyPI, pip and python are stand-ins; nothing touches the internet and no setup script runs.
@@ -175,4 +175,40 @@ test('a PyPI pin through the app: the venv\'s absolute python.exe is accepted an
   assert.match(after.command, /python(\.exe)?$/i); assert.ok(/^([A-Za-z]:)?[\\/]/.test(after.command), 'an absolute path was saved');
   assert.deepEqual(after.args.slice(-1), ['--flag']); assert.equal(after.unpinned, undefined);
   void J2;
+});
+
+// The stand-ins above cannot see python or pip change under Bunny. This one runs the real ones, with Bunny's own arguments; only the index is swapped for a local folder (no network).
+const WHEEL_PY = `import zipfile, hashlib, base64, sys, os
+di = "tiny_mcp-1.0.dist-info"
+files = {
+  "tiny_mcp/__init__.py": "def main():\\n    print('tiny-mcp ran')\\n    return 0\\n",
+  di + "/METADATA": "Metadata-Version: 2.1\\nName: tiny-mcp\\nVersion: 1.0\\n",
+  di + "/WHEEL": "Wheel-Version: 1.0\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n",
+  di + "/entry_points.txt": "[console_scripts]\\ntiny-mcp = tiny_mcp:main\\n",
+}
+rec = [p + ",sha256=" + base64.urlsafe_b64encode(hashlib.sha256(c.encode()).digest()).rstrip(b"=").decode() + "," + str(len(c.encode())) for p, c in files.items()]
+files[di + "/RECORD"] = "\\n".join(rec + [di + "/RECORD,,"]) + "\\n"
+with zipfile.ZipFile(os.path.join(sys.argv[1], "tiny_mcp-1.0-py3-none-any.whl"), "w") as z:
+  for p, c in files.items(): z.writestr(p, c)
+`;
+
+test('the real python and pip install a wheel the test makes, and what Bunny would run runs', async (t) => {
+  const root = await tmp();
+  let python;
+  try {
+    python = pythonProgram(root);
+    await execAbsolute(python, ['-c', 'import venv, ensurepip'], { cwd: root, timeout: 60_000 });
+  } catch (err) { return t.skip(`Python with venv and pip is not available on this PC: ${String(err.message).slice(0, 160)}`); }
+  const wheels = join(root, 'wheels'); await mkdir(wheels);
+  await execAbsolute(python, ['-c', WHEEL_PY, wheels], { cwd: root, timeout: 60_000 });
+  const name = 'tiny_mcp-1.0-py3-none-any.whl';
+  const bytes = await readFile(join(wheels, name));
+  const run = (program, args, o) => execAbsolute(program, args.flatMap((a) => (a === `--index-url=${INDEX}` ? ['--no-index', `--find-links=${wheels}`] : [a])), { ...o, timeout: 600_000 });
+  const result = await preparePypi('tiny-mcp==1.0', {
+    workDir: join(root, 'work'), dest: join(root, 'dest'), python, run,
+    fetchJson: async () => ({ urls: [{ packagetype: 'bdist_wheel', filename: name, url: `https://files.pythonhosted.org/x/${name}`, digests: { sha256: sha(bytes) } }] }),
+    fetchBytes: async () => bytes,
+  });
+  assert.deepEqual(result.pins.map((p) => [p.name, p.version, p.sha256]), [['tiny-mcp', '1.0', sha(bytes)]]);
+  assert.match(String(await execAbsolute(result.command, result.args, { cwd: root, timeout: 60_000 })), /tiny-mcp ran/);
 });
