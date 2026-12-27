@@ -2889,3 +2889,5 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .folder-chip.is-held, #folder-chip.is-held { opacity: 0.8; font-style: italic; }
 /* R4: the confirm under the folder chip sits above the box; the bunny that peeks over the box steps aside while it is up */
 .main:has(.folder-confirm) .peek-anchor { display: none; }
+
+.session-menu .menu-sub { padding-left: var(--sp-8, 24px); }

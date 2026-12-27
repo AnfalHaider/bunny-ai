@@ -1150,6 +1150,19 @@ function renderSessionMenu(s) {
     await loadSessions();
   }));
 
+  // SB17: move to a project (a short list in the menu itself) and export, from the row
+  if (state.projects.length || s.projectId) {
+    const move = button('Move to a project…', { role: 'menuitem', 'aria-expanded': String(state.menuMove === s.id) });
+    move.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); state.menuMove = state.menuMove === s.id ? null : s.id; renderSidebar(); });
+    menu.append(move);
+    if (state.menuMove === s.id) {
+      for (const target of [...(s.projectId ? [{ id: null, name: 'No project' }] : []), ...state.projects.filter((pr) => pr.id !== s.projectId)]) {
+        menu.append(item(target.name, async () => { state.menuMove = null; await sendJSON(`/api/sessions/${s.id}`, 'PATCH', { projectId: target.id }); await loadSessions(); flashStatus(target.id ? `Moved to ${target.name}` : 'Taken out of its project'); }, { className: 'menu-sub' }));
+      }
+    }
+  }
+  menu.append(item('Export', () => exportChat(s.id)));
+
   menu.append(item(s.archived ? 'Unarchive' : 'Archive', async () => {
     await sendJSON(`/api/sessions/${s.id}`, 'PATCH', { archived: !s.archived });
     if (s.id === state.sessionId && !s.archived) startNewChat();
@@ -3695,12 +3708,12 @@ async function compactChat() {
   }
 }
 
-async function exportChat() {
-  if (!state.sessionId) { $('error').textContent = 'Start a chat before exporting.'; return; }
+async function exportChat(id = state.sessionId) {
+  if (!id) { $('error').textContent = 'Start a chat before exporting.'; return; }
   // A plain download link cannot carry the page's token, so fetch the file and save it from memory.
-  const res = await fetch(`/api/sessions/${state.sessionId}/export?format=markdown`);
+  const res = await fetch(`/api/sessions/${id}/export?format=markdown`);
   if (!res.ok) { $('error').textContent = 'Could not export this chat.'; return; }
-  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? `${state.sessionId}.md`;
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? `${id}.md`;
   const href = URL.createObjectURL(await res.blob());
   const link = element('a', { href, download: name });
   document.body.append(link);
