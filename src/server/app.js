@@ -1176,7 +1176,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (windowOnly(req, res)) return;
       if (req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
       try {
-        if (testMatch) return sendJson(res, 200, await registry.test(testMatch[1]));
+        if (testMatch) { const tested = await registry.test(testMatch[1]); await persistConnections(); return sendJson(res, 200, tested); }
         const body = await readBody(req);
         const result = await registry.replaceKey(keyMatch[1], body?.apiKey, { unverified: body?.unverified === true });
         if (result.saved) {

@@ -291,6 +291,7 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
     try { result = await probe({ baseUrl: current.baseUrl, apiKey, local, auth: provider.auth ?? null }); }
     catch (err) { throw err instanceof ConnectError ? err : new ConnectError('probe.failed', 'Could not verify this provider'); }
     if (local) return { ok: true, message: 'Connected. The server answered.' };
+    if (result?.keyVerified) state.set(id, { ...current, keyVerified: true }); // an accepted key is no longer 'unverified'
     return { ok: true, message: result?.keyVerified ? 'Connected. The key was accepted.' : 'Reached, but this provider does not check keys on this call.' };
   }
 

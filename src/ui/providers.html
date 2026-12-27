@@ -424,6 +424,7 @@
     try { text = (await sendJSON(`/api/providers/${p.id}/test`, 'POST', {})).message; }
     catch (ex) { text = ex.message ?? 'The test could not be run.'; }
     state.said.set(p.id, text); // stays until the next action on this provider
+    if (text === 'Connected. The key was accepted.') { p.keyVerified = true; said.closest('.row')?.querySelector('.tag.warn')?.remove(); }
     say1(said, text);
   }
 

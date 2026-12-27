@@ -32,6 +32,7 @@ test('a key that cannot be checked is saved only on the second press; a store fa
   let verified = true;
   const c = await connected(async () => ({ ok: true, keyVerified: verified }));
   assert.equal((await c.registry.test('openai')).message, 'Connected. The key was accepted.');
+  assert.equal(c.row().keyVerified, true);
   verified = false;
   assert.match((await c.registry.test('openai')).message, /does not check keys/);
   assert.deepEqual(await c.registry.replaceKey('openai', NEW), { saved: false, unverified: true });
