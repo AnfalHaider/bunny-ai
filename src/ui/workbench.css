@@ -97,13 +97,13 @@
 /* R8: the phone's bottom bar (phone-bar.js). Shown on the new-chat screen and over a place, never inside a chat. */
 .pbar, .places-menu { display: none; }
 @media (max-width: 760px) { /* the widths at which the sidebar is a drawer */
-  body:not(:has(#messages .msg)) .pbar, body:has(#settings-backdrop:not([hidden])) .pbar, body:has(#artifacts:not([hidden])) .pbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0; height: calc(62px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--surface); border-top: 1px solid var(--line); z-index: calc(var(--z-modal) + 1); }
+  body:not(:has(#messages .msg)) .pbar, body:has(#settings-backdrop:not([hidden])) .pbar, body:has(#artifacts:not([hidden])) .pbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0; height: calc(62px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--surface); border-top: 1px solid var(--line); z-index: var(--z-menu); } /* under dialogs and sheets, over the Workbench drawer */
   .pbar button { display: grid; place-items: center; align-content: center; gap: 2px; min-height: 44px; font-size: var(--fs-sm); color: var(--text-dim); }
   .pbar svg { width: 22px; height: 22px; }
   .pbar button[aria-expanded="true"] { color: var(--accent); font-weight: 700; }
   body:not(:has(#messages .msg)) .app { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
   body:has(#settings-backdrop:not([hidden])) .settings-backdrop, body:has(#artifacts:not([hidden])) .pane.is-open { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
-  .places-menu:not([hidden]) { display: grid; position: fixed; inset-inline: 8px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); z-index: calc(var(--z-modal) + 2); padding: var(--sp-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-modal); }
+  .places-menu:not([hidden]) { display: grid; position: fixed; inset-inline: 8px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); z-index: calc(var(--z-menu) + 1); padding: var(--sp-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-modal); }
   .places-menu .menu-item { min-height: 44px; }
 }
 @media (max-width: 760px) and (max-height: 500px) {
