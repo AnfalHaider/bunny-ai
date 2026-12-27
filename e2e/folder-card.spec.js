@@ -221,3 +221,24 @@ test('the card says which folder it now works in after a pick (Smart mode), and 
   await expect(page.getByText('Done.')).toBeVisible({ timeout: 20_000 });
   expect(toolSaid(model.requests[1])).toMatch(/Code mode is on/);
 });
+
+test('Stop after the folder was saved keeps the folder and the tools on for the chat', async ({ page, request }) => {
+  await resetProfile(request);
+  await request.put('/api/settings', { data: { defaultPermissionMode: 'ask' } });
+  await connectModel(request, [{ tool: ['request_capability', { capability: 'code_mode', reason: 'edit your notes' }] }, { think: 'Reading the folder' }]);
+  await page.goto('/');
+  await ask(page, 'fix my notes');
+  const card = page.locator('.folder-card');
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  const dir = folderWith({ 'a.txt': 'x' });
+  await card.getByRole('button', { name: 'Choose a folder…' }).click();
+  await typePath(page, dir);
+  await expect(page.locator('#folder-chip')).toHaveAttribute('title', /Working folder/);
+  await page.locator('#stop').click(); // the reply ends; what the pick did stays
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 15_000 });
+  const id = new URL(page.url()).searchParams.get('s');
+  const saved = await (await request.get(`/api/sessions/${id}`)).json();
+  expect(saved.folder).toBe(dir);
+  expect(saved.workMode).toBe('code');
+  await expect(page.locator('#folder-chip')).toHaveAttribute('title', /Working folder/);
+});
