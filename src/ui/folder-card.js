@@ -60,6 +60,7 @@ export function buildFolderCard(info, deps) {
     card.dataset.done = ok ? 'yes' : 'no';
   };
   const send = async (body, text) => {
+    if (!card.isConnected && body.copyFiles === true) return; // the card is gone (another chat, a closed window): nothing is sent
     try { await deps.answer(body); finish(text); } catch (err) { card.append(element('p', { className: 'err', textContent: err.message })); }
   };
   const quote = () => (info.reason ? element('div', { className: 'folder-says' },

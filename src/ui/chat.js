@@ -1006,7 +1006,8 @@ function newChatInProject(projectId) {
   const name = state.projects.find((p) => p.id === projectId)?.name ?? 'the project';
   const folder = state.projects.find((p) => p.id === projectId)?.folder;
   if (folder) { // the project's folder: new chats here start in Code mode in it
-    sendJSON('/api/folder/check', 'POST', { folder }).then(async (picked) => { if (await confirmPick({ picked: { ...picked, target: state.sessionId ?? 'new' }, mode: currentPermissionMode, say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder })) renderComposerHeader(); }).catch((err) => { $('error').textContent = err.message; });
+    const target = chatTarget(); // taken now, before the request: the pick belongs to the chat that is open now
+    sendJSON('/api/folder/check', 'POST', { folder }).then(async (picked) => { if (target !== chatTarget()) return; if (await confirmPick({ picked: { ...picked, target }, mode: currentPermissionMode, say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder })) renderComposerHeader(); }).catch((err) => { $('error').textContent = err.message; });
   }
   flashStatus(`New chat in ${name}: it is saved there when you send the first message`, 5000);
   const empty = $('empty-text');
@@ -2671,7 +2672,7 @@ function showLiveCapability(bodyEl, info) {
       nameOf: (path) => String(path).split(/[\\/]/).filter(Boolean).pop() ?? String(path),
       subfolderHint: () => state.session?.title ?? '',
       answer: (body) => sendJSON(`/api/sessions/${sid}/capability/${info.id}`, 'POST', body),
-      trustOpen: async () => { if (state.sessionId !== sid) return 'error'; const r = await showTrustCard().catch(() => 'error'); return r === 'error' ? 'error' : document.getElementById('fr-trust-card') ? 'open' : 'none'; },
+      trustOpen: async () => { if (state.sessionId !== sid) return 'error'; const r = await showTrustCard().catch(() => 'error'); if (state.sessionId !== sid || r === 'error') return 'error'; return document.getElementById('fr-trust-card') ? 'open' : 'none'; },
       trustSettled: () => new Promise((done) => { const t = setInterval(() => { if (!document.getElementById('fr-trust-card') || !document.querySelector('.folder-card')) { clearInterval(t); done(); } }, 250); }),
     });
     msg.before(card);
@@ -3135,6 +3136,7 @@ function startNewChat({ incognito = false } = {}) {
   state.pendingMode = null;
   state.pendingEffort = null;
   state.pendingFolder = null; // R4: a folder picked for a chat that was never sent does not follow into the next one
+  state.chatSeq = (state.chatSeq ?? 0) + 1;
   document.querySelectorAll('.folder-confirm').forEach((n) => n.remove());
   state.messages = [];
   state.incognito = incognito;
@@ -4265,12 +4267,15 @@ function bindAutoPickers() {
 // the folder a chat works in
 
 /** The permission mode this chat has now (what the Auto and Smart lines are about). */
+/** The chat a pick belongs to: its id, or a token for the new chat that is being set up (a new chat gets a new token). */
+function chatTarget() { return state.sessionId ?? `new:${state.chatSeq ?? 0}`; }
+
 function currentPermissionMode() {
   return (state.sessionId ? state.session?.permissionMode : state.pendingMode) ?? $('permission-mode')?.value ?? state.settings?.defaultPermissionMode ?? 'smart';
 }
 
 /** Ask for a folder (the native dialog in the desktop app, a path box in the browser) and check it. Writes nothing. Returns { folder, branch, wide, smartAuto } or null. */
-async function pickFolderChecked(target = state.sessionId ?? 'new') {
+async function pickFolderChecked(target = chatTarget()) {
   const current = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder ?? '';
   const path = window.bunnyDesktop?.pickFolder ? await window.bunnyDesktop.pickFolder() : await askForPath(current);
   if (!path) return null;
@@ -4280,11 +4285,13 @@ async function pickFolderChecked(target = state.sessionId ?? 'new') {
 
 /** Save a picked folder on the chat (the window's own write: it is what turns the tools on). True only when it was saved. */
 async function saveFolder(picked) {
-  if (picked.target !== undefined && picked.target !== (state.sessionId ?? 'new')) { $('error').textContent = 'You moved to another chat, so the folder was not saved. Choose it again there.'; return false; } // the pick belongs to the chat it was made in
+  if (picked.target !== undefined && picked.target !== chatTarget()) { $('error').textContent = 'You moved to another chat, so the folder was not saved. Choose it again there.'; return false; } // the pick belongs to the chat it was made in
   try {
-    if (state.sessionId && !state.incognito) {
-      const saved = await sessionSetting(state.sessionId, 'folder', picked.folder);
-      await sessionSetting(state.sessionId, 'branch', picked.branch ?? '');
+    const sid = state.sessionId;
+    if (sid && !state.incognito) {
+      const saved = await sessionSetting(sid, 'folder', picked.folder);
+      await sessionSetting(sid, 'branch', picked.branch ?? '');
+      if (state.sessionId !== sid) return true; // the person moved to another chat meanwhile: the write was this chat's own, the screen is not touched
       state.session = { ...state.session, folder: saved?.folder ?? picked.folder, branch: picked.branch ?? '', workMode: saved?.workMode ?? 'code' };
       applyWorkMode(state.session.workMode);
     } else {
