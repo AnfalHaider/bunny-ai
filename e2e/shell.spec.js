@@ -45,7 +45,8 @@ test('notifications can be switched on', async ({ page }) => {
 test('a chat can be opened in its own window', async ({ page, context }) => {
   await connectAndChat(page, 'a chat worth a window of its own');
   const popupPromise = context.waitForEvent('page');
-  await page.locator('#popout').click();
+  await page.getByRole('button', { name: 'Chat options' }).click();
+  await page.getByRole('menuitem', { name: 'Open in its own window' }).click();
   const popup = await popupPromise;
   await popup.waitForLoadState('domcontentloaded');
   await expect(popup.locator('.msg.user .body')).toHaveText('a chat worth a window of its own');
@@ -66,7 +67,7 @@ test('the app can be installed as a desktop app', async ({ page }) => {
 
 test('an artifact shows a thumbnail and can be printed', async ({ page, context }) => {
   await connectAndChat(page, 'make me something to keep');
-  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  await page.locator('.msg.assistant .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Save as artifact' }).click();
   await expect(page.locator('#artifact-view')).toBeVisible();
 
   // Back to the list: it shows what the artifact is, before it is opened.

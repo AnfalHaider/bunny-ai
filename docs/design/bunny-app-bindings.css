@@ -230,6 +230,19 @@ pre.code code, .terminal, .file-view, .diff-code { font-size: var(--fs-code, var
 .live-permission > .capability-eyebrow:first-child + h4 { margin-top: 0; }
 .live-permission pre.code { background: var(--bg-sidebar, var(--surface)); border-radius: 10px; }
 
+/* CH5 to CH8: the hop trail above a plan of two or more steps: dotted arcs ahead, solid behind, the bunny on the current step */
+.hop { display: grid; gap: var(--sp-2); margin: var(--sp-3) 0; }
+.hop svg.tr { height: 58px; max-width: 100%; overflow: visible; }
+.hop .tr .done { stroke: var(--accent); stroke-width: 2.5; fill: none; }
+.hop .tr .next { stroke: var(--line-strong, var(--line)); stroke-width: 2.5; stroke-dasharray: 1 6; stroke-linecap: round; fill: none; }
+.hop .tr .dot { fill: var(--accent); }
+.hop .tr .dot.n { fill: var(--line-strong, var(--line)); }
+.hop .tr .bun { fill: var(--accent); transform-box: fill-box; transform-origin: 50% 100%; animation: bunny-hop 1.1s cubic-bezier(.3, .1, .3, 1) infinite; }
+.hop.still .tr .bun { animation: none; }
+.hop-label { margin: 0; color: var(--text-dim); font-size: var(--fs-sm); }
+@keyframes bunny-hop { 0%, 35%, 100% { transform: none; } 10% { transform: scale(1.1, .85); } 22% { transform: translateY(-9px) scale(.95, 1.06); } }
+@media (prefers-reduced-motion: reduce) { .hop .tr .bun { animation: none; } }
+
 /* task list (in the thread and in the Tasks pane) */
 .task-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-4) 0; }
 .task-item { display: flex; align-items: center; gap: var(--sp-5); padding: var(--sp-2) 0; font-size: var(--fs-md); }
@@ -844,7 +857,8 @@ pre.code:not(.is-folded) .code-foot { border-top: 1px solid var(--line); }
 .account-apps .field input { width: 100%; }
 
 /* undo the files a reply changed */
-.undo-bar { display: flex; align-items: center; gap: var(--sp-5); margin-top: var(--sp-3); font-size: var(--fs-xs); }
+.undo-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4); margin-top: var(--sp-4); padding: var(--sp-4) var(--sp-6); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); font-size: var(--fs-sm); }
+.undo-bar .undo-title { margin-right: auto; font-weight: var(--fw-semibold, 600); }
 
 /* Terminal pane: the shell and the programs the AI started */
 .terminal-tabs { display: flex; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); overflow-x: auto; align-items: center; }
@@ -1965,6 +1979,8 @@ textarea.bad, input.bad { border-color: var(--bad); }
 /* TB5/TB8: on a wide window Export and Open in its own window are in the \u22ef Chat options menu */
 #chat-options { display: none; }
 @media (min-width: 900px) { .toolbar #chat-options { display: inline-grid; place-items: center; } .toolbar #export, .toolbar #popout { display: none; } .toolbar #export + .tool-sep { display: none; } }
+.account-device { margin: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-5); border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn-text); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.account-device[hidden] { display: none; }
 .chat-where { flex: 0 1 auto; min-width: 14ch; margin-left: var(--sp-5); padding: 2px var(--sp-4); border-radius: 999px; background: var(--bg-sidebar, var(--surface)); color: var(--text-dim); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
 .chat-where[hidden] { display: none; }
 @media (max-width: 700px) { .chat-where { display: none; } }

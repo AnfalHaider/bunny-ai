@@ -87,6 +87,7 @@ for (const scheme of ['light', 'dark']) {
       await shot(page, 'window-chip-everything', scheme);
       await chip(page).click();
       await expect(chip(page).locator('.lg')).toHaveText('Pixel 8 has Everything');
+      await expect(page.locator('#account-device')).toHaveText('Pixel 8 has Everything'); // TB9: the Me menu says it too
       await expect(page.locator(NO_NOTICE)).toHaveCount(0);
     });
 

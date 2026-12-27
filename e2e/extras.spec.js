@@ -12,7 +12,7 @@ test.beforeEach(async ({ request }) => {
 
 test('an artifact that is data is drawn as a chart', async ({ page }) => {
   await connectAndChat(page, 'make me a chart');
-  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  await page.locator('.msg.assistant .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Save as artifact' }).click();
   await expect(page.locator('#artifact-view')).toBeVisible();
 
   // Replace the artifact with chart data and look again.

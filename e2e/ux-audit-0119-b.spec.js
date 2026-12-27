@@ -39,7 +39,7 @@ test('1: Delete project asks in the app\'s own dialog: Cancel (left, focused) an
 
 test('1: Delete artifact names the action on the button', async ({ page }) => {
   await connectAndChat(page, 'make me something');
-  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  await page.locator('.msg.assistant .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Save as artifact' }).click();
   await expect(page.locator('#artifact-view')).toBeVisible();
   await page.getByRole('button', { name: 'Delete' }).click();
   await expect(page.locator('.confirm-modal .confirm-go')).toHaveText('Delete artifact');
