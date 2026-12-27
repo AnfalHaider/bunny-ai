@@ -132,10 +132,11 @@ test('step text for the person is short; the model still gets the details', asyn
 
 test('programs the AI started are listed for the Terminal pane, with their output, and can be stopped', { skip: process.platform !== 'win32' && 'PowerShell only' }, async (t) => {
   const folder = await mkdtemp(join(tmpdir(), 'bunny-proc-'));
-  t.after(() => rm(folder, { recursive: true, force: true }));
   const { base, session, send } = await setup(t, [
     { name: 'start_process', args: { command: 'node -e "console.log(\'serving on http://localhost:4999\'); setInterval(() => {}, 1000)"', wait_seconds: 5 } },
   ], { folder });
+  // registered after setup(), so the app (and the program it started) is closed first: a failed check below must not leave the program holding this folder (the removal would throw and skip every later hook)
+  t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   await send('start it');
   const list = (await json(base, `/api/processes?sessionId=${session.id}`)).body;
   assert.equal(list.length, 1);

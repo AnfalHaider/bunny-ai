@@ -15,7 +15,6 @@ const PROGRAM = "process.stdout.write('Enter pairing code: '); process.stdin.onc
 
 async function chat(t, { scripts, mode = 'auto', files = {}, answer }) {
   const dir = await mkdtemp(join(tmpdir(), 'bunny-e-'));
-  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   for (const [name, text] of Object.entries(files)) { await mkdir(join(dir, name, '..'), { recursive: true }); await writeFile(join(dir, name), text); }
   const seen = []; const queue = [...scripts];
   const server = createServer((req, res) => {
@@ -32,6 +31,7 @@ async function chat(t, { scripts, mode = 'auto', files = {}, answer }) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { server.closeAllConnections?.(); server.close(); });
   const { base } = await startApp(t, { fake: false });
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); // after the app is registered, so the app and any program it started close first
   await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
   const { body: session } = await post(base, '/api/sessions', { title: 'e' });
   const patch = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: j, body: JSON.stringify({ value }) });
