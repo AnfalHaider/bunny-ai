@@ -1828,7 +1828,8 @@ pre.code:not(.is-folded) .code-foot { border-top: 1px solid var(--line); }
 .account-apps .field input { width: 100%; }
 
 /* undo the files a reply changed */
-.undo-bar { display: flex; align-items: center; gap: var(--sp-5); margin-top: var(--sp-3); font-size: var(--fs-xs); }
+.undo-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4); margin-top: var(--sp-4); padding: var(--sp-4) var(--sp-6); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); font-size: var(--fs-sm); }
+.undo-bar .undo-title { margin-right: auto; font-weight: var(--fw-semibold, 600); }
 
 /* Terminal pane: the shell and the programs the AI started */
 .terminal-tabs { display: flex; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); overflow-x: auto; align-items: center; }

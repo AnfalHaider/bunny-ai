@@ -61,6 +61,7 @@ export const AGENT_STRINGS = {
     'cap.buildHint': 'You read and approve every tool before it is saved. Settings, Abilities lists them and can remove them.',
     'undo.changed': 'Files changed: {n}',
     'undo.button': 'Undo file changes',
+    'undo.look': 'Look at changes',
     'undo.done': 'File changes undone ({n})',
     'undo.restored': 'Put back {n} file(s)',
     'rewind.further': 'Go back further…',

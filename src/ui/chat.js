@@ -2381,7 +2381,8 @@ function undoBar(m) {
     return bar;
   }
   bar.append(
-    element('span', { className: 'hint', textContent: say('undo.changed', { n }) }),
+    element('b', { className: 'undo-title', textContent: say('undo.changed', { n }) }),
+    button(say('undo.look'), { className: 'ghost sm', onclick: () => { const tab = document.querySelector('#wb-tabs [data-view="diff"]'); if (!tab || tab.offsetParent === null) $('rail-toggle')?.click(); document.querySelector('#wb-tabs [data-view="diff"]')?.click(); } }),
     button(say('rewind.further'), { className: 'ghost sm link-btn', onclick: () => openRewindPanel(rewindCtx()) }),
     button(say('undo.button'), {
       className: 'ghost sm',
