@@ -2852,6 +2852,7 @@ async function refreshSession({ expectAssistant = false } = {}) {
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const session = await getJSON(`/api/sessions/${state.sessionId}`);
     state.session = session;
+    renderRail(); // the Overview follows the reply
     state.messages = session.messages;
     const hasReply = assistants(session.messages) > known;
     if (!expectAssistant || hasReply) break;
@@ -3299,6 +3300,7 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
       projectId: state.projectId,
     });
     state.sessionId = session.id;
+    state.adoptTerminals?.(session.id); // terminals opened before the first message belong to this chat
     history.replaceState(null, '', `./index.html?s=${session.id}`);
     if (state.pendingFolder) {
       await sessionSetting(session.id, 'folder', state.pendingFolder.folder);

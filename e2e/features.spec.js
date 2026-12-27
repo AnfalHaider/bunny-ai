@@ -491,3 +491,25 @@ test('an artifact can be renamed, and the name is kept through an edit', async (
   await page.getByRole('textbox', { name: 'Artifact name' }).press('Enter');
   await expect(page.locator('#artifact-title')).toHaveText('Another heading');
 });
+
+test('the Overview follows a new chat’s first reply, and a terminal opened before it joins the chat', async ({ page, request }) => {
+  await connectAnthropic(page);
+  await pickFirstModel(page);
+  await page.locator('#rail-toggle').click();
+  await page.locator('#wb-tabs [data-view="terminal"]').click();
+  await expect(page.locator('#terminal-tabs')).toContainText('Terminal 1');
+  await page.locator('#wb-tabs [data-view="overview"]').click();
+  await expect(page.locator('#rail-messages')).toHaveText('0');
+
+  await chat(page, 'hello there');
+  await expect(page.locator('#rail-messages')).toHaveText('2');
+
+  await page.locator('#wb-tabs [data-view="terminal"]').click();
+  await page.locator('#terminal-new').click();
+  await expect(page.locator('#terminal-tabs [role="tab"]')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Close Terminal 1' }).click();
+  await expect(page.locator('#terminal-tabs [role="tab"]')).toHaveText(['Terminal 2']);
+  await page.getByRole('button', { name: 'Close Terminal 2' }).click();
+  await expect(page.locator('#terminal-output')).toContainText('No terminal open');
+  expect((await (await request.get('/api/terminal/list')).json()).terminals).toHaveLength(0);
+});
