@@ -183,8 +183,8 @@
   function stateLines(s) {
     if (s.running) return [line('Running…', ' tr-note')];
     if (s.unfinished) return [line('Did not finish. Bunny closed while it was running. That run is not repeated.')];
-    if (s.missed) return [line(`Missed ${slotText(s.missed, true)}: Bunny was not running.`)];
-    const late = s.late ? [line(`Ran late: it was due at ${slotText(s.late, false)}.`)] : [];
+    if (s.missed) return [line(`Missed ${slotText(s.missed, true)}: Bunny was not running.`, ' tr-note')];
+    const late = s.late ? [line(`Ran late: it was due at ${slotText(s.late, false)}.`, ' tr-note')] : [];
     const said = s.pausedReason ? `Paused after ${s.failures ?? 3} failed runs: ${String(s.pausedReason).replace(/^\d+ runs in a row failed\. The last: /, '').replace(/\.$/, '')}. Turn it on to try again.` : s.lastFailed ? `The last run failed: ${String(s.lastResult ?? '').replace(/^(failed|stopped): /, '').split('\n')[0].slice(0, 160)}` : /^Ran on /.test(String(s.lastResult ?? '')) ? String(s.lastResult).split('\n')[0].slice(0, 220) : ''; // LT-2: a task whose own model did not answer says which model ran it
     return said ? [...late, line(said, /^Ran on /.test(said) ? ' tr-note' : '')] : late;
   }
