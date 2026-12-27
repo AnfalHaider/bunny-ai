@@ -89,8 +89,14 @@
 @media (min-width: 701px) {
   .composer-row .row-chips { display: contents; }
   .composer-row #branch-chip, .composer-row #mode-button { flex: none; }
-  .composer-row #folder-chip { flex: 0 1000 auto; min-width: 34px; }
+  .composer-row #folder-chip { flex: 0 1000 auto; min-width: 92px; } /* the icon and a few letters: never a sliver of a name */
+  .composer-row #folder-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .composer-row .picker { flex: 0 1 auto; min-width: 100px; } /* about six characters of the model name; its tip has the whole name */
+}
+/* a narrow row keeps the folder's icon alone, whole; the name is in the chip's tip and at the top */
+@container (max-width: 560px) {
+  .composer-row #folder-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .composer-row #folder-chip { min-width: 34px; flex-shrink: 0; }
 }
 /* a long status message shortens instead of pushing the chat column sideways */
 .topbar #status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -137,3 +143,8 @@
   .app.sidebar-open > .sidebar { overflow-y: auto; }
   .app.sidebar-open > .sidebar .sessions { flex: none; overflow: visible; } /* a short screen scrolls the whole drawer, so the profile row stays reachable */
 }
+/* Design C: nothing in the top bar ever overlaps. Beside the open Workbench the word "Context" goes first (the meter and the figure stay), then the folder pill shortens, and the title keeps a readable part. */
+.topbar .crumbs { overflow: clip; overflow-clip-margin: 4px; min-width: 16ch; }
+.crumbs > .chat-title { flex: 0 1 auto; min-width: 8ch; }
+.crumbs > .chat-where { flex: 0 4 auto; min-width: 5ch; }
+@media (max-width: 1400px) { .app:has(> .pane.is-open) .topbar .context-label { display: none; } }
