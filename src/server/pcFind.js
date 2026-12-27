@@ -57,7 +57,7 @@ export function createPcFind({ pc, lstatImpl = lstat, realpathImpl = realpath, r
   /** For the main process only. @returns {Promise<{ ok: true, real: string, name: string } | { ok: false, reason: string }>} */
   async function attachRef(ref) {
     const entry = pc.refStore.get(String(ref ?? ''));
-    if (!entry) return { ok: false, reason: 'That result is no longer available. Search again.' };
+    if (!entry || entry.chat !== 'window') return { ok: false, reason: 'That result is no longer available. Search again.' };
     const why = await refusal(entry);
     if (why) return { ok: false, reason: why };
     // everything that would be attached is looked at: the whole of a text file, the extracted text of a document; one that cannot be looked at in full is not attached

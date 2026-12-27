@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createPcAttach } from '../electron/pc-attach.js';
 import { takeScreenshot } from '../electron/screenshot.js';
 import { pcWorld } from './support/pc-world.mjs';
+import { createPcFind } from '../src/server/pcFind.js';
 
 // F5: "Find a file on this PC" in the "+" menu. The search is Bunny's own (the window's, nothing goes to a model); what may be attached is judged in the list and again at attach.
 const json = { 'content-type': 'application/json' };
@@ -139,4 +140,11 @@ test('the two items are offered only in the desktop window: not on a device page
   assert.equal(plusExtras(bridge, true), false);
   assert.equal(plusExtras(undefined, false), false);
   assert.equal(plusExtras({ pickFiles() {} }, false), false);
+});
+
+test('a ref that a model\'s own search made cannot be attached from the window\'s Find', async () => {
+  const fake = { refStore: new Map([['m1', { ref: 'm1', path: 'C:\\docs\\a.txt', name: 'a.txt', chat: 'chat-1' }]]), enabled: () => true, exclusions: { allowedPath: async () => ({ ok: false, reason: 'x' }) } };
+  const got = await createPcFind({ pc: fake }).attachRef('m1');
+  assert.equal(got.ok, false);
+  assert.match(got.reason, /no longer available/);
 });
