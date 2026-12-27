@@ -48,7 +48,8 @@ export const WINDOW_ONLY_ROUTES = [
   [['POST'], '^/api/terminal/(create|write|resize|kill)$'], // a terminal runs commands
   [['POST'], '^/api/providers/custom$'],                    // where model traffic goes
   [['DELETE'], '^/api/providers/custom-[a-z0-9-]+$'],
-  [['POST'], '^/api/providers/[a-z0-9-]+/(connect|disconnect)$'],
+  [['POST'], '^/api/providers/[a-z0-9-]+/(connect|disconnect|test)$'],
+  [['PUT'], '^/api/providers/[a-z0-9-]+/key$'],              // F7: a new key for a connected provider
   [WRITES, '^/api/account/(github|google)(/.*)?$'],         // sign-ins and sign-outs
   [['POST'], '^/api/oauth/[a-z0-9-]+/(start|finish)$'],     // provider sign-in
   [['GET'], '^/api/remote/log$'],                           // DEVICE-FULL R-DF2: what devices did; read only in Bunny's window

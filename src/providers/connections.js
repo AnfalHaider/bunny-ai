@@ -106,14 +106,18 @@ async function defaultProbe({ baseUrl, apiKey, local = false, auth = null }, fet
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10_000);
+    let res;
     try {
-      return await fetchImpl(`${baseUrl}/models`, { headers, signal: controller.signal });
+      // a request that carries the key never follows a redirect: it could lead to another host
+      res = await fetchImpl(`${baseUrl}/models`, { headers, signal: controller.signal, ...(key ? { redirect: 'manual' } : {}) });
     } catch (err) {
       if (err?.name === 'AbortError') throw new ConnectError('probe.timeout', 'Provider did not answer within 10s');
       throw new ConnectError('probe.failed', `Could not reach ${baseUrl}`);
     } finally {
       clearTimeout(timer);
     }
+    if (key && (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400))) throw new ConnectError('probe.redirect', 'The provider sent us elsewhere');
+    return res;
   };
 
   // A local server has no key to check: it is enough that it answers at all.
@@ -271,6 +275,47 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
     return list().find((p) => p.id === id);
   }
 
+  /** F7: is this connection still good? Uses the stored key and the stored address only; changes nothing. */
+  async function test(id) {
+    const provider = requireProvider(id);
+    if (provider.kind === 'managed') {
+      if (managed?.status?.(id) !== 'connected') throw new ConnectError('test.notConnected', `${provider.name} is not connected`);
+      return { ok: true, message: 'Connected. A model on this PC is ready.' };
+    }
+    const current = state.get(id);
+    if (current?.status !== 'connected') throw new ConnectError('test.notConnected', `${provider.name} is not connected`);
+    if (provider.kind === 'oauth') { await models(id, { refresh: true }); return { ok: true, message: 'Connected. The sign-in was accepted.' }; }
+    const local = provider.kind === 'local';
+    const apiKey = local ? undefined : ((await secrets.get(`provider:${id}`)) ?? undefined);
+    let result;
+    try { result = await probe({ baseUrl: current.baseUrl, apiKey, local, auth: provider.auth ?? null }); }
+    catch (err) { throw err instanceof ConnectError ? err : new ConnectError('probe.failed', 'Could not verify this provider'); }
+    if (local) return { ok: true, message: 'Connected. The server answered.' };
+    return { ok: true, message: result?.keyVerified ? 'Connected. The key was accepted.' : 'Reached, but this provider does not check keys on this call.' };
+  }
+
+  /**
+   * F7: a new key for a connected provider. It is tried against the STORED address; until it passes, nothing changes, so the old key keeps working.
+   * A key the call cannot check is saved only when the person says so (`unverified`).
+   */
+  async function replaceKey(id, apiKey, { unverified = false } = {}) {
+    const provider = requireProvider(id);
+    const current = state.get(id);
+    if (provider.kind === 'local' || provider.kind === 'oauth' || provider.kind === 'managed') throw new ConnectError('key.notApplicable', `${provider.name} has no key to change`);
+    if (current?.status !== 'connected') throw new ConnectError('key.notConnected', `${provider.name} is not connected`);
+    const { apiKey: key } = validateInput(provider, { apiKey, baseUrl: current.baseUrl });
+    let result;
+    try { result = await probe({ baseUrl: current.baseUrl, apiKey: key, local: false, auth: provider.auth ?? null }); }
+    catch (err) { throw err instanceof ConnectError ? err : new ConnectError('probe.failed', 'Could not verify this provider'); }
+    const keyVerified = Boolean(result?.keyVerified);
+    if (!keyVerified && !unverified) return { saved: false, unverified: true };
+    try { await secrets.set(`provider:${id}`, key); }
+    catch { throw new ConnectError('secret.failed', 'The new key could not be saved. The old one is still in use.'); }
+    state.set(id, { ...current, maskedKey: maskSecret(key), keyVerified, lastError: null });
+    modelCache.delete(id);
+    return { saved: true, provider: list().find((p) => p.id === id) };
+  }
+
   /**
    * Connect a provider that signs in with a token.
    *
@@ -376,7 +421,7 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
 
   const find = (id) => catalog.find((p) => p.id === id) ?? null;
 
-  return { list, connect, connectWithToken, disconnect, models, hydrate, addProvider, removeProvider, find };
+  return { list, connect, test, replaceKey, connectWithToken, disconnect, models, hydrate, addProvider, removeProvider, find };
 }
 
 /** Dev/test store. Not for real keys: process memory only. */

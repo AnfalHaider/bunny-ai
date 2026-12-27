@@ -147,7 +147,8 @@ export async function discoverModels({
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res;
     try {
-      res = await fetchImpl(url, { headers, signal: controller.signal });
+      // a request that carries the key never follows a redirect (F7)
+      res = await fetchImpl(url, { headers, signal: controller.signal, ...(apiKey ? { redirect: 'manual' } : {}) });
     } catch (err) {
       clearTimeout(timer);
       lastError = err?.name === 'AbortError'
@@ -157,6 +158,7 @@ export async function discoverModels({
     }
     clearTimeout(timer);
 
+    if (apiKey && (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400))) throw new ConnectError('discovery.redirect', 'The provider sent us elsewhere');
     if (res.status === 401 || res.status === 403) {
       throw new ConnectError('discovery.unauthorized', 'The provider rejected that key');
     }

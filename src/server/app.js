@@ -1169,6 +1169,28 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       }
     }
 
+    // F7: test the connection, change the key. The window's alone, an Everything device included. Nothing but the new key (and the yes) is read from the body.
+    const testMatch = path.match(/^\/api\/providers\/([a-z0-9-]+)\/test$/);
+    const keyMatch = path.match(/^\/api\/providers\/([a-z0-9-]+)\/key$/);
+    if ((testMatch && method === 'POST') || (keyMatch && method === 'PUT')) {
+      if (windowOnly(req, res)) return;
+      if (req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
+      try {
+        if (testMatch) return sendJson(res, 200, await registry.test(testMatch[1]));
+        const body = await readBody(req);
+        const result = await registry.replaceKey(keyMatch[1], body?.apiKey, { unverified: body?.unverified === true });
+        if (result.saved) {
+          unavailable.clearKeyRest(keyMatch[1]);
+          await persistConnections();
+        }
+        return sendJson(res, 200, result);
+      } catch (err) {
+        // only our own fixed words go back: an unknown error could hold the key
+        const known = err?.name === 'ConnectError' || /^[a-zA-Z]+\.[a-zA-Z]+$/.test(String(err?.code ?? ''));
+        return sendJson(res, 400, { code: known ? err.code : 'provider.failed', message: known ? err.message : 'That did not work. The key you had is unchanged.' });
+      }
+    }
+
     const modelsMatch = path.match(/^\/api\/providers\/([a-z0-9-]+)\/models$/);
     if (modelsMatch && method === 'GET') {
       try {
