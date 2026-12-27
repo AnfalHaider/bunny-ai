@@ -2830,3 +2830,13 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .brand { flex-wrap: nowrap; gap: 6px; }
 .brand span[data-i18n="app.name"] { white-space: nowrap; font-size: var(--fs-base); }
 .brand .mode-switch button { padding: 0 var(--sp-4); }
+
+/* ===== R3 structure (2026-12-27): the folder, branch and mode chips sit in the box's own row, as drawn ===== */
+.composer-row { flex-wrap: wrap; row-gap: var(--sp-3); }
+.composer-row .row-chips { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; flex-wrap: wrap; }
+.composer-row .ctx-chip, .composer-row .picker-btn { height: 34px; padding: 0 var(--sp-5); border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--surface); color: var(--text); font-weight: 600; font-size: var(--fs-sm); }
+.composer-row .ctx-chip:hover, .composer-row .picker-btn:hover, .composer-row .picker-btn[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.composer-row .ctx-chip svg { color: var(--accent); width: 16px; height: 16px; }
+.composer-row .ctx-chip span, .composer-row .picker-btn .value { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mode-menu { left: 0; }
+@media (max-width: 700px) { .composer-row .ctx-chip, .composer-row .picker-btn { min-height: 44px; } .composer-row .row-chips { flex: 1 0 100%; order: 5; } }

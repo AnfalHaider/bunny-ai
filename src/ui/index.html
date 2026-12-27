@@ -195,21 +195,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
           </button>
           <div class="listening" aria-live="polite"><i></i><i></i><i></i><i></i> <span>Listening… release to stop</span></div>
-          <span class="spacer"></span>
-          <div class="picker" id="picker"></div>
-          <button id="send" class="send-btn" data-i18n-label="chat.send" aria-label="Send">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
-            <span class="sr" data-i18n="chat.send">Send</span>
-          </button>
-          <button id="stop" class="stop-btn" hidden data-i18n-label="chat.stop" aria-label="Stop">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
-            <span class="sr" data-i18n="chat.stop">Stop</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- row under the chat bar: [folder][branch] mode | effort | model ...... hint -->
-      <div class="composer-under">
+          <span class="row-chips">
         <button id="folder-chip" class="ctx-chip code-only" title="Working folder">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>
           <span id="folder-text" data-i18n="composer.noFolder">No folder</span>
@@ -218,8 +204,6 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg>
           <span id="branch-text" data-i18n="composer.noBranch">No branch</span>
         </button>
-        <span class="under-sep code-only">|</span>
-
         <button class="picker-btn" id="mode-button" aria-haspopup="menu" aria-expanded="false" aria-controls="mode-menu" title="Permission mode">
           <span class="value" id="mode-label">Manual</span>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
@@ -240,6 +224,24 @@
           <button class="menu-item" role="menuitemradio" data-mode="accept"><span class="label">Accept edits<small>File edits go through, commands still ask</small></span><span class="check">✓</span><span class="key">4</span></button>
           <button class="menu-item" role="menuitemradio" data-mode="plan"><span class="label">Plan<small>Agree a plan before any change</small></span><span class="check">✓</span><span class="key">5</span></button>
         </div>
+          </span>
+          <span class="spacer"></span>
+          <div class="picker" id="picker"></div>
+          <button id="send" class="send-btn" data-i18n-label="chat.send" aria-label="Send">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            <span class="sr" data-i18n="chat.send">Send</span>
+          </button>
+          <button id="stop" class="stop-btn" hidden data-i18n-label="chat.stop" aria-label="Stop">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+            <span class="sr" data-i18n="chat.stop">Stop</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- row under the chat bar: [folder][branch] mode | effort | model ...... hint -->
+      <div class="composer-under">
+        <span class="under-sep code-only">|</span>
+
 
         <span class="under-sep">|</span>
         <select id="effort-level" class="select quiet" data-i18n-label="composer.effort" aria-label="Effort level" title="Effort">
