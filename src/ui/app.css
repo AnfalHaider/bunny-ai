@@ -2871,6 +2871,7 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .composer-hint { display: none; }
 /* Tab reaches the starters right after the box; the row under the box comes after them in the page's order but stays above them on the screen */
 .dock { display: flex; flex-direction: column; }
+.dock > .composer, .dock > .peek-anchor { width: 100%; } /* in a column the box would shrink to its text, and the mascot (set at the box's right edge) would sit over the greeting */
 .dock > .composer-under { order: 1; } .dock > .composer-foot { order: 2; } .dock > .home-extra { order: 3; }
 @media (max-width: 760px) { .app:not(.sidebar-open) > .sidebar { visibility: hidden; } .app.sidebar-open > .sidebar { visibility: visible; } }
 
