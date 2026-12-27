@@ -2149,8 +2149,15 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         });
         return sendJson(res, 200, result);
       } catch (err) {
-        return sendJson(res, 500, { code: 'terminal.failed', message: err.message });
+        return sendJson(res, err.code === 'terminal.limit' ? 409 : 500, { code: err.code ?? 'terminal.failed', message: err.message });
       }
+    }
+    // A terminal opened in a chat not yet saved joins it, so it ends with the chat. Window only, like every terminal call.
+    if (path === '/api/terminal/adopt' && method === 'POST') {
+      const body = await readBody(req);
+      const chat = String(body.sessionId ?? '');
+      if (!/^[a-f0-9-]{36}$/.test(chat) || !(await sessions.get(chat).catch(() => null))) return sendJson(res, 404, { code: 'session.notFound', message: 'No such chat' });
+      return sendJson(res, 200, terminals.adopt(String(body.id ?? ''), chat));
     }
     if (path === '/api/terminal/write' && method === 'POST') {
       const body = await readBody(req);

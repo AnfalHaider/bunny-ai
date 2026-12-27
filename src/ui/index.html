@@ -297,6 +297,10 @@
         <h5>Running programs</h5>
         <div id="rail-running"><div class="rail-empty">Nothing running.</div></div>
       </div>
+      <div class="pane-section" id="rail-given-section" hidden>
+        <h5>What this chat was given</h5>
+        <div id="rail-given"></div>
+      </div>
       <div class="pane-section">
         <h5>Connectors in this chat</h5>
         <div id="rail-connectors"></div>
@@ -320,6 +324,7 @@
       <div class="side-pane-panel" id="pane-terminal" hidden>
         <div class="terminal-content" id="terminal-content">
           <div class="terminal terminal-output" id="terminal-output"></div>
+          <p class="wb-term-note" id="terminal-note" role="status" hidden></p>
           <div class="wb-term-strip">
             <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="Terminals and programs" hidden></div>
             <button id="terminal-new" class="icon-btn" title="New terminal" aria-label="New terminal">＋</button>

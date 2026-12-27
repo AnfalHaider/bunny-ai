@@ -61,7 +61,7 @@ for (const scheme of ['light', 'dark']) {
       await expect(page.locator('#remote-panel')).toContainText('Living room TV');
       await page.locator('#remote-panel').getByRole('button', { name: 'Settings' }).click();
       await expect(page.locator('#settings-backdrop')).toBeVisible();
-      await expect(page.locator('#settings-frame')).toHaveAttribute('src', /section=desktop/);
+      await expect(page.locator('#settings-frame')).toHaveAttribute("src", /section=devices/); // the other-devices controls live under Phone and browser since Settings was split
       await expect(chip(page).locator('.lg')).toHaveText('Open to devices · 2');
       await page.reload();
       await expect(chip(page).locator('.lg')).toHaveText('Open to devices · 2');

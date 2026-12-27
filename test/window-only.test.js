@@ -159,7 +159,7 @@ test('what is window-only and what is not', () => {
   const yes = [
     ['POST', '/api/mcp'], ['PATCH', `/api/mcp/${id}`], ['DELETE', `/api/mcp/${id}`], ['POST', `/api/mcp/${id}/call`], ['POST', '/api/schedules'], ['PATCH', `/api/schedules/${id}`], ['DELETE', `/api/schedules/${id}`],
     ['POST', '/api/hooks'], ['DELETE', `/api/hooks/${id}`], ['POST', '/api/skills'], ['PATCH', `/api/skills/${id}`], ['POST', '/api/plugins/install'], ['DELETE', '/api/tools/my_tool'],
-    ['POST', `/api/sessions/${id}/permission/${pid}`], ['POST', `/api/sessions/${id}/capability/${pid}`], ['POST', `/api/sessions/${id}/question/${pid}`], ['POST', '/api/computer/click'], ['POST', '/api/computer/type'], ['POST', '/api/terminal/write'], ['POST', '/api/terminal/create'],
+    ['POST', `/api/sessions/${id}/permission/${pid}`], ['POST', `/api/sessions/${id}/capability/${pid}`], ['POST', `/api/sessions/${id}/question/${pid}`], ['POST', '/api/computer/click'], ['POST', '/api/computer/type'], ['POST', '/api/terminal/write'], ['POST', '/api/terminal/create'], ['POST', '/api/terminal/adopt'],
     ['POST', '/api/providers/custom'], ['DELETE', '/api/providers/custom-abc'], ['POST', '/api/providers/openai/connect'], ['POST', '/api/account/github/token'], ['POST', '/api/connectors/x/oauth/start'], ['DELETE', '/api/connectors/x'],
     ['PUT', '/api/permission-rules'],
   ];
