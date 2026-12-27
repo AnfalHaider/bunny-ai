@@ -143,3 +143,8 @@
   .app.sidebar-open > .sidebar { overflow-y: auto; }
   .app.sidebar-open > .sidebar .sessions { flex: none; overflow: visible; } /* a short screen scrolls the whole drawer, so the profile row stays reachable */
 }
+/* Design C: nothing in the top bar ever overlaps. Beside the open Workbench the word "Context" goes first (the meter and the figure stay), then the folder pill shortens, and the title keeps a readable part. */
+.topbar .crumbs { overflow: clip; overflow-clip-margin: 4px; min-width: 16ch; }
+.crumbs > .chat-title { flex: 0 1 auto; min-width: 8ch; }
+.crumbs > .chat-where { flex: 0 4 auto; min-width: 5ch; }
+@media (max-width: 1400px) { .app:has(> .pane.is-open) .topbar .context-label { display: none; } }

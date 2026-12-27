@@ -8,6 +8,7 @@
  * section is named, every other <section data-section> is hidden.
  */
 import { installFocusTrap } from './focus-trap.js';
+import { bindPlaceBar } from './place-bar.js';
 
 export function applyEmbed() {
   const params = new URLSearchParams(location.search);
@@ -16,8 +17,9 @@ export function applyEmbed() {
     const links = document.querySelector('main.page .page-links');
     if (links && window.matchMedia?.('(max-width: 760px)').matches) {
       links.parentElement.prepend(links);
-      for (const a of links.querySelectorAll('a')) a.style.cssText = 'display:inline-flex;align-items:center;min-height:44px;font-size:var(--fs-base)';
+      for (const a of links.querySelectorAll('a')) a.style.cssText = 'display:inline-flex;align-items:center;min-height:44px;padding:0 var(--sp-5);border:1px solid var(--line);border-radius:var(--r-md);font-size:var(--fs-base)';
     }
+    bindPlaceBar(document);
     return false;
   }
   document.documentElement.classList.add('embedded');

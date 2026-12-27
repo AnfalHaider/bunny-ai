@@ -50,12 +50,15 @@ export function bindPhoneBar(doc = document) {
 
 // R8: the phone's bottom bar, as drawn: Chats · New · Artifacts · More. It shows on the new-chat screen and over a place, never inside a chat (workbench.css decides, from what is on the page).
 // Every button presses the real control, so each place opens exactly as before. "More" lists the places the drawer holds.
-const PBAR = [
+export const BAR_ITEMS = [
   ['chats', 'Chats', '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4z"/>'],
   ['new', 'New', '<path d="M12 5v14M5 12h14"/>'],
   ['artifacts', 'Artifacts', '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><circle cx="16.5" cy="16.5" r="3.5"/>'],
   ['more', 'More', '<path d="M5 7h14M5 12h14M5 17h14"/>'],
 ];
+export const barIcon = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+// the same places as pages of their own (place-bar.js)
+export const PLACE_PAGES = [['Projects', './projects.html'], ['Schedules', './automation.html'], ['Tools', './customize.html'], ['Models', './providers.html'], ['Settings', './settings.html']];
 export const PLACE_ITEMS = [['Projects', '#nav-projects'], ['Schedules', '#nav-schedules'], ['Tools', '#nav-tools'], ['Models', '#nav-models'], ['Settings', '#settings-open']];
 
 export function bindBottomBar(doc = document) {
@@ -72,9 +75,9 @@ export function bindBottomBar(doc = document) {
     doc.getElementById('app')?.classList.remove('sidebar-open');
   };
   const closeSheet = () => { sheet.hidden = true; nav.querySelector('[data-place="more"]').setAttribute('aria-expanded', 'false'); };
-  for (const [id, label, path] of PBAR) {
+  for (const [id, label, path] of BAR_ITEMS) {
     const b = doc.createElement('button'); b.type = 'button'; b.dataset.place = id;
-    b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg><span></span>`;
+    b.innerHTML = `${barIcon(path)}<span></span>`;
     b.lastChild.textContent = label;
     if (id === 'more') { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', 'places-menu'); }
     nav.append(b);
@@ -106,7 +109,20 @@ export function bindBottomBar(doc = document) {
   // A place is a modal dialog, and what is outside a dialog cannot be pressed: the bar goes inside while one is open.
   const place = doc.getElementById('settings-backdrop');
   const View = doc.defaultView;
-  if (place && View?.MutationObserver) new View.MutationObserver(() => { closeSheet(); (place.hidden ? doc.body : place).append(sheet, nav); }).observe(place, { attributes: true, attributeFilter: ['hidden'] });
+  const frame = doc.getElementById('settings-frame');
+  const mark = () => {
+    const open = place && !place.hidden;
+    const artifacts = open ? /artifacts\.html/.test(frame?.getAttribute('src') ?? '') : doc.getElementById('artifacts')?.hidden === false;
+    for (const [id, on] of [['artifacts', artifacts], ['more', open && !artifacts]]) {
+      const b = nav.querySelector(`[data-place="${id}"]`);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    }
+  };
+  if (View?.MutationObserver) {
+    const watch = new View.MutationObserver((records) => { if (records.some((r) => r.target === place && r.attributeName === 'hidden')) { closeSheet(); (place.hidden ? doc.body : place).append(sheet, nav); } mark(); });
+    for (const [el, attr] of [[place, 'hidden'], [frame, 'src'], [doc.getElementById('artifacts'), 'hidden']]) if (el) watch.observe(el, { attributes: true, attributeFilter: [attr] });
+  }
+  if (View && new View.URLSearchParams(View.location.search).get('open') === 'chats') View.setTimeout(() => { if (View.matchMedia('(max-width: 760px)').matches) chats.open(); }, 0);
 }
 
 // SB7, the drawn Chats page: on a phone, "Chats" (and the back arrow of a chat) shows the sidebar's own list as a full page. There is no second list: the same rows, menus, states and search.
