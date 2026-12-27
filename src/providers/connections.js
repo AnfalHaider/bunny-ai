@@ -252,7 +252,14 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
     }
 
     // Probe passed: only now does the secret exist.
-    if (config.apiKey) await secrets.set(`provider:${id}`, config.apiKey);
+    if (config.apiKey) {
+      try { await secrets.set(`provider:${id}`, config.apiKey); }
+      catch { // never leave it 'connecting', and never show the system's own error text
+        const message = 'The key could not be saved on this computer. Try again.';
+        state.set(id, { ...blank(provider), baseUrl: config.baseUrl, status: 'error', lastError: message });
+        throw new ConnectError('secret.failed', message);
+      }
+    }
 
     state.set(id, {
       status: 'connected',
