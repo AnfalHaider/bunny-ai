@@ -49,6 +49,17 @@ export function createGitCommit({ git, filterDrivers, isSecretPath }) {
     throw stop(400, 'git.notRepo', 'This folder is not in a git repository.');
   }
 
+  /** Does a folder between the repository's top and this file hold its own .git (a submodule or a nested repository)? */
+  async function insideNestedRepo(top, rel) {
+    const parts = rel.split('/');
+    let dir = top;
+    for (const part of parts.slice(0, -1)) {
+      dir = join(dir, part);
+      try { await lstat(join(dir, '.git')); return true; } catch { /* none here */ }
+    }
+    return false;
+  }
+
   const parseStatus = (raw) => {
     const text = raw.length > 2 && raw[1] === ' ' && raw[2] !== ' ' ? ` ${raw}` : raw; // the git helper trims its output: a first entry like " M a.txt" lost its leading space
     const parts = text.split(NUL);
@@ -83,13 +94,14 @@ export function createGitCommit({ git, filterDrivers, isSecretPath }) {
     for (const p of listed ?? []) {
       const rel = slash(relative(top, resolve(real, p)));
       if (!rel || rel.startsWith('..') || isAbsolute(rel)) continue;
+      if (await insideNestedRepo(top, rel)) continue; // a submodule or another repository: not this commit's
       if (!wanted.includes(rel)) wanted.push(rel);
     }
     const inStatus = wanted.filter((p) => status.has(p));
     const notChanged = wanted.filter((p) => !status.has(p));
     let ignored = new Set();
     if (notChanged.length) {
-      const out = await git(['-c', 'gc.auto=0', 'check-ignore', '--', ...notChanged], { cwd: top }).catch((err) => { if (err?.exit === 1) return ''; throw err; });
+      const out = await git(['-c', 'gc.auto=0', '-c', 'core.quotePath=false', 'check-ignore', '--', ...notChanged], { cwd: top }).catch((err) => { if (err?.exit === 1 || err?.exit === 128) return ''; throw err; });
       ignored = new Set(out.split(/\r?\n/).filter((l) => notChanged.includes(l)));
     }
     const files = [

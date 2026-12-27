@@ -112,3 +112,32 @@ test('a .git file pointing at a network folder or an unrelated folder is refused
     await assert.rejects(() => gc.inspect({ folder: other, listed: [] }), /not a git repository Bunny can commit in/);
   }
 });
+
+test('a file inside a nested repository is left out (the dialog still works); an ignored file with a non-ASCII name is listed', async (t) => {
+  const { dir, gc } = repo(t);
+  mkdirSync(join(dir, 'inner')); sh(join(dir, 'inner'), 'init', '-q'); writeFileSync(join(dir, 'inner', 'x.txt'), 'x\n');
+  writeFileSync(join(dir, '.gitignore'), '*.log\n'); sh(dir, 'add', '.gitignore'); sh(dir, 'commit', '-q', '-m', 'ignore');
+  writeFileSync(join(dir, 'ڈیٹا.log'), 'ignored\n'); writeFileSync(join(dir, 'a.txt'), 'a2\n');
+  const look = await gc.inspect({ folder: dir, listed: ['inner/x.txt', 'ڈیٹا.log', 'a.txt'] });
+  assert.deepEqual(look.files.map((f) => f.path).sort(), ['a.txt', 'ڈیٹا.log'].sort());
+  assert.equal(look.files.find((f) => f.path === 'ڈیٹا.log').ignored, true);
+  await assert.rejects(() => gc.commit({ folder: dir, listed: ['inner/x.txt', 'a.txt'], message: 'm', files: ['inner/x.txt'], head: look.head }), /Look again|changed/);
+});
+
+test('a chat with its own copy commits in the copy, on the copy\'s branch, and the project\'s branch is untouched', async (t) => {
+  const { dir, root } = repo(t);
+  const data = join(root, 'data');
+  const w = createWorktrees({ dataDir: data });
+  const gc = createGitCommit({ git: w.git, filterDrivers: w.filterDrivers, isSecretPath });
+  const made = await w.create({ sessionId: '11111111-2222-3333-4444-555555555555', folder: dir, prefix: 'bunny/', title: 'Copy chat' });
+  const copy = made.path ?? made.folder ?? made.worktree?.path;
+  assert.ok(copy, 'the copy has a folder');
+  writeFileSync(join(copy, 'a.txt'), 'a in the copy\n');
+  const look = await gc.inspect({ folder: copy, listed: ['a.txt'], copyRepo: dir });
+  assert.match(look.branch, /^bunny\//);
+  const done = await gc.commit({ folder: copy, listed: ['a.txt'], copyRepo: dir, message: 'In the copy', files: ['a.txt'], head: look.head });
+  assert.equal(done.branch, look.branch);
+  assert.equal(sh(dir, 'log', '--format=%s', '-1', 'main'), 'first', 'the project\'s own branch did not move');
+  assert.equal(sh(dir, 'log', '--format=%s', '-1', look.branch), 'In the copy');
+  assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), 'a1\n', 'the project folder is untouched');
+});
