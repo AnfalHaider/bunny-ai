@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('bunnyDesktop', {
   setRemoteEvent: (event) => ipcRenderer.invoke('remote:tray-event', event && typeof event === 'object' ? { kind: event.kind, label: event.label } : null),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   pickProjectFile: () => ipcRenderer.invoke('dialog:pickProjectFile'), // F6
+  savePdf: (title, html) => ipcRenderer.invoke('pdf:save', title, html), // F4
   // E12: the Attach button's own chooser (starts in the last folder used, or the chat's work folder); the page sends only the chat's id
   pickFiles: (sessionId) => ipcRenderer.invoke('dialog:pickFiles', typeof sessionId === 'string' ? sessionId : null),
   // Security-relevant writes (permission rules and mode) are made by the main process, not by the page.
