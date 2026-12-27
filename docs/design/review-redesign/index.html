@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bunny AI redesign</title>
+<meta name="claude:search" content="A clickable preview of a redesigned Bunny AI desktop app: chats, a workbench for files and changes, projects, artifacts, schedules, tools, models and all settings. Switch between desktop and phone, light and dark, and compare each screen with today's app. White and violet, with a bunny looking over the message box. App mockup, UI prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Source+Sans+3:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;600&family=Lexend:wght@400;600&family=Literata:wght@400;600&family=Lora:wght@400;600&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="#fff"/><g fill="#000" stroke="#000" stroke-width="5" stroke-linejoin="round"><path d="M20 8h8l1.5 16h-11Z" stroke="none"/><rect x="16.4" y="4" width="6.2" height="21" rx="3.1" transform="rotate(-9 19.5 25)"/><rect x="25.4" y="4" width="6.2" height="21" rx="3.1" transform="rotate(9 28.5 25)"/></g></mask>
+<g id="bunny" fill="currentColor"><path mask="url(#cut)" d="M24 16.5c8.6 0 15 5.9 15 13.4C39 37.6 32.6 43 24 43S9 37.6 9 29.9C9 22.4 15.4 16.5 24 16.5Z"/><rect x="16.4" y="4" width="6.2" height="21" rx="3.1" transform="rotate(-9 19.5 25)"/><rect x="25.4" y="4" width="6.2" height="21" rx="3.1" transform="rotate(9 28.5 25)"/></g>
+</defs></svg>
+<div id="rev" role="region" aria-label="Preview controls"><b>Bunny AI redesign</b><select id="jump" aria-label="Go to a screen"></select><button data-a="compare">Today</button><button data-a="changes">What changes</button><span class="grow wide"></span><button id="dev" class="wide" aria-pressed="false">Phone</button><button id="theme">Dark</button></div>
+<div id="stage"><div class="app" id="app"><div id="view" style="height:100%"></div><div id="layer"></div></div></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
