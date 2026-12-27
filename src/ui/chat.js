@@ -1006,7 +1006,7 @@ function newChatInProject(projectId) {
   const name = state.projects.find((p) => p.id === projectId)?.name ?? 'the project';
   const folder = state.projects.find((p) => p.id === projectId)?.folder;
   if (folder) { // the project's folder: new chats here start in Code mode in it
-    sendJSON('/api/folder/check', 'POST', { folder }).then(async (picked) => { if (await confirmPick({ picked, mode: currentPermissionMode(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder })) renderComposerHeader(); }).catch((err) => { $('error').textContent = err.message; });
+    sendJSON('/api/folder/check', 'POST', { folder }).then(async (picked) => { if (await confirmPick({ picked: { ...picked, target: state.sessionId ?? 'new' }, mode: currentPermissionMode, say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder })) renderComposerHeader(); }).catch((err) => { $('error').textContent = err.message; });
   }
   flashStatus(`New chat in ${name}: it is saved there when you send the first message`, 5000);
   const empty = $('empty-text');
@@ -2665,12 +2665,13 @@ function showLiveCapability(bodyEl, info) {
   const msg = bodyEl.closest('.msg');
   if (!msg) return;
   if (info.capability === 'code_mode' || info.capability === 'copy_files') {
+    const sid = state.sessionId; // the card belongs to the chat it appeared in
     const card = buildFolderCard(info, {
-      say, element, button, device: isDevicePage(), mode: currentPermissionMode, pick: pickFolderChecked, write: saveFolder,
+      say, element, button, device: isDevicePage(), mode: currentPermissionMode, pick: () => pickFolderChecked(sid), write: saveFolder,
       nameOf: (path) => String(path).split(/[\\/]/).filter(Boolean).pop() ?? String(path),
       subfolderHint: () => state.session?.title ?? '',
-      answer: (body) => sendJSON(`/api/sessions/${state.sessionId}/capability/${info.id}`, 'POST', body),
-      trustOpen: async () => { await showTrustCard().catch(() => {}); return Boolean(document.getElementById('fr-trust-card')); },
+      answer: (body) => sendJSON(`/api/sessions/${sid}/capability/${info.id}`, 'POST', body),
+      trustOpen: async () => { if (state.sessionId !== sid) return 'error'; const r = await showTrustCard().catch(() => 'error'); return r === 'error' ? 'error' : document.getElementById('fr-trust-card') ? 'open' : 'none'; },
       trustSettled: () => new Promise((done) => { const t = setInterval(() => { if (!document.getElementById('fr-trust-card') || !document.querySelector('.folder-card')) { clearInterval(t); done(); } }, 250); }),
     });
     msg.before(card);
@@ -3029,6 +3030,7 @@ async function openChatInPlace(id, { push = true } = {}) {
   $('input').value = '';
   $('error').textContent = '';
   state.pendingFolder = null; state.pendingMode = null; state.pendingEffort = null; // what was being set up for an unsent new chat does not follow
+  document.querySelectorAll('.folder-confirm').forEach((n) => n.remove()); // a pick made in another chat is not carried over
   if (state.pendingFiles?.length) { state.pendingFiles = []; renderPendingFiles(); }
   if (push && id !== leaving) history.pushState(null, '', `./index.html?s=${id}`);
   try {
@@ -4268,16 +4270,17 @@ function currentPermissionMode() {
 }
 
 /** Ask for a folder (the native dialog in the desktop app, a path box in the browser) and check it. Writes nothing. Returns { folder, branch, wide, smartAuto } or null. */
-async function pickFolderChecked() {
+async function pickFolderChecked(target = state.sessionId ?? 'new') {
   const current = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder ?? '';
   const path = window.bunnyDesktop?.pickFolder ? await window.bunnyDesktop.pickFolder() : await askForPath(current);
   if (!path) return null;
   $('error').textContent = '';
-  try { return await sendJSON('/api/folder/check', 'POST', { folder: path }); } catch (err) { $('error').textContent = err.message; return null; }
+  try { return { ...(await sendJSON('/api/folder/check', 'POST', { folder: path })), target }; } catch (err) { $('error').textContent = err.message; return null; }
 }
 
 /** Save a picked folder on the chat (the window's own write: it is what turns the tools on). True only when it was saved. */
 async function saveFolder(picked) {
+  if (picked.target !== undefined && picked.target !== (state.sessionId ?? 'new')) { $('error').textContent = 'You moved to another chat, so the folder was not saved. Choose it again there.'; return false; } // the pick belongs to the chat it was made in
   try {
     if (state.sessionId && !state.incognito) {
       const saved = await sessionSetting(state.sessionId, 'folder', picked.folder);
@@ -4302,7 +4305,7 @@ async function saveFolder(picked) {
 async function chooseFolder() {
   const picked = await pickFolderChecked();
   if (!picked) return false;
-  return confirmPick({ picked, mode: currentPermissionMode(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
+  return confirmPick({ picked, mode: currentPermissionMode, say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
 }
 
 /** Read the folder's git branch again and save the branch only: never the folder, so it cannot turn a held chat into a working one. */
@@ -4324,7 +4327,15 @@ let trustSeen = '';
 const trustDismissed = new Set();
 /** The card above the composer: a Code chat in a folder with instruction files nobody has answered for. Not now closes it for this chat for now; a new chat on that folder asks again. */
 const frCounts = new Map(); // session id -> how many instruction files its folder has (for the folder chip's tooltip)
-async function showTrustCard(force = false) {
+// R4: calls run one after another, so a caller that asks "is the question open?" waits for the load before it looks
+let trustRun = Promise.resolve();
+function showTrustCard(force = false) {
+  const run = trustRun.then(() => showTrustCardNow(force));
+  trustRun = run.catch(() => {});
+  return run;
+}
+/** 'error' when the folder's rules could not be read: the caller then treats the question as open. */
+async function showTrustCardNow(force = false) {
   const session = state.session;
   const host = document.querySelector('.dock');
   if (!state.sessionId || !session || state.incognito || session.workMode !== 'code' || !session.folder || !host || trustDismissed.has(state.sessionId)) { document.getElementById('fr-trust-card')?.remove(); return; }
@@ -4333,7 +4344,7 @@ async function showTrustCard(force = false) {
   document.getElementById('fr-trust-card')?.remove();
   trustSeen = key;
   let view;
-  try { view = await loadFolderRules(state.sessionId); } catch { trustSeen = ''; return; } // not ready yet (the folder is saved just after the chat): look again at the next render
+  try { view = await loadFolderRules(state.sessionId); } catch { trustSeen = ''; return 'error'; } // not ready yet (the folder is saved just after the chat): look again at the next render
   const nFiles = view.enabled && view.chatSwitch !== false ? view.files.filter((f) => f.state !== 'off').length : 0;
   if (frCounts.get(state.sessionId) !== nFiles) { frCounts.set(state.sessionId, nFiles); renderComposerHeader(); }
   const needFollow = view.enabled && view.chatSwitch !== false && !view.trusted && view.files.some((f) => f.state === 'waiting');

@@ -83,7 +83,8 @@ export function buildFolderCard(info, deps) {
     const stopBtn = button(say('folderAsk.stop'), { className: 'ghost', onclick: () => send({ granted: false }, say('folderAsk.stopped')) });
     const wait = element('p', { className: 'hint folder-wait', hidden: true, textContent: say('folderAsk.wait') });
     copyBtn.onclick = async () => {
-      if (await deps.trustOpen()) { wait.hidden = false; return; } // nothing is copied while the folder's trust question is open
+      const q = await deps.trustOpen();
+      if (q !== 'none') { wait.hidden = false; if (q === 'error') send({ granted: false }, say('folderAsk.stopped')); return; } // nothing is copied while the folder's trust question is open or cannot be read
       send({ granted: true, copyFiles: true }, say('folderAsk.copied'));
     };
     actions.append(copyBtn, stopBtn);
@@ -131,15 +132,19 @@ export function buildFolderCard(info, deps) {
     const actions = element('div', { className: 'permission-actions' });
     const lock = (on) => { for (const b of actions.querySelectorAll('button')) b.disabled = on; };
     const use = async (copyFiles) => {
+      if (JSON.stringify(folderLines({ say, mode: deps.mode(), picked })) !== JSON.stringify(lines)) { pickedStep(picked); return; } // the mode changed while the card was open: show the lines for it first
       lock(true);
       if (!(await write())) { lock(false); return; }
       if (copyFiles) {
         // trust first: the folder's own question (instruction files, Auto) is answered or closed before one file is copied
-        if (await deps.trustOpen()) {
+        const q = await deps.trustOpen();
+        if (q === 'error') { await send({ granted: true, copyFiles: false }, say('folderAsk.declined', { name })); return; } // the question could not be read: nothing is copied
+        if (q === 'open') {
           wait.hidden = false;
           await deps.trustSettled();
           if (finished || !card.isConnected) return; // closed meanwhile: nothing is sent
           wait.hidden = true;
+          if ((await deps.trustOpen()) !== 'none') { await send({ granted: true, copyFiles: false }, say('folderAsk.declined', { name })); return; } // asked again meanwhile: look once more, copy nothing if it is open
         }
       }
       await send({ granted: true, copyFiles: copyFiles === true }, copyFiles ? say('folderAsk.copying', { name }) : copyable ? say('folderAsk.declined', { name }) : say('folderAsk.working', { name }));
@@ -163,7 +168,8 @@ export function buildFolderCard(info, deps) {
 
 /** The small confirm under the folder chip: the same lines, then Use this folder / Not now. A pick here copies nothing. Resolves true when the folder was saved. */
 export function confirmPick({ picked, mode, say, element, button, host, write }) {
-  const lines = folderLines({ say, mode, picked });
+  const modeNow = () => (typeof mode === 'function' ? mode() : mode);
+  const lines = folderLines({ say, mode: modeNow(), picked });
   if (!lines.length) return write(picked);
   return new Promise((resolve) => {
     host.querySelectorAll('.folder-confirm').forEach((n) => n.remove());
@@ -172,7 +178,10 @@ export function confirmPick({ picked, mode, say, element, button, host, write })
     for (const l of lines) box.append(element('p', { className: 'folder-line capability-reason', role: 'note', textContent: l }));
     const done = (v) => { box.remove(); resolve(v); };
     box.append(element('div', { className: 'permission-actions' },
-      button(say('folderAsk.use'), { className: 'primary', onclick: async () => done(await write(picked)) }),
+      button(say('folderAsk.use'), { className: 'primary', onclick: async () => {
+        if (JSON.stringify(folderLines({ say, mode: modeNow(), picked })) !== JSON.stringify(lines)) { box.remove(); resolve(await confirmPick({ picked, mode, say, element, button, host, write })); return; } // the mode changed while this was open: show its lines first
+        done(await write(picked));
+      } }),
       button(say('folderAsk.notNow'), { className: 'ghost', onclick: () => done(false) })));
     host.prepend(box);
   });
