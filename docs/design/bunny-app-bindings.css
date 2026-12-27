@@ -1920,3 +1920,9 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .main:has(.folder-confirm) .peek-anchor { display: none; }
 
 .session-menu .menu-sub { padding-left: var(--sp-8, 24px); }
+.commit-modal { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }
+.commit-list { max-height: 40vh; overflow-y: auto; margin-bottom: var(--sp-3, 12px); }
+.commit-row { display: flex; align-items: center; gap: var(--sp-3, 12px); min-height: 36px; }
+.commit-row .path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.commit-row.is-ignored { opacity: .55; }
+.commit-modal textarea, .commit-modal .input { width: 100%; margin-top: var(--sp-2, 8px); }

@@ -86,6 +86,8 @@ import { createWorkspace, workspaceToolDefinitions, describeToolCall, checkFolde
 import { asksInAuto } from './autoAsks.js';
 import { agentKey, allowSkipsCard, approveSite, checkAgent, checkDomain, checkToolName, hostOf, readOnlyCommand, toolKey, READ_ONLY_COMMANDS } from './pgRules.js';
 import { createWorktrees } from './worktrees.js';
+import { createGitCommit } from './gitCommit.js';
+import { isSecretPath } from './harness/limits.js';
 import {
   AGENT_TOOL_RISK, CAPABILITIES, artifactToolDefinitions, capabilityToolDefinition, processToolDefinitions,
   computerToolDefinitions, buildToolDefinition, isAgentTool, screenLinesText,
@@ -480,6 +482,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   };
   // W2-9: a chat's own copy of its project (ADR-002)
   const worktrees = createWorktrees({ dataDir });
+  const gitCommit = createGitCommit({ git: worktrees.git, filterDrivers: worktrees.filterDrivers, isSecretPath });
   /**
    * The folder a chat works in: its own copy when it has one that is still sound, else the folder the person picked. A chat whose copy has gone is NOT sent back to the picked
    * folder by itself (that would write into the person's own files): it is told so. Always the one function: no caller reads session.folder for file access.
@@ -2238,11 +2241,37 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       try {
         // W2-9: git cannot be asked about a copy (the project folder moved, a drive is away): say so, never show an empty list
         if (folder.copy && paneMatch[2] === 'changes') await worktrees.status(session.worktree).catch(() => { throw Object.assign(new Error('The project folder moved or is not reachable. Pick the project folder again; the branch of this chat still has the work.'), { code: 'worktree.unreachable' }); });
-        if (paneMatch[2] === 'changes') return sendJson(res, 200, { ...(await changesFor(folder.folder, await checkpoints.list(session.id))), folder: folder.folder, git: Boolean(session.branch) });
+        if (paneMatch[2] === 'changes') return sendJson(res, 200, { ...(await changesFor(folder.folder, await checkpoints.list(session.id))), folder: folder.folder, git: await gitCommit.isRepo(folder.folder, session.worktree?.repo ?? null) });
         if (paneMatch[2] === 'files') return sendJson(res, 200, await listFolder(folder.folder, url.searchParams.get('path') ?? ''));
         return sendJson(res, 200, await readTextFile(folder.folder, url.searchParams.get('path') ?? ''));
       } catch (err) {
         return sendJson(res, err.code === 'path.notFound' ? 404 : 400, { code: err.code ?? 'pane.failed', message: err.message });
+      }
+    }
+
+    // ---- F3: commit the files of the Changes list. Window only: a device of either level is refused here, whatever its level ----
+    const commitMatch = path.match(/^\/api\/sessions\/([a-f0-9-]{36})\/commit$/);
+    if (commitMatch && (method === 'GET' || method === 'POST')) {
+      if (req.bunnyRemote || req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
+      if (windowOnly(req, res)) return;
+      const session = await sessions.get(commitMatch[1]);
+      if (!session) return sendJson(res, 404, { code: 'session.notFound', message: 'No such chat' });
+      try {
+        const folder = await effectiveRoot(session);
+        if (folder?.gone) return sendJson(res, 409, { code: 'worktree.gone', message: folder.reason });
+        if (!folder?.ok) return sendJson(res, 400, { code: 'git.notRepo', message: 'This chat has no folder.' });
+        const never = await neverBrowse(folder.folder, dataDir, { allowed: folder.copy ? folder.folder : null });
+        if (never) return sendJson(res, 403, { code: 'folder.never', message: never });
+        const changes = await changesFor(folder.folder, await checkpoints.list(session.id));
+        const listed = changes.checkpoints.flatMap((c) => c.files.map((f) => f.path));
+        const copyRepo = session.worktree?.repo ?? null;
+        if (method === 'GET') return sendJson(res, 200, await gitCommit.inspect({ folder: folder.folder, listed, copyRepo }));
+        if (replying.has(session.id)) return sendJson(res, 409, { code: 'git.busy', message: 'A reply is running in this chat. Wait for it, then commit.' });
+        const body = await readBody(req);
+        return sendJson(res, 200, await gitCommit.commit({ folder: folder.folder, listed, copyRepo, message: body.message, files: body.files, head: body.head, name: body.name, email: body.email }));
+      } catch (err) {
+        if (err?.status) return sendJson(res, err.status, { code: err.code, message: err.message });
+        return sendJson(res, 400, { code: 'git.failed', message: err?.code === 'git.missing' ? err.message : 'Git could not be asked about this folder.' });
       }
     }
 

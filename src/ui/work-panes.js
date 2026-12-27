@@ -7,6 +7,7 @@
  */
 import { getJSON, sendJSON } from './api.js';
 import { confirmRewind, openRewindPanel } from './rewind.js';
+import { openCommitDialog } from './commit-dialog.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -32,7 +33,7 @@ export function ago(iso, now = Date.now()) {
   return `${Math.floor(secs / 86_400)}d ago`;
 }
 
-export function initWorkPanes({ getSessionId, getPendingFolder = () => null, onChanged = () => {}, copy, rewindCtx = null }) {
+export function initWorkPanes({ getSessionId, getPendingFolder = () => null, onChanged = () => {}, copy, rewindCtx = null, say = (k) => k, canCommit = () => true }) {
   let changes = { checkpoints: [], totals: { files: 0, added: 0, removed: 0 }, folder: null, git: false };
   let openFilePath = null;
   const expanded = new Set(); // folders open in the tree
@@ -76,6 +77,7 @@ export function initWorkPanes({ getSessionId, getPendingFolder = () => null, onC
     }
     host.append(el('div', { className: 'changes-head' },
       rewindCtx ? el('button', { className: 'btn btn-ghost small', type: 'button', textContent: 'Rewind', onclick: () => openRewindPanel(rewindCtx()) }) : null,
+      changes.git && canCommit() ? el('button', { className: 'btn btn-ghost small', type: 'button', id: 'commit-open', textContent: say('commit.go'), onclick: () => openCommitDialog({ sessionId: session(), say, onDone: () => refreshChanges() }) }) : null,
       el('span', { className: 'badge', textContent: `${total} file${total === 1 ? '' : 's'}` }),
       el('span', { className: 'ok', textContent: `+${changes.totals.added}` }),
       el('span', { className: 'bad', textContent: `−${changes.totals.removed}` })));

@@ -4981,6 +4981,8 @@ async function boot() {
     onChanged: () => refreshSession(),
     copy: async (text) => { flashStatus((await copyText(text)) ? 'Path copied' : 'Could not copy'); },
     rewindCtx,
+    say,
+    canCommit: () => !isDevicePage(), // the server refuses a device too; the button is not drawn for one
   });
   $('sidebar-toggle')?.addEventListener('click', (e) => {
     e.stopPropagation();

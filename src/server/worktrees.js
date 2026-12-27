@@ -303,5 +303,5 @@ export function createWorktrees({ dataDir, git: gitOverride = null, wait = (ms) 
     return total;
   }
 
-  return { root, git, eligibility, create, usable, status, finish, leftovers, removeLeftover, sizeBytes };
+  return { root, git, filterDrivers, eligibility, create, usable, status, finish, leftovers, removeLeftover, sizeBytes };
 }

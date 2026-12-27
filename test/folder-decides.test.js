@@ -502,3 +502,16 @@ test('12. a held chat in Plan mode: leave_plan_mode gives no tool, and the comma
   assert.ok(!events.some((e) => e.event === 'tool' && e.data.tool === 'run_command' && e.data.status !== 'denied'), 'no command ran');
   assert.equal((await w.app.sessions.get(s.id)).permissionMode, 'plan', 'still Plan');
 });
+
+test('F3: the commit routes are for Bunny\'s window only: a device of either level is refused, GET and POST, and the window is not', async (t) => {
+  const w = await world(t, [], { folderPickerOnly: true });
+  const a = await chat(w);
+  const path = `/api/sessions/${a.id}/commit`;
+  for (const level of ['chats', 'everything']) {
+    const device = await makeDevice(t, w, level);
+    assert.equal((await device('GET', path)).status, 403, `GET at ${level}`);
+    assert.equal((await device('POST', path, { message: 'm', files: ['a.txt'], head: 'x' })).status, 403, `POST at ${level}`);
+  }
+  const win = await winF(w, path); // the chat has no folder: a plain answer, not a refusal for being a device
+  assert.equal(win.status, 400);
+});
