@@ -79,7 +79,7 @@ import { createSpeech } from './speech.js';
 import { browserToolDefinitions, describeBrowserTool, isBrowserTool, browserResultText, normaliseBrowserArgs, browserOpenError, screenshotWidth, BROWSER_TOOL_RISK } from './browserTools.js';
 import { batchesOf, copyBatch, createCopyRecord, describeBatch, newSubfolder, planCopy, recordedSubfolder } from './folderCopy.js';
 import { MAX_RULES, checkCommand, checkPath, checkRule, checkToolCall, coveredByDeny, describeRule, normaliseRules, readDenied, rulesFor } from './permissionRules.js';
-import { createConfiner, confineApplies, confineMode, CONFINE_VALUES, NOT_COVERED } from './confine.js';
+import { createConfiner, confineApplies, confineMode, CONFINE_VALUES, NOT_COVERED, labelRefusal } from './confine.js';
 import { createWorkspace, workspaceToolDefinitions, describeToolCall, checkFolder, gitBranch, detectDevServer, TOOL_RISK, POWERSHELL_PRELUDE, NON_INTERACTIVE, translateChains } from './workspace.js';
 import { asksInAuto } from './autoAsks.js';
 import { agentKey, allowSkipsCard, approveSite, checkAgent, checkDomain, checkToolName, hostOf, readOnlyCommand, toolKey, READ_ONLY_COMMANDS } from './pgRules.js';
@@ -2354,7 +2354,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // Plain-browser dev mode: typing a path is choosing it. In the desktop app only the native picker chooses (folderPickerOnly):
       // a script in a page could otherwise "choose" any folder and read the disk through the Files pane.
       if (!folderPickerOnly) await chooseFolder(result.folder);
-      return sendJson(res, 200, { folder: result.folder, branch: await gitBranch(result.folder) });
+      // R4: a folder as wide as a whole drive or the home folder is accepted but warned about (the card and the chip say what it would let Bunny reach)
+      return sendJson(res, 200, { folder: result.folder, branch: await gitBranch(result.folder), wide: labelRefusal(result.folder, { protect: [dataDir] }) });
     }
 
     // The Files pane in a new chat, before its first message: only a folder the person chose in this launch, read-only.

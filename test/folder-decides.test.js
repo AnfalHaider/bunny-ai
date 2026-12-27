@@ -322,3 +322,11 @@ test('13. changing or removing the folder of a chat with its own copy is refused
   assert.equal((await setFolder(w, s.id, '')).status, 409);
   assert.equal((await setFolder(w, s.id, w.folderDir)).status, 200);
 });
+
+test('11. /api/folder/check warns about a folder as wide as a drive or the home folder, and says nothing for an ordinary one', async (t) => {
+  const w = await world(t);
+  const ordinary = await (await post(w.base, '/api/folder/check', { folder: w.folderDir })).body;
+  assert.equal(ordinary.wide, null);
+  const home = (await post(w.base, '/api/folder/check', { folder: process.env.USERPROFILE ?? process.env.HOME })).body;
+  assert.match(String(home.wide), /home folder|holds/);
+});
