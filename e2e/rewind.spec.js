@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { bench } from './bench.js';
 import { createServer } from 'node:http';
 import { mkdtempSync, writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -113,7 +114,7 @@ test('Rewind: from the Changes pane the button opens the same panel; a file chan
   await send(page, 'write note');
   await send(page, 'edit greet');
   writeFileSync(join(dir, 'note.txt'), 'my own words\n');
-  await page.locator('.toolbar [data-view="diff"]').click();
+  await bench(page, 'diff');
   await page.locator('#diff-content').getByRole('button', { name: 'Rewind', exact: true }).click();
   await page.setViewportSize({ width: 360, height: 800 });
   const panel = page.locator('.rewind-modal');
@@ -131,6 +132,6 @@ test('Rewind: with no changed files the panel says so', async ({ page }) => {
   const dir = project();
   await open(page); await useFolder(page, dir); await pickMode(page, 'Auto');
   await send(page, 'just chat');
-  await page.locator('.toolbar [data-view="diff"]').click();
+  await bench(page, 'diff');
   await expect(page.locator('#diff-content')).toContainText('No changes yet.');
 });

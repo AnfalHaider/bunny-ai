@@ -34,7 +34,7 @@ for (const w of [360, 390, 412]) {
     expect(await vis('#sidebar-toggle')).toBe(true);
     expect(await vis('#remote-chip')).toBe(true);
     expect(await vis('#more-button')).toBe(true);
-    for (const sel of ['#export', '.toolbar [data-view="terminal"]', '.toolbar [data-view="diff"]', '.toolbar [data-view="browser"]', '.toolbar [data-view="file"]', '.toolbar [data-view="tasks"]', '#popout']) expect(await vis(sel), sel + ' is in the sheet, not on the bar').toBe(false);
+    for (const sel of ['#export', '#popout']) expect(await vis(sel), sel + ' is in the sheet, not on the bar').toBe(false);
     expect(await vis('#rail-toggle'), 'the overview stays from 390').toBe(w >= 390);
     await page.evaluate(() => { document.querySelector('#chat-title').textContent = 'Fix the failing sync test with a long name that must shorten'; });
     const title = await box(page, '#chat-title');
@@ -47,19 +47,19 @@ for (const w of [360, 390, 412]) {
     await page.locator('#more-button').click();
     const menu = page.locator('#more-menu');
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole('menuitem')).toHaveText(['Export', 'Session overview', 'Terminal', 'Changes', 'Browser', 'Files', 'Tasks and plan']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Export', 'Workbench']);
     const m = await box(page, '#more-menu');
     expect(m.bottom, 'a bottom sheet').toBeGreaterThanOrEqual(739);
     expect(m.left).toBeLessThanOrEqual(0.5); expect(m.right).toBeGreaterThanOrEqual(w - 0.5);
     for (const h of await menu.getByRole('menuitem').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) expect(h).toBeGreaterThanOrEqual(43.5);
     await shot(page, `bar-${w}x740-sheet`);
     // a row presses the real button
-    await page.evaluate(() => { window.__pressed = []; for (const v of ['terminal', 'diff', 'browser', 'file', 'tasks']) document.querySelector(`.toolbar [data-view="${v}"]`).addEventListener('click', (e) => { window.__pressed.push(v); e.stopImmediatePropagation(); }, true); document.querySelector('#export').addEventListener('click', (e) => { window.__pressed.push('export'); e.stopImmediatePropagation(); }, true); });
-    await menu.getByRole('menuitem', { name: 'Terminal' }).click();
+    await page.evaluate(() => { window.__pressed = []; for (const [n, sel] of [['workbench', '#rail-toggle'], ['export', '#export']]) document.querySelector(sel).addEventListener('click', (e) => { window.__pressed.push(n); e.stopImmediatePropagation(); }, true); });
+    await menu.getByRole('menuitem', { name: 'Workbench' }).click();
     await expect(menu).toBeHidden();
     await page.locator('#more-button').click();
     await menu.getByRole('menuitem', { name: 'Export' }).click();
-    expect(await page.evaluate(() => window.__pressed)).toEqual(['terminal', 'export']);
+    expect(await page.evaluate(() => window.__pressed)).toEqual(['workbench', 'export']);
     await page.locator('#more-button').click();
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
@@ -67,16 +67,16 @@ for (const w of [360, 390, 412]) {
 }
 
 for (const w of [480, 600, 720]) {
-  test(`${w} px: Export, the overview, Terminal and Changes stay on the bar; Browser, Files, Tasks and the window button are in a small menu under ⋯`, async ({ page }) => {
+  test(`${w} px: Export and the Workbench stay on the bar; the window button is in a small menu under ⋯`, async ({ page }) => {
     await load(page, w, 800, { chip: true });
     const vis = (sel) => page.locator(sel).first().isVisible();
-    for (const sel of ['#sidebar-toggle, #sidebar-collapse', '#remote-chip', '#export', '#rail-toggle', '.toolbar [data-view="terminal"]', '.toolbar [data-view="diff"]', '#more-button']) expect(await vis(sel), sel).toBe(true);
-    for (const sel of ['.toolbar [data-view="browser"]', '.toolbar [data-view="file"]', '.toolbar [data-view="tasks"]', '#popout']) expect(await vis(sel), sel).toBe(false);
+    for (const sel of ['#sidebar-toggle, #sidebar-collapse', '#remote-chip', '#export', '#rail-toggle', '#more-button']) expect(await vis(sel), sel).toBe(true);
+    for (const sel of ['#popout']) expect(await vis(sel), sel).toBe(false);
     for (const sel of ['#chat-title', '#remote-chip', '#more-button']) { const b = await box(page, sel); expect(b.right, sel).toBeLessThanOrEqual(w + 0.5); }
     expect((await box(page, '#chat-title')).width).toBeGreaterThan(20);
     await page.locator('#more-button').click();
     const menu = page.locator('#more-menu');
-    await expect(menu.getByRole('menuitem')).toHaveText(['Browser', 'Files', 'Tasks and plan', 'Open in its own window']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Open in its own window']);
     const m = await box(page, '#more-menu');
     expect(m.top).toBeGreaterThan(30); expect(m.bottom).toBeLessThan(500); expect(m.right).toBeLessThanOrEqual(w + 0.5);
     expect(await page.locator('.more-scrim').isVisible()).toBe(false);
@@ -86,7 +86,7 @@ for (const w of [480, 600, 720]) {
 
 test('from 900 px nothing changes: every control is on the bar and the ⋯ button is not shown', async ({ page }) => {
   await load(page, 1100, 760);
-  for (const sel of ['#export', '#rail-toggle', '.toolbar [data-view="terminal"]', '.toolbar [data-view="diff"]', '.toolbar [data-view="browser"]', '.toolbar [data-view="file"]', '.toolbar [data-view="tasks"]', '#popout']) expect(await page.locator(sel).first().isVisible(), sel).toBe(true);
+  for (const sel of ['#export', '#rail-toggle', '#popout']) expect(await page.locator(sel).first().isVisible(), sel).toBe(true);
   expect(await page.locator('#more-button').isVisible()).toBe(false);
 });
 

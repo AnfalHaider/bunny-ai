@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { bench } from './bench.js';
 import { createServer } from 'node:http';
 import { mkdtempSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -77,7 +78,7 @@ for (const [scheme, width] of [['light', 1100], ['dark', 390]]) {
     await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
     expect(existsSync(join(dir, 'reports', 'q3.docx'))).toBe(true);
     expect(readFileSync(join(dir, 'reports', 'q3.docx')).subarray(0, 2).toString()).toBe('PK');
-    await page.locator('.toolbar [data-view="diff"]').click();
+    await bench(page, 'diff');
     const pane = page.locator('#diff-content');
     await expect(pane.locator('.checkpoint-card .change-row .path')).toHaveText('reports/q3.docx');
     await pane.getByRole('button', { name: 'Rewind to before this' }).click();

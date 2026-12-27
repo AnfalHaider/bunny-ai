@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { bench } from './bench.js';
 import { createServer } from 'node:http';
 import { mkdtempSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -131,13 +132,14 @@ test('chat row menu: rename, archive and restore, and an incognito chat is not s
 
 test('the toolbar opens and closes each pane, and the layout menu docks it', async ({ page }) => {
   await open(page);
-  for (const [view, pane] of [['overview', '#rail'], ['terminal', '#side-pane'], ['diff', '#side-pane'], ['browser', '#side-pane'], ['file', '#side-pane'], ['tasks', '#side-pane']]) {
-    const btn = page.locator(`.toolbar [data-view="${view}"], #rail-toggle[data-view="${view}"]`).first();
-    await btn.click(); await expect(page.locator(pane)).toBeVisible(); await expect(btn).toHaveAttribute('aria-pressed', 'true');
-    await btn.click(); await expect(page.locator(pane)).toBeHidden();
+  const button = page.locator('#rail-toggle');
+  for (const [view, pane] of [['overview', '#rail'], ['terminal', '#side-pane'], ['diff', '#side-pane'], ['browser', '#side-pane'], ['file', '#side-pane'], ['artifacts', '#artifacts']]) {
+    await bench(page, view); await expect(page.locator(pane)).toBeVisible(); await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator(`#wb-tabs [data-view="${view}"]`)).toHaveAttribute('aria-selected', 'true');
+    await button.click(); await expect(page.locator(pane)).toBeHidden();
   }
-  await page.locator('.toolbar [data-view="tasks"]').click();
-  const layout = page.locator('#side-pane button[aria-label="Panel layout"]:visible').first();
+  await bench(page, 'diff');
+  const layout = page.locator('#pane button[aria-label="Panel layout"]:visible').first();
   await layout.click();
   await page.locator('#pane-layout-menu [aria-label="Dock left"]').click();
   await expect(page.locator('.app')).toHaveClass(/pane-left/);
@@ -215,7 +217,7 @@ test('Q2-4: the Changes pane lists a file Bunny changed in a git repo', async ({
   const dir = gitRepo();
   await open(page, 'code'); await useFolder(page, dir); await pickMode(page, 'Auto');
   await send(page, 'change readme');
-  await page.locator('.toolbar [data-view="diff"]').click();
+  await bench(page, 'diff');
   await expect(page.locator('#diff-content')).toContainText('README.md', { timeout: 3000 });
 });
 
@@ -224,14 +226,14 @@ test('Q2-4b: the Changes pane lists changes in a folder that is not a git repo t
   await open(page, 'code'); await useFolder(page, dir); await pickMode(page, 'Auto');
   await send(page, 'write one');
   await expect(page.locator('.undo-bar')).toContainText('Files changed');
-  await page.locator('.toolbar [data-view="diff"]').click();
+  await bench(page, 'diff');
   await expect(page.locator('#diff-content')).toContainText('note.txt', { timeout: 3000 });
 });
 
 test('Q2-5: the Files pane lists the working folder', async ({ page }) => {
   const dir = gitRepo();
   await open(page, 'code'); await useFolder(page, dir);
-  await page.locator('.toolbar [data-view="file"]').click();
+  await bench(page, 'file');
   await expect(page.locator('#file-content')).toContainText('README.md', { timeout: 3000 });
 });
 
@@ -244,7 +246,7 @@ test('Q2-6: the Session pane shows the folder, the branch, the model and the per
 });
 
 test('Q2-9: opening a page whose server is not running says so in the pane', async ({ page }) => {
-  await open(page); await page.locator('.toolbar [data-view="browser"]').click();
+  await open(page); await bench(page, 'browser');
   await page.locator('#browser-url').fill('http://127.0.0.1:9'); await page.locator('#browser-url').press('Enter');
   await expect(page.locator('#browser-tabs-content')).toContainText(/not running|not reachable|could not reach|refused/i, { timeout: 6000 });
 });
