@@ -1868,7 +1868,7 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .composer-row .ctx-chip svg { color: var(--accent); width: 16px; height: 16px; }
 .composer-row .ctx-chip span, .composer-row .picker-btn .value { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mode-menu { left: 0; }
-@media (max-width: 700px) { .composer-row .ctx-chip, .composer-row .picker-btn { min-height: 36px; height: 36px; padding: 0 var(--sp-4); } .composer-row .row-chips { flex: 1 0 100%; order: 5; } }
+@media (max-width: 700px) { .composer-row .ctx-chip, .composer-row .picker-btn { min-height: 44px; height: 44px; padding: 0 var(--sp-4); } .composer-row .row-chips { flex: 1 0 100%; order: 5; } }
 
 /* the box sits high on a new chat, so its popups open downward there (they would run off the top of the window); the model list is a bottom sheet on a phone and stays one */
 .main.is-empty .composer .menu.up, .main.is-empty .composer-under .menu.up, .main.is-empty .composer .slash.menu {
