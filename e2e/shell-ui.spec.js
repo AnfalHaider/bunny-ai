@@ -42,13 +42,13 @@ test('the sidebar groups chats under a date bucket', async ({ page }) => {
   await expect(page.locator('#sessions .session-row')).toHaveCount(1);
 });
 
-test('a pinned chat moves to the Starred section', async ({ page }) => {
+test('a pinned chat moves to the Pinned section', async ({ page }) => {
   await connectAndChat(page, 'starred test chat');
   await page.goto('/');
   await page.locator('#sessions .row-menu').first().click();
   await page.getByRole('menuitem', { name: 'Pin' }).click();
-  // The pinned chat now lives under its own Starred heading.
-  await expect(page.locator('#sessions .side-group').first()).toHaveText('Starred');
+  // The pinned chat now lives under its own Pinned heading.
+  await expect(page.locator('#sessions .side-group').first()).toHaveText('Pinned');
   await expect(page.locator('#sessions .session-row .pin')).toHaveCount(1);
 });
 
