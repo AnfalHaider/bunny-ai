@@ -74,7 +74,7 @@ export function createProjectStore({ file }) {
     if (!project) throw refused('No such project', 'project.notFound');
     const files = project.files ?? [];
     if (files.some((f) => f.path.toLowerCase() === path.toLowerCase())) throw refused('That file is already added.', 'files.twice');
-    if (files.length >= 10) throw refused('A project takes 10 files at most. Remove one first.', 'files.full');
+    if (files.length >= 10) throw refused('A project can have 10 files. Remove one to add another.', 'files.full');
     project.files = [...files, { path, name, addedAt: new Date().toISOString() }];
     await persist();
     return project;

@@ -34,7 +34,7 @@ import { offlineProbe, offlineDiscover } from '../providers/offline.js';
 import { createSessionStore } from './sessions.js';
 import { NEEDS_PROVIDER_MESSAGE, speechProvider, transcribe } from './transcribe.js'; // VOICE-INPUT
 import { createProjectStore } from './projects.js';
-import { createProjectFiles } from './projectFiles.js';
+import { addRefusal, createProjectFiles } from './projectFiles.js';
 import { assemble as assembleProjectContext, recentWorkPart } from './projectContext.js';
 import { createArtifactStore } from './artifacts.js';
 import { normaliseAttachments, prepareAttachments, safeName, toModelMessage } from './attachments.js';
@@ -381,7 +381,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   const projects = createProjectStore({ file: join(dataDir, 'projects.json') });
   const projectFiles = createProjectFiles({ dataDir, rules: () => settings.permissionRules });
   const chosenFiles = new Set(); // F6: files the person chose in the file window this launch (desktop app)
-  const chooseFile = async (path) => { const r = await projectFiles.readOne(path); if (r.ok) chosenFiles.add(r.path.toLowerCase()); return r.ok ? { ok: true } : { ok: false, why: r.why }; };
+  const chooseFile = async (path) => { const r = await projectFiles.readOne(path); const why = addRefusal(r); if (!why) chosenFiles.add(r.path.toLowerCase()); return why ? { ok: false, why } : { ok: true }; };
   const artifacts = createArtifactStore({ dir: join(dataDir, 'artifacts') });
   const copyRecords = createCopyRecord({ dir: join(dataDir, 'folder-copies') }); // R4: what was copied into a folder for each chat, once
   const MADE_MIME = { '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
@@ -1535,7 +1535,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           // in the desktop app the path comes only from the file window
           if (folderPickerOnly && !chosenFiles.has(asked.toLowerCase())) return sendJson(res, 403, { code: 'files.notChosen', message: 'Choose the file with "Add a file" first.' });
           const r = await projectFiles.readOne(asked);
-          if (!r.ok) return sendJson(res, 400, { code: `files.${r.code}`, message: `${r.name || 'That file'} was not added: ${r.why}.` });
+          if (addRefusal(r)) return sendJson(res, 400, { code: `files.${r.code ?? 'big'}`, message: addRefusal(r) });
           await projects.addFile(pid, { path: r.path, name: r.name });
           return sendJson(res, 200, { ok: true });
         }

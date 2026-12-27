@@ -33,6 +33,18 @@ export const REFUSALS = Object.freeze({
   big: 'too big to add',
 });
 
+/** Why a file was not added, in the drawing's words (features.html, F6). A file over 32 KB is not added; one that grows later is cut. */
+export function addRefusal(r) {
+  if (r.ok && !r.cut) return '';
+  const said = {
+    big: 'That file is too big to add (over 32 KB).',
+    text: 'That file is not text.',
+    secret: 'That file looks like a secrets file, so it was not added.',
+    drive: 'Bunny does not add files from a network or removable drive.',
+  };
+  return r.ok ? said.big : said[r.code] ?? `That file was not added: ${r.why}.`;
+}
+
 const inside = (child, parent) => { const c = child.toLowerCase(); const p = parent.toLowerCase().replace(/\\+$/, ''); return c === p || c.startsWith(`${p}\\`); };
 
 export function cloudRoots(env = process.env, home = homedir()) {

@@ -28,6 +28,8 @@
   .prj-files li > div { min-width: 0; overflow-wrap: anywhere; }
   .prj-files li small { display: block; color: var(--text-dim); }
   .prj-files li small.is-out { color: var(--warn-text); }
+  .prj-files button { border: 1px solid var(--field-line); min-height: 32px; flex: none; }
+  .prj-files #files-total { background: var(--warn-soft); color: var(--text); font-weight: 700; font-size: var(--fs-md); border-radius: var(--r-md); padding: 8px 12px; }
   .prj-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   #project-detail h2 { margin: 8px 0 !important; overflow-wrap: anywhere; }
   .prj-form-host .project-form { padding-inline: 0; }
@@ -67,13 +69,15 @@
     <div class="prj-form-host" id="project-form-host"></div>
     <div class="prj-files" id="project-files">
       <h3>Files Bunny always reads</h3>
+      <p class="hint">Added and removed files take effect at once.</p>
       <ul id="files-list"></ul>
+      <p class="hint">Up to 10 files, 32 KB each, 64 KB in all. Text files only.</p>
       <button type="button" class="btn btn-ghost btn-sm" id="files-add">Add a file</button>
+      <span class="err" id="files-err" role="alert"></span>
+      <p class="hint" id="files-full" hidden>A project can have 10 files. Remove one to add another.</p>
       <p class="hint" id="files-first" hidden>Bunny sends this file's text to the model's provider with every message in this project.</p>
       <p id="files-total"></p>
-      <p class="hint">Up to 10 files, 32 KB each, 64 KB in all. Text files only.</p>
       <p class="hint">The folder's own instruction files (AGENTS.md, CLAUDE.md) are followed from a chat in that folder.</p>
-      <span class="err" id="files-err" role="alert"></span>
     </div>
   </section>
 
@@ -179,6 +183,7 @@
     $('files-total').textContent = `${sent === 1 ? '1 file' : `${sent} files`}, ${Math.ceil((found.total ?? 0) / 1024)} KB, sent with every message in this project to the provider of the model each chat uses${to ? ` (${to})` : ''}.`;
     $('files-first').hidden = found.files.length > 0;
     $('files-add').disabled = found.files.length >= 10;
+    $('files-full').hidden = found.files.length < 10;
     $('files-list').replaceChildren(...found.files.map((f, i) => {
       const remove = button('Remove', { className: 'btn btn-ghost btn-sm', 'aria-label': `Remove ${f.name}`, onclick: async () => {
         try { await sendJSON(`/api/projects/${project.id}/files/${i}`, 'DELETE'); await paintFiles(project); $('files-add').focus(); } catch (err) { $('files-err').textContent = err.message; }
@@ -197,7 +202,7 @@
     let picked = null;
     if (desk?.pickProjectFile) {
       const got = await desk.pickProjectFile();
-      if (got && !got.ok) { $('files-err').textContent = `That file was not added: ${got.why}.`; return; }
+      if (got && !got.ok) { $('files-err').textContent = got.why; return; }
       picked = got?.path ?? null;
     } else picked = await askPath({ title: 'Add a file', hint: 'Paste the full path of a text file on this computer.', placeholder: 'D:\\Projects\\my-app\\notes.md', action: 'Add', label: 'File path' });
     if (!picked) return;
