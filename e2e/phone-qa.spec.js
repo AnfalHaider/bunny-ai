@@ -1,5 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { resetProfile } from './helpers.js';
+import { heldProvider } from './pictures/held-provider.mjs';
+
+let model;
+test.afterEach(async () => { await model?.close().catch(() => {}); model = null; });
 
 // v0.1.14 PHONE-LAYOUT, QA's walk (docs/qa/2026-11-19-v0.1.14-phone-layout): F2 the Job menu stays on the screen, F3 the row under the box is one line, F6 the sidebar's foot and the
 // account menu stay on the screen in landscape, F7 the chat keeps room in landscape, F8 touch targets are at least 32 px (28 when the screen is short).
@@ -54,8 +58,15 @@ test('F2: the permission menu stays on the screen at 360 too', async ({ page }) 
 });
 
 for (const [w, h] of [[640, 360], [740, 360], [844, 390]]) {
-  test(`F6 + F7 at ${w}x${h} (landscape): the chat keeps room, the sidebar's foot and the account menu stay on the screen`, async ({ page }) => {
-    await load(page, w, h);
+  test(`F6 + F7 at ${w}x${h} (landscape): the chat keeps room, the sidebar's foot and the account menu stay on the screen`, async ({ page, request }) => {
+    await page.setViewportSize({ width: w, height: h });
+    model = await heldProvider([{ final: 'Hi. Here is a short answer.' }]); // a real exchange: the room that matters is the thread's once a reply is in
+    await request.post('/api/providers/custom', { data: { name: 'Landscape model', baseUrl: model.url } });
+    await page.goto('/');
+    await expect(page.locator('#send')).toBeVisible();
+    await page.locator('#input').fill('hello');
+    await page.locator('#send').click();
+    await expect(page.getByText('Hi. Here is a short answer.')).toBeVisible({ timeout: 20_000 });
     const thread = await box(page, '#thread, .thread');
     expect(thread.height, 'room for the chat between the top bar and the box').toBeGreaterThanOrEqual(h === 360 ? 150 : 170);
     const dock = await box(page, '.composer'); // the dock also holds the starters on a new chat now (the page scrolls), so the box itself is what must be on the screen
@@ -76,6 +87,21 @@ for (const [w, h] of [[640, 360], [740, 360], [844, 390]]) {
     expect(items.top, 'the menu starts on the screen').toBeGreaterThanOrEqual(-0.5);
     expect(items.bottom, 'the menu ends on the screen').toBeLessThanOrEqual(h + 0.5);
     if (!items.scrolls) expect(items.lastBottom, 'the Zoom row is whole').toBeLessThanOrEqual(h + 0.5);
+  });
+}
+
+for (const [w, h] of [[640, 360], [740, 360], [844, 390]]) {
+  test(`a new chat at ${w}x${h} (landscape): the greeting, the box and Send are whole on the screen and do not overlap; the starters are reachable by scrolling`, async ({ page }) => {
+    await load(page, w, h);
+    const greeting = await box(page, '#greeting');
+    const composer = await box(page, '.composer');
+    expect(greeting.top, 'the greeting starts on the screen').toBeGreaterThanOrEqual(-0.5);
+    expect(composer.bottom, 'the box ends on the screen').toBeLessThanOrEqual(h + 0.5);
+    expect(greeting.bottom, 'the greeting does not overlap the box').toBeLessThanOrEqual(composer.top + 0.5);
+    await expect(page.locator('#send')).toBeInViewport();
+    const starter = page.locator('.starter, .starters button, .prompt-suggestions button').first();
+    if (await starter.count()) { await starter.scrollIntoViewIfNeeded(); await expect(starter).toBeInViewport(); }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'no sideways scrolling').toBeLessThanOrEqual(w);
   });
 }
 

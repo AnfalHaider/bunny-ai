@@ -76,6 +76,7 @@ test('15: first-run card with a folder picked: step 2 is "Choose a folder" with 
   await page.evaluate(() => { window.bunnyDesktop = { ...(window.bunnyDesktop ?? {}), pickFolder: async () => (window.__dir ?? null) }; });
   await page.evaluate((d) => { window.__dir = d; }, process.env.TEMP || '/tmp');
   await page.locator('#first-run').getByRole('button', { name: 'Choose a folder' }).click();
+  await page.locator('.folder-confirm').getByRole('button', { name: 'Use this folder' }).click(); // R4: the pick is confirmed before it is written
   await expect(step2).not.toContainText('optional');
   await page.locator('#new-chat').click();
   await expect(page.locator('#first-run .fr-step').nth(1)).toContainText('(optional)');
@@ -195,6 +196,7 @@ test('15: the first-run card "Choose a folder" opens the same native folder dial
     const before = await page.evaluate(() => window.__picks);
     await page.locator('#first-run').getByRole('button', { name: 'Choose a folder' }).click();
     await expect.poll(() => page.evaluate(() => window.__picks)).toBe(before + 1);
+    await page.locator('.folder-confirm').getByRole('button', { name: 'Use this folder' }).click();
     await expect(page.locator('#folder-text')).not.toHaveText(/No folder/i);
     await page.locator('#folder-chip').click(); // the chip reaches the same dialog (or the folder card once one is set): never an error
     await expect(page.locator('#error')).toHaveText('');

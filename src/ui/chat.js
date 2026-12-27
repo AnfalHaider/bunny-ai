@@ -1150,6 +1150,19 @@ function renderSessionMenu(s) {
     await loadSessions();
   }));
 
+  // SB17: move to a project (a short list in the menu itself) and export, from the row
+  if (state.projects.length || s.projectId) {
+    const move = button('Move to a project…', { role: 'menuitem', 'aria-expanded': String(state.menuMove === s.id) });
+    move.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); state.menuMove = state.menuMove === s.id ? null : s.id; renderSidebar(); });
+    menu.append(move);
+    if (state.menuMove === s.id) {
+      for (const target of [...(s.projectId ? [{ id: null, name: 'No project' }] : []), ...state.projects.filter((pr) => pr.id !== s.projectId)]) {
+        menu.append(item(target.name, async () => { state.menuMove = null; await sendJSON(`/api/sessions/${s.id}`, 'PATCH', { projectId: target.id }); await loadSessions(); flashStatus(target.id ? `Moved to ${target.name}` : 'Taken out of its project'); }, { className: 'menu-sub' }));
+      }
+    }
+  }
+  menu.append(item('Export', () => exportChat(s.id)));
+
   menu.append(item(s.archived ? 'Unarchive' : 'Archive', async () => {
     await sendJSON(`/api/sessions/${s.id}`, 'PATCH', { archived: !s.archived });
     if (s.id === state.sessionId && !s.archived) startNewChat();
@@ -1212,6 +1225,7 @@ function renderProjects() {
     host.append(button('＋', { id: 'project-new-chat', className: 'ghost project-new-chat', title: `New chat in ${current.name}`, 'aria-label': `New chat in ${current.name}`, onclick: () => newChatInProject(current.id) }));
   }
   host.append(button('＋', { id: 'new-project', 'aria-label': 'New project', className: 'ghost' }));
+  host.append(button('All projects', { id: 'open-projects-page', className: 'ghost small', onclick: () => showSettingsSection('projects') }));
 
   if (current && state.projectEdit === current.id) {
     const { form, focus } = projectEditForm(current, {
@@ -3694,12 +3708,12 @@ async function compactChat() {
   }
 }
 
-async function exportChat() {
-  if (!state.sessionId) { $('error').textContent = 'Start a chat before exporting.'; return; }
+async function exportChat(id = state.sessionId) {
+  if (!id) { $('error').textContent = 'Start a chat before exporting.'; return; }
   // A plain download link cannot carry the page's token, so fetch the file and save it from memory.
-  const res = await fetch(`/api/sessions/${state.sessionId}/export?format=markdown`);
+  const res = await fetch(`/api/sessions/${id}/export?format=markdown`);
   if (!res.ok) { $('error').textContent = 'Could not export this chat.'; return; }
-  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? `${state.sessionId}.md`;
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? `${id}.md`;
   const href = URL.createObjectURL(await res.blob());
   const link = element('a', { href, download: name });
   document.body.append(link);
@@ -4567,6 +4581,11 @@ window.addEventListener('message', async (e) => {
   if (e.origin !== location.origin) return;
   if (e.data?.type === 'bunny:open-section' && typeof e.data.section === 'string') { showSettingsSection(e.data.section, { view: e.data.view }); return; }
   if (e.data?.type === 'bunny:shortcuts') { openShortcuts(document); return; }
+  if (e.data?.type === 'bunny:new-chat-in-project' && typeof e.data.projectId === 'string') { await closeSettings(); await loadProjects(); newChatInProject(e.data.projectId); return; }
+  if (e.source === $('settings-frame')?.contentWindow && e.data?.type === 'bunny:open-artifact' && typeof e.data.id === 'string') { await closeSettings(); await showArtifact(e.data.id); return; } // the Artifacts page only names the artifact: this page opens it
+  if (e.source === $('settings-frame')?.contentWindow && e.data?.type === 'bunny:open-chat' && typeof e.data.sessionId === 'string') { await closeSettings(); await openChatInPlace(e.data.sessionId, { push: true }); return; }
+  if (e.source === $('settings-frame')?.contentWindow && e.data?.type === 'bunny:artifacts-changed') { await loadArtifacts(); return; }
+  if (e.data?.type === 'bunny:projects-changed') { await loadProjects(); await loadSessions(); return; }
   if (e.data?.type === 'bunny:escape') { if (e.source === $('settings-frame')?.contentWindow) closeSettings(); return; } // Esc pressed inside the Settings frame
   // SEARCH-PC: Settings asks which model is in use, to name it in the one-time dialog (the model that will get file text)
   if (e.data?.type === 'bunny:ask-model') {
@@ -4626,8 +4645,8 @@ window.addEventListener('focus', followAppearance);
 document.addEventListener('visibilitychange', followAppearance);
 
 // Sections that live on their own page rather than inside settings.html.
-const SETTINGS_PAGES = { providers: './providers.html', automation: './automation.html', customize: './customize.html' };
-const PAGE_NAMES = { providers: 'Models', automation: 'Schedules', customize: 'Tools' }; // pages the sidebar opens (they have no row in the Settings list)
+const SETTINGS_PAGES = { providers: './providers.html', automation: './automation.html', customize: './customize.html', projects: './projects.html', artifacts: './artifacts.html' };
+const PAGE_NAMES = { providers: 'Models', automation: 'Schedules', customize: 'Tools', projects: 'Projects', artifacts: 'Artifacts' }; // pages the sidebar opens (they have no row in the Settings list)
 
 // PHONE-LAYOUT: under 640 px Settings is a list page of the sections and a tap opens one full screen (CSS shows one or the other by data-page)
 const settingsNarrow = () => window.matchMedia?.('(max-width: 639px)').matches ?? false;

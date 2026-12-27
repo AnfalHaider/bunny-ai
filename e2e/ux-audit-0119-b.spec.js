@@ -130,7 +130,7 @@ test('5: Esc pressed while focus is inside the Settings frame closes Settings (t
   await expect(page.locator('#input')).toBeFocused(); // the first close has finished and given focus back
   await page.keyboard.press('Control+,');
   await expect(page.locator('#settings-backdrop')).toBeVisible();
-  await page.locator('#settings-nav-list [data-section="customize"]').click();
+  await page.evaluate(() => document.querySelector('#nav-tools').click()); // Tools is a sidebar page since R6
   const auto = page.frameLocator('#settings-frame');
   await chooseProgram(auto);
   await auto.locator('#mcp-local-name').fill('Notes');
@@ -211,7 +211,7 @@ test('5: a dialog open inside a Settings page takes the Esc (closes the dialog, 
   await page.request.put('/api/settings', { data: { firstRunDone: true } });
   await page.goto('/src/ui/index.html');
   await page.keyboard.press('Control+,');
-  await page.locator('#settings-nav-list [data-section="customize"]').click();
+  await page.evaluate(() => document.querySelector('#nav-tools').click()); // Tools is a sidebar page since R6
   const frame = page.frameLocator('#settings-frame');
   await chooseProgram(frame);
   await frame.locator('#mcp-local-name').waitFor();
