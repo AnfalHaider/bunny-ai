@@ -79,7 +79,8 @@ test('an artifact shows a thumbnail and can be printed', async ({ page, context 
 
   // SB-2: printing draws the artifact in a hidden SANDBOXED frame of its own (no popup of Bunny's origin), so the page prints the document and nothing runs as Bunny.
   const pagesBefore = context.pages().length;
-  await page.locator('#artifact-view').getByRole('button', { name: 'Print' }).click();
+  await page.locator('#artifact-view').getByRole('button', { name: 'Artifact menu' }).click(); // Print moved into the artifact's one menu
+  await page.locator('#artifact-view').getByRole('menuitem', { name: 'Save or print' }).click();
   const printFrame = page.locator('iframe[sandbox="allow-scripts allow-modals"]');
   await expect(printFrame).toHaveCount(1);
   await expect(printFrame).toHaveAttribute('srcdoc', /This is a local test reply/);

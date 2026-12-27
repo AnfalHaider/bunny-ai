@@ -120,6 +120,3 @@
 .pm-modal[aria-label="Remember"] { border: 2px solid var(--warn); border-radius: 16px; overflow: hidden; }
 .pm-modal[aria-label="Remember"] .modal-head { background: var(--warn-soft); padding-bottom: var(--sp-4); }
 .pm-modal[aria-label="Remember"] .modal-foot { flex-wrap: wrap; }
-/* TB9: the devices line in the me menu */
-#account-devices .label { white-space: normal; text-align: start; }
-#account-devices.is-bad { color: var(--bad); font-weight: 700; }

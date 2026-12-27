@@ -41,7 +41,8 @@ test('1: Delete artifact names the action on the button', async ({ page }) => {
   await connectAndChat(page, 'make me something');
   await page.locator('.msg.assistant .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Save as artifact' }).click();
   await expect(page.locator('#artifact-view')).toBeVisible();
-  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.locator('#artifact-view').getByRole('button', { name: 'Artifact menu' }).click(); // Delete moved into the artifact's one menu
+  await page.locator('#artifact-view').getByRole('menuitem', { name: 'Delete' }).click();
   await expect(page.locator('.confirm-modal .confirm-go')).toHaveText('Delete artifact');
   await page.locator('.confirm-modal .confirm-go').click();
   await expect(page.locator('#artifact-count')).toHaveText('0');
