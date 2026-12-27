@@ -2899,3 +2899,23 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .commit-row .path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .commit-row.is-ignored { opacity: .55; }
 .commit-modal textarea, .commit-modal .input { width: 100%; margin-top: var(--sp-2, 8px); }
+
+/* F5: the "+" menu (desktop app), the screenshot chip and the Find a file window */
+.plus-menu { min-width: 260px; max-width: min(340px, calc(100vw - 32px)); }
+.plus-menu .menu-item { display: grid; gap: 2px; text-align: left; }
+.plus-menu .menu-item .hint { color: var(--text-dim); font-size: var(--fs-xs); }
+.file-chip.is-shot img { width: 64px; height: 40px; border-radius: var(--r-sm, 6px); }
+.file-notice { flex-basis: 100%; margin: 0; color: var(--text-dim); font-size: var(--fs-xs); }
+.find-modal { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.find-modal .modal-body { overflow-y: auto; min-height: 0; }
+.find-bar { display: flex; gap: var(--sp-3, 12px); }
+.find-input { flex: 1; min-width: 0; }
+.find-status { margin: var(--sp-3, 12px) 0; color: var(--text-dim); font-size: var(--fs-sm); }
+.find-results { list-style: none; margin: 0; padding: 0; }
+.find-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4, 16px); min-height: 48px; border-bottom: 1px solid var(--line); }
+.find-row:last-child { border-bottom: 0; }
+.find-text { display: grid; min-width: 0; }
+.find-name, .find-folder { overflow-wrap: anywhere; }
+.find-folder { color: var(--text-dim); font-size: var(--fs-xs); }
+.find-off { margin-top: var(--sp-4, 16px); display: grid; gap: var(--sp-3, 12px); justify-items: start; }
+@media (max-width: 700px) { .find-row .btn, .plus-menu .menu-item { min-height: 44px; } }

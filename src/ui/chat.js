@@ -42,6 +42,7 @@ import { installFocusTrap } from './focus-trap.js';
 import { openShortcuts } from './shortcuts.js';
 import { openExportDialog } from './export-dialog.js';
 import { desktopKeyAction } from './desktop-keys.js';
+import { openFindFile, openPlusMenu, pictureNotice, plusExtras } from './plus-menu.js';
 import { exportPdf } from './export-pdf.js';
 import { askConfirm } from './confirm.js';
 import { buildFolderCard, confirmPick } from './folder-card.js';
@@ -3374,13 +3375,17 @@ function notifyWaiting(info) {
   } catch { /* a browser that will not show notifications is not an error */ }
 }
 
+/** Where a picture goes when the message is sent: the chosen model's provider (or a say-so for Auto). */
+const pictureWhere = () => ({ local: state.selected?.providerId === 'bunny-local', name: state.selected?.providerName ?? '' });
+
 /** Files picked but not yet sent. */
 function renderPendingFiles() {
   const host = $('pending-files');
   host.replaceChildren();
   host.hidden = state.pendingFiles.length === 0;
   state.pendingFiles.forEach((file, index) => {
-    const chip = element('span', { className: 'file-chip' }, file.name);
+    // a screenshot shows the picture itself in its chip (the person sees exactly what would be sent)
+    const chip = element('span', { className: file.shot ? 'file-chip is-shot' : 'file-chip' }, file.shot ? element('img', { className: 'file-thumb', src: file.data, alt: '' }) : null, file.name);
     const remove = button('×', { className: 'file-remove', 'aria-label': `Remove ${file.name}` });
     remove.addEventListener('click', () => {
       state.pendingFiles.splice(index, 1);
@@ -3389,6 +3394,7 @@ function renderPendingFiles() {
     chip.append(remove);
     host.append(chip);
   });
+  if (state.pendingFiles.some((f) => f.shot)) host.append(element('p', { className: 'file-notice', role: 'status' }, pictureNotice(pictureWhere(), say)));
 }
 
 // Documents travel as the file itself; the server reads them (PDF, Office, OpenDocument, RTF, e-books).
@@ -4645,7 +4651,7 @@ async function boot() {
     window.open(target, '_blank', 'noopener');
   });
   // rail-toggle carries data-view="overview", so the loop above wires it.
-  $('attach').addEventListener('click', async () => {
+  const chooseFiles = async () => {
     const desktop = window.bunnyDesktop;
     if (!desktop?.pickFiles) { $('file-input').click(); return; } // a browser: the page's own input
     try {
@@ -4654,6 +4660,30 @@ async function boot() {
       if (got?.skipped?.length) $('error').textContent = `${got.skipped.join('. ')}.`;
       if (got?.files?.length) await addFiles(got.files.map((f) => new File([f.bytes], f.name, { type: f.mime })));
     } catch { $('error').textContent = "The file chooser didn't open; try again."; } // no click after an await (a browser may refuse it): say so
+  };
+  // F5: in Bunny's own window the "+" is a menu (files, find a file on this PC, take a screenshot); anywhere else it opens the file chooser as before
+  let plus = null;
+  const takeShot = async () => {
+    try {
+      const got = await window.bunnyDesktop.takeScreenshot();
+      if (!got?.ok) { $('error').textContent = got?.message ?? say('plus.shotFailed'); return; }
+      const t = new Date();
+      const stamp = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')} ${String(t.getHours()).padStart(2, '0')}.${String(t.getMinutes()).padStart(2, '0')}`;
+      state.pendingFiles.push({ name: `Screenshot ${stamp}.png`, mime: 'image/png', kind: 'image', data: got.data, size: Math.round(got.data.length * 0.75), shot: true });
+      renderPendingFiles();
+    } catch { $('error').textContent = say('plus.shotFailed'); }
+  };
+  $('attach').addEventListener('click', () => {
+    const desktop = window.bunnyDesktop;
+    if (!plusExtras(desktop, isDevicePage())) return chooseFiles();
+    if (plus && document.getElementById('plus-menu')) { plus.close(); plus = null; return; }
+    plus = openPlusMenu({ anchor: $('attach'), say, choose: (id) => {
+      plus = null;
+      if (id === 'files') chooseFiles();
+      else if (id === 'shot') takeShot();
+      else openFindFile({ desktop, say, getJSON, sendJSON, post: (path, body) => sendJSON(path, 'POST', body), where: pictureWhere,
+        onFile: (f) => addFiles([new File([f.bytes], f.name, { type: f.mime })]) });
+    } });
   });
   bindPushToTalk();
   voiceReady().catch(() => {}); // the mic says which provider would enable it, when none is connected

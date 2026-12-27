@@ -1,0 +1,116 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createPcAttach } from '../electron/pc-attach.js';
+import { takeScreenshot } from '../electron/screenshot.js';
+import { pcWorld } from './support/pc-world.mjs';
+
+// F5: "Find a file on this PC" in the "+" menu. The search is Bunny's own (the window's, nothing goes to a model); what may be attached is judged in the list and again at attach.
+const json = { 'content-type': 'application/json' };
+const files = {
+  'Documents/budget plan.txt': 'The plan for the year.',
+  'Documents/budget sheet.xlsx': 'PK',
+  'Documents/budget tool.exe': 'MZ',
+  'Documents/private/budget diary.txt': 'diary',
+  'Documents/budget notes.txt': 'password = hunter2hunter2hunter2\nsecret_key = abcdefabcdefabcdefabcdef12345678',
+};
+
+const find = (w, words) => fetch(`${w.base}/api/pcsearch/find`, { method: 'POST', headers: json, body: JSON.stringify({ words }) }).then((r) => r.json());
+const attach = (w, ref, admin = true) => {
+  const init = { method: 'POST', headers: json, body: JSON.stringify({ ref }) };
+  return admin ? w.app.adminFetch('/api/pcsearch/attach-ref', init) : fetch(`${w.base}/api/pcsearch/attach-ref`, init);
+};
+
+test('the search lists names, folders and dates for the kinds Bunny opens, nothing else; a program and an excluded folder never appear', async (t) => {
+  const w = await pcWorld(t, { files, settings: { pcSearchEnabled: true, pcSearchExcluded: [] } });
+  await fetch(`${w.base}/api/settings`, { method: 'PUT', headers: json, body: JSON.stringify({ pcSearchExcluded: [`${w.dirs.home}\\Documents\\private`] }) });
+  const r = await find(w, 'budget');
+  assert.equal(r.state, 'ok');
+  const names = r.results.map((x) => x.name).sort();
+  assert.deepEqual(names, ['budget notes.txt', 'budget plan.txt', 'budget sheet.xlsx']);
+  for (const x of r.results) assert.deepEqual(Object.keys(x).sort(), ['folder', 'modified', 'name', 'ref', 'size'], 'no path, no snippet, no text');
+  assert.equal(w.requests.length, 0, 'nothing was sent to a model');
+  assert.equal((await find(w, 'zzzzzz')).state, 'nothing');
+  assert.equal((await find(w, '   ')).state, 'bad');
+});
+
+test('with Search this PC off nothing is searched', async (t) => {
+  const w = await pcWorld(t, { files, settings: { pcSearchEnabled: false } });
+  const before = w.indexSeen.length;
+  const r = await find(w, 'budget');
+  assert.equal(r.state, 'off');
+  assert.equal(w.indexSeen.length, before, 'the index was not asked');
+});
+
+test('attach: the main process gets the real file for a listed ref; a page cannot ask; a made-up ref, a key file and a folder excluded afterwards are refused', async (t) => {
+  const w = await pcWorld(t, { files, settings: { pcSearchEnabled: true, pcSearchExcluded: [] } });
+  const r = await find(w, 'budget');
+  const plan = r.results.find((x) => x.name === 'budget plan.txt');
+  const ok = await (await attach(w, plan.ref)).json();
+  assert.deepEqual([ok.ok, ok.name], [true, 'budget plan.txt']);
+  assert.match(ok.real, /budget plan\.txt$/i);
+  assert.equal((await attach(w, plan.ref, false)).status, 403, 'only the main process, with the admin secret');
+  assert.equal((await (await attach(w, 'f9-nothing')).json()).ok, false, 'a made-up ref attaches nothing');
+  const notes = r.results.find((x) => x.name === 'budget notes.txt');
+  const key = await (await attach(w, notes.ref)).json();
+  assert.equal(key.ok, false);
+  assert.match(key.reason, /password or key/);
+  await fetch(`${w.base}/api/settings`, { method: 'PUT', headers: json, body: JSON.stringify({ pcSearchExcluded: [`${w.dirs.home}\\Documents`] }) });
+  assert.equal((await (await attach(w, plan.ref)).json()).ok, false, 'judged again at attach');
+});
+
+test('the search and the attach are refused to a device at every level', async (t) => {
+  const w = await pcWorld(t, { files, settings: { pcSearchEnabled: true }, startOptions: { lanAddress: '127.0.0.1' } });
+  const src = await readFile(new URL('../src/shared/windowOnly.js', import.meta.url), 'utf8');
+  assert.match(src, /pcsearch\/\(find\|attach-ref\)/);
+  const app = await readFile(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  assert.match(app, /if \(req\.bunnyRemote \?\? req\.bunnyDevice\) return sendJson\(res, 403[^\n]*\n\s+if \(path === '\/api\/pcsearch\/activity'/, 'the whole /api/pcsearch/ block answers 403 to a device first');
+  assert.ok(w.base);
+});
+
+test('the main process reads a found file only for Bunny\'s own top frame, by ref, and hands back bytes, never a path', async () => {
+  const calls = [];
+  const attachRef = createPcAttach({
+    resolve: async (ref) => { calls.push(ref); return ref === 'good' ? { ok: true, real: 'C:\\docs\\a.txt' } : { ok: false, reason: 'That result is no longer available. Search again.' }; },
+    allowedSender: (e) => e.top === true,
+    readFile: async (p) => ({ file: { name: 'a.txt', mime: '', bytes: new Uint8Array([1]) }, from: p }),
+  });
+  assert.deepEqual(await attachRef({ top: false }, 'good'), { ok: false, message: 'Not allowed' });
+  assert.deepEqual(calls, [], 'a sub-frame sender is refused before anything is looked up');
+  assert.deepEqual((await attachRef({ top: true }, 'good')).file.bytes, new Uint8Array([1]));
+  assert.equal((await attachRef({ top: true }, 'nope')).ok, false);
+  assert.equal((await attachRef({ top: true }, 'x'.repeat(200))).ok, false);
+  assert.equal((await attachRef({ top: true }, { path: 'C:\\x' })).ok, false, 'an object (a path) instead of a ref is refused');
+  const main = await readFile(new URL('../electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /const mainFrameOnly = \(event\) => Boolean\(win\) && event\.sender === win\.webContents && event\.senderFrame === win\.webContents\.mainFrame/);
+  assert.match(main, /ipcMain\.handle\('screenshot:take', async \(event\) => \(mainFrameOnly\(event\)/);
+  assert.match(main, /createPcAttach\(\{[\s\S]*?allowedSender: mainFrameOnly/);
+});
+
+test('a screenshot hides the window, shows it again whether it worked or not, and keeps the picture in memory', async () => {
+  const log = [];
+  const win = { isDestroyed: () => false, getBounds: () => ({ x: 0, y: 0 }), hide: () => log.push('hide'), show: () => log.push('show'), focus: () => log.push('focus') };
+  const screen = { getDisplayNearestPoint: () => ({ id: 1, size: { width: 100, height: 100 }, scaleFactor: 1 }) };
+  const image = { toPNG: () => Buffer.from('png'), getSize: () => ({ width: 100, height: 100 }), resize: () => image };
+  const good = { getSources: async () => [{ display_id: '1', thumbnail: image }] };
+  const got = await takeScreenshot({ win, screen, desktopCapturer: good, settleMs: 0 });
+  assert.equal(got.ok, true);
+  assert.match(got.data, /^data:image\/png;base64,/);
+  assert.deepEqual(log, ['hide', 'show', 'focus']);
+  log.length = 0;
+  const bad = { getSources: async () => { throw new Error('no'); } };
+  const failed = await takeScreenshot({ win, screen, desktopCapturer: bad, settleMs: 0 });
+  assert.deepEqual([failed.ok, failed.message], [false, 'Bunny could not take a screenshot.']);
+  assert.deepEqual(log, ['hide', 'show', 'focus'], 'the window comes back when it fails');
+  const shot = await readFile(new URL('../electron/screenshot.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(shot, /writeFile|createWriteStream|tmpdir|\.save\(/, 'no file is written');
+});
+
+test('the two items are offered only in the desktop window: not on a device page, not in a browser', async () => {
+  const { plusExtras } = await import('../src/ui/plus-menu.js');
+  const bridge = { takeScreenshot() {}, attachFound() {} };
+  assert.equal(plusExtras(bridge, false), true);
+  assert.equal(plusExtras(bridge, true), false);
+  assert.equal(plusExtras(undefined, false), false);
+  assert.equal(plusExtras({ pickFiles() {} }, false), false);
+});

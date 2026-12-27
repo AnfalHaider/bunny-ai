@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('bunnyDesktop', {
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   pickProjectFile: () => ipcRenderer.invoke('dialog:pickProjectFile'), // F6
   savePdf: (title, html) => ipcRenderer.invoke('pdf:save', title, html), // F4
+  takeScreenshot: () => ipcRenderer.invoke('screenshot:take'), // F5: Bunny's window only; the picture stays in memory until the message is sent
+  attachFound: (ref) => ipcRenderer.invoke('pcsearch:attach', ref), // F5: one result of Find a file, by ref (never a path)
   // E12: the Attach button's own chooser (starts in the last folder used, or the chat's work folder); the page sends only the chat's id
   pickFiles: (sessionId) => ipcRenderer.invoke('dialog:pickFiles', typeof sessionId === 'string' ? sessionId : null),
   // Security-relevant writes (permission rules and mode) are made by the main process, not by the page.

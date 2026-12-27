@@ -23,6 +23,8 @@ import { installMediaPermission } from './media-permission.js';
 import { createPcOpen } from './pc-open.js';
 import { createMadeFile, findMadeFile } from './made-file.js';
 import { createPdfSave } from './pdf-save.js';
+import { createPcAttach } from './pc-attach.js';
+import { takeScreenshot } from './screenshot.js';
 import { createStartFolders } from './start-folder.js';
 import { createAttachPicker } from './attach-files.js';
 import { createChooserGate } from './chooser-gate.js';
@@ -238,6 +240,14 @@ const pdfSave = createPdfSave({
   allowedSender: (event) => Boolean(win) && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame && isOwn(event.senderFrame?.url ?? ''),
 });
 ipcMain.handle('pdf:save', (event, title, html) => pdfSave.save(event, title, html));
+// F5: the "+" menu's two items. Only the main window's top frame may ask (an artifact or a sandboxed frame is refused). Neither has a server route a model, schedule or device could call.
+const mainFrameOnly = (event) => Boolean(win) && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame && isOwn(event.senderFrame?.url ?? '');
+ipcMain.handle('screenshot:take', async (event) => (mainFrameOnly(event) ? takeScreenshot({ win, screen, desktopCapturer }) : { ok: false, message: 'Not allowed' }));
+const pcAttach = createPcAttach({
+  resolve: async (ref) => (await bunnyApp.adminFetch('/api/pcsearch/attach-ref', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref }) })).json(),
+  allowedSender: mainFrameOnly,
+});
+ipcMain.handle('pcsearch:attach', (event, ref) => pcAttach(event, ref));
 // LOCAL-MODELS: Show in folder for Bunny local's models folder. No argument: the main process knows the folder itself, and only Bunny's own window may ask.
 ipcMain.handle('local:show-folder', async (event) => {
   if (!isOwn(event.senderFrame?.url ?? '')) return { ok: false, message: 'Not allowed' };
