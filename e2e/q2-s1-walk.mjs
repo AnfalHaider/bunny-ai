@@ -165,7 +165,7 @@ await row('P-oauth', 'redirect-based provider sign-in (OpenCode Go, GitHub Copil
 // speech, artifacts, export, popout, browser pane, terminal
 await row('B4', 'speech: a Speech-job reply is turned into audio, and the audio file is fetched and plays (header-less GET)', async () => {
   clean(); await page.goto('/'); await page.waitForSelector('#greeting'); await page.locator('#picker-button').click(); await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click();
-  await page.locator('#job-button').click(); await page.locator('#job-menu button', { hasText: /^Speech/ }).click();
+  await page.locator('#picker-button').click(); await page.locator('.picker-panel #job-select').selectOption('speech'); await page.keyboard.press('Escape'); // R3: Job sits at the foot of the model popup
   const audioReq = page.waitForResponse((r) => /\/api\/audio\/[a-f0-9-]+\.wav/.test(r.url()), { timeout: 40000 }).catch(() => null);
   await page.locator('#input').fill('say something short'); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 40000 }).catch(() => {});
   const resp = await audioReq; ok(resp, 'no audio file was requested; reply: ' + (await page.locator('.msg.assistant .body').last().innerText()).slice(0, 100) + ' | error: ' + (await page.locator('#error').innerText()));
