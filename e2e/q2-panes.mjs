@@ -166,12 +166,12 @@ await row('CM3', '(e) Files pane', 'lists the folder; clicking a file reads it',
 });
 await row('CM4', '(f) Session pane', 'shows environment, folder/branch, model, mode, message and token counts, changed files, tasks, processes', async () => {
   await closePane(); await bench(page, 'overview'); await page.waitForTimeout(500); const t = (await page.locator('#rail').innerText()).replace(/\s+/g, ' ').trim(); await shot('session');
-  const want = ['main', 'bunny-q2-git', 'Auto', 'scripted|Scripted|bunny-code', 'message', 'token|Token'];
+  const want = ['main', 'bunny-q2-git', 'Auto', 'scripted|Scripted|bunny-code', '[Mm]essage', 'token|Token'];
   const missing = want.filter((w) => !new RegExp(w).test(t)); ok(!missing.length, `shows only "${t}"; missing: ${missing.join(', ')}`);
 });
-await page.locator('#rail [data-close]').click().catch(() => {});
+await closePane(); // WB2: the Workbench has one close button
 await row('CM5', 'Undo file changes', 'puts the file back as it was', async () => {
-  await page.locator('.undo-bar button', { hasText: 'Undo' }).last().click(); await page.waitForTimeout(1200);
+  await page.locator('.undo-bar button', { hasText: 'Undo' }).last().click(); await page.locator('.confirm-modal .confirm-go').click(); await page.waitForTimeout(1200);
   ok(readFileSync(join(gitDir, 'README.md'), 'utf8') === '# demo\n', 'file not restored: ' + readFileSync(join(gitDir, 'README.md'), 'utf8')); ok(/undone|restored|put back/i.test(await page.locator('.undo-bar').last().innerText()), 'bar did not say so');
 });
 await row('CM6', 'Permission mode Manual', 'a write waits for Allow; Deny stops it; Allow does it', async () => {
@@ -188,7 +188,7 @@ await row('CM7', 'Permission mode Plan', 'no write tools; the file is never crea
 });
 await row('CM8', 'Permission mode Accept edits', 'edits go through, commands still ask', async () => {
   await fresh('code'); const d = mkdtempSync(join(tmpdir(), 'bunny-q2-acc-')); await setFolder(d); await setMode('Accept edits'); await send('write one'); ok(existsSync(join(d, 'note.txt')), 'edit did not go through');
-  await page.locator('#input').fill('run echo'); await page.locator('#send').click(); await page.locator('.permission-prompt').waitFor({ timeout: 8000 }); await page.locator('.permission-prompt button', { hasText: 'Deny' }).click(); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
+  await page.locator('#input').fill('run echo'); await page.locator('#send').click(); await page.locator('.permission-prompt').waitFor({ timeout: 8000 }); await page.locator('.permission-prompt button', { hasText: /^(Deny|Don't allow)$/ }).click(); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {}); // a command's card says "Don't allow"
 });
 
 // ---------- tasks, artifacts ----------
