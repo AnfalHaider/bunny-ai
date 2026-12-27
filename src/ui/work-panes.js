@@ -6,7 +6,7 @@
  * carry a bar. Undo reuses the checkpoint restore Bunny already has.
  */
 import { getJSON, sendJSON } from './api.js';
-import { confirmRewind, openRewindPanel } from './rewind.js';
+import { confirmRewind, undoAllPoint, openRewindPanel } from './rewind.js';
 import { openCommitDialog } from './commit-dialog.js';
 
 const $ = (id) => document.getElementById(id);
@@ -66,6 +66,11 @@ export function initWorkPanes({ getSessionId, getPendingFolder = () => null, onC
     else confirmRewind(ctx, { before: cp.id }, `before checkpoint ${index + 1}`);
   }
 
+  function undoAll(fallback) {
+    const ctx = rewindCtx?.();
+    if (ctx) confirmRewind(ctx, { before: undoAllPoint(ctx.messages()) ?? fallback }, 'before the first change', { all: true });
+  }
+
   function paintChanges() {
     const host = $('diff-content');
     if (!host) return;
@@ -83,7 +88,7 @@ export function initWorkPanes({ getSessionId, getPendingFolder = () => null, onC
       el('span', { className: 'bad', textContent: `−${changes.totals.removed}` }),
       el('span', { className: 'changes-acts' },
         rewindCtx ? el('button', { className: 'btn btn-ghost small', type: 'button', textContent: 'Rewind', onclick: () => openRewindPanel(rewindCtx()) }) : null,
-        rewindCtx && first >= 0 ? el('button', { className: 'btn btn-ghost small changes-undo-all', type: 'button', textContent: 'Undo all', onclick: () => rewindFrom(changes.checkpoints[first], first) }) : null,
+        rewindCtx && first >= 0 ? el('button', { className: 'btn btn-ghost small changes-undo-all', type: 'button', textContent: 'Undo all', onclick: () => undoAll(changes.checkpoints[first].id) }) : null,
         changes.git && canCommit() ? el('button', { className: 'btn btn-primary small', type: 'button', id: 'commit-open', textContent: say('commit.go'), onclick: () => openCommitDialog({ sessionId: session(), say, onDone: () => refreshChanges() }) }) : null)));
     if (!changes.git) {
       host.append(el('details', { className: 'how-rules changes-more' }, el('summary', { textContent: 'More about this' }),

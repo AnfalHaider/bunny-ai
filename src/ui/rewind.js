@@ -35,6 +35,12 @@ export function rewindRows(messages = []) {
 
 const when = (iso) => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''; };
 
+/** Where "Undo all" goes back to: before the oldest reply whose changes are still in place (null when there is none). */
+export const undoAllPoint = (messages = []) => rewindRows(messages).filter((r) => !r.restored).at(-1)?.cp ?? null;
+
+/** How far Undo all reaches, said before anything changes: the replies, and the files that differ from then. */
+export const undoAllWords = (plan) => `This goes back over ${plural(plan.replies, 'reply', 'replies')} and ${plural(plan.files.filter((f) => f.action !== 'same').length, 'file', 'files')}.`;
+
 /** What each file in the preview will do, in the drawing's words. */
 export function fileWords(f) {
   return {
@@ -91,19 +97,21 @@ function previewBlock(plan, { ticks, headline }) {
 /**
  * Ask in words, then do it. spec is { to } | { before } | { cp }; label says where ("before reply 5").
  * ctx: { sessionId, running(), onDone(result), newChatOffered }
+ * opts.all: this is "Undo all" (WB4): its own title and button, and how far it reaches.
  */
-export function confirmRewind(ctx, spec, label) {
+export function confirmRewind(ctx, spec, label, opts = {}) {
   let went = false;
   let settle;
   const finished = new Promise((r) => { settle = r; });
-  show(ctx, spec, label, () => { went = true; }, () => settle(went)).catch(() => settle(false));
+  show(ctx, spec, label, opts, () => { went = true; }, () => settle(went)).catch(() => settle(false));
   return finished; // true when the files were put back, false when the person backed out
 }
 
-async function show(ctx, spec, label, markWent, onClosed) {
+async function show(ctx, spec, label, { all = false }, markWent, onClosed) {
+  const title = all ? 'Undo all changes in this chat?' : `Go back to ${label}?`;
   const { box, close } = backdrop(onClosed);
   const ticks = new Set();
-  box.append(el('div', { className: 'modal-head' }, el('h3', { className: 'modal-title', textContent: `Go back to ${label}?` })), el('div', { className: 'modal-body' }, el('p', { className: 'modal-sub', textContent: 'Looking at what would change…' })));
+  box.append(el('div', { className: 'modal-head' }, el('h3', { className: 'modal-title', textContent: title })), el('div', { className: 'modal-body' }, el('p', { className: 'modal-sub', textContent: 'Looking at what would change…' })));
   let plan;
   try { plan = await getJSON(`/api/sessions/${ctx.sessionId}/rewind?${new URLSearchParams(spec)}`); } catch (err) {
     box.replaceChildren(el('div', { className: 'modal-head' }, el('h3', { className: 'modal-title', textContent: 'Cannot go back' })), el('div', { className: 'modal-body' }, el('p', { className: 'modal-sub', role: 'alert', textContent: err.message })), el('div', { className: 'modal-foot actions' }, el('button', { type: 'button', className: 'btn btn-ghost', textContent: 'Close', onclick: close })));
@@ -117,8 +125,11 @@ async function show(ctx, spec, label, markWent, onClosed) {
   const summary = nothing
     ? 'Nothing needs to change: the files are already as they were.'
     : `Bunny puts back ${plural(put, 'file', 'files')} as they were${gone ? ` and removes ${plural(gone, 'file', 'files')} that ${plural(plan.replies, 'reply', 'replies')} created` : ''}.`;
+  if (all && !nothing) body.append(el('p', { textContent: undoAllWords(plan) }));
   body.append(el('p', { textContent: summary }), previewBlock(plan, { ticks, headline: `${plural(plan.replies, 'reply is', 'replies are')} rewound together.` }));
   body.append(el('p', { className: 'modal-sub', textContent: 'Edits you made yourself to files that changed since are left alone unless you tick them. The chat messages stay as they are. Bunny keeps a copy of how things are now first, so you can undo this.' }));
+  // said for Undo all even when no command was seen: it is the widest step back there is
+  if (all && !plan.commandsRan) body.append(el('p', { className: 'modal-sub', textContent: 'Changes made by commands are not covered.' }));
   let conversation = 'keep';
   if (spec.to || spec.before) {
     const keep = el('input', { type: 'radio', name: 'rewind-conv', checked: true });
@@ -130,7 +141,7 @@ async function show(ctx, spec, label, markWent, onClosed) {
   const status = el('div', { className: 'modal-sub', role: 'status' });
   const busy = ctx.running?.();
   if (busy) status.textContent = 'Wait for the reply to finish, or press Stop first.';
-  const go = el('button', { type: 'button', className: 'btn btn-danger', textContent: 'Go back', disabled: Boolean(busy) || nothing });
+  const go = el('button', { type: 'button', className: 'btn btn-danger', textContent: all ? 'Undo all' : 'Go back', disabled: Boolean(busy) || nothing });
   go.addEventListener('click', async () => {
     go.disabled = true;
     status.textContent = 'Going back…';
@@ -152,7 +163,7 @@ async function show(ctx, spec, label, markWent, onClosed) {
   });
   const cancel = el('button', { type: 'button', className: 'btn btn-ghost', textContent: 'Cancel', onclick: close });
   const foot = el('div', { className: 'modal-foot actions' }, cancel, go);
-  box.replaceChildren(el('div', { className: 'modal-head' }, el('h3', { className: 'modal-title', textContent: `Go back to ${label}?` })), body, status, foot);
+  box.replaceChildren(el('div', { className: 'modal-head' }, el('h3', { className: 'modal-title', textContent: title })), body, status, foot);
   go.focus?.();
 }
 
