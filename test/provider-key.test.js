@@ -78,3 +78,25 @@ test('the two routes: an address in the body is ignored, no answer holds a key, 
   const desktop = await startApp(t, { probe, folderPickerOnly: true });
   assert.equal((await post(desktop.base, '/api/providers/openai/test', {})).status, 403);
 });
+
+test('a Disconnect pressed while a test or a new key is still out is not undone by it', async () => {
+  let release = null;
+  const c = await connected(async () => { if (release === 'hold') await new Promise((ok) => { release = ok; }); return { ok: true, keyVerified: true }; });
+  release = 'hold';
+  const testing = c.registry.test('openai');
+  await new Promise((ok) => setImmediate(ok));
+  await c.registry.disconnect('openai');
+  release();
+  await testing;
+  assert.equal(c.row().status, 'disconnected');
+
+  await c.registry.connect('openai', { apiKey: OLD });
+  release = 'hold';
+  const replacing = c.registry.replaceKey('openai', NEW);
+  await new Promise((ok) => setImmediate(ok));
+  const gone = c.registry.disconnect('openai');
+  release();
+  await Promise.all([replacing, gone]);
+  assert.equal(c.row().status, 'disconnected');
+  assert.equal(c.secrets.get('provider:openai'), null);
+});

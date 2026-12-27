@@ -291,7 +291,8 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
     try { result = await probe({ baseUrl: current.baseUrl, apiKey, local, auth: provider.auth ?? null }); }
     catch (err) { throw err instanceof ConnectError ? err : new ConnectError('probe.failed', 'Could not verify this provider'); }
     if (local) return { ok: true, message: 'Connected. The server answered.' };
-    if (result?.keyVerified) state.set(id, { ...current, keyVerified: true }); // an accepted key is no longer 'unverified'
+    // an accepted key is no longer 'unverified'; not when the connection changed while the probe was out (every change replaces the object)
+    if (result?.keyVerified && state.get(id) === current) state.set(id, { ...current, keyVerified: true });
     return { ok: true, message: result?.keyVerified ? 'Connected. The key was accepted.' : 'Reached, but this provider does not check keys on this call.' };
   }
 
@@ -422,7 +423,19 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
 
   const find = (id) => catalog.find((p) => p.id === id) ?? null;
 
-  return { list, connect, test, replaceKey, connectWithToken, disconnect, models, hydrate, addProvider, removeProvider, find };
+  // Whatever writes a provider's secret or state takes its turn, per provider: a Disconnect pressed while a new key is still being tried
+  // comes after it, so it can never be undone by it.
+  const turns = new Map();
+  const inTurn = (write) => (id, ...rest) => {
+    const run = (turns.get(id) ?? Promise.resolve()).then(() => write(id, ...rest));
+    turns.set(id, run.catch(() => {}));
+    return run;
+  };
+
+  return {
+    list, connect: inTurn(connect), test, replaceKey: inTurn(replaceKey), connectWithToken: inTurn(connectWithToken), disconnect: inTurn(disconnect),
+    models, hydrate, addProvider, removeProvider: inTurn(removeProvider), find,
+  };
 }
 
 /** Dev/test store. Not for real keys: process memory only. */
