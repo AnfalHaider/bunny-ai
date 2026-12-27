@@ -494,6 +494,7 @@ test('an artifact can be renamed, and the name is kept through an edit', async (
 
 test('the Overview follows a new chat’s first reply, and a terminal opened before it joins the chat', async ({ page, request }) => {
   await connectAnthropic(page);
+  await page.goto('/');
   await pickFirstModel(page);
   await page.locator('#rail-toggle').click();
   await page.locator('#wb-tabs [data-view="terminal"]').click();
@@ -501,7 +502,9 @@ test('the Overview follows a new chat’s first reply, and a terminal opened bef
   await page.locator('#wb-tabs [data-view="overview"]').click();
   await expect(page.locator('#rail-messages')).toHaveText('0');
 
-  await chat(page, 'hello there');
+  await page.locator('#input').fill('hello there'); // no reload: this is the new chat’s first message
+  await page.locator('#send').click();
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
   await expect(page.locator('#rail-messages')).toHaveText('2');
 
   await page.locator('#wb-tabs [data-view="terminal"]').click();
