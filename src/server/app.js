@@ -74,6 +74,7 @@ import { checkPublicAddress } from './publicFetch.js';
 import { unpinnedPackage } from './pinning.js';
 import { createPcService, holdsPcText } from './pcService.js';
 import { createPcFind } from './pcFind.js';
+import { createRecentFolders } from './recentFolders.js';
 import { FIXED_EXCLUSIONS } from './pcExclusions.js';
 import { PC_TOOLS, pcToolDefinitions, PC_SYSTEM_TEXT, createPcTurn, holdsPcFileText } from './pcTools.js';
 import { createAppTools, appToolDefinitions, describeAppTool, APP_TOOL_RISK } from './appTools.js';
@@ -1299,6 +1300,16 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (Object.hasOwn(patch, 'pcSearchExcluded')) pc.setPersonal(settings.pcSearchExcluded);
       await writeJson(settingsFile, settings);
       return sendJson(res, 200, settings);
+    }
+
+    // ---- R3: the folder menu's earlier folders. Bunny's window on this PC only: a phone or browser gets no list and no folder name. ----
+    if (path === '/api/folders/recent' || path === '/api/folders/recent-pick') {
+      if (req.bunnyRemote || req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
+      if (path === '/api/folders/recent' && method === 'GET') { if (windowOnly(req, res)) return; return sendJson(res, 200, { folders: await recentFolders.list() }); }
+      if (path === '/api/folders/recent-pick' && method === 'POST') { // main process only (the window asks it): it marks the folder chosen as the native picker does
+        if (!adminOk(req)) return sendJson(res, 403, { code: 'request.windowOnly', message: "Only Bunny's window can choose a folder." });
+        return sendJson(res, 200, await recentFolders.pick((await readBody(req)).ref));
+      }
     }
 
     // ---- SEARCH-PC: what Bunny looked at (SP-6), the fixed exclusions, and (main process only) the real path of a result ----
@@ -5596,6 +5607,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
   resetRemoteAuto(null); // nothing is open to other devices when Bunny starts
   // SEARCH-PC: the Windows Search index, the exclusions, the two tools and the activity record (src/server/pcService.js)
   const pc = createPcService({ dataDir, electronData, getSettings: () => settings, ...pcOptions }); // pcOptions: a fake index, drives and home for tests
+  const recentFolders = createRecentFolders({ sessions, projects, checkFolder, neverBrowse, chooseFolder, dataDir }); // R3: the folder menu's earlier folders
   const pcFind = createPcFind({ pc }); // F5: the "+" menu's Find a file
   const remoteSweep = setInterval(() => remote.sweep(), 60_000); // idle devices are signed out even if they never call again
   remoteSweep.unref();

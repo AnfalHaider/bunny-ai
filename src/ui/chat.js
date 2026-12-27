@@ -222,6 +222,14 @@ function renderComposerHeader() {
   const copyBranch = state.sessionId ? state.session?.worktree?.branch ?? null : null;
   if (branchText) branchText.textContent = copyBranch ? `${copyBranch} · own copy` : (branch ?? say('composer.noBranch'));
   $('branch-chip')?.classList.toggle('on', Boolean(copyBranch));
+  // the top bar names the folder and the branch beside the title ("own copy" after the branch of a chat with its own copy); not for a chat whose folder is not in use, not on a Chats device
+  const where = $('chat-where');
+  if (where) {
+    const show = Boolean(folder) && !held && devicePicks();
+    where.hidden = !show;
+    where.textContent = show ? `${folder.split(/[\\/]/).filter(Boolean).pop()}${copyBranch ? ` · ${copyBranch} · own copy` : branch ? ` · ${branch}` : ''}` : '';
+    where.title = show ? folder : '';
+  }
   // Before the first message there is no session yet: what the person chose is held in pendingMode, not forgotten.
   if (permMode) permMode.value = (state.sessionId ? state.session?.permissionMode : state.pendingMode) ?? state.settings?.defaultPermissionMode ?? 'smart';
   syncModeMenu();
@@ -3967,6 +3975,43 @@ async function chooseFolder() {
   return confirmPick({ picked, mode: currentPermissionMode, device: isDevicePage(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
 }
 
+/** An earlier folder from the folder menu: the main process marks it chosen (the page names it by a ref, never a path); after that it is a pick like any other. */
+async function chooseRecent(ref) {
+  if (!devicePicks()) { flashStatus(say('folderAsk.devHead'), 6000); return false; }
+  const target = chatTarget();
+  const got = await window.bunnyDesktop?.pickRecentFolder?.(ref);
+  if (!got?.ok) { $('error').textContent = got?.reason ?? 'That folder is not available.'; return false; }
+  $('error').textContent = '';
+  let picked;
+  try { picked = { ...(await sendJSON('/api/folder/check', 'POST', { folder: got.folder })), target }; } catch (err) { $('error').textContent = err.message; return false; }
+  return confirmPick({ picked, mode: currentPermissionMode, device: isDevicePage(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
+}
+
+/** "No folder": the server takes the folder and the tools away from this chat (and stops what ran in it). Files stay where they are. A chat with its own copy goes through Finish first. */
+async function clearFolder() {
+  if (!devicePicks()) return false;
+  const sid = state.sessionId;
+  if (sid && !state.incognito && state.session?.folder) {
+    try {
+      await sessionSetting(sid, 'folder', '');
+      await sessionSetting(sid, 'branch', '');
+    } catch (err) {
+      if (err.code === 'folder.copyOpen') { flashStatus(err.message, 8000); openWorkingFolder(); return false; } // the copy is finished first, in today's dialog
+      $('error').textContent = err.message;
+      return false;
+    }
+    if (state.sessionId !== sid) return true;
+    state.session = { ...state.session, folder: null, branch: '', workMode: 'chat' };
+  } else {
+    state.pendingFolder = null;
+  }
+  applyWorkMode('chat');
+  renderComposerHeader();
+  state.browser?.refresh();
+  flashStatus(say('folderMenu.gone'), 8000);
+  return true;
+}
+
 /** Read the folder's git branch again and save the branch only: never the folder, so it cannot turn a held chat into a working one. */
 async function refreshBranch() {
   const folder = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder;
@@ -4730,6 +4775,8 @@ async function boot() {
       plus = null;
       if (id === 'files') chooseFiles();
       else if (id === 'shot') takeShot();
+      else if (id === 'tools') openSettings('customize');
+      else if (id === 'commands') { const box = $('input'); if (!box.value) { box.value = '/'; box.dispatchEvent(new Event('input', { bubbles: true })); } box.focus(); }
       else openFindFile({ desktop, say, getJSON, sendJSON, post: (path, body) => sendJSON(path, 'POST', body), where: pictureWhere,
         onFile: (f) => addFiles([new File([f.bytes], f.name, { type: f.mime })]) });
     } });
@@ -4919,15 +4966,18 @@ async function boot() {
   }
 
   // ---- folder chip ----
-  $('folder-chip')?.addEventListener('click', () => {
+  $('folder-chip')?.addEventListener('click', async () => {
     const folder = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder;
-    if (!folder) { chooseFolder(); return; }
     const open = document.getElementById('folder-menu');
     if (open) { open.remove(); $('folder-chip').setAttribute('aria-expanded', 'false'); return; }
+    // earlier folders: Bunny's window on this PC only (a phone or a browser has no list); the server builds it from this PC's own chats and projects
+    let recent = [];
+    if (window.bunnyDesktop?.pickRecentFolder && !isDevicePage() && devicePicks()) { try { recent = (await getJSON('/api/folders/recent')).folders ?? []; } catch { recent = []; } }
+    if (!folder && !recent.length) { chooseFolder(); return; }
     const settings = Boolean(state.sessionId && !state.incognito && state.session?.folder && ['code', 'delegate', 'cowork'].includes(state.session?.workMode));
     const branch = state.sessionId ? state.session?.branch : state.pendingFolder?.branch;
     const note = state.session?.worktree?.branch ? `${state.session.worktree.branch} · own copy` : (branch ? `Branch ${branch}` : '');
-    openFolderMenu({ anchor: $('folder-chip'), folder, note, settings, say, choose: (what) => (what === 'settings' ? openWorkingFolder() : chooseFolder()) });
+    openFolderMenu({ anchor: $('folder-chip'), folder: folder ?? '', note, recent, settings, say, choose: (what, ref) => (what === 'settings' ? openWorkingFolder() : what === 'none' ? clearFolder() : what === 'recent' ? chooseRecent(ref) : chooseFolder()) });
   });
 
   // ---- branch chip ----

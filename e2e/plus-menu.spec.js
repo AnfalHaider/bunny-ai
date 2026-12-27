@@ -29,7 +29,10 @@ test('in the window the + is a menu; Take a screenshot attaches a picture chip w
   await page.goto('/');
   await page.locator('#attach').click();
   const menu = page.getByRole('menu', { name: 'Add to the message' });
-  await expect(menu.getByRole('menuitem')).toHaveText([/Files or pictures/, /Find a file on this PC/, /Take a screenshot/]);
+  await expect(menu.getByRole('menuitem')).toHaveText([/Files or pictures/, /Find a file on this PC/, /Take a screenshot/, /Connectors and skills/, /Commands/]);
+  await menu.getByRole('menuitem', { name: /Commands/ }).click();
+  await expect(page.locator('#input')).toHaveValue('/'); // Commands types / in the box: the slash list is the list of commands
+  await page.locator('#attach').click();
   await menu.getByRole('menuitem', { name: /Take a screenshot/ }).click();
   const chip = page.locator('.file-chip.is-shot');
   await expect(chip).toContainText('Screenshot');

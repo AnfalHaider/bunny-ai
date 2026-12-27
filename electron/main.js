@@ -367,6 +367,18 @@ ipcMain.handle('dialog:pickFolder', chooserGate.guard(async (event) => {
   return picked;
 }, null));
 
+// R3: an earlier folder from the folder menu. The page names it by a ref from the server's last list, never by a path; the server checks it again and marks it chosen as the
+// native picker does. Bunny's own window's top frame only.
+ipcMain.handle('folder:pickRecent', async (event, ref) => {
+  if (!mainFrameOnly(event)) return { ok: false, reason: 'Not allowed' };
+  if (typeof ref !== 'string' || !ref || ref.length > 80) return { ok: false, reason: 'That folder is not valid.' };
+  try {
+    const res = await bunnyApp.adminFetch('/api/folders/recent-pick', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref }) });
+    const got = await res.json();
+    return got?.ok ? { ok: true, folder: got.folder } : { ok: false, reason: got?.reason ?? 'Bunny cannot work in that folder.' };
+  } catch { return { ok: false, reason: 'Bunny could not look that folder up.' }; }
+});
+
 // The model working a page in the browser panel (see browserAgent.js). Only Bunny's
 // own pages may ask, and only for frames inside the page that asked.
 ipcMain.handle('browser:act', async (event, name, action, args) => {

@@ -43,7 +43,10 @@ export function openPlusMenu({ anchor, say, choose }) {
   const menu = el('div', { className: 'menu up plus-menu', id: 'plus-menu', role: 'menu', 'aria-label': say('plus.label') },
     item('files', say('plus.files'), say('plus.filesHint')),
     item('find', say('plus.find'), say('plus.findHint')),
-    item('shot', say('plus.shot'), say('plus.shotHint')));
+    item('shot', say('plus.shot'), say('plus.shotHint')),
+    el('div', { className: 'menu-sep', role: 'separator' }),
+    item('tools', say('plus.tools'), say('plus.toolsHint')),
+    item('commands', say('plus.commands'), say('plus.commandsHint')));
   anchor.setAttribute('aria-expanded', 'true');
   (anchor.closest('.composer') ?? document.body).append(menu);
   document.addEventListener('mousedown', outside, true);

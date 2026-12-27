@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('bunnyDesktop', {
   // BANNER-NOTICE: the chip's newest event, for the tray tooltip (fixed fields: a kind and a device name; main makes the words)
   setRemoteEvent: (event) => ipcRenderer.invoke('remote:tray-event', event && typeof event === 'object' ? { kind: event.kind, label: event.label } : null),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  pickRecentFolder: (ref) => ipcRenderer.invoke('folder:pickRecent', ref),
   pickProjectFile: () => ipcRenderer.invoke('dialog:pickProjectFile'), // F6
   savePdf: (title, html) => ipcRenderer.invoke('pdf:save', title, html), // F4
   takeScreenshot: () => ipcRenderer.invoke('screenshot:take'), // F5: Bunny's window only; the picture stays in memory until the message is sent
