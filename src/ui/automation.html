@@ -29,7 +29,7 @@
   .sch-dlg .every { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .sch-dlg .every input { width: 110px; }
   /* when it runs next and what was missed must be readable on a phone: the lines wrap, the buttons go under */
-  #schedule-list .tr-l2 { white-space: normal; overflow-wrap: anywhere; }
+  #schedule-list .sch-next { font-size: var(--fs-md); color: var(--text-dim); line-height: 1.35; overflow-wrap: anywhere; }
   @media (max-width: 560px) {
     #schedule-list .tr-row.tr-nobox { grid-template-columns: 28px minmax(0, 1fr); }
     #schedule-list .tr-right { grid-column: 2; justify-content: flex-start; }
@@ -213,14 +213,16 @@
     if (rows.some((s) => s.running)) again = setTimeout(() => renderSchedules().catch(showError), 3000);
     if (!rows.length) { host.append(quiet(ux('automation.empty.schedules'))); return; }
     for (const s of rows) {
-      const lines = stateLines(s);
+      // when it runs next has its own line, so a phone reads it however long the task's words are
+      const next = s.when && s.next ? Object.assign(document.createElement('div'), { className: 'sch-next', textContent: `Next: ${dayTimeText(new Date(s.next))}` }) : null;
+      const lines = [...(next ? [next] : []), ...stateLines(s)];
       const extra = lines.length > 1 ? Object.assign(document.createElement('div'), {}) : lines[0] ?? null;
       if (lines.length > 1) extra.append(...lines);
-      const when = s.when ? [whenText(s.when), s.next ? `Next: ${dayTimeText(new Date(s.next))}` : ''] : [everyText(s.everyMinutes, pageLang())];
+      const when = s.when ? whenText(s.when) : everyText(s.everyMinutes, pageLang());
       const run = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-sm sch-run', textContent: 'Run now', disabled: Boolean(s.running) });
       run.setAttribute('aria-label', `Run ${s.name} now`);
       run.addEventListener('click', () => runNow(s));
-      host.append(row(s.name, [...when, s.prompt].filter(Boolean).join(' · '), s.enabled, `/api/schedules/${s.id}`, renderSchedules, 'Scheduled', extra, run));
+      host.append(row(s.name, [when, s.prompt].filter(Boolean).join(' · '), s.enabled, `/api/schedules/${s.id}`, renderSchedules, 'Scheduled', extra, run));
     }
   }
 
