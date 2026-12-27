@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createProjectFiles, HEADING } from '../src/server/projectFiles.js';
+import { addRefusal, createProjectFiles, HEADING } from '../src/server/projectFiles.js';
 import { assemble, engineBlock } from '../src/server/projectContext.js';
 import { FENCE_CLOSE, cleanText } from '../src/server/folderRules.js';
 import { isWindowOnlyRoute } from '../src/server/windowOnly.js';
@@ -64,6 +64,11 @@ test('a fence word cannot be rebuilt by a control character or by nesting', asyn
     const out = cleanText(evil);
     assert.ok(!out.includes(FENCE_CLOSE) && !out.includes('<<<FOLDER FILE'), JSON.stringify([evil, out]));
   }
+  const started = Date.now();
+  cleanText('<<<FOLDER'.repeat(100_000) + ' FILE'.repeat(100_000));
+  assert.ok(Date.now() - started < 2000, 'a megabyte of nested fence words is cleaned at once');
+  {
+  }
 });
 
 test('a Deny written for a folder, or with a relative path, covers a chosen file', async (t) => {
@@ -74,6 +79,13 @@ test('a Deny written for a folder, or with a relative path, covers a chosen file
   assert.equal(await code({ global: [deny('docs/**')], folders: {} }), 'denied');
   assert.equal(await code({ global: [], folders: { [w.dir]: [deny('docs/plan.txt')] } }), 'denied');
   assert.equal(await code({ global: [], folders: { [join(w.dir, 'elsewhere')]: [deny('**')] } }), undefined);
+});
+
+test('refusals when adding are said as drawn, and a file over 32 KB is not added', async (t) => {
+  const w = await world(t);
+  assert.equal(addRefusal(await w.files.readOne(await w.put('big.txt', 'x'.repeat(33 * 1024)))), 'That file is too big to add (over 32 KB).');
+  assert.equal(addRefusal(await w.files.readOne(await w.put('b.bin', Buffer.from([0])))), 'That file is not text.');
+  assert.equal(addRefusal(await w.files.readOne(await w.put('ok.txt', 'x'))), '');
 });
 
 test('the text is a note, never the system text; no files means exactly what was sent before', () => {
