@@ -16,6 +16,10 @@
 <title>Settings — Bunny AI</title>
 <link rel="stylesheet" href="./app.css" />
 <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<style>
+  /* R7 settings: page styles stay with the page (existing tokens only) */
+  .desc.warn { color: var(--warn, #b45309); }
+</style>
 </head>
 <body>
 <!-- Each <section data-section> can be shown alone: settings.html?embed=1&section=appearance
@@ -25,11 +29,12 @@
   <p class="sub">Local preferences for this machine</p>
 
   <section data-section="profile">
-    <h2>Profile</h2>
+    <h2 data-i18n="places.set.you">You</h2>
+      <h3 class="grp-head" data-i18n="places.set.profile">Profile</h3>
     <div class="group">
       <div class="row">
         <div class="meta-col">
-          <div class="name">Profile photo</div>
+          <div class="name" data-i18n="places.n.photo">Photo</div>
           <div class="desc">PNG, JPEG or WebP, up to 10 MB. Shown in the sidebar; it stays on this computer.</div>
           <p class="error" id="photo-error" role="alert"></p>
         </div>
@@ -41,10 +46,10 @@
       </div>
       <div class="row">
         <div class="meta-col">
-          <div class="name">Full name</div>
+          <div class="name" data-i18n="places.n.yourName">Your name</div>
           <div class="desc">Shown in the sidebar. It never leaves this computer.</div>
         </div>
-        <div class="right"><input id="display-name" maxlength="60" placeholder="Your name" aria-label="Full name" /></div>
+        <div class="right"><input id="display-name" maxlength="60" placeholder="Your name" aria-label="Your name" /></div>
       </div>
       <div class="row">
         <div class="meta-col">
@@ -53,6 +58,9 @@
         </div>
         <div class="right"><input id="call-name" maxlength="40" placeholder="A first name or nickname" aria-label="What should Bunny call you?" /></div>
       </div>
+    </div>
+      <h3 class="grp-head" data-i18n="places.set.accounts">Accounts</h3>
+    <div class="group">
       <div class="row">
         <div class="meta-col">
           <div class="name" data-i18n="account.name">Account</div>
@@ -103,7 +111,8 @@
   </section>
 
   <section data-section="appearance">
-    <h2>Appearance</h2>
+    <h2 data-i18n="places.set.look">Look and feel</h2>
+      <h3 class="grp-head" data-i18n="places.set.themeText">Theme and text</h3>
     <div class="group">
       <div class="row">
         <div class="meta-col">
@@ -125,31 +134,21 @@
         </select></div>
       </div>
       <div class="row">
-        <div class="meta-col"><div class="name">Response font</div><div class="desc">The font of Bunny's replies.</div></div>
-        <div class="right"><select class="appearance" data-key="responseFont" aria-label="Response font">
+        <div class="meta-col"><div class="name" data-i18n="places.n.replyFont">Reply font</div><div class="desc">The font of Bunny's replies.</div></div>
+        <div class="right"><select class="appearance" data-key="responseFont" aria-label="Reply font">
           <option value="match">Match interface</option><optgroup label="Sans"><option value="sans" style="font-family:'Segoe UI'">Segoe UI</option><option value="inter" style="font-family:'Bunny Inter'">Inter</option><option value="source-sans-3" style="font-family:'Bunny Source Sans 3'">Source Sans 3</option><option value="ibm-plex-sans" style="font-family:'Bunny IBM Plex Sans'">IBM Plex Sans</option></optgroup><optgroup label="Easy to read"><option value="atkinson-hyperlegible" style="font-family:'Bunny Atkinson Hyperlegible'">Atkinson Hyperlegible</option><option value="lexend" style="font-family:'Bunny Lexend'">Lexend</option></optgroup><optgroup label="Rounded"><option value="nunito" style="font-family:'Bunny Nunito'">Nunito</option><option value="quicksand" style="font-family:'Bunny Quicksand'">Quicksand</option></optgroup><optgroup label="Serif"><option value="serif" style="font-family:Georgia,serif">Serif</option><option value="lora" style="font-family:'Bunny Lora'">Lora</option><option value="literata" style="font-family:'Bunny Literata'">Literata</option><option value="source-serif-4" style="font-family:'Bunny Source Serif 4'">Source Serif 4</option><option value="noto-serif" style="font-family:'Bunny Noto Serif'">Noto Serif</option></optgroup><optgroup label="Monospace"><option value="mono" style="font-family:Consolas,monospace">Monospace</option><option value="jetbrains-mono" style="font-family:'Bunny JetBrains Mono'">JetBrains Mono</option><option value="ibm-plex-mono" style="font-family:'Bunny IBM Plex Mono'">IBM Plex Mono</option></optgroup>
         </select></div>
       </div>
       <div class="row">
-        <div class="meta-col"><div class="name">Transcript text size</div><div class="desc">How big the text in chats is.</div></div>
-        <div class="right"><select class="appearance" data-key="transcriptSize" aria-label="Transcript text size">
+        <div class="meta-col"><div class="name" data-i18n="places.n.textSize">Text size</div><div class="desc">How big the text in chats is.</div></div>
+        <div class="right"><select class="appearance" data-key="transcriptSize" aria-label="Text size">
           <option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="xlarge">Extra large</option>
         </select></div>
       </div>
       <div class="row">
-        <div class="meta-col"><div class="name">Transcript width</div><div class="desc">How wide the chat column is on a large screen.</div></div>
-        <div class="right"><select class="appearance" data-key="transcriptWidth" aria-label="Transcript width">
+        <div class="meta-col"><div class="name" data-i18n="places.n.chatWidth">Chat width</div><div class="desc">How wide the chat column is on a large screen.</div></div>
+        <div class="right"><select class="appearance" data-key="transcriptWidth" aria-label="Chat width">
           <option value="narrow">Narrow</option><option value="medium">Medium</option><option value="wide">Wide</option><option value="full">Full width</option>
-        </select></div>
-      </div>
-      <div class="row">
-        <div class="meta-col"><div class="name">Label chats by status</div><div class="desc">The sidebar marks each chat as working, needs you, ready or failed.</div></div>
-        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="statusLabels" data-default="true" aria-label="Label chats by status" /><span class="pref-state"></span></label></div>
-      </div>
-      <div class="row">
-        <div class="meta-col"><div class="name">Default transcript view</div><div class="desc">How much detail chats show. Thinking opens the model's thinking; Verbose also shows longer step results (up to 8,000 characters).</div></div>
-        <div class="right"><select class="pref" data-key="transcriptView" data-default="normal" aria-label="Default transcript view">
-          <option value="normal">Normal</option><option value="thinking">Thinking</option><option value="verbose">Verbose</option>
         </select></div>
       </div>
       <div class="row">
@@ -165,8 +164,29 @@
         </select></div>
       </div>
     </div>
-
-    <h2 id="code-look">Code blocks</h2>
+      <h3 class="grp-head" data-i18n="places.set.chats">Chats</h3>
+    <div class="group">
+      <div class="row">
+        <div class="meta-col"><div class="name" data-i18n="places.n.detail">Detail in replies</div><div class="desc">How much detail chats show. Thinking opens the model's thinking; Verbose also shows longer step results (up to 8,000 characters).</div></div>
+        <div class="right"><select class="pref" data-key="transcriptView" data-default="normal" aria-label="Detail in replies">
+          <option value="normal">Normal</option><option value="thinking">Thinking</option><option value="verbose">Verbose</option>
+        </select></div>
+      </div>
+      <div class="row">
+        <div class="meta-col"><div class="name">Label chats by status</div><div class="desc">The sidebar marks each chat as working, needs you, ready or failed.</div></div>
+        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="statusLabels" data-default="true" aria-label="Label chats by status" /><span class="pref-state"></span></label></div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.notify">Tell me when a reply is ready</div>
+          <div class="desc" data-i18n="places.d.notify">When this window is in the background.</div>
+        </div>
+        <div class="right">
+          <label class="switch"><input type="checkbox" id="notifications" aria-label="Notifications" /><span id="notifications-state">off</span></label>
+        </div>
+      </div>
+    </div>
+      <h3 class="grp-head" id="code-look" data-i18n="places.set.code">Code</h3>
     <div class="group">
       <p class="section-note">Code colours: the colours used in code blocks, one choice for the light theme and one for the dark theme.</p>
       <div class="code-theme-pick">
@@ -184,60 +204,46 @@
         <div class="right"><input class="appearance" data-key="codeFont" maxlength="60" placeholder="JetBrains Mono" aria-label="Code font" /></div>
       </div>
       <div class="row">
-        <div class="meta-col"><div class="name">Code font size</div><div class="desc">The size of text inside code blocks.</div></div>
-        <div class="right"><select class="appearance" data-key="codeFontSize" aria-label="Code font size">
+        <div class="meta-col"><div class="name" data-i18n="places.n.codeSize">Code size</div><div class="desc">The size of text inside code blocks.</div></div>
+        <div class="right"><select class="appearance" data-key="codeFontSize" aria-label="Code size">
           <option value="">Default (12)</option><option value="11">11</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="18">18</option>
         </select></div>
       </div>
     </div>
-      <h3 class="grp-head">Notifications</h3>
-    <div class="group">
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Reply ready</div>
-          <div class="desc">Tell me when a reply is ready and this window is in the background.</div>
-        </div>
-        <div class="right">
-          <label class="switch"><input type="checkbox" id="notifications" aria-label="Notifications" /><span id="notifications-state">off</span></label>
-        </div>
-      </div>
-    </div>
-
   </section>
 
-
   <section data-section="bunny">
-    <h2>Instructions</h2>
-    <p class="section-note">Sent to the model at the start of every chat: how you like answers, what you work on, rules to follow. Keep it short. It saves as you type.</p>
+    <h2 data-i18n="places.set.memory">Memory</h2>
+      <h3 class="grp-head" data-i18n="places.set.instructions">Instructions</h3>
+    <p class="section-note"><b data-i18n="places.n.answers">How you like answers</b>. Sent to the model at the start of every chat: how you like answers, what you work on, rules to follow. Keep it short. It saves as you type.</p>
     <div class="group instructions-box">
-      <textarea id="instructions" rows="10" maxlength="20000" placeholder="For example: Answer briefly. I work in TypeScript and deploy to Vercel. Explain things like I'm new to them." aria-label="Instructions for every chat"></textarea>
+      <textarea id="instructions" rows="10" maxlength="20000" placeholder="For example: Answer briefly. I work in TypeScript and deploy to Vercel. Explain things like I'm new to them." aria-label="How you like answers"></textarea>
       <div class="instructions-foot"><span id="instructions-count">0 / 20000</span><span id="instructions-saved" aria-live="polite"></span></div>
     </div>
-
-    <h2>Memory</h2>
+      <h3 class="grp-head" data-i18n="places.set.remembers">What Bunny remembers</h3>
     <div class="group">
       <div class="row">
         <div class="meta-col"><div class="name">Use memory</div><div class="desc">Give Bunny the things it remembers about you in every chat.</div></div>
         <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="memoryEnabled" data-default="true" aria-label="Use memory" /><span class="pref-state"></span></label></div>
       </div>
       <div class="row">
-        <div class="meta-col"><div class="name">Search and reference chats</div><div class="desc">Let Bunny search your past chats for relevant details.</div></div>
-        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="searchChats" data-default="true" aria-label="Search and reference chats" /><span class="pref-state"></span></label></div>
+        <div class="meta-col"><div class="name" data-i18n="places.n.searchChats">Search past chats</div><div class="desc">Let Bunny search your past chats for relevant details.</div></div>
+        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="searchChats" data-default="true" aria-label="Search past chats" /><span class="pref-state"></span></label></div>
       </div>
       <div class="row">
-        <div class="meta-col"><div class="name">Generate memory from chats</div><div class="desc">When you say something lasting ("I prefer…", "my name is…", "always…"), Bunny remembers it. You can see and delete every memory.</div></div>
-        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="autoMemory" data-default="false" aria-label="Generate memory from chats" /><span class="pref-state"></span></label></div>
+        <div class="meta-col"><div class="name" data-i18n="places.n.autoMemory">Remember things from chats</div><div class="desc">When you say something lasting ("I prefer…", "my name is…", "always…"), Bunny remembers it. You can see and delete every memory.</div></div>
+        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="autoMemory" data-default="false" aria-label="Remember things from chats" /><span class="pref-state"></span></label></div>
       </div>
       <div class="row">
-        <div class="meta-col"><div class="name">Include sensitive topics in memory</div><div class="desc">Allow memories about things like health, religion, politics or money. Off: Bunny leaves them out.</div></div>
-        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="memorySensitive" data-default="false" aria-label="Include sensitive topics in memory" /><span class="pref-state"></span></label></div>
+        <div class="meta-col"><div class="name" data-i18n="places.n.sensitive">Sensitive topics</div><div class="desc">Allow memories about things like health, religion, politics or money. Off: Bunny leaves them out.</div></div>
+        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="memorySensitive" data-default="false" aria-label="Sensitive topics" /><span class="pref-state"></span></label></div>
       </div>
       <div class="row">
-        <div class="meta-col"><div class="name">Your memory</div><div class="desc">See, add to, edit or delete what Bunny remembers.</div></div>
+        <div class="meta-col"><div class="name" data-i18n="places.n.memories">Your memories</div><div class="desc">See, add to, edit or delete what Bunny remembers.</div></div>
         <div class="right"><button type="button" class="btn" id="manage-memory">Manage</button></div>
       </div>
       <div class="row">
-        <div class="meta-col"><div class="name">Import memory from other AI providers</div><div class="desc">Bring what another assistant (ChatGPT, Gemini, Claude) knows about you. Copy the prompt, paste its answer back here.</div></div>
+        <div class="meta-col"><div class="name" data-i18n="places.n.import">Bring memory from another assistant</div><div class="desc">Bring what another assistant (ChatGPT, Gemini, Claude) knows about you. Copy the prompt, paste its answer back here.</div></div>
         <div class="right"><button type="button" class="btn" id="start-import">Start import</button></div>
       </div>
       <div class="memory-import" id="memory-import" hidden>
@@ -251,9 +257,296 @@
     </div>
   </section>
 
+  <section data-section="permissions">
+    <h2 data-i18n="places.set.permissions">Permissions</h2>
+      <h3 class="grp-head" data-i18n="places.set.careful">How careful Bunny is</h3>
+    <div class="group">
+      <div class="row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.startIn">New chats start in</div>
+          <div class="desc" data-i18n="places.d.startIn">How careful a new chat starts out. You can change it per chat under the message box.</div>
+          <div class="desc warn" id="auto-warning" role="status" data-i18n="places.d.autoKeys" hidden>In Auto, commands run without asking, and a command can read anything your Windows account can, Bunny's saved keys included.</div>
+          <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">How careful a new chat starts out. You can change it per chat under the message box. Smart (the recommended start) runs in Auto only in a folder you trusted, with the second-model check on, and asks everywhere else, including on a phone or another device. In Auto, commands run without asking, and a command can read anything your Windows account can, Bunny's saved keys included.</div></details>
+        </div>
+        <div class="right">
+          <select id="default-permission" aria-label="New chats start in">
+            <option value="smart">Smart (recommended)</option>
+            <option value="ask">Manual</option>
+            <option value="accept">Accept edits</option>
+            <option value="plan">Plan</option>
+            <option value="auto">Auto</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" id="auto-judge-row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.judge">Check risky actions with a second model</div>
+          <div class="desc" data-i18n="places.d.judge">In Auto. It can stop an action, never allow more.</div>
+          <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">In Auto, a second model checks each risky action before it runs: commands, connector changes, computer and browser clicks, downloads and installs. It sees only your own typed words and the action, never file or page text, and it can only let through what Auto would already run, or stop it. If it stops too many actions, does not answer, or cannot be reached, Bunny asks you instead. While this is on, broad Allow rules (such as node*, powershell* or curl*) are not used in Auto.</div></details>
+        </div>
+        <div class="right"><label class="switch"><input type="checkbox" data-cap="autoJudgeEnabled" aria-label="Check risky actions with a second model" /><span>off</span></label></div>
+      </div>
+      <div class="row" id="auto-judge-model-row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.judgeModel">Model that does the check</div>
+          <div class="desc">By default the model of the chat's own provider. Another provider can be chosen below. Each checked action is sent to that provider. With a local model as the chat's model that means Smart asks you: a small local model is a weaker check. <span id="auto-judge-note" role="status"></span></div>
+        </div>
+        <div class="right"><select id="auto-judge-model" aria-label="Model that does the check"><option value="">This chat's own model</option></select></div>
+      </div>
+      <div class="row" id="confine-row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.confine">Keep commands inside the project folder</div>
+          <div class="desc" data-i18n="places.d.confine">Limits where commands can write, not what they can read, and not the network. It does not cover connectors, the browser or tools the AI built.</div>
+          <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">Windows only. Commands Bunny runs in Code mode run in a low-rights mode that can only write inside the project folder: no admin, nothing installed. Bunny asks once per folder before it changes the folder's security label, and "Remove the label" on the Working folder card puts it back as it was. On in Auto is recommended.<ul class="desc" id="confine-notcovered" aria-label="Not covered"></ul></div></details>
+        </div>
+        <div class="right">
+          <select id="confine-commands" aria-label="Keep commands inside the project folder">
+            <option value="off">Off</option>
+            <option value="auto">On in Auto</option>
+            <option value="always">Always on</option>
+          </select>
+        </div>
+      </div>
+    </div>
+      <h3 class="grp-head" data-i18n="places.set.trusted">Trusted folders</h3>
+    <div class="group">
+      <div class="row" id="trusted-folders-row">
+        <div class="meta-col">
+          <div class="name">Trusted folders</div>
+          <div class="desc" data-i18n="places.d.trusted">Smart runs in Auto only in these folders.</div>
+          <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">Smart runs in Auto only in these folders. A folder is added when you say yes on its card; remove one to be asked again. A folder that was moved or renamed is new to Bunny and is asked about again. Only this window can change the list.</div></details>
+          <ul id="trusted-folders" class="plain-list" aria-label="Trusted folders"></ul>
+        </div>
+      </div>
+    </div>
+      <h3 class="grp-head" data-i18n="places.set.rules">Rules</h3>
+    <div class="group">
+      <div class="rules" id="perm-rules">
+        <h3>Permission rules</h3>
+        <p class="lead">Rules are checked before the permission mode. Never always wins, then Ask, then Allow. Plan mode still refuses edits whatever the rules say. A command pattern like <code>npm test*</code> matches what Bunny is about to run; a path pattern like <code>secrets/**</code> matches the files Bunny's own tools read or edit (not what a command does). Simple wildcards only: <code>*</code> and <code>**</code>.</p>
+        <p class="lead"><b>A guard rail, not a sandbox.</b> Command rules read the command Bunny is about to run; they do not cover custom tools, MCP or local connectors, computer-use typing, the browser tools or schedules, and a wrapper such as <code>cmd /c</code> or <code>powershell -Command</code> can hide what it runs (Bunny asks about those when you have a Never or Ask rule).</p>
+        <details class="how-rules" id="how-rules"><summary>How rules work</summary>
+        <p class="lead"><b>Only from Bunny's window.</b> In the desktop app, the rules, the permission mode, connectors, schedules, hooks, skills, sign-ins, providers, automatic updates, "use another model when busy" and the other settings that decide what Bunny may do change only from this window. Anything else on this computer that tries gets "Change this in Bunny's window.", which means the request was refused and nothing was changed.</p>
+        <p class="lead"><b>Allow for this chat.</b> When Bunny asks, the card can offer to allow that kind of action for this chat only: the same program and sub-command (such as <code>npm run</code>), edits in one folder, one connector tool, or the actions on one website. It never covers a command with more than one part, the project's top folder, files that run later, or anything that sends or buys. The list is in the Working folder card, with Forget, and it is cleared when you change folder or turn on Plan mode. Ticking "Also save as a rule" adds one Allow rule here, and shows its exact text first.</p>
+        <p class="lead"><b>Installing.</b> Anything the AI installs (a plugin, a skill, a connector, a tool) asks on one card in every mode, listing every part and where it came from. "Install and switch on" switches on exactly what the card listed; "Install, keep off" leaves it off. Nothing in a source runs while it is installed.</p>
+        </details>
+        <div class="tabs2" role="tablist" aria-label="Where the rules apply">
+          <button type="button" class="tab" role="tab" id="rules-tab-all" aria-selected="true">All folders</button>
+          <button type="button" class="tab" role="tab" id="rules-tab-folder" aria-selected="false">One folder</button>
+        </div>
+        <label class="rules-folder" id="rules-folder-wrap" hidden>Folder
+          <select id="rules-folder" aria-label="Folder the rules apply to" aria-describedby="rules-help-folder"></select>
+        </label>
+        <div id="rules-lists"></div>
+        <div class="addr" id="rules-add">
+          <select id="rules-kind" aria-label="What the rule matches" aria-describedby="rules-help-kind">
+            <option value="command">Command</option>
+            <option value="path:edits">Path · edits</option>
+            <option value="path:reads">Path · reads</option>
+            <option value="domain">Website</option>
+            <option value="tool">Tool</option>
+            <option value="agent">Helper or chat</option>
+          </select>
+          <select id="rules-connector" hidden aria-label="Which connector this tool rule is for"><option value="">Any tool</option></select>
+          <input id="rules-pattern" aria-describedby="rules-help-pattern" type="text" maxlength="200" placeholder="npm run lint*" aria-label="Pattern" autocomplete="off" spellcheck="false" />
+          <select id="rules-effect" aria-label="What happens" aria-describedby="rules-help-effect">
+            <option value="allow">Allow</option>
+            <option value="ask">Ask</option>
+            <option value="deny" data-i18n="places.rules.never">Never</option>
+          </select>
+          <button type="button" class="btn primary" id="rules-add-btn">Add rule</button>
+        </div>
+        <ul class="rules-form-help">
+          <li id="rules-help-folder"><b>Folder</b> Where the rule applies: every folder, or just one.</li>
+          <li id="rules-help-kind"><b>What it matches</b> A command, a file path, a website, a tool, or helpers and other chats.</li>
+          <li id="rules-help-pattern"><b>Pattern</b> Use * as a wildcard, for example npm test*.</li>
+          <li id="rules-help-effect"><b>What happens</b> Allow runs with no question. Ask shows a card. Never always stops it.</li>
+        </ul>
+        <div class="rules-line" id="rules-line" role="status" aria-live="polite"></div>
+        <details class="rules-notes" id="rules-notes">
+          <summary>What each kind of rule covers</summary>
+          <p><b>Website</b>, like <code>example.com</code> (that site only) or <code>*.example.com</code> (its subdomains, not the bare name). Bunny judges the address of every page it reads, every download, and every address it is sent on to by a redirect. In the browser panel, a Never or Ask also stops every picture, script and frame a page loads from that site, and an Ask on one of those counts as a Never because a page cannot wait for a question. Website rules for All folders apply in the panel. Not covered: what a command does on the network, because Bunny cannot see inside a command.</p>
+          <p><b>Tool</b>, by name, like <code>browser_*</code> or <code>computer_*</code>, or one connector's tools (choose the connector). An Allow never switches a tool on, and it never removes a question that always comes first: sending, building a tool, installing code, running a local connector.</p>
+          <p><b>Helper or chat</b>: <code>helper:*</code> (or <code>helper:code</code>, <code>research</code>, <code>see</code>, <code>chat</code>), <code>chat:start</code> and <code>chat:message</code>. A message to another chat speaks for you, so it always asks, whatever the rule says.</p>
+          <p><b>Commands that never ask in Ask mode</b> (your own rules still come first, and a file from this PC that was just read still asks): <span id="rules-readonly"></span>. Only these forms, with a short list of options each, inside your folder; anything chained, redirected or with another option asks.</p>
+        </details>
+        <div class="addr" id="rules-starters"><span class="rules-dim">Start from:</span></div>
+        <div class="try" id="rules-try-box">
+          <label for="rules-try">Try a command</label>
+          <input id="rules-try" type="text" placeholder="git push origin main" autocomplete="off" spellcheck="false" />
+          <div id="rules-try-out" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section data-section="code">
+    <h2 data-i18n="places.set.work">How Bunny works</h2>
+      <h3 class="grp-head" data-i18n="places.set.longJobs">Long jobs</h3>
+    <div class="group">
+      <div class="row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.steps">Keep going up to</div>
+          <div class="desc">In Code mode, Bunny keeps working past its step limit until the job is done, up to this many steps or the time below, whichever comes first. 0 turns it off.</div>
+        </div>
+        <div class="right"><input id="auto-steps" type="number" min="0" step="50" aria-label="Most steps in one reply" /></div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.longest">Longest job</div>
+          <div class="desc">The most minutes one reply may keep working in Code mode. The default is 120 (2 hours). 0 turns it off.</div>
+        </div>
+        <div class="right"><input id="auto-minutes" type="number" min="0" step="10" aria-label="Most minutes in one reply" /></div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.askAfter">Ask me after</div>
+          <div class="desc">When a long job has used this many input tokens, Bunny asks whether to keep going instead of stopping. The default is 5,000,000; it cannot be turned off, and the smallest allowed is 100,000.</div>
+        </div>
+        <div class="right"><input id="auto-tokens" type="number" min="100000" step="500000" aria-label="Token budget for one reply" /></div>
+      </div>
+      <div class="row">
+        <div class="meta-col"><div class="name" data-i18n="places.n.helpers">Helpers</div><div class="desc">Let Bunny run several helper agents at once on big jobs. Uses your limits faster.</div></div>
+        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="helpersEnabled" data-default="true" aria-label="Helpers" /><span class="pref-state"></span></label></div>
+      </div>
+    </div>
+      <h3 class="grp-head" data-i18n="places.set.after">After a reply</h3>
+    <div class="group">
+      <div class="row">
+        <div class="meta-col"><div class="name" data-i18n="places.n.suggest">Suggest next messages</div><div class="desc">Suggest next messages after Bunny replies. Each suggestion asks the model once more, so it adds a little to your usage.</div></div>
+        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="promptSuggestions" data-default="false" aria-label="Suggest next messages" /><span class="pref-state"></span></label></div>
+      </div>
+      <div class="row">
+        <div class="meta-col"><div class="name" data-i18n="places.n.summary">End with what was done and what is left</div><div class="desc">Bunny ends its work with what it did, what is left and what it needs from you.</div></div>
+        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="summaryNextSteps" data-default="true" aria-label="End with what was done and what is left" /><span class="pref-state"></span></label></div>
+      </div>
+      <div class="row">
+        <div class="meta-col"><div class="name" data-i18n="places.n.unrelated">When I ask for something unrelated</div><div class="desc">Ask shows a choice. Start a new chat picks that choice for you. Do it here never offers it.</div></div>
+        <div class="right"><select class="pref" data-key="unrelatedTask" data-default="ask" aria-label="When I ask for something unrelated">
+          <option value="ask">Ask me</option><option value="new">Start a new chat</option><option value="here">Do it in this chat</option>
+        </select></div>
+      </div>
+    </div>
+      <h3 class="grp-head" data-i18n="places.set.models">Models</h3>
+    <div class="group">
+      <div class="row">
+        <div class="meta-col">
+          <div class="name">Default effort</div>
+          <div class="desc">How hard the model thinks in a new chat.</div>
+        </div>
+        <div class="right">
+          <select id="default-effort" aria-label="Default effort">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="max">Max</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.fallback">Use another model when mine is busy</div>
+          <div class="desc" data-i18n="settings.fallbackDesc">When the model you picked is busy, down or too slow, the reply goes to the best other model for the job, and says which answered and why.</div>
+          <details class="how-rules"><summary>What does Bunny check?</summary><div class="desc">A model is tried again at most three times: on a rate limit, when it is not available, when it sends an empty reply, or when it does not answer in time (see Wait for a first reply, below). If your computer is offline no model is tried: the message waits and is sent when the network is back. To tell, Bunny sends a bare request to a few neutral hosts (www.gstatic.com, cp.cloudflare.com, captive.apple.com) only after a failure; nothing of yours is sent.</div></details>
+        </div>
+        <div class="right"><label class="switch"><input type="checkbox" data-cap="fallbackWhenBusy" aria-label="Switch model when busy" /><span>on</span></label></div>
+      </div>
+      <div class="row" id="wait-row">
+        <div class="meta-col">
+          <div class="name">Wait for a first reply</div>
+          <div class="desc">How long Bunny waits for a first reply before it tries another model. Reasoning, image and video models get twice as long. <span id="wait-off-note" hidden>Used only when "Try another model" is on.</span></div>
+        </div>
+        <div class="right wait-right">
+          <select id="wait-select" aria-label="Wait for a first reply">
+            <option value="15">15 seconds</option>
+            <option value="30">30 seconds (default)</option>
+            <option value="60">60 seconds</option>
+            <option value="90">90 seconds</option>
+            <option value="120">120 seconds</option>
+            <option value="custom">Custom…</option>
+          </select>
+          <label class="wait-custom" id="wait-custom" hidden><input type="text" inputmode="numeric" id="wait-custom-input" aria-label="Seconds to wait for a first reply" autocomplete="off" /> seconds</label>
+          <div class="wait-now" id="wait-now" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.offered">Models offered</div>
+          <div class="desc">Which models the model picker offers. Free models cost nothing to use; Nvidia models are always included. The chat's Show all models button sets this to All.</div>
+        </div>
+        <div class="right">
+          <select id="model-filter" aria-label="Models offered">
+            <option value="free-nvidia">Free and Nvidia models</option>
+            <option value="all">All models</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name">Longest reply</div>
+          <div class="desc">The most tokens a single reply may use.</div>
+        </div>
+        <div class="right"><input id="max-tokens" type="number" min="256" step="256" aria-label="Longest reply in tokens" /></div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name">Allowed models</div>
+          <div class="desc">One model id per line. Leave empty to offer every model the provider has.</div>
+        </div>
+        <div class="right wide-col">
+          <textarea id="allowlist" rows="3" aria-label="Allowed models"></textarea>
+          <span class="field-err" id="allowlist-err" role="alert"></span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name">Aliases</div>
+          <div class="desc">One "name = model-id" per line, so a model can be picked by a short name.</div>
+        </div>
+        <div class="right wide-col">
+          <textarea id="aliases" rows="3" aria-label="Aliases"></textarea>
+          <span class="field-err" id="aliases-err" role="alert"></span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name">Provider</div>
+          <div class="desc">Default provider for new chats.</div>
+        </div>
+        <div class="right"><span class="tag" id="cur-provider">none</span></div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name">Model</div>
+          <div class="desc">Default model for new chats.</div>
+        </div>
+        <div class="right"><span class="tag" id="cur-model">none</span></div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name">Test mode</div>
+          <div class="desc">Reply locally without calling a provider. Useful for trying screens.</div>
+        </div>
+        <div class="right"><span class="tag" id="fake-mode">unknown</span></div>
+      </div>
+    </div>
+      <h3 class="grp-head" data-i18n="places.set.git">Git</h3>
+    <div class="group">
+      <div class="row">
+        <div class="meta-col"><div class="name">Branch prefix</div><div class="desc">Added to the start of every git branch name Bunny creates.</div></div>
+        <div class="right"><input class="pref" data-key="branchPrefix" data-default="bunny" maxlength="30" aria-label="Branch prefix" /></div>
+      </div>
+      <div class="row">
+        <div class="meta-col"><div class="name">Copies of projects</div><div class="desc" id="wt-size">Chats that have their own copy of a project keep it in Bunny's data folder.</div>
+          <div id="wt-leftovers"></div></div>
+        <div class="right"></div>
+      </div>
+    </div>
+  </section>
 
   <section data-section="capabilities">
-    <h2>Capabilities</h2>
+    <h2 data-i18n="places.set.abilities">Abilities</h2>
+      <h3 class="grp-head" data-i18n="places.set.inChats">In chats</h3>
     <div class="group">
       <div class="row">
         <div class="meta-col">
@@ -264,7 +557,7 @@
       </div>
       <div class="row">
         <div class="meta-col">
-          <div class="name">Draw charts in artifacts</div>
+          <div class="name" data-i18n="places.n.charts">Draw charts</div>
           <div class="desc">An artifact that holds chart data is drawn as a chart instead of shown as text.</div>
         </div>
         <div class="right"><label class="switch"><input type="checkbox" data-cap="chartsEnabled" aria-label="Charts" /><span>on</span></label></div>
@@ -272,14 +565,14 @@
       <div class="row">
         <div class="meta-col">
           <div class="name">Use skills</div>
-          <div class="desc">Add the skills you switched on (Customize) to the model's instructions in every chat.</div>
+          <div class="desc">Add the skills you switched on (Tools) to the model's instructions in every chat.</div>
         </div>
         <div class="right"><label class="switch"><input type="checkbox" data-cap="skillsEnabled" aria-label="Skills" /><span>on</span></label></div>
       </div>
       <div class="row">
         <div class="meta-col">
           <div class="name">Use connectors</div>
-          <div class="desc">Offer the tools of your switched-on connectors (Customize) to the model. Off keeps every chat offline from them.</div>
+          <div class="desc">Offer the tools of your switched-on connectors (Tools) to the model. Off keeps every chat offline from them.</div>
         </div>
         <div class="right"><label class="switch"><input type="checkbox" data-cap="connectorsEnabled" aria-label="Connectors" /><span>on</span></label></div>
       </div>
@@ -291,45 +584,22 @@
           <div class="desc brave-field"><input type="password" id="brave-key" autocomplete="off" spellcheck="false" maxlength="200" placeholder="Paste your Brave Search key" aria-label="Brave Search key" /> <button type="button" id="brave-save" class="ghost small">Save key</button> <button type="button" id="brave-remove" class="ghost small" hidden>Remove key</button> <span class="err" id="brave-err" role="alert"></span></div>
         </div>
       </div>
-    </div>
-
-    <h2>Voice</h2>
-    <div class="group">
       <div class="row">
         <div class="meta-col">
-          <div class="name">Speech voice</div>
+          <div class="name" data-i18n="places.n.voice">Voice for speech</div>
           <div class="desc">The Windows voice used for the Speech job. Free and offline: nothing leaves this computer.</div>
         </div>
-        <div class="right"><select id="speech-voice" aria-label="Speech voice"><option value="">Default voice</option></select></div>
+        <div class="right"><select id="speech-voice" aria-label="Voice for speech"><option value="">Default voice</option></select></div>
       </div>
     </div>
-
-    <h2>Computer use <span class="tag">Local only</span></h2>
-    <div class="group">
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Enable computer use</div>
-          <div class="desc">Allow screenshots, clicks and typing on this computer through Bunny AI. Off refuses every such request.</div>
-        </div>
-        <div class="right"><label class="switch"><input type="checkbox" data-cap="computerUseEnabled" aria-label="Computer use" /><span>on</span></label></div>
-      </div>
-      <div class="row">
-        <div class="meta-col">
-          <div class="name" data-i18n="settings.aiDesktopName">Let the AI control the desktop</div>
-          <div class="desc" data-i18n="settings.aiDesktopDesc">The AI may look at the screen, click, type and press keys to do what you ask. Clicks and typing still ask first in Manual and Accept edits. The AI can also ask you to switch this on when it needs it.</div>
-        </div>
-        <div class="right"><label class="switch"><input type="checkbox" data-cap="aiComputerUse" aria-label="Let the AI use the desktop" data-cap-default="off" /><span>off</span></label></div>
-      </div>
-    </div>
-
-    <h2>Search this PC <span class="tag">Local only</span></h2>
+      <h3 class="grp-head" data-i18n="places.set.onPc">On this PC</h3>
     <div class="group" id="pc-search-group">
       <div class="row">
         <div class="meta-col">
-          <div class="name">Search this PC</div>
+          <div class="name" data-i18n="places.n.pc">Find files on this PC</div>
           <div class="desc">Let Bunny find files on this computer through Windows Search, the index behind the Start menu and File Explorer, and tell you about them. It only reads: it never changes, moves or deletes a file. It sees only what Windows has indexed, and never the folders listed under Excluded folders. It is on for finding files only: Bunny shows what it found (names, folders, dates) and does not open the files unless you choose that below. Turn it off here at any time.</div>
         </div>
-        <div class="right"><label class="switch"><input type="checkbox" id="pc-on" aria-label="Search this PC" /><span id="pc-on-state">off</span></label></div>
+        <div class="right"><label class="switch"><input type="checkbox" id="pc-on" aria-label="Find files on this PC" /><span id="pc-on-state">off</span></label></div>
       </div>
       <div class="row" id="pc-after-row">
         <div class="meta-col">
@@ -360,326 +630,41 @@
         </div>
       </div>
     </div>
-
-    <h2 data-i18n="settings.toolsTitle">Tools the AI builds</h2>
     <div class="group">
       <div class="row">
         <div class="meta-col">
-          <div class="name" data-i18n="settings.buildName">Let the AI build its own tools</div>
+          <div class="name">Enable computer use</div>
+          <div class="desc">Allow screenshots, clicks and typing on this computer through Bunny AI. Off refuses every such request.</div>
+        </div>
+        <div class="right"><label class="switch"><input type="checkbox" data-cap="computerUseEnabled" aria-label="Computer use" /><span>on</span></label></div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.screen">See and control the screen</div>
+          <div class="desc" data-i18n="settings.aiDesktopDesc">The AI may look at the screen, click, type and press keys to do what you ask. Clicks and typing still ask first in Manual and Accept edits. The AI can also ask you to switch this on when it needs it.</div>
+        </div>
+        <div class="right"><label class="switch"><input type="checkbox" data-cap="aiComputerUse" aria-label="See and control the screen" data-cap-default="off" /><span>off</span></label></div>
+      </div>
+      <div class="row">
+        <div class="meta-col">
+          <div class="name" data-i18n="places.n.build">Build its own tools</div>
           <div class="desc" data-i18n="settings.buildDesc">When nothing Bunny AI has can do a job, the AI may write a small PowerShell script that becomes a tool. You read and approve every one before it is saved, and each run follows your permission mode.</div>
         </div>
-        <div class="right"><label class="switch"><input type="checkbox" data-cap="customToolsEnabled" aria-label="Let the AI build its own tools" data-cap-default="off" /><span>off</span></label></div>
+        <div class="right"><label class="switch"><input type="checkbox" data-cap="customToolsEnabled" aria-label="Build its own tools" data-cap-default="off" /><span>off</span></label></div>
       </div>
       <div id="custom-tools"></div>
     </div>
   </section>
 
-
-  <section data-section="models">
-    <h2>Models</h2>
-    <h3 class="grp-head">Effort</h3>
-    <div class="group">
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Default effort</div>
-          <div class="desc">How hard the model thinks in a new chat.</div>
-        </div>
-        <div class="right">
-          <select id="default-effort" aria-label="Default effort">
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="max">Max</option>
-          </select>
-        </div>
-      </div>
-    </div>
-    <h3 class="grp-head">Right now</h3>
-    <div class="group">
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Provider</div>
-          <div class="desc">Default provider for new chats.</div>
-        </div>
-        <div class="right"><span class="tag" id="cur-provider">none</span></div>
-      </div>
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Model</div>
-          <div class="desc">Default model for new chats.</div>
-        </div>
-        <div class="right"><span class="tag" id="cur-model">none</span></div>
-      </div>
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Test mode</div>
-          <div class="desc">Reply locally without calling a provider. Useful for trying screens.</div>
-        </div>
-        <div class="right"><span class="tag" id="fake-mode">unknown</span></div>
-      </div>
-    </div>
-    <div class="group">
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Show models</div>
-          <div class="desc">Which models the model picker offers. Free models cost nothing to use; Nvidia models are always included. The chat's Show all models button sets this to All.</div>
-        </div>
-        <div class="right">
-          <select id="model-filter" aria-label="Show models">
-            <option value="free-nvidia">Free and Nvidia models</option>
-            <option value="all">All models</option>
-          </select>
-        </div>
-      </div>
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Longest reply</div>
-          <div class="desc">The most tokens a single reply may use.</div>
-        </div>
-        <div class="right"><input id="max-tokens" type="number" min="256" step="256" aria-label="Longest reply in tokens" /></div>
-      </div>
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Token budget for one reply</div>
-          <div class="desc">When a long job has used this many input tokens, Bunny asks whether to keep going instead of stopping. The default is 5,000,000; it cannot be turned off, and the smallest allowed is 100,000.</div>
-        </div>
-        <div class="right"><input id="auto-tokens" type="number" min="100000" step="500000" aria-label="Token budget for one reply" /></div>
-      </div>
-      <div class="row">
-        <div class="meta-col">
-          <div class="name" data-i18n="settings.fallbackName">Try another model when yours is busy</div>
-          <div class="desc" data-i18n="settings.fallbackDesc">When the model you picked is busy, down or too slow, the reply goes to the best other model for the job, and says which answered and why.</div>
-          <details class="how-rules"><summary>What does Bunny check?</summary><div class="desc">A model is tried again at most three times: on a rate limit, when it is not available, when it sends an empty reply, or when it does not answer in time (see Wait for a first reply, below). If your computer is offline no model is tried: the message waits and is sent when the network is back. To tell, Bunny sends a bare request to a few neutral hosts (www.gstatic.com, cp.cloudflare.com, captive.apple.com) only after a failure; nothing of yours is sent.</div></details>
-        </div>
-        <div class="right"><label class="switch"><input type="checkbox" data-cap="fallbackWhenBusy" aria-label="Switch model when busy" /><span>on</span></label></div>
-      </div>
-      <div class="row" id="wait-row">
-        <div class="meta-col">
-          <div class="name">Wait for a first reply</div>
-          <div class="desc">How long Bunny waits for a first reply before it tries another model. Reasoning, image and video models get twice as long. <span id="wait-off-note" hidden>Used only when "Try another model" is on.</span></div>
-        </div>
-        <div class="right wait-right">
-          <select id="wait-select" aria-label="Wait for a first reply">
-            <option value="15">15 seconds</option>
-            <option value="30">30 seconds (default)</option>
-            <option value="60">60 seconds</option>
-            <option value="90">90 seconds</option>
-            <option value="120">120 seconds</option>
-            <option value="custom">Custom…</option>
-          </select>
-          <label class="wait-custom" id="wait-custom" hidden><input type="text" inputmode="numeric" id="wait-custom-input" aria-label="Seconds to wait for a first reply" autocomplete="off" /> seconds</label>
-          <div class="wait-now" id="wait-now" aria-live="polite"></div>
-        </div>
-      </div>
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Allowed models</div>
-          <div class="desc">One model id per line. Leave empty to offer every model the provider has.</div>
-        </div>
-        <div class="right wide-col">
-          <textarea id="allowlist" rows="3" aria-label="Allowed models"></textarea>
-          <span class="field-err" id="allowlist-err" role="alert"></span>
-        </div>
-      </div>
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Aliases</div>
-          <div class="desc">One "name = model-id" per line, so a model can be picked by a short name.</div>
-        </div>
-        <div class="right wide-col">
-          <textarea id="aliases" rows="3" aria-label="Aliases"></textarea>
-          <span class="field-err" id="aliases-err" role="alert"></span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section data-section="permissions">
-    <h2>Permissions</h2>
-    <div class="group">
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Default permission mode</div>
-          <div class="desc">How careful a new chat starts out. You can change it per chat under the message box. Smart (the recommended start) runs in Auto only in a folder you trusted, with the second-model check on, and asks everywhere else, including on a phone or another device. In Auto, commands run without asking, and a command can read anything your Windows account can, Bunny's saved keys included.</div>
-        </div>
-        <div class="right">
-          <select id="default-permission" aria-label="Default permission mode">
-            <option value="smart">Smart (recommended)</option>
-            <option value="ask">Manual</option>
-            <option value="accept">Accept edits</option>
-            <option value="plan">Plan</option>
-            <option value="auto">Auto</option>
-          </select>
-        </div>
-      </div>
-      <div class="row" id="trusted-folders-row">
-        <div class="meta-col">
-          <div class="name">Trusted folders</div>
-          <div class="desc">Smart runs in Auto only in these folders. A folder is added when you say yes on its card; remove one to be asked again. A folder that was moved or renamed is new to Bunny and is asked about again. Only this window can change the list.</div>
-          <ul id="trusted-folders" class="plain-list" aria-label="Trusted folders"></ul>
-        </div>
-      </div>
-      <div class="row" id="auto-judge-row">
-        <div class="meta-col">
-          <div class="name">Check Auto actions with a second model</div>
-          <div class="desc">In Auto, a second model checks each risky action before it runs: commands, connector changes, computer and browser clicks, downloads and installs. It sees only your own typed words and the action, never file or page text, and it can only let through what Auto would already run, or stop it. If it stops too many actions, does not answer, or cannot be reached, Bunny asks you instead. While this is on, broad Allow rules (such as node*, powershell* or curl*) are not used in Auto.</div>
-        </div>
-        <div class="right"><label class="switch"><input type="checkbox" data-cap="autoJudgeEnabled" aria-label="Check Auto actions with a second model" /><span>off</span></label></div>
-      </div>
-      <div class="row" id="auto-judge-model-row">
-        <div class="meta-col">
-          <div class="name">Model that checks Auto actions</div>
-          <div class="desc">By default the model of the chat's own provider. Another provider can be chosen below. Each checked action is sent to that provider. With a local model as the chat's model that means Smart asks you: a small local model is a weaker check. <span id="auto-judge-note" role="status"></span></div>
-        </div>
-        <div class="right"><select id="auto-judge-model" aria-label="Model that checks Auto actions"><option value="">This chat's own model</option></select></div>
-      </div>
-      <div class="row" id="confine-row">
-        <div class="meta-col">
-          <div class="name">Confine commands to the project folder</div>
-          <div class="desc">Windows only. Commands Bunny runs in Code mode run in a low-rights mode that can only write inside the project folder: no admin, nothing installed. Bunny asks once per folder before it changes the folder's security label, and "Remove the label" on the Working folder card puts it back as it was. On in Auto is recommended.</div><ul class="desc" id="confine-notcovered" aria-label="Not covered"></ul>
-        </div>
-        <div class="right">
-          <select id="confine-commands" aria-label="Confine commands to the project folder">
-            <option value="off">Off</option>
-            <option value="auto">On in Auto</option>
-            <option value="always">Always on</option>
-          </select>
-        </div>
-      </div>
-      <div class="rules" id="perm-rules">
-        <h3>Permission rules</h3>
-        <p class="lead">Rules are checked before the permission mode. Deny always wins, then Ask, then Allow. Plan mode still refuses edits whatever the rules say. A command pattern like <code>npm test*</code> matches what Bunny is about to run; a path pattern like <code>secrets/**</code> matches the files Bunny's own tools read or edit (not what a command does). Simple wildcards only: <code>*</code> and <code>**</code>.</p>
-        <p class="lead"><b>A guard rail, not a sandbox.</b> Command rules read the command Bunny is about to run; they do not cover custom tools, MCP or local connectors, computer-use typing, the browser tools or schedules, and a wrapper such as <code>cmd /c</code> or <code>powershell -Command</code> can hide what it runs (Bunny asks about those when you have a Deny or Ask rule).</p>
-        <details class="how-rules" id="how-rules"><summary>How rules work</summary>
-        <p class="lead"><b>Only from Bunny's window.</b> In the desktop app, the rules, the permission mode, connectors, schedules, hooks, skills, sign-ins, providers, automatic updates, "use another model when busy" and the other settings that decide what Bunny may do change only from this window. Anything else on this computer that tries gets "Change this in Bunny's window.", which means the request was refused and nothing was changed.</p>
-        <p class="lead"><b>Allow for this chat.</b> When Bunny asks, the card can offer to allow that kind of action for this chat only: the same program and sub-command (such as <code>npm run</code>), edits in one folder, one connector tool, or the actions on one website. It never covers a command with more than one part, the project's top folder, files that run later, or anything that sends or buys. The list is in the Working folder card, with Forget, and it is cleared when you change folder or turn on Plan mode. Ticking "Also save as a rule" adds one Allow rule here, and shows its exact text first.</p>
-        <p class="lead"><b>Installing.</b> Anything the AI installs (a plugin, a skill, a connector, a tool) asks on one card in every mode, listing every part and where it came from. "Install and switch on" switches on exactly what the card listed; "Install, keep off" leaves it off. Nothing in a source runs while it is installed.</p>
-        </details>
-        <div class="tabs2" role="tablist" aria-label="Where the rules apply">
-          <button type="button" class="tab" role="tab" id="rules-tab-all" aria-selected="true">All folders</button>
-          <button type="button" class="tab" role="tab" id="rules-tab-folder" aria-selected="false">One folder</button>
-        </div>
-        <label class="rules-folder" id="rules-folder-wrap" hidden>Folder
-          <select id="rules-folder" aria-label="Folder the rules apply to" aria-describedby="rules-help-folder"></select>
-        </label>
-        <div id="rules-lists"></div>
-        <div class="addr" id="rules-add">
-          <select id="rules-kind" aria-label="What the rule matches" aria-describedby="rules-help-kind">
-            <option value="command">Command</option>
-            <option value="path:edits">Path · edits</option>
-            <option value="path:reads">Path · reads</option>
-            <option value="domain">Website</option>
-            <option value="tool">Tool</option>
-            <option value="agent">Helper or chat</option>
-          </select>
-          <select id="rules-connector" hidden aria-label="Which connector this tool rule is for"><option value="">Any tool</option></select>
-          <input id="rules-pattern" aria-describedby="rules-help-pattern" type="text" maxlength="200" placeholder="npm run lint*" aria-label="Pattern" autocomplete="off" spellcheck="false" />
-          <select id="rules-effect" aria-label="What happens" aria-describedby="rules-help-effect">
-            <option value="allow">Allow</option>
-            <option value="ask">Ask</option>
-            <option value="deny">Deny</option>
-          </select>
-          <button type="button" class="btn primary" id="rules-add-btn">Add rule</button>
-        </div>
-        <ul class="rules-form-help">
-          <li id="rules-help-folder"><b>Folder</b> Where the rule applies: every folder, or just one.</li>
-          <li id="rules-help-kind"><b>What it matches</b> A command, a file path, a website, a tool, or helpers and other chats.</li>
-          <li id="rules-help-pattern"><b>Pattern</b> Use * as a wildcard, for example npm test*.</li>
-          <li id="rules-help-effect"><b>What happens</b> Allow runs with no question. Ask shows a card. Deny always stops it.</li>
-        </ul>
-        <div class="rules-line" id="rules-line" role="status" aria-live="polite"></div>
-        <details class="rules-notes" id="rules-notes">
-          <summary>What each kind of rule covers</summary>
-          <p><b>Website</b>, like <code>example.com</code> (that site only) or <code>*.example.com</code> (its subdomains, not the bare name). Bunny judges the address of every page it reads, every download, and every address it is sent on to by a redirect. In the browser panel, a Deny or Ask also stops every picture, script and frame a page loads from that site, and an Ask on one of those counts as a Deny because a page cannot wait for a question. Website rules for All folders apply in the panel. Not covered: what a command does on the network, because Bunny cannot see inside a command.</p>
-          <p><b>Tool</b>, by name, like <code>browser_*</code> or <code>computer_*</code>, or one connector's tools (choose the connector). An Allow never switches a tool on, and it never removes a question that always comes first: sending, building a tool, installing code, running a local connector.</p>
-          <p><b>Helper or chat</b>: <code>helper:*</code> (or <code>helper:code</code>, <code>research</code>, <code>see</code>, <code>chat</code>), <code>chat:start</code> and <code>chat:message</code>. A message to another chat speaks for you, so it always asks, whatever the rule says.</p>
-          <p><b>Commands that never ask in Ask mode</b> (your own rules still come first, and a file from this PC that was just read still asks): <span id="rules-readonly"></span>. Only these forms, with a short list of options each, inside your folder; anything chained, redirected or with another option asks.</p>
-        </details>
-        <div class="addr" id="rules-starters"><span class="rules-dim">Start from:</span></div>
-        <div class="try" id="rules-try-box">
-          <label for="rules-try">Try a command</label>
-          <input id="rules-try" type="text" placeholder="git push origin main" autocomplete="off" spellcheck="false" />
-          <div id="rules-try-out" role="status" aria-live="polite"></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section data-section="code">
-    <h2>Code chats</h2>
-    <div class="group">
-      <h3 class="grp-head">Branches</h3>
-      <div class="row">
-        <div class="meta-col"><div class="name">Branch prefix</div><div class="desc">Added to the start of every git branch name Bunny creates.</div></div>
-        <div class="right"><input class="pref" data-key="branchPrefix" data-default="bunny" maxlength="30" aria-label="Branch prefix" /></div>
-      </div>
-      <div class="row">
-        <div class="meta-col"><div class="name">Copies of projects</div><div class="desc" id="wt-size">Chats that have their own copy of a project keep it in Bunny's data folder.</div>
-          <div id="wt-leftovers"></div></div>
-        <div class="right"></div>
-      </div>
-      <h3 class="grp-head">Long jobs</h3>
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Keep going on long jobs</div>
-          <div class="desc">In Code mode, Bunny keeps working past its step limit until the job is done, up to this many steps or the time below, whichever comes first. 0 turns it off.</div>
-        </div>
-        <div class="right"><input id="auto-steps" type="number" min="0" step="50" aria-label="Most steps in one reply" /></div>
-      </div>
-      <div class="row">
-        <div class="meta-col">
-          <div class="name">Longest long job</div>
-          <div class="desc">The most minutes one reply may keep working in Code mode. The default is 120 (2 hours). 0 turns it off.</div>
-        </div>
-        <div class="right"><input id="auto-minutes" type="number" min="0" step="10" aria-label="Most minutes in one reply" /></div>
-      </div>
-      <div class="row">
-        <div class="meta-col"><div class="name">Code theme and font</div><div class="desc">Change how code looks in replies, files, diffs and the terminal.</div></div>
-        <div class="right"><button type="button" class="btn" id="open-appearance">Open Appearance</button></div>
-      </div>
-      <h3 class="grp-head">Helpers</h3>
-      <div class="row">
-        <div class="meta-col"><div class="name">Helpers (dynamic workflows)</div><div class="desc">Let Bunny run several helper agents at once on big jobs. Uses your limits faster.</div></div>
-        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="helpersEnabled" data-default="true" aria-label="Helpers" /><span class="pref-state"></span></label></div>
-      </div>
-      <h3 class="grp-head">After a reply</h3>
-      <div class="row">
-        <div class="meta-col"><div class="name">Prompt suggestions</div><div class="desc">Suggest next messages after Bunny replies. Each suggestion asks the model once more, so it adds a little to your usage.</div></div>
-        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="promptSuggestions" data-default="false" aria-label="Prompt suggestions" /><span class="pref-state"></span></label></div>
-      </div>
-      <div class="row">
-        <div class="meta-col"><div class="name">Summary and next steps</div><div class="desc">Bunny ends its work with what it did, what is left and what it needs from you.</div></div>
-        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="summaryNextSteps" data-default="true" aria-label="Summary and next steps" /><span class="pref-state"></span></label></div>
-      </div>
-      <h3 class="grp-head">New tasks</h3>
-      <div class="row">
-        <div class="meta-col"><div class="name">When you ask for an unrelated task</div><div class="desc">Ask shows a choice. Start a new chat picks that choice for you. Do it here never offers it.</div></div>
-        <div class="right"><select class="pref" data-key="unrelatedTask" data-default="ask" aria-label="When you ask for an unrelated task">
-          <option value="ask">Ask me</option><option value="new">Start a new chat</option><option value="here">Do it in this chat</option>
-        </select></div>
-      </div>
-    </div>
-  </section>
-  <section data-section="usage">
-    <h2>Usage and data</h2>
-    <div class="group" id="usage">
-      <div class="row"><div class="desc">Nothing has been used yet.</div></div>
-    </div>
-      <h3 class="grp-head">Where your data is</h3>
-    <div class="group" id="storage"></div>
-    <h3 class="grp-head" id="left-head" hidden>Left over from Claude Code and Codex</h3>
-    <div class="group left-card" id="left-card" hidden></div>
-
-  </section>
-
-  <section data-section="quickask">
-    <h2>Quick ask</h2>
+  <section data-section="desktop">
+    <h2 data-i18n="places.set.desktop">Desktop and Quick ask</h2>
+      <h3 class="grp-head" data-i18n="places.set.quick">Quick ask</h3>
     <div class="group">
       <div id="quickask-desktop" hidden>
       <div class="row">
         <div class="meta-col">
-          <div class="name">Quick ask</div>
-          <div class="desc">Press <span id="quick-keys">Ctrl+Alt+Space</span> anywhere to ask Bunny in a small bar. It answers right there, as plain text. It uses no tools except reading the web (a search and reading a page); it never looks at your files and never asks for permissions in the bar. To find a file, ask in a Bunny chat: Search this PC works there (set it in Capabilities). Press Open in Bunny to carry the chat over to the main window; the chat is kept in your list, tagged Quick ask. Needs Bunny to keep running in the tray.</div>
+          <div class="name" data-i18n="places.n.quick">Quick ask bar</div>
+          <div class="desc">Press <span id="quick-keys">Ctrl+Alt+Space</span> anywhere to ask Bunny in a small bar. It answers right there, as plain text. It uses no tools except reading the web (a search and reading a page); it never looks at your files and never asks for permissions in the bar. To find a file, ask in a Bunny chat: Find files on this PC works there (set it in Abilities). Press Open in Bunny to carry the chat over to the main window; the chat is kept in your list, tagged Quick ask. Needs Bunny to keep running in the tray.</div>
           <div class="desc" id="quick-note" role="status" style="color:var(--warn,#b45309)" hidden></div>
         </div>
         <div class="right">
@@ -692,10 +677,8 @@
         <div class="meta-col"><div class="name">Quick ask</div><div class="desc">Quick ask is a small bar of Bunny's desktop app. Its on/off switch and its shortcut are in Bunny's own window.</div></div>
       </div>
     </div>
-  </section>
-
-  <section data-section="desktop" id="desktop-section" hidden>
-    <h2>Desktop app</h2>
+    <div id="desktop-section" hidden>
+      <h3 class="grp-head" data-i18n="places.set.windows">Windows</h3>
     <div class="group">
       <div class="row">
         <div class="meta-col">
@@ -721,7 +704,7 @@
     <div class="group">
       <div class="row" id="browsing-data-row">
         <div class="meta-col">
-          <div class="name">Clear browsing data (sign-ins and cookies)</div>
+          <div class="name" data-i18n="places.n.cookies">Browser sign-ins and cookies</div>
           <div class="desc">Sites you sign in to in Bunny's browser panel stay signed in, even after you close Bunny AI. This signs you out of all of them and removes their cookies, site data and cache. Your chats, keys and settings are not touched.</div>
           <div class="desc" id="browsing-data-note" role="status" hidden></div>
         </div>
@@ -729,8 +712,13 @@
       </div>
     </div>
     </div>
+    </div>
+  </section>
+
+  <section data-section="devices">
+    <h2 data-i18n="places.set.devices">Phone and browser</h2>
     <div id="browser-section" hidden>
-    <h3 style="margin:22px 0 8px">Use Bunny in a browser</h3>
+    <h3 class="grp-head" data-i18n="places.set.thisPc">On this computer and other devices</h3>
     <div class="group">
       <div class="row">
         <div class="meta-col">
@@ -750,23 +738,23 @@
       </div>
       <div class="row">
         <div class="meta-col">
-          <div class="name">Keep the same address after restart</div>
+          <div class="name" data-i18n="places.n.address">Keep the same address</div>
           <div class="desc">Bunny uses the same address every time, so a bookmark keeps working. Takes effect the next time Bunny starts.</div>
           <div class="desc" id="address-note" role="status" style="color:var(--warn,#b45309)" hidden></div>
         </div>
         <div class="right">
-          <label class="switch"><input type="checkbox" id="keep-address" aria-label="Keep the same address after restart" /><span id="address-state">off</span></label>
+          <label class="switch"><input type="checkbox" id="keep-address" aria-label="Keep the same address" /><span id="address-state">off</span></label>
         </div>
       </div>
       <div class="row">
         <div class="meta-col">
-          <div class="name">Allow other devices to open Bunny</div>
+          <div class="name" data-i18n="places.n.devices">Let other devices open Bunny</div>
           <div class="desc">Lets a phone or another computer on your own network open Bunny, after a passcode. It is off until you turn it on, then it stays on, also after Bunny restarts, until you turn it off. Devices sign in again after a restart. Local network only: never forward a router port to it.</div>
           <div class="desc" id="remote-status" role="status" hidden></div>
           <div class="desc" id="remote-not-opened" role="status" style="color:var(--warn,#b45309)" hidden></div>
         </div>
         <div class="right">
-          <label class="switch"><input type="checkbox" id="remote-on" aria-label="Allow other devices to open Bunny" /><span id="remote-state">off</span></label>
+          <label class="switch"><input type="checkbox" id="remote-on" aria-label="Let other devices open Bunny" /><span id="remote-state">off</span></label>
         </div>
       </div>
       <!-- E7: which network adapter a phone is to reach: Bunny picks the one with the default route (Wi-Fi or Ethernet) and skips WSL, Hyper-V, Docker and VPN adapters; with more than one it shows the choice -->
@@ -795,10 +783,10 @@
       <div class="group">
         <div class="row" data-keep>
           <div class="meta-col">
-            <div class="name">Allow other devices to open Bunny</div>
+            <div class="name" data-i18n="places.n.devices">Let other devices open Bunny</div>
             <div class="desc">Lets a phone or another computer on your network open Bunny.</div>
           </div>
-          <div class="right"><span class="desc device-access-sentence"></span> <label class="switch"><input type="checkbox" checked disabled aria-label="Allow other devices to open Bunny" /><span>on</span></label></div>
+          <div class="right"><span class="desc device-access-sentence"></span> <label class="switch"><input type="checkbox" checked disabled aria-label="Let other devices open Bunny" /><span>on</span></label></div>
         </div>
         <div class="row" data-keep>
           <div class="meta-col">
@@ -812,12 +800,23 @@
     </div>
   </section>
 
+  <section data-section="usage">
+    <h2 data-i18n="places.set.usage">Usage and data</h2>
+    <div class="group" id="usage">
+      <div class="row"><div class="desc">Nothing has been used yet.</div></div>
+    </div>
+      <h3 class="grp-head">Your data</h3>
+    <div class="group" id="storage"></div>
+    <h3 class="grp-head" id="left-head" hidden>Left over from Claude Code and Codex</h3>
+    <div class="group left-card" id="left-card" hidden></div>
+  </section>
+
   <section data-section="about">
-    <h2>About</h2>
+    <h2 data-i18n="places.set.about">About</h2>
     <div class="group">
       <div class="row">
         <div class="meta-col">
-          <div class="name">Installed version</div>
+          <div class="name" data-i18n="places.n.version">Version</div>
           <div class="desc">This app runs on your own machine.</div>
         </div>
         <div class="right"><span class="tag" id="version">unknown</span></div>
@@ -839,18 +838,18 @@
       <div class="row">
         <div class="right"><button id="check-update" class="primary">Check for updates</button> <button id="restart-update" class="ghost" hidden>Restart to update</button></div>
         <div class="meta-col"><div class="desc" id="update-note"></div>
-          <details id="update-notes" hidden><summary>What is in this version</summary><pre id="update-notes-text" style="white-space:pre-wrap;overflow:auto;max-height:320px;margin:8px 0 0;font:inherit"></pre></details></div>
+          <details id="update-notes" hidden><summary data-i18n="places.n.whatsNew">What is new</summary><pre id="update-notes-text" style="white-space:pre-wrap;overflow:auto;max-height:320px;margin:8px 0 0;font:inherit"></pre></details></div>
       </div>
       <div class="row" id="licences-row">
         <div class="meta-col">
-          <div class="name">Licences</div>
+          <div class="name" data-i18n="places.n.licences">Font licences</div>
           <div class="desc">The fonts bundled with Bunny are free under the SIL Open Font License 1.1 and are not modified.</div>
           <details id="licences"><summary>Fonts and their licences</summary><ul id="licence-list" class="licence-list"></ul></details>
         </div>
       </div>
-      </div>
     </div>
   </section>
+
 
   <p class="note page-links"><a href="./index.html">← Back to chat</a> · <a href="./providers.html">Providers</a></p>
 </main>
@@ -867,6 +866,12 @@
   import { askConfirm } from './confirm.js';
   import { ux } from './ux-words.js';
 
+  // the old section names still open the section that holds their settings now
+  const OLD_SECTIONS = { models: 'code', quickask: 'desktop' };
+  const asked = new URLSearchParams(location.search);
+  if (asked.get('section') === 'desktop' && asked.has('activity')) asked.set('section', 'devices'); // a device's Activity is in Phone and browser
+  else if (OLD_SECTIONS[asked.get('section')]) asked.set('section', OLD_SECTIONS[asked.get('section')]);
+  if (location.search && `?${asked}` !== location.search) history.replaceState(null, '', `?${asked}`);
   applyEmbed();
 
   const $ = (id) => document.getElementById(id);
@@ -959,12 +964,6 @@
   }
   if (window.parent === window) $('show-shortcuts')?.closest('.row')?.setAttribute('hidden', '');
   $('show-shortcuts')?.addEventListener('click', () => { window.parent?.postMessage?.({ type: 'bunny:shortcuts' }, location.origin); });
-  $('open-appearance')?.addEventListener('click', () => {
-    const target = document.querySelector('[data-section="appearance"]');
-    if (window.parent !== window) window.parent.postMessage({ type: 'bunny:open-section', section: 'appearance' }, location.origin);
-    else target?.scrollIntoView({ behavior: 'smooth' });
-  });
-
   // ---- appearance: every choice applies at once, here and in the main window ----
   let current = {};
   const SAMPLE = [
@@ -1413,11 +1412,11 @@
       return true;
     };
     const connectorNames = new Map();
-    const EFFECTS = [['deny', 'Deny', 'Bunny is told no'], ['ask', 'Ask', 'Bunny always asks first'], ['allow', 'Allow', 'Bunny goes ahead']];
+    const EFFECTS = [['deny', 'Never', 'Bunny is told no'], ['ask', 'Ask', 'Bunny always asks first'], ['allow', 'Allow', 'Bunny goes ahead']];
     const STARTERS = [
       { label: 'Ask before git push*', rule: { kind: 'command', effect: 'ask', pattern: 'git push*' } },
-      { label: 'Deny Remove-Item -Recurse', rule: { kind: 'command', effect: 'deny', pattern: 'Remove-Item*-r*' } },
-      { label: 'Deny edits under secrets/**', rule: { kind: 'path', effect: 'deny', pattern: 'secrets/**', ops: 'edits' } },
+      { label: 'Never Remove-Item -Recurse', rule: { kind: 'command', effect: 'deny', pattern: 'Remove-Item*-r*' } },
+      { label: 'Never edits under secrets/**', rule: { kind: 'path', effect: 'deny', pattern: 'secrets/**', ops: 'edits' } },
     ];
     // One change at a time: a second click waits for the first to be saved, so it never works from a stale list.
     let busy = Promise.resolve();
@@ -1477,7 +1476,7 @@
       if (!checked.ok) { say(checked.message, true); return; }
       setOwn([...own(), rule]);
       await persist();
-      if (checked.coveredBy) say(`A Deny rule already covers this: ${checked.coveredBy.pattern} (${checked.coveredBy.scope}). Deny wins, so this Allow would never apply.`);
+      if (checked.coveredBy) say(`A Never rule already covers this: ${checked.coveredBy.pattern} (${checked.coveredBy.scope}). Never wins, so this Allow would never apply.`);
     }
 
     $('rules-add-btn').addEventListener('click', async () => {
@@ -1540,6 +1539,8 @@
 
   // ---- code defaults ----
   $('default-permission').addEventListener('change', (e) => save({ defaultPermissionMode: e.target.value }));
+  const paintAutoWarning = () => { $('auto-warning').hidden = $('default-permission').value !== 'auto'; };
+  $('default-permission').addEventListener('change', paintAutoWarning);
   // F12: the folders trusted for Auto (window-only), with a Remove for each
   async function bindTrustedFolders() {
     const list = $('trusted-folders');
@@ -1854,8 +1855,8 @@
   // the Desktop app tab only (or to the whole page when no tab is named): a page that is not showing it must not show it, nor start it.
   const embedParams = new URLSearchParams(location.search);
   const namedTab = embedParams.get('embed') === '1' ? embedParams.get('section') : null;
-  const showsDesktop = !namedTab || namedTab === 'desktop' || namedTab === 'quickask';
-  const showsInstall = !namedTab || namedTab === 'desktop'; // the install row and the desktop section belong to the Desktop app tab only
+  const showsDesktop = !namedTab || namedTab === 'desktop' || namedTab === 'devices';
+  const showsInstall = !namedTab || namedTab === 'devices' || namedTab === 'desktop'; // the install row is in Phone and browser; the window's own rows are in Desktop and Quick ask
   function bootInstall(desk) {
     if (!showsInstall) return;
     $('desktop-section').hidden = false;
@@ -2036,6 +2037,7 @@
     $('instructions').value = settings.instructions ?? '';
     $('instructions-count').textContent = `${$('instructions').value.length} / 20000`;
     $('default-permission').value = settings.defaultPermissionMode ?? 'smart';
+    paintAutoWarning();
     $('confine-commands').value = ['off', 'auto', 'always'].includes(settings.confineCommands) ? settings.confineCommands : 'auto';
     $('confine-row').hidden = !/Windows/i.test(navigator.userAgent); // Windows only
     getJSON('/api/confine').then((c) => { const ul = $('confine-notcovered'); ul.replaceChildren(); const h = document.createElement('li'); h.innerHTML = ''; const b = document.createElement('b'); b.textContent = 'Not covered:'; h.append(b); ul.append(h); for (const t of c.notCovered ?? []) { const li = document.createElement('li'); li.textContent = t; ul.append(li); } }).catch(() => {}); // F13-4: the same list the label card shows, from the server, word for word

@@ -5,11 +5,11 @@ import { resetProfile } from './helpers.js';
 // SET-PLACE (the owner approved Design's Settings tabs page): six settings moved, nothing removed, no wording changed. SET-WORK: each one works, and the transcript ones show their
 // effect in the chat itself (changed in Bunny's Settings window, which is how a person does it, then closed).
 const MOVED = [
-  { tab: 'models', from: 'capabilities', name: 'Try another model when yours is busy', control: '[data-cap="fallbackWhenBusy"]', search: 'fallback' },
-  { tab: 'models', from: 'capabilities', name: 'Wait for a first reply', control: '#wait-select', search: 'wait' },
-  { tab: 'code', from: 'models', name: 'Keep going on long jobs', control: '#auto-steps', search: 'long jobs' },
-  { tab: 'code', from: 'models', name: 'Longest long job', control: '#auto-minutes', search: 'minutes' },
-  { tab: 'appearance', from: 'code', name: 'Default transcript view', control: '[data-key="transcriptView"]', search: 'transcript' },
+  { tab: 'code', from: 'capabilities', name: 'Use another model when mine is busy', control: '[data-cap="fallbackWhenBusy"]', search: 'fallback' },
+  { tab: 'code', from: 'capabilities', name: 'Wait for a first reply', control: '#wait-select', search: 'wait' },
+  { tab: 'code', from: 'capabilities', name: 'Keep going up to', control: '#auto-steps', search: 'long jobs' },
+  { tab: 'code', from: 'capabilities', name: 'Longest job', control: '#auto-minutes', search: 'minutes' },
+  { tab: 'appearance', from: 'code', name: 'Detail in replies', control: '[data-key="transcriptView"]', search: 'transcript' },
   { tab: 'appearance', from: 'code', name: 'Label chats by status', control: '[data-key="statusLabels"]', search: 'status' },
 ];
 const PAGE = (tab) => `/src/ui/settings.html?embed=1&section=${tab}`;
@@ -23,13 +23,12 @@ test('each moved setting is in its new tab, no longer in its old one, and still 
     await expect(page.locator(`section[data-section="${m.from}"] ${m.control}`), `${m.name} not in ${m.from}`).toHaveCount(0);
   }
   await expect(page.locator('section[data-section="appearance"] .row:has([data-key="transcriptView"]) .desc')).toHaveText("How much detail chats show. Thinking opens the model's thinking; Verbose also shows longer step results (up to 8,000 characters).");
-  // next to transcript size and width
+  // R7: the drawing puts detail and status labels together under Chats, detail first
   await page.goto(PAGE('appearance'));
   const names = await page.locator('section[data-section="appearance"] .row .name').allTextContents();
   const at = (n) => names.findIndex((x) => x.trim() === n);
-  expect(at('Transcript width')).toBeGreaterThan(-1);
-  expect(at('Default transcript view')).toBe(at('Label chats by status') + 1); // the two stay together, in the order they had
-  expect(Math.abs(at('Default transcript view') - at('Transcript width'))).toBeLessThanOrEqual(2);
+  expect(at('Chat width')).toBeGreaterThan(-1);
+  expect(at('Label chats by status')).toBe(at('Detail in replies') + 1);
 });
 
 test('Settings search finds each moved setting, and Enter opens the tab it is in now', async ({ page }) => {
@@ -50,7 +49,7 @@ test('the moved settings save and are still the same after the page is opened ag
   await page.goto(PAGE('code'));
   await page.locator('#auto-steps').fill('321'); await page.locator('#auto-steps').blur();
   await page.locator('#auto-minutes').fill('45'); await page.locator('#auto-minutes').blur();
-  await page.goto(PAGE('models'));
+  await page.goto(PAGE('code'));
   await page.locator('#wait-select').selectOption('90');
   const fb = page.locator('[data-cap="fallbackWhenBusy"]');
   const wasOn = await fb.isChecked();
@@ -61,7 +60,7 @@ test('the moved settings save and are still the same after the page is opened ag
   await page.goto(PAGE('code'));
   await expect(page.locator('#auto-steps')).toHaveValue('321');
   await expect(page.locator('#auto-minutes')).toHaveValue('45');
-  await page.goto(PAGE('models'));
+  await page.goto(PAGE('code'));
   await expect(page.locator('#wait-select')).toHaveValue('90');
   await request.put('/api/settings', { data: { autoContinueSteps: 500, autoContinueMinutes: 120, firstReplyWaitSeconds: 30, fallbackWhenBusy: true } }); // back to the defaults (0 means Off, and an Off left behind changed every later chat that runs past its step limit)
 });

@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 // Install as an app (Design's drawing, approved): Settings > Desktop app > Use Bunny in a browser > "Install as an app", in the states a browser tab can be in
 // (not offered, ready, installed) and in Bunny's own window (a pointer line only). The network line shows in every state.
 const NETWORK = 'On other devices over the network, browsers allow only a home-screen shortcut, unless Bunny has HTTPS.';
-const PAGE = '/src/ui/settings.html?embed=1&section=desktop';
+const PAGE = '/src/ui/settings.html?embed=1&section=devices';
 
 test('a browser tab that is not offered an install: the row says so, Install is off, the network line is there, and only this row is shown (the rest is Bunny\'s own window\'s)', async ({ page }) => {
   await page.goto(PAGE);
@@ -47,7 +47,7 @@ test('the Settings of a tab opened inside the app page reads the install offer f
     window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => { window.__asked += 1; }, userChoice: Promise.resolve({ outcome: 'dismissed' }) }));
     const frame = document.createElement('iframe');
     frame.id = 'settings-test-frame';
-    frame.src = '/src/ui/settings.html?embed=1&section=desktop';
+    frame.src = '/src/ui/settings.html?embed=1&section=devices';
     document.body.append(frame);
   });
   const inside = page.frameLocator('#settings-test-frame');

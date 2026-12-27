@@ -244,7 +244,7 @@ for (const scheme of ['light', 'dark']) {
       await expect(page.locator('.window-only-note')).toHaveCount(0);
       const note = page.locator('#device-access-note');
       await expect(note).toBeVisible();
-      await expect(note).toContainText('Allow other devices to open Bunny');
+      await expect(note).toContainText('Let other devices open Bunny');
       await expect(note).toContainText('Signed-in devices and Activity');
       await expect(note).toContainText("Only Bunny's window can see or change this.");
       await expect(note.locator('.device-access-sentence').first()).toHaveText("Only Bunny's window can change device access.");
