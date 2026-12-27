@@ -813,6 +813,17 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return checked.length;
   }
 
+  /** R4: ONE new file from bytes Bunny holds (the earlier files copied into a folder the person just picked). Same checks as every write (inside the folder, never .git, the person's limits, the checkpoint), then an exclusive create: nothing is overwritten and a link at the name is refused. */
+  async function writeNew(path, bytes) {
+    const abs = await insideEdit(path, { mustExist: false });
+    await mkdir(dirname(abs), { recursive: true });
+    const parent = await lstat(dirname(abs));
+    if (!parent.isDirectory() || parent.isSymbolicLink()) throw new Error('The folder is not a plain folder.');
+    await beforeWrite?.(abs);
+    await writeFile(abs, bytes, { flag: 'wx' });
+    return { abs };
+  }
+
   // One replacement on text already in memory. Plain split/join, so "$&" and friends in new_text stay literal.
   /** v0.1.21 L3: text copied from a read still has its line numbers. Looked up as typed first (a file may really hold "12: "); only when that fails and every line
    *  carries a number in order are they taken off, from the new text too. One line on its own is never stripped for replace_all (it would replace every such line). */
@@ -1034,6 +1045,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     folder: (path) => inside(path),
     readFileUrl,
     writeFiles,
+    writeNew,
     fileUrlPath,
     canon,
     /**

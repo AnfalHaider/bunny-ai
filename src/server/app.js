@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { exec } from 'node:child_process';
 import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
-import { basename, dirname, extname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ORDINARY_SETTING_KEYS } from './settingKeys.js';
@@ -77,6 +77,7 @@ import { createAppTools, appToolDefinitions, describeAppTool, APP_TOOL_RISK } fr
 import { bunnyText } from './bunnyText.js';
 import { createSpeech } from './speech.js';
 import { browserToolDefinitions, describeBrowserTool, isBrowserTool, browserResultText, normaliseBrowserArgs, browserOpenError, screenshotWidth, BROWSER_TOOL_RISK } from './browserTools.js';
+import { batchesOf, copyBatch, createCopyRecord, describeBatch, newSubfolder, planCopy, recordedSubfolder } from './folderCopy.js';
 import { MAX_RULES, checkCommand, checkPath, checkRule, checkToolCall, coveredByDeny, describeRule, normaliseRules, readDenied, rulesFor } from './permissionRules.js';
 import { createConfiner, confineApplies, confineMode, CONFINE_VALUES, NOT_COVERED } from './confine.js';
 import { createWorkspace, workspaceToolDefinitions, describeToolCall, checkFolder, gitBranch, detectDevServer, TOOL_RISK, POWERSHELL_PRELUDE, NON_INTERACTIVE, translateChains } from './workspace.js';
@@ -377,6 +378,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   let judgeDownUntil = 0; // F12: while Bunny's check could not answer, Smart starts every chat in Ask (never plain Auto)
   const projects = createProjectStore({ file: join(dataDir, 'projects.json') });
   const artifacts = createArtifactStore({ dir: join(dataDir, 'artifacts') });
+  const copyRecords = createCopyRecord({ dir: join(dataDir, 'folder-copies') }); // R4: what was copied into a folder for each chat, once
   const MADE_MIME = { '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
   /** A made file: both ids are uuids (checked by the caller), and it is looked for only under that chat's own folder. */
   async function findMade(chatId, fileId) {
@@ -2589,6 +2591,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       return sendJson(res, 200, { ok: true, stopped: stopChatWork(stopMatch[1]) });
     }
     if (sessionMatch && method === 'DELETE') {
+      copyRecords.drop(sessionMatch[1]).catch(() => {});
       await rm(join(dataDir, 'made', sessionMatch[1]), { recursive: true, force: true }).catch(() => {}); // OFFICE-MAKE: the files made in this chat go with it
       // W2-9: a chat with its own copy never loses work silently. Default: what is uncommitted becomes one commit, the copy goes, the branch stays.
       // ?worktree=discard (asked twice by the screen) removes the copy and the branch too. A clean copy with nothing of its own goes with its branch.
@@ -3669,13 +3672,13 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       let buildEnabled = buildOn;
       const vision = body.vision !== false;
       const origin = `http://${req.headers.host ?? '127.0.0.1'}`;
-      const askCapability = (capability, reason, title = CAPABILITIES[capability]) => new Promise((resolveAnswer) => {
+      const askCapability = (capability, reason, title = CAPABILITIES[capability], extra = null) => new Promise((resolveAnswer) => {
         const cid = randomUUID();
-        const timer = waitNudges({ kind: 'capability', title: CAPABILITIES[capability] }); // W6-25: waits, then nudges
+        const timer = waitNudges({ kind: 'capability', title: CAPABILITIES[capability] ?? title }); // W6-25: waits, then nudges
         const entry = { sessionId: id, capability, folderWritten: false, resolve: (a) => { timer.stop(); pendingCapabilities.delete(cid); resolveAnswer({ ...(a && typeof a === 'object' ? a : {}), folderWritten: entry.folderWritten === true }); } }; // R4: folderWritten is the server's own mark, never the page's
         pendingCapabilities.set(cid, entry);
         res.once('close', () => pendingCapabilities.get(cid)?.resolve({ granted: false }));
-        send('capability', { id: cid, capability, title, reason: String(reason ?? '').slice(0, capability === 'switch_on_added' ? 1800 : capability === 'pc_search' ? 800 : 400), hasFolder: Boolean(folder?.ok) });
+        send('capability', { id: cid, capability, title, reason: String(reason ?? '').slice(0, capability === 'switch_on_added' ? 1800 : capability === 'pc_search' ? 800 : 400), hasFolder: Boolean(folder?.ok), ...(extra ?? {}) });
       });
       // A question card: choices to click, or a typed answer. Nobody there (the reply ended) is no answer.
       const askQuestion = (q, opts = {}) => new Promise((resolveAnswer) => {
@@ -3799,7 +3802,17 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           if (!ready) return `${server.name} is not signed in yet. Carry on without it, or ask the person to tell you when they have signed in.`;
           return (await loadSwitchedOn({ connectorIds: [server.id] }, { force: true })) || `${server.name} is signed in.`;
         }
-        const answer = await askCapability(capability, reason);
+        // R4: the files Bunny made in this chat before it had a folder are offered for copying, never from a device, a schedule, a helper or Plan mode; the list is fixed now, from Bunny's own records
+        let copyPlan = null;
+        if (capability === 'code_mode' && !req.bunnyRemote && !req.bunnyDevice && !body.scheduledTask && !agentScope.getStore() && permissionMode !== 'plan' && !session.worktree) {
+          const rec = await copyRecords.get(id);
+          const made = await planCopy({ dataDir, chatId: id, artifacts, copied: rec.items ?? {} });
+          const batches = batchesOf(made.items);
+          if (batches.length) copyPlan = { batches, skipped: made.skipped };
+        }
+        const answer = await askCapability(capability, reason, undefined, capability === 'code_mode'
+          ? { ...(copyPlan ? { copy: { ...describeBatch(copyPlan.batches[0], copyPlan.skipped, { total: copyPlan.batches.reduce((n, b) => n + b.length, 0), more: copyPlan.batches.length > 1 }), batches: copyPlan.batches.length } } : {}), ...(permissionMode === 'plan' ? { planNote: true } : {}), ...(req.bunnyRemote || req.bunnyDevice ? { fromDevice: true } : {}) }
+          : null);
         // R4: the folder card grants only a yes from the window, with a folder the window wrote during this card, that the re-read chat still holds with its stored mark
         if (!answer.granted || (capability === 'code_mode' && (answer.from === 'device' || answer.folderWritten !== true))) return `The person said no. Do not ask for this again; carry on without it, or say plainly what you could not do. ${stillCan(toolDefinitions.map((d) => d.function?.name))}`.trim();
         if (capability === 'code_mode') {
@@ -3811,7 +3824,27 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           toolDefinitions.push(...workspaceToolDefinitions(risks), ...processToolDefinitions(risks));
           // The reply goes on in Code mode: its rules and its longer step limit apply from here.
           maxToolRounds = Math.max(maxToolRounds, EFFORT.code);
-          return `Code mode is on. Workspace folder: ${workspace.root}; paths are relative to it. You now have: `
+          let copyText = '';
+          if (copyPlan && answer.copyFiles === true && answer.from !== 'device' && !checked.copy) { // only the person's own click in the window, never the model, a device or a closed window
+            const runBatch = async (batch) => {
+              const rec = await copyRecords.get(id);
+              const rules = activeRules();
+              let dir = rec.root === checked.folder ? await recordedSubfolder(checked.folder, rec.subfolder) : null;
+              if (!dir) dir = await newSubfolder(checked.folder, fresh.title);
+              const done = await copyBatch({ batch, dir, root: checked.folder, workspace, artifacts, judge: (rel) => checkPath(rules, rel, 'edits')?.effect ?? null });
+              const items = { ...(rec.items ?? {}) }; for (const c of done.copied) items[c.key] = c.rel;
+              await copyRecords.set(id, { root: checked.folder, subfolder: relative(checked.folder, dir), items });
+              const where = relative(checked.folder, dir);
+              return `${done.copied.length ? `Copied from Bunny's own storage into ${where}: ${done.copied.map((c) => `${c.name} (${c.size} bytes)`).join(', ')}. The originals stay in Bunny. ` : ''}${done.skipped.length ? `Not copied: ${done.skipped.map((s) => `${s.name}: ${s.reason}`).join('; ')}. ` : ''}`;
+            };
+            copyText += await runBatch(copyPlan.batches[0]);
+            for (let i = 1; i < copyPlan.batches.length; i += 1) { // more than the cap: a new card for each next batch, its own id, its own yes; copies only
+              const more = await askCapability('copy_files', '', 'Copy more of the files Bunny made', { copy: { ...describeBatch(copyPlan.batches[i], []), batch: i + 1, batches: copyPlan.batches.length }, copyOnly: true });
+              if (!(more.granted === true && more.copyFiles === true && more.from !== 'device')) break;
+              copyText += await runBatch(copyPlan.batches[i]);
+            }
+          }
+          return `${copyText}Code mode is on. Workspace folder: ${workspace.root}; paths are relative to it. You now have: `
             + [...workspaceToolDefinitions(risks), ...processToolDefinitions(risks)].map((d) => d.function.name).join(', ') + '.\n'
             + `Ignore what you were told about Chat mode. ${codeTextFor(permissionMode !== 'plan')}`;
         }
