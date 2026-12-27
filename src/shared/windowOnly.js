@@ -27,7 +27,7 @@ export const WINDOW_ONLY_ROUTES = [
   [WRITES, `^/api/install(/${UUID})?$`],  // Add from address: check, answer the card, cancel (window only)
   [WRITES, `^/api/mcp(/${UUID}(/call|/key|/pin(/${UUID})?)?)?$`],  // connectors: add, enable, change, remove, call, key, pin this version (IA-9)
   [WRITES, `^/api/connectors(/.*)?$`],                      // connector sign-in (W3-6)
-  [WRITES, `^/api/schedules(/${UUID})?$`],                  // schedules
+  [WRITES, `^/api/schedules(/${UUID}(/run)?)?$`],           // schedules, and Run now (F2)
   [WRITES, `^/api/hooks(/${UUID})?$`],                      // hooks run commands
   [WRITES, `^/api/skills(/${UUID})?$`],                     // skills are instructions the model follows
   [['POST'], '^/api/plugins/install$'],
