@@ -48,6 +48,7 @@ import { askConfirm } from './confirm.js';
 import { buildFolderCard, confirmPick } from './folder-card.js';
 import { openFolderMenu } from './folder-menu.js';
 import { openOptionsMenu } from './options-menu.js';
+import { hopTrail } from './hop-trail.js';
 import { buildFirstRun } from './first-run.js';
 import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered, codeReadyOnly } from './model-abilities.js';
 
@@ -1696,7 +1697,7 @@ ${m.result ?? ''}`.trim())) ? 'Copied' : 'Copy failed'); });
   }
 
   // Task list under latest message
-  if (m.tasks?.length) wrap.append(taskList(m.tasks));
+  if (m.tasks?.length) wrap.append(...[hopTrail(m.tasks, { still: true }), taskList(m.tasks)].filter(Boolean));
 
   // Next-step box
   if (m.nextStep) {
@@ -2320,7 +2321,7 @@ function showLiveTasks(bodyEl, tasks) {
     live = element('div', { className: 'msg assistant live-tasks' });
     msg.before(live);
   }
-  live.replaceChildren(taskList(tasks));
+  live.replaceChildren(...[hopTrail(tasks), taskList(tasks)].filter(Boolean)); // CH8: the plan with its hop trail while the reply runs
   renderTasksPane(tasks);
 }
 /** The Tasks pane shows the latest plan in this chat. */

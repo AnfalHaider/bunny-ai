@@ -150,6 +150,8 @@ test('the plan shows as a checklist that ticks off, and in the Tasks pane', asyn
   const items = page.locator('.msg.assistant .task-list .task-item');
   await expect(items).toHaveCount(2);
   await expect(items.first()).toHaveClass(/is-done/);
+  await expect(page.locator('.msg.assistant .hop svg.tr')).toHaveAttribute('aria-label', 'Step 2 of 2'); // CH8: the hop trail sits on the step Bunny is on
+  await expect(page.locator('.msg.assistant .hop-label')).toHaveText('Step 2 of 2');
   await expect(items.last()).not.toHaveClass(/is-done/);
   await expect(page.locator('#tasks-content')).toContainText('1 of 2 done');
   await bench(page, 'overview'); // the Tasks pane is the Plan in Overview now (R5)
