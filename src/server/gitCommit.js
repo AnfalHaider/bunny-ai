@@ -22,7 +22,7 @@ const NUL = String.fromCharCode(0);
  * @param {{ git: (args: string[], o?: object) => Promise<string>, filterDrivers: (folder: string) => Promise<string|null>, isSecretPath: (p: string) => boolean }} deps
  */
 export function createGitCommit({ git, filterDrivers, isSecretPath }) {
-  const run = (top, args, o = {}) => git(['--literal-pathspecs', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args], { cwd: top, ...o });
+  const run = (top, args, o = {}) => git(['--literal-pathspecs', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'protocol.allow=never', ...args], { cwd: top, ...o });
 
   /** The repository this folder is in, found without running git. */
   async function findTop(folder, copyRepo) {
@@ -39,6 +39,12 @@ export function createGitCommit({ git, filterDrivers, isSecretPath }) {
           if (!target || target.startsWith('\\\\') || target.startsWith('//') || !copyRepo) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
           const abs = isAbsolute(target) ? target : resolve(dir, target);
           if (!startsWithFolder(abs, join(copyRepo, '.git'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+        }
+        else {
+          // a plain repository folder never has a commondir (that marks a linked worktree), and its object store never borrows from a network folder
+          if (existsSync(join(dir, '.git', 'commondir'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+          const alternates = await readFile(join(dir, '.git', 'objects', 'info', 'alternates'), 'utf8').catch(() => '');
+          if (alternates.split(/\r?\n/).some((l) => l.startsWith('\\\\') || l.startsWith('//'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
         }
         return dir;
       }

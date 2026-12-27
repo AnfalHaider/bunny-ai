@@ -129,6 +129,7 @@ test('a chat with its own copy commits in the copy, on the copy\'s branch, and t
   const data = join(root, 'data');
   const w = createWorktrees({ dataDir: data });
   const gc = createGitCommit({ git: w.git, filterDrivers: w.filterDrivers, isSecretPath });
+  for (const h of ['pre-commit', 'post-commit']) { const hp = join(dir, '.git', 'hooks', h); writeFileSync(hp, `#!/bin/sh\necho ran > "${join(root, h + '.marker').split('\\').join('/')}"\n`); try { chmodSync(hp, 0o755); } catch { /* windows */ } }
   const made = await w.create({ sessionId: '11111111-2222-3333-4444-555555555555', folder: dir, prefix: 'bunny/', title: 'Copy chat' });
   const copy = made.path ?? made.folder ?? made.worktree?.path;
   assert.ok(copy, 'the copy has a folder');
@@ -140,4 +141,25 @@ test('a chat with its own copy commits in the copy, on the copy\'s branch, and t
   assert.equal(sh(dir, 'log', '--format=%s', '-1', 'main'), 'first', 'the project\'s own branch did not move');
   assert.equal(sh(dir, 'log', '--format=%s', '-1', look.branch), 'In the copy');
   assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), 'a1\n', 'the project folder is untouched');
+  for (const h of ['pre-commit', 'post-commit']) assert.equal(existsSync(join(root, `${h}.marker`)), false, `${h} never ran in either repository`);
+});
+
+test('a held index.lock is refused and nothing is written', async (t) => {
+  const { dir, gc } = repo(t);
+  writeFileSync(join(dir, 'a.txt'), 'a2\n');
+  const look = await gc.inspect({ folder: dir, listed: ['a.txt'] });
+  writeFileSync(join(dir, '.git', 'index.lock'), '');
+  await assert.rejects(() => gc.commit({ folder: dir, listed: ['a.txt'], message: 'm', files: ['a.txt'], head: look.head }), /busy|index\.lock/);
+  assert.equal(log(dir)[0], 'first');
+  assert.equal(sh(dir, 'diff', '--cached', '--name-only'), '', 'nothing was staged');
+});
+
+test('a repository folder with a commondir file, or borrowing objects from a network folder, is refused', async (t) => {
+  const { dir, gc } = repo(t);
+  writeFileSync(join(dir, '.git', 'commondir'), '../other\n');
+  await assert.rejects(() => gc.inspect({ folder: dir, listed: [] }), /not a git repository Bunny can commit in/);
+  rmSync(join(dir, '.git', 'commondir'));
+  mkdirSync(join(dir, '.git', 'objects', 'info'), { recursive: true });
+  writeFileSync(join(dir, '.git', 'objects', 'info', 'alternates'), '//server/share/objects\n');
+  await assert.rejects(() => gc.inspect({ folder: dir, listed: [] }), /not a git repository Bunny can commit in/);
 });
