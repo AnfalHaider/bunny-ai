@@ -109,7 +109,7 @@ const mk = async (size, theme) => { const ctx = await browser.newContext({ viewp
 const startChat = async (page, folder, phone, auto = false) => {
   await page.goto('/'); await page.evaluate((a) => { localStorage.setItem('bunny.modelAuto', a ? '1' : '0'); localStorage.setItem('bunny.workMode', 'code'); }, auto); await page.goto('/'); await page.waitForSelector('#greeting');
   if (!auto) { await page.locator('#picker-button').click(); await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click(); }
-  if (!phone) await page.locator('#mode-code').click(); if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click(); await page.locator('input[aria-label="Folder path"]').fill(folder); await page.getByRole('button', { name: 'Use folder' }).click(); await page.waitForTimeout(500);
+  if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click(); await page.locator('input[aria-label="Folder path"]').fill(folder); await page.getByRole('button', { name: 'Use folder' }).click(); await page.waitForTimeout(500);
   await page.locator('#mode-button').click(); await page.locator('#mode-menu button', { hasText: 'Auto' }).first().click();
 };
 const send = async (page, text) => { await page.locator('#pane [data-close]:visible').first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(200); await page.locator('#input').fill(text); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 25000 }).catch(() => {}); await page.waitForTimeout(900); };

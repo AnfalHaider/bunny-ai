@@ -80,7 +80,7 @@ page.on('dialog', (d) => d.accept());
 const shot = (n) => page.screenshot({ path: `${OUT}/q2p-${n}.png` });
 const visible = (s) => page.locator(s).isVisible();
 const fresh = async (mode = 'chat') => { await page.goto('/'); await page.evaluate((m) => { localStorage.setItem('bunny.modelAuto', '0'); localStorage.setItem('bunny.workMode', m); }, mode); await page.goto('/'); await page.waitForSelector('#greeting'); await page.locator('#picker-button').click(); await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click(); };
-const setFolder = async (dir) => { await page.locator('#mode-code').click(); await page.waitForTimeout(400); if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click(); await page.locator('input[aria-label="Folder path"]').fill(dir); await page.getByRole('button', { name: 'Use folder' }).click(); await page.waitForTimeout(500); };
+const setFolder = async (dir) => { if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click(); await page.locator('input[aria-label="Folder path"]').fill(dir); await page.getByRole('button', { name: 'Use folder' }).click(); await page.waitForTimeout(500); };
 const setMode = async (label) => { await page.locator('#mode-button').click(); await page.locator('#mode-menu button', { hasText: label }).first().click(); await page.waitForTimeout(300); };
 const send = async (t, wait = 20000) => { await page.locator('#input').fill(t); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); await page.locator('#stop').waitFor({ state: 'hidden', timeout: wait }).catch(() => {}); await page.waitForTimeout(500); };
 const lastSession = async () => { const l = await (await fetch(BASE + '/api/sessions')).json(); const x = await (await fetch(`${BASE}/api/sessions/${l[0].id}`)).json(); return `[session mode=${x.permissionMode} work=${x.workMode} folder=${x.folder ? 'set' : 'none'} msgs=${(x.messages ?? []).map((m) => m.kind ?? m.role).join(',')}]`; };
@@ -194,7 +194,6 @@ await row('CM8', 'Permission mode Accept edits', 'edits go through, commands sti
 // ---------- tasks, artifacts ----------
 await row('PN6', 'Tasks pane shows the plan and ticks it off', 'checklist with progress, also under the reply', async () => {
   await fresh('chat'); await send('plan it'); await openPane('overview'); const t = (await page.locator('#tasks-content').innerText()).replace(/\s+/g, ' '); await shot('tasks'); ok(/Look/.test(t) && /Write/.test(t) && /1 of 3|1\/3/.test(t), 'pane says: ' + t.slice(0, 120));
-  const plan = (await page.locator('#pane-plan').evaluate((e) => e.textContent)).replace(/\s+/g, ' ').trim(); return `Plan pane (not reachable from the toolbar) says: "${plan}"`;
 });
 await closePane();
 await row('PN7', 'Artifacts panel', 'a page the model makes opens, lists, previews, can be copied/downloaded/deleted', async () => {

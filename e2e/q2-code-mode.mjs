@@ -65,7 +65,7 @@ await page.goto('/');
 await page.locator('#picker-button').click(); await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click();
 
 // Code mode + folder + permission Auto, as a person does it
-await page.locator('#mode-code').click(); await page.waitForTimeout(500);
+
 if (await page.getByRole('dialog', { name: 'Choose a folder' }).count()) { await page.locator('input[aria-label="Folder path"]').fill(folder); await page.getByRole('button', { name: 'Use folder' }).click(); }
 else { await page.locator('#folder-chip').click(); await page.locator('input[aria-label="Folder path"]').fill(folder); await page.getByRole('button', { name: 'Use folder' }).click(); }
 await page.waitForTimeout(500);
