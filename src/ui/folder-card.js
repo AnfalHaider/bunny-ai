@@ -7,8 +7,9 @@ const KB = 1024;
 export const sizeText = (n) => (n >= KB * KB ? `${(n / (KB * KB)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / KB))} KB`);
 
 /** The lines that say what the folder would allow: wide folder, Auto, Smart. Shown before anything is written. */
-export function folderLines({ say, mode, picked }) {
+export function folderLines({ say, mode, picked, onDevice = false }) {
   const out = [];
+  if (onDevice && picked?.folder) out.push(say('folderAsk.deviceTools', { folder: picked.folder })); // a phone's pick gives the chat tools on the PC: said before it takes effect
   if (picked?.wide) out.push(picked.wide === 'a whole drive' ? say('folderAsk.wideDrive') : say('folderAsk.wide', { what: picked.wide }));
   if (mode === 'auto') out.push(say('folderAsk.auto'));
   else if (mode === 'smart' && picked?.smartAuto === true) out.push(say('folderAsk.smart'));
@@ -68,7 +69,7 @@ export function buildFolderCard(info, deps) {
     element('blockquote', { className: 'capability-reason', textContent: String(info.reason) })) : null);
 
   // a phone or another device never picks a folder
-  if (deps.device || info.fromDevice) {
+  if (deps.device) { // a Chats device never picks a folder
     card.append(element('h4', { textContent: say('folderAsk.devHead') }), element('p', { className: 'capability-reason', textContent: say('folderAsk.devBody') }),
       element('div', { className: 'permission-actions' }, button(say('folderAsk.notNow'), { className: 'ghost', onclick: () => send({ granted: false }, say('folderAsk.now')) })));
     return card;
@@ -104,7 +105,7 @@ export function buildFolderCard(info, deps) {
 
   const pickedStep = (picked) => {
     const name = deps.nameOf(picked.folder);
-    const lines = folderLines({ say, mode: deps.mode(), picked });
+    const lines = folderLines({ say, mode: deps.mode(), picked, onDevice: deps.onDevice });
     const copy = info.copy && !info.planNote ? info.copy : null;
     const copyable = Boolean(copy && copy.count > 0);
     const plan = info.planNote === true;
@@ -133,7 +134,7 @@ export function buildFolderCard(info, deps) {
     const actions = element('div', { className: 'permission-actions' });
     const lock = (on) => { for (const b of actions.querySelectorAll('button')) b.disabled = on; };
     const use = async (copyFiles) => {
-      if (JSON.stringify(folderLines({ say, mode: deps.mode(), picked })) !== JSON.stringify(lines)) { pickedStep(picked); return; } // the mode changed while the card was open: show the lines for it first
+      if (JSON.stringify(folderLines({ say, mode: deps.mode(), picked, onDevice: deps.onDevice })) !== JSON.stringify(lines)) { pickedStep(picked); return; } // the mode changed while the card was open: show the lines for it first
       lock(true);
       if (!(await write())) { lock(false); return; }
       if (copyFiles) {
@@ -168,9 +169,9 @@ export function buildFolderCard(info, deps) {
 }
 
 /** The small confirm under the folder chip: the same lines, then Use this folder / Not now. A pick here copies nothing. Resolves true when the folder was saved. */
-export function confirmPick({ picked, mode, say, element, button, host, write }) {
+export function confirmPick({ picked, mode, say, element, button, host, write, device = false }) {
   const modeNow = () => (typeof mode === 'function' ? mode() : mode);
-  const lines = folderLines({ say, mode: modeNow(), picked });
+  const lines = folderLines({ say, mode: modeNow(), picked, onDevice: device });
   if (!lines.length) return write(picked);
   return new Promise((resolve) => {
     host.querySelectorAll('.folder-confirm').forEach((n) => n.remove());
@@ -180,7 +181,7 @@ export function confirmPick({ picked, mode, say, element, button, host, write })
     const done = (v) => { box.remove(); resolve(v); };
     box.append(element('div', { className: 'permission-actions' },
       button(say('folderAsk.use'), { className: 'primary', onclick: async () => {
-        if (JSON.stringify(folderLines({ say, mode: modeNow(), picked })) !== JSON.stringify(lines)) { box.remove(); resolve(await confirmPick({ picked, mode, say, element, button, host, write })); return; } // the mode changed while this was open: show its lines first
+        if (JSON.stringify(folderLines({ say, mode: modeNow(), picked, onDevice: device })) !== JSON.stringify(lines)) { box.remove(); resolve(await confirmPick({ picked, mode, say, element, button, host, write, device })); return; } // the mode changed while this was open: show its lines first
         done(await write(picked));
       } }),
       button(say('folderAsk.notNow'), { className: 'ghost', onclick: () => done(false) })));

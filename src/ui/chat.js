@@ -28,7 +28,7 @@ import { initBrowserPane } from './browser-pane.js';
 import { initPaneLayout } from './pane-layout.js';
 import { initWorkPanes } from './work-panes.js';
 import { reachable } from './browser-pane.js';
-import { isDevicePage } from './browser-mode.js';
+import { deviceLevel, isDevicePage } from './browser-mode.js';
 import { chooseLevel, everythingDevices, isSettingChange } from './device-access.js';
 import { newEvents, paintChip, shownEvents } from './remote-notice.js';
 import { closePanel, openPanel } from './remote-panel.js';
@@ -284,6 +284,7 @@ function renderComposerHeader() {
   const held = Boolean(state.sessionId && state.session?.folder && !state.session?.worktree && !['code', 'delegate', 'cowork'].includes(state.session?.workMode)); // R4: a folder stored on the chat that is not working (an older chat)
   if (folderText) folderText.textContent = folder ? `${folder.split(/[\\/]/).filter(Boolean).pop()}${held ? ' · Not in use' : ''}` : say('composer.noFolder');
   $('folder-chip')?.classList.toggle('is-held', held);
+  if ($('folder-chip')) $('folder-chip').style.display = devicePicks() ? '' : 'none'; // a Chats device has no folder chip
   const frUsed = state.sessionId ? frCounts.get(state.sessionId) ?? 0 : 0; // FOLDER-RULES: the instruction files this chat's folder has, counted when the trust card or the folder card loaded them
   $('folder-chip')?.setAttribute('title', held ? `${say('folderAsk.chipOld')} (${folder})` : folder ? `Working folder: ${folder}${frUsed ? ` · ${frUsed} instruction file${frUsed === 1 ? '' : 's'}` : ''}` : 'Choose a folder to work in');
   // W2-9: a chat with its own copy shows the copy's branch in the accent colour, with "own copy"
@@ -2668,7 +2669,7 @@ function showLiveCapability(bodyEl, info) {
   if (info.capability === 'code_mode' || info.capability === 'copy_files') {
     const sid = state.sessionId; // the card belongs to the chat it appeared in
     const card = buildFolderCard(info, {
-      say, element, button, device: isDevicePage(), mode: currentPermissionMode, pick: () => pickFolderChecked(sid), write: saveFolder,
+      say, element, button, device: !devicePicks(), onDevice: isDevicePage(), mode: currentPermissionMode, pick: () => pickFolderChecked(sid), write: saveFolder,
       nameOf: (path) => String(path).split(/[\\/]/).filter(Boolean).pop() ?? String(path),
       subfolderHint: () => state.session?.title ?? '',
       answer: (body) => sendJSON(`/api/sessions/${sid}/capability/${info.id}`, 'POST', body),
@@ -4140,7 +4141,11 @@ function applyWorkMode(mode) {
 
 function bindModeSwitch() {
   applyWorkMode('chat');
+  if (isDevicePage()) deviceLevel().then((level) => { state.deviceLevel = level; renderComposerHeader(); }).catch(() => {}); // R4: only an Everything device has a folder chip
 }
+
+/** The window may pick a folder; a device only at the Everything level (the server decides again on every write). */
+const devicePicks = () => !isDevicePage() || state.deviceLevel === 'everything';
 
 function syncModeMenu() {
   const value = $('permission-mode')?.value ?? 'smart';
@@ -4303,17 +4308,17 @@ async function saveFolder(picked) {
     flashStatus(`Working in ${picked.folder}`);
     return true;
   } catch (err) {
-    $('error').textContent = err.message;
+    $('error').textContent = isDevicePage() && err.code === 'folder.notChosen' ? say('folderAsk.devFirst') : err.message;
     return false;
   }
 }
 
 /** The folder chip's pick: the same lines as the card when they apply, then the save. True only when the folder was saved. A pick here copies nothing. */
 async function chooseFolder() {
-  if (isDevicePage()) { flashStatus(say('folderAsk.devHead'), 6000); return false; } // a phone or another device has no folder picker: the folder is chosen on the PC
+  if (!devicePicks()) { flashStatus(say('folderAsk.devHead'), 6000); return false; } // a Chats device never picks a folder
   const picked = await pickFolderChecked();
   if (!picked) return false;
-  return confirmPick({ picked, mode: currentPermissionMode, say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
+  return confirmPick({ picked, mode: currentPermissionMode, device: isDevicePage(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
 }
 
 /** Read the folder's git branch again and save the branch only: never the folder, so it cannot turn a held chat into a working one. */
