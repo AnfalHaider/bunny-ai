@@ -114,3 +114,12 @@
 }
 @media (max-width: 760px) { body:not(:has(#messages .msg)) .app.sidebar-open > .sidebar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); } }
 @media (max-width: 760px) and (max-height: 500px) { body:not(:has(#messages .msg)) .app.sidebar-open > .sidebar { bottom: 46px; } }
+/* CH23, CH24: the memory suggestion card and "Remember for this project, or everywhere?" look like the other "Bunny asks you" cards. */
+.pm-card { border: 2px solid var(--warn); border-radius: 16px; overflow: hidden; background: var(--surface); }
+.pm-card-head { margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-5)) var(--sp-2); padding: 11px 16px; background: var(--warn-soft); color: var(--text); font-size: var(--fs-lg); }
+.pm-modal[aria-label="Remember"] { border: 2px solid var(--warn); border-radius: 16px; overflow: hidden; }
+.pm-modal[aria-label="Remember"] .modal-head { background: var(--warn-soft); padding-bottom: var(--sp-4); }
+.pm-modal[aria-label="Remember"] .modal-foot { flex-wrap: wrap; }
+/* TB9: the devices line in the me menu */
+#account-devices .label { white-space: normal; text-align: start; }
+#account-devices.is-bad { color: var(--bad); font-weight: 700; }

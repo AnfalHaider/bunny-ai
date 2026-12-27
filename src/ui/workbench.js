@@ -6,6 +6,8 @@ import { chartSpec, renderChart } from './chart.js';
 import { resolveArtifact, htmlDocument, printDocument, PRINT_SANDBOX } from './artifact-content.js';
 import { reachable } from './browser-pane.js';
 import { askConfirm } from './confirm.js';
+import { contextPartCount, openContextView } from './project-context.js';
+import { loadView, openViewRead } from './folder-rules-ui.js';
 import { JOBS, whyPicked } from './model-abilities.js';
 
 export function createWorkbench({ $, state, element, button, icon, say, flashStatus, projectName, showSettingsSection, currentView, openView, syncPaneButtons }) {
@@ -221,6 +223,7 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
       textContent: project || say('rail.noProject'),
     }));
     renderRailDetails();
+    paintGiven().catch(() => {});
 
     const connectors = $('rail-connectors');
     connectors.replaceChildren();
@@ -251,6 +254,25 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
         outputs.append(row);
       }
     }
+  }
+
+  /** TB11, MB20: what goes to the model besides the messages, each with a View of the exact text. Shown only when there is something. */
+  async function paintGiven() {
+    const section = $('rail-given-section');
+    if (!section) return;
+    const sid = state.sessionId;
+    const [parts, rules] = sid && !state.incognito
+      ? await Promise.all([state.session?.projectId ? contextPartCount(sid) : null, loadView(sid).catch(() => null)])
+      : [null, null];
+    if (sid !== state.sessionId) return; // another chat was opened meanwhile
+    const followed = rules?.trusted && rules.enabled && rules.chatSwitch !== false ? rules.files.filter((f) => !['waiting', 'off'].includes(f.state)).length : 0;
+    const row = (label, name, view) => element('div', { className: 'rail-row' },
+      element('span', { className: 'rail-value', textContent: label }), button('View', { className: 'ghost sm', 'aria-label': `View ${name}`, onclick: view }));
+    $('rail-given').replaceChildren(...[
+      parts === null ? null : row(`Project context: ${parts} part${parts === 1 ? '' : 's'}`, 'the project context', () => openContextView({ sessionId: sid, onChange: () => renderRail() })),
+      followed ? row(`${followed} instruction file${followed === 1 ? '' : 's'} followed`, 'the instruction files', () => openViewRead(sid)) : null,
+    ].filter(Boolean));
+    section.hidden = !$('rail-given').children.length;
   }
 
   /** The Session pane's facts: where, which model and why, permissions, context and cost, running programs. Only what is known. */
