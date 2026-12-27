@@ -86,6 +86,7 @@ for (const [scheme, width] of [['light', 1100], ['dark', 390]]) {
     await expect(page.locator('.tool-call .tag.is-allowed').first()).toContainText('allowed for this chat');
     // the Working folder card lists it, and Forget removes it
     await page.locator('#folder-chip').click();
+    await page.getByRole('menuitem', { name: 'Folder settings…' }).click();
     const list = page.locator('#allowed-kinds');
     await expect(list).toContainText('Allowed in this chat'); await expect(list).toContainText('Edits in src/a/');
     await list.getByRole('button', { name: /^Forget Edits in/ }).click();

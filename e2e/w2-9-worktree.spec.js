@@ -26,6 +26,8 @@ test('the folder chip opens a card; the switch makes the chat its own copy, Fini
   await page.getByText('Tidy the greeter').first().click();
   await expect(page.locator('#folder-chip')).toBeVisible();
   await page.locator('#folder-chip').click();
+  await expect(page.getByRole('menuitem', { name: 'Choose another folder' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Folder settings…' }).click(); // the folder menu's last item opens the Working folder dialog
   const card = page.getByRole('dialog', { name: 'Working folder' });
   await expect(card).toBeVisible();
   await expect(card.getByLabel('Give this chat its own copy of the project')).not.toBeChecked();
@@ -51,6 +53,7 @@ test('a folder that is not a git project has the switch dimmed, with the reason'
   await page.getByText('Plain folder chat').first().click();
   await expect(page.locator('#folder-chip')).toBeVisible();
   await page.locator('#folder-chip').click();
+  await page.getByRole('menuitem', { name: 'Folder settings…' }).click();
   const card = page.getByRole('dialog', { name: 'Working folder' });
   await expect(card.getByLabel('Give this chat its own copy of the project')).toBeDisabled();
   await expect(card).toContainText('not one');

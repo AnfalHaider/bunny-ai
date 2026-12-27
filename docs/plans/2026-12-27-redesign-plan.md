@@ -49,6 +49,7 @@ The dark strip is for review only and is not built. All data in it is invented.
 - The permission mode must never become looser because a folder was picked. Smart still asks until the folder is trusted.
 - Phones and other devices: a "Chats only" device must not gain file tools by picking a folder.
 - Incognito, helpers, schedules and Quick ask keep today's rules.
+- "Chosen this launch" means: a folder picked in the folder window, or an earlier folder chosen from Bunny's own folder menu (one of at most five this PC's chats and projects already use; picked by a ref through the main process, checked again like a picked folder). Security accepted the second kind as LOW (2026-12-28): a script inside Bunny's own page already has the window's powers.
 
 ## Tests and the computer
 

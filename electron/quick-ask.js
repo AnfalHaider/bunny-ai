@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { lstat, open } from 'node:fs/promises';
 import { createAnswerer } from './quick-ask-answer.js';
+import { takeScreenshot } from './screenshot.js';
 import { FILE_DIALOG_FILTERS, MAX_IMAGE_BYTES, MAX_SHOT_BYTES, TAKEN_MESSAGE, barLook, buildNewChatRequest, checkFile, checkPath, validateAccelerator, validateSubmission } from './quick-ask-logic.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -121,24 +122,7 @@ export function createQuickAsk({ BrowserWindow, globalShortcut, screen, desktopC
     capturing = true;
     const win = bar;
     try {
-      const display = screen.getDisplayNearestPoint({ x: win.getBounds().x, y: win.getBounds().y });
-      win.hide(); // the bar must not be in the picture
-      await new Promise((r) => setTimeout(r, 250));
-      const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) };
-      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
-      const source = sources.find((s) => String(s.display_id) === String(display.id)) ?? sources[0];
-      if (!source) return { ok: false, message: 'Bunny could not take a screenshot.' };
-      let image = source.thumbnail;
-      let png = image.toPNG();
-      for (let i = 0; i < 5 && png.length > MAX_IMAGE_BYTES; i += 1) { // shrink until it fits what the chat accepts
-        const s = image.getSize();
-        image = image.resize({ width: Math.max(320, Math.floor(s.width * 0.7)) });
-        png = image.toPNG();
-      }
-      if (!png.length || png.length > MAX_IMAGE_BYTES) return { ok: false, message: 'The screenshot is over 3 MB.' };
-      return { ok: true, data: `data:image/png;base64,${png.toString('base64')}` };
-    } catch {
-      return { ok: false, message: 'Bunny could not take a screenshot.' };
+      return await takeScreenshot({ win, screen, desktopCapturer, restore: false });
     } finally {
       capturing = false;
       if (bar === win && alive()) { win.show(); win.focus(); }

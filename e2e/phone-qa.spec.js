@@ -25,13 +25,11 @@ async function load(page, w, h) {
 const box = (page, sel) => page.locator(sel).evaluate((e) => { const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; });
 
 for (const [w, h] of [[360, 640], [390, 844], [412, 915], [720, 800]]) {
-  test(`F2 + F3 at ${w}x${h}: the Job menu opens inside the screen and the row under the box is one line (the mode chip now lives in the box's own row)`, async ({ page }) => {
+  test(`F2 + F3 at ${w}x${h}: the model popup (with Job and Effort) opens inside the screen and the row under the box stays one line (the mode chip lives in the box's own row)`, async ({ page }) => {
     await load(page, w, h);
     const under = await box(page, '.composer-under');
-    const tops = await page.locator('#effort-level, #job-button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-    expect(Math.max(...tops) - Math.min(...tops), 'one line: every part of the row starts at the same height (within a chip)').toBeLessThanOrEqual(6);
     expect(under.height, 'one line high').toBeLessThanOrEqual(40);
-    for (const sel of ['#mode-button', '#effort-level', '#job-button']) { const b = await box(page, sel); expect(b.right, sel).toBeLessThanOrEqual(w + 0.5); expect(b.left, sel).toBeGreaterThanOrEqual(-0.5); }
+    for (const sel of ['#mode-button']) { const b = await box(page, sel); expect(b.right, sel).toBeLessThanOrEqual(w + 0.5); expect(b.left, sel).toBeGreaterThanOrEqual(-0.5); }
     // the permission mode chip moved into the box's own row: it must be inside the box and whole on the screen
     const inBox = await page.evaluate(() => document.querySelector('.composer').contains(document.getElementById('mode-button')));
     expect(inBox, '#mode-button is inside .composer').toBe(true);
@@ -39,9 +37,11 @@ for (const [w, h] of [[360, 640], [390, 844], [412, 915], [720, 800]]) {
     expect(mb.left, 'mode chip left').toBeGreaterThanOrEqual(-0.5); expect(mb.right, 'mode chip right').toBeLessThanOrEqual(w + 0.5);
     expect(mb.top, 'mode chip top').toBeGreaterThanOrEqual(-0.5); expect(mb.bottom, 'mode chip bottom').toBeLessThanOrEqual(h + 0.5);
     await expect(page.locator('#send')).toBeInViewport();
-    await page.locator('#job-button').click();
-    await expect(page.locator('#job-menu')).toBeVisible();
-    const m = await box(page, '#job-menu');
+    await page.locator('#picker-button').click();
+    await expect(page.locator('.picker-panel #job-select')).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: 'Effort' })).toBeVisible();
+    await page.waitForTimeout(450); // the popup finishes its small entrance
+    const m = await box(page, '.picker-panel');
     expect(m.left, 'menu left edge').toBeGreaterThanOrEqual(-0.5);
     expect(m.right, 'menu right edge').toBeLessThanOrEqual(w + 0.5);
     expect(m.top, 'menu top').toBeGreaterThanOrEqual(-0.5);
@@ -113,7 +113,9 @@ test.describe('F8: on a touch screen the controls are at least 32 px high', () =
   for (const [w, h] of [[360, 640], [390, 844]]) {
     test(`at ${w}x${h}`, async ({ page }) => {
       await load(page, w, h);
-      for (const sel of ['#mode-button', '#effort-level', '#job-button']) expect((await box(page, sel)).height, sel).toBeGreaterThanOrEqual(31.5);
+      expect((await box(page, '#mode-button')).height, '#mode-button').toBeGreaterThanOrEqual(31.5);
+      await page.locator('#picker-button').click();
+      for (const sel of ['#job-select', '.picker-foot .picker-chip >> nth=0']) expect((await box(page, sel)).height, sel).toBeGreaterThanOrEqual(31.5);
     });
   }
 });
@@ -152,11 +154,11 @@ test('pictures: the Job menu at 412, the row at 360, the sidebar and the account
   test.skip(!process.env.BUNNY_SHOTS_DIR, 'pictures only on request');
   const dir = process.env.BUNNY_SHOTS_DIR;
   await load(page, 412, 740);
-  await page.locator('#job-button').click();
+  await page.locator('#picker-button').click();
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${dir}/F2-jobmenu-412x740-light.png` });
   await page.setViewportSize({ width: 360, height: 640 });
-  await page.keyboard.press('Escape'); await page.locator('#job-menu').evaluate((m) => { m.hidden = true; });
+  await page.keyboard.press('Escape');
   await page.screenshot({ path: `${dir}/F3-row-360x640-light.png` });
   await page.setViewportSize({ width: 640, height: 360 });
   await page.screenshot({ path: `${dir}/F7-chat-landscape-640x360-light.png` });

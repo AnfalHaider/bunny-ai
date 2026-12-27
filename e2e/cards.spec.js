@@ -42,6 +42,7 @@ function script(body) {
 
 let server;
 let port;
+const filesToolNames = []; // the tool names offered with each 'my files' request, in order
 let planCalls = 0; // how many times the plan was sent in the 'forever' reply
 const busyModels = new Set();
 const brokenModels = new Set();
@@ -53,6 +54,7 @@ test.beforeAll(async () => {
     req.on('end', () => {
       if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"scripted"}]}'); return; }
       const body = JSON.parse(raw);
+      if (/my files/.test(String([...body.messages].reverse().find((m) => m.role === 'user')?.content ?? ''))) filesToolNames.push((body.tools ?? []).map((d) => d.function?.name));
       const busyAsk = /are you busy/.test(JSON.stringify(body.messages));
       // The first model asked "are you busy" is rate limited; the next one answers.
       if (busyAsk && (!busyModels.size || busyModels.has(body.model))) { // v0.1.20 F: busy for good, not once: a busy first round is asked again before the next model is tried
@@ -132,11 +134,15 @@ test('the capability card asks, and "Not now" is an answer the model gets', asyn
   await page.locator('#send').click();
   const card = page.locator('.capability-card');
   await expect(card).toBeVisible();
-  await expect(card).toContainText('Code mode');
-  await expect(card).toContainText('To read your files');
+  await expect(card).toContainText('Bunny needs a folder'); // R4: the card names what it needs, a folder; Code mode is not a word the person has to know
+  await expect(card).toContainText('To read your files'); // the model's own plain-text reason
+  filesToolNames.length = 0;
   await card.getByRole('button', { name: 'Not now' }).click();
   await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
   await expect(page.locator('.msg.assistant .body').last()).toHaveText('Without Code mode I cannot read them.');
+  // Not now is an answer: the model's next request carries no file or program tools
+  expect(filesToolNames.length).toBeGreaterThan(0);
+  for (const names of filesToolNames) expect(names.filter((n) => /^(read_file|write_file|edit_file|run_command|list_files|glob|grep)$/.test(n))).toEqual([]);
 });
 
 test('the plan shows as a checklist that ticks off, and in the Tasks pane', async ({ page }) => {

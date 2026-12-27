@@ -122,7 +122,7 @@
       <button id="sidebar-collapse" class="icon-btn desktop-sidebar-toggle" aria-pressed="true" aria-label="Hide sidebar" title="Hide sidebar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg>
       </button>
-      <nav class="crumbs"><span class="current chat-title" id="chat-title"></span></nav>
+      <nav class="crumbs"><span class="current chat-title" id="chat-title"></span><span class="chat-where" id="chat-where" hidden></span></nav>
       <span class="badge accent mode" id="mode" hidden>Incognito</span>
       <div class="bar-chip context" id="context" hidden title="Context window used">
         <span class="context-label" data-i18n="chat.context">Context</span>
@@ -205,6 +205,7 @@
         </div>
           </span>
           <span class="spacer"></span>
+          <span class="offline-chip" id="offline-chip" role="status" hidden>Offline</span>
           <div class="picker" id="picker"></div>
           <button id="send" class="send-btn" data-i18n-label="chat.send" aria-label="Send">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
@@ -227,24 +228,21 @@
 
 
         <span class="under-sep">|</span>
-        <select id="effort-level" class="select quiet" data-i18n-label="composer.effort" aria-label="Effort level" title="Effort">
+        <select id="effort-level" class="select quiet" hidden data-i18n-label="composer.effort" aria-label="Effort level" title="Effort">
           <option value="low" data-i18n="composer.low">Low</option>
           <option value="medium" data-i18n="composer.medium">Medium</option>
           <option value="high" data-i18n="composer.high">High</option>
           <option value="max" data-i18n="composer.max">Max</option>
         </select>
         <span class="under-sep">|</span>
-        <div class="job-wrap">
+        <div class="job-wrap" hidden>
           <button class="picker-btn" id="job-button" aria-haspopup="menu" aria-expanded="false" aria-controls="job-menu" title="What kind of job this is">
             <span class="value" id="job-label">Auto</span>
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </button>
           <div class="menu up job-menu" id="job-menu" role="menu" hidden></div>
         </div>
-        <span class="offline-chip" id="offline-chip" hidden>Offline</span>
         <span class="composer-model-indicator" id="composer-model-indicator"></span>
-
-        <span class="composer-hint" id="composer-hint">Enter sends · Shift+Enter new line · <code>/compact</code> <span data-i18n="chat.compact">frees context</span></span>
       </div>
       <div class="composer-foot"><span class="error-line err" id="error" role="alert"></span><span class="local-hint" id="local-hint" hidden></span></div>
     </div>

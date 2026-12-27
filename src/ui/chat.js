@@ -42,9 +42,11 @@ import { installFocusTrap } from './focus-trap.js';
 import { openShortcuts } from './shortcuts.js';
 import { openExportDialog } from './export-dialog.js';
 import { desktopKeyAction } from './desktop-keys.js';
+import { openFindFile, openPlusMenu, pictureNotice, plusExtras } from './plus-menu.js';
 import { exportPdf } from './export-pdf.js';
 import { askConfirm } from './confirm.js';
 import { buildFolderCard, confirmPick } from './folder-card.js';
+import { openFolderMenu } from './folder-menu.js';
 import { buildFirstRun } from './first-run.js';
 import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered, codeReadyOnly } from './model-abilities.js';
 
@@ -220,6 +222,14 @@ function renderComposerHeader() {
   const copyBranch = state.sessionId ? state.session?.worktree?.branch ?? null : null;
   if (branchText) branchText.textContent = copyBranch ? `${copyBranch} · own copy` : (branch ?? say('composer.noBranch'));
   $('branch-chip')?.classList.toggle('on', Boolean(copyBranch));
+  // the top bar names the folder and the branch beside the title ("own copy" after the branch of a chat with its own copy); not for a chat whose folder is not in use, not on a Chats device
+  const where = $('chat-where');
+  if (where) {
+    const show = Boolean(folder) && !held && devicePicks();
+    where.hidden = !show;
+    where.textContent = show ? `${folder.split(/[\\/]/).filter(Boolean).pop()}${copyBranch ? ` · ${copyBranch} · own copy` : branch ? ` · ${branch}` : ''}` : '';
+    where.title = show ? folder : '';
+  }
   // Before the first message there is no session yet: what the person chose is held in pendingMode, not forgotten.
   if (permMode) permMode.value = (state.sessionId ? state.session?.permissionMode : state.pendingMode) ?? state.settings?.defaultPermissionMode ?? 'smart';
   syncModeMenu();
@@ -415,6 +425,42 @@ function closePicker() {
   $('picker-button')?.setAttribute('aria-expanded', 'false');
 }
 
+/** MB11/MB12: the job and the effort live at the foot of the model popup. They drive the same state as before (job choice, the effort select, which still holds the value). */
+function pickerFoot() {
+  const avail = jobAvailability(state.models ?? []);
+  const jobSelect = element('select', { id: 'job-select', className: 'select quiet', 'aria-label': 'Job' });
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  jobSelect.append(element('option', { value: 'auto', textContent: 'Best pick: Auto, from each message' }));
+  for (const [id, job] of Object.entries(JOBS)) {
+    const a = avail[id];
+    const none = a.runnable === 0;
+    const o = element('option', { value: id, textContent: none ? `${job.label}: no model yet` : `${job.label} · ${plural(a.runnable, 'model')}` });
+    o.disabled = none;
+    jobSelect.append(o);
+  }
+  jobSelect.value = state.jobChoice ?? 'auto';
+  jobSelect.addEventListener('change', () => {
+    state.jobChoice = jobSelect.value;
+    localStorage.setItem('bunny.job', state.jobChoice);
+    refreshAutoPreview(); // paints the chip again, which closes the popup: it is opened again, with the new job in it
+    const t = $('picker-button');
+    if (t && state.models.length) { t.setAttribute('aria-expanded', 'false'); openPicker($('picker'), t); }
+  });
+  const nowEffort = $('effort-level')?.value ?? 'medium';
+  const seg = element('div', { className: 'picker-seg', role: 'radiogroup', 'aria-label': 'Effort' });
+  for (const [v, label] of [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['max', 'Max']]) {
+    const b = button(label, { type: 'button', role: 'radio', 'aria-checked': String(v === nowEffort), className: 'picker-chip', 'aria-pressed': String(v === nowEffort), 'data-effort': v });
+    b.addEventListener('click', () => {
+      const sel = $('effort-level');
+      if (sel) { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      for (const o of seg.children) { const on = o.dataset.effort === v; o.setAttribute('aria-checked', String(on)); o.setAttribute('aria-pressed', String(on)); }
+    });
+    seg.append(b);
+  }
+  return element('div', { className: 'picker-foot' },
+    element('label', { className: 'picker-foot-row' }, element('span', { className: 'picker-details-k', textContent: 'Job' }), jobSelect),
+    element('div', { className: 'picker-foot-row' }, element('span', { className: 'picker-details-k', textContent: 'Effort' }), seg));
+}
 function openPicker(host, trigger) {
   trigger.setAttribute('aria-expanded', 'true');
   const panel = element('div', {
@@ -479,7 +525,7 @@ function openPicker(host, trigger) {
       return element('div', { className: 'hint picker-problem', role: 'status', title: r.message ?? '' }, `${r.providerName} couldn't load its models. `, again);
     }));
   };
-  panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, problems, list);
+  panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, problems, list, pickerFoot());
   paintProblems();
   panel.querySelector('.picker-handle').addEventListener('click', () => { closePicker(); trigger.focus(); });
   // On a phone the list is a bottom sheet over a dimmed page; a tap on the dimmed page closes it
@@ -3374,13 +3420,17 @@ function notifyWaiting(info) {
   } catch { /* a browser that will not show notifications is not an error */ }
 }
 
+/** Where a picture goes when the message is sent: the chosen model's provider (or a say-so for Auto). */
+const pictureWhere = () => ({ local: state.selected?.providerId === 'bunny-local', name: state.selected?.providerName ?? '', incognito: Boolean(state.incognito) });
+
 /** Files picked but not yet sent. */
 function renderPendingFiles() {
   const host = $('pending-files');
   host.replaceChildren();
   host.hidden = state.pendingFiles.length === 0;
   state.pendingFiles.forEach((file, index) => {
-    const chip = element('span', { className: 'file-chip' }, file.name);
+    // a screenshot shows the picture itself in its chip (the person sees exactly what would be sent)
+    const chip = element('span', { className: file.shot ? 'file-chip is-shot' : 'file-chip' }, file.shot ? element('img', { className: 'file-thumb', src: file.data, alt: '' }) : null, file.name);
     const remove = button('×', { className: 'file-remove', 'aria-label': `Remove ${file.name}` });
     remove.addEventListener('click', () => {
       state.pendingFiles.splice(index, 1);
@@ -3389,6 +3439,7 @@ function renderPendingFiles() {
     chip.append(remove);
     host.append(chip);
   });
+  if (state.pendingFiles.some((f) => f.shot)) host.append(element('p', { className: 'file-notice', role: 'status' }, pictureNotice(pictureWhere(), say)));
 }
 
 // Documents travel as the file itself; the server reads them (PDF, Office, OpenDocument, RTF, e-books).
@@ -3842,7 +3893,19 @@ function renderJobMenu() {
   }
 }
 
+/** MB17: an error from the message box shows as a notice over the page (role alert, as before). A plain one fades after a while or on a click; one that holds a button stays until it is dealt with. */
+function bindErrorToast() {
+  const el = $('error');
+  if (!el) return;
+  let timer = null;
+  const arm = () => { clearTimeout(timer); if (el.textContent && el.childElementCount === 0) timer = setTimeout(() => { if (el.childElementCount === 0) el.textContent = ''; }, 12_000); };
+  new MutationObserver(arm).observe(el, { childList: true, characterData: true, subtree: true });
+  el.addEventListener('click', () => { if (el.childElementCount === 0) el.textContent = ''; });
+  el.title = 'Click to dismiss';
+}
+
 function bindAutoPickers() {
+  bindErrorToast();
   state.jobChoice = localStorage.getItem('bunny.job') ?? 'auto';
   state.modelAuto = localStorage.getItem('bunny.modelAuto') !== '0';
   const buttonEl = $('job-button');
@@ -3910,6 +3973,43 @@ async function chooseFolder() {
   const picked = await pickFolderChecked();
   if (!picked) return false;
   return confirmPick({ picked, mode: currentPermissionMode, device: isDevicePage(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
+}
+
+/** An earlier folder from the folder menu: the main process marks it chosen (the page names it by a ref, never a path); after that it is a pick like any other. */
+async function chooseRecent(ref) {
+  if (!devicePicks()) { flashStatus(say('folderAsk.devHead'), 6000); return false; }
+  const target = chatTarget();
+  const got = await window.bunnyDesktop?.pickRecentFolder?.(ref);
+  if (!got?.ok) { $('error').textContent = got?.reason ?? 'That folder is not available.'; return false; }
+  $('error').textContent = '';
+  let picked;
+  try { picked = { ...(await sendJSON('/api/folder/check', 'POST', { folder: got.folder })), target }; } catch (err) { $('error').textContent = err.message; return false; }
+  return confirmPick({ picked, mode: currentPermissionMode, device: isDevicePage(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
+}
+
+/** "No folder": the server takes the folder and the tools away from this chat (and stops what ran in it). Files stay where they are. A chat with its own copy goes through Finish first. */
+async function clearFolder() {
+  if (!devicePicks()) return false;
+  const sid = state.sessionId;
+  if (sid && !state.incognito && state.session?.folder) {
+    try {
+      await sessionSetting(sid, 'folder', '');
+      await sessionSetting(sid, 'branch', '');
+    } catch (err) {
+      if (err.code === 'folder.copyOpen') { flashStatus(err.message, 8000); openWorkingFolder(); return false; } // the copy is finished first, in today's dialog
+      $('error').textContent = err.message;
+      return false;
+    }
+    if (state.sessionId !== sid) return true;
+    state.session = { ...state.session, folder: null, branch: '', workMode: 'chat' };
+  } else {
+    state.pendingFolder = null;
+  }
+  applyWorkMode('chat');
+  renderComposerHeader();
+  state.browser?.refresh();
+  flashStatus(say('folderMenu.gone'), 8000);
+  return true;
 }
 
 /** Read the folder's git branch again and save the branch only: never the folder, so it cannot turn a held chat into a working one. */
@@ -4645,7 +4745,7 @@ async function boot() {
     window.open(target, '_blank', 'noopener');
   });
   // rail-toggle carries data-view="overview", so the loop above wires it.
-  $('attach').addEventListener('click', async () => {
+  const chooseFiles = async () => {
     const desktop = window.bunnyDesktop;
     if (!desktop?.pickFiles) { $('file-input').click(); return; } // a browser: the page's own input
     try {
@@ -4654,6 +4754,32 @@ async function boot() {
       if (got?.skipped?.length) $('error').textContent = `${got.skipped.join('. ')}.`;
       if (got?.files?.length) await addFiles(got.files.map((f) => new File([f.bytes], f.name, { type: f.mime })));
     } catch { $('error').textContent = "The file chooser didn't open; try again."; } // no click after an await (a browser may refuse it): say so
+  };
+  // F5: in Bunny's own window the "+" is a menu (files, find a file on this PC, take a screenshot); anywhere else it opens the file chooser as before
+  let plus = null;
+  const takeShot = async () => {
+    try {
+      const got = await window.bunnyDesktop.takeScreenshot();
+      if (!got?.ok) { $('error').textContent = got?.message ?? say('plus.shotFailed'); return; }
+      const t = new Date();
+      const stamp = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')} ${String(t.getHours()).padStart(2, '0')}.${String(t.getMinutes()).padStart(2, '0')}`;
+      state.pendingFiles.push({ name: `Screenshot ${stamp}.png`, mime: 'image/png', kind: 'image', data: got.data, size: Math.round(got.data.length * 0.75), shot: true });
+      renderPendingFiles();
+    } catch { $('error').textContent = say('plus.shotFailed'); }
+  };
+  $('attach').addEventListener('click', () => {
+    const desktop = window.bunnyDesktop;
+    if (!plusExtras(desktop, isDevicePage())) return chooseFiles();
+    if (plus && document.getElementById('plus-menu')) { plus.close(); plus = null; return; }
+    plus = openPlusMenu({ anchor: $('attach'), say, choose: (id) => {
+      plus = null;
+      if (id === 'files') chooseFiles();
+      else if (id === 'shot') takeShot();
+      else if (id === 'tools') openSettings('customize');
+      else if (id === 'commands') { const box = $('input'); if (!box.value) { box.value = '/'; box.dispatchEvent(new Event('input', { bubbles: true })); } box.focus(); }
+      else openFindFile({ desktop, say, getJSON, sendJSON, post: (path, body) => sendJSON(path, 'POST', body), where: pictureWhere,
+        onFile: (f) => addFiles([new File([f.bytes], f.name, { type: f.mime })]) });
+    } });
   });
   bindPushToTalk();
   voiceReady().catch(() => {}); // the mic says which provider would enable it, when none is connected
@@ -4840,7 +4966,19 @@ async function boot() {
   }
 
   // ---- folder chip ----
-  $('folder-chip')?.addEventListener('click', () => (state.sessionId && !state.incognito && state.session?.folder && ['code', 'delegate', 'cowork'].includes(state.session?.workMode) ? openWorkingFolder() : chooseFolder()));
+  $('folder-chip')?.addEventListener('click', async () => {
+    const folder = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder;
+    const open = document.getElementById('folder-menu');
+    if (open) { open.remove(); $('folder-chip').setAttribute('aria-expanded', 'false'); return; }
+    // earlier folders: Bunny's window on this PC only (a phone or a browser has no list); the server builds it from this PC's own chats and projects
+    let recent = [];
+    if (window.bunnyDesktop?.pickRecentFolder && !isDevicePage() && devicePicks()) { try { recent = (await getJSON('/api/folders/recent')).folders ?? []; } catch { recent = []; } }
+    if (!folder && !recent.length) { chooseFolder(); return; }
+    const settings = Boolean(state.sessionId && !state.incognito && state.session?.folder && ['code', 'delegate', 'cowork'].includes(state.session?.workMode));
+    const branch = state.sessionId ? state.session?.branch : state.pendingFolder?.branch;
+    const note = state.session?.worktree?.branch ? `${state.session.worktree.branch} · own copy` : (branch ? `Branch ${branch}` : '');
+    openFolderMenu({ anchor: $('folder-chip'), folder: folder ?? '', note, recent, settings, say, choose: (what, ref) => (what === 'settings' ? openWorkingFolder() : what === 'none' ? clearFolder() : what === 'recent' ? chooseRecent(ref) : chooseFolder()) });
+  });
 
   // ---- branch chip ----
   // The branch is read from the folder's git repository; clicking reads it again.

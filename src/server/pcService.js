@@ -153,5 +153,5 @@ export function createPcService({ dataDir, electronData = '', getSettings, run, 
     return { ok: true, real: v.real, openable: canOpen(v.real) };
   }
 
-  return { exclusions, searcher, activity, refStore, runTool, resolveRef, enabled, after, sourcesOf, excludedCount, setPersonal: (list) => exclusions.setPersonal(list) };
+  return { exclusions, searcher, activity, refStore, remember, runTool, resolveRef, enabled, after, sourcesOf, excludedCount, setPersonal: (list) => exclusions.setPersonal(list) };
 }

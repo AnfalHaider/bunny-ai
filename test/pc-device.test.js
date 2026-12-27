@@ -69,6 +69,8 @@ test('an Everything device may search in its chats, is logged by tool name, and 
   }
   assert.equal((await d.dev('/api/pcsearch/activity')).status, 403);
   assert.equal((await d.dev('/api/pcsearch/resolve', { method: 'POST', body: { ref: 'x' } })).status, 403);
+  assert.equal((await d.dev('/api/pcsearch/find', { method: 'POST', body: { words: 'tax' } })).status, 403, 'F5: Find a file is the window\'s, at every level');
+  assert.equal((await d.dev('/api/pcsearch/attach-ref', { method: 'POST', body: { ref: 'x' } })).status, 403);
   const settings = await (await fetch(`${d.base}/api/settings`)).json();
   assert.deepEqual([settings.pcSearchEnabled, settings.pcSearchAfter], [true, 'show']);
   // the activity record names who asked

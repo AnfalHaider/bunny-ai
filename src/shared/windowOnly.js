@@ -35,6 +35,8 @@ export const WINDOW_ONLY_ROUTES = [
   [['POST'], `^/api/plugins/${UUID}/update$`],             // update a plugin from its source (W4-11 P-4)
   [['DELETE', 'PATCH'], `^/api/plugins/${UUID}$`],         // uninstall a plugin (W4-10), switch one on or off as a whole (W4-11 P-5)
   [['DELETE'], '^/api/tools/[a-z][a-z0-9_]{1,39}$'],        // custom tools
+  [['POST'], '^/api/folders/recent-pick$'],                      // R3: an earlier folder from the folder menu (the main process marks it chosen)
+  [['POST'], '^/api/pcsearch/(find|attach-ref)$'],                // F5: Find a file on this PC (the window's own search; attach is the main process's)
   [['GET', 'POST'], `^/api/sessions/${UUID}/commit$`],           // F3: commit the files of the Changes list (git runs in the folder)
   [['POST', 'DELETE'], `^/api/sessions/${UUID}/worktree(/finish)?$`], // a chat's own copy of its project (W2-9): it makes and removes folders and branches
   [WRITES, `^/api/projects/${UUID}/files(/\\d)?$`],            // F6: the files a project always sends to the model

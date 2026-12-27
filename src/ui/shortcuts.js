@@ -24,6 +24,7 @@ export function shortcutGroups(isMac = mac(), desktop = false) {
       { keys: 'Enter', does: 'Send the message' },
       { keys: 'Shift+Enter', does: 'New line in the message' },
       { keys: '/', does: 'Open the slash commands, at the start of the message' },
+      { keys: '/compact', does: 'Free up space in a long chat' },
       { keys: `${mod}+Enter`, does: 'Save and resend, while editing a message' },
       { keys: 'Esc', does: 'Cancel, while editing a message' },
     ] },

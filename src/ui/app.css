@@ -1189,6 +1189,18 @@ pre.code code, .terminal, .file-view, .diff-code { font-size: var(--fs-code, var
 .next-step .icon { color: var(--accent); font-size: var(--fs-xs); margin-top: 3px; }
 .next-step-content { flex: 1; }
 
+/* R3 cards: Bunny's asks (permission, capability, folder, question, trust) are the drawn ask card: a carrot edge, a tinted header band, the same meaning and choices */
+.permission-prompt.live-permission, #fr-trust-card, .fr-card.fr-card { border: 2px solid var(--warn); border-radius: 16px; overflow: hidden; box-shadow: none; background: var(--surface); }
+.permission-prompt.live-permission { padding: var(--sp-8); }
+.fr-card { padding: var(--sp-5) var(--sp-6); }
+.live-permission > h4:first-child, .live-permission > .capability-eyebrow:first-child {
+  display: block; margin: calc(-1 * var(--sp-8)) calc(-1 * var(--sp-8)) var(--sp-5); padding: 11px 16px;
+  background: var(--warn-soft); color: var(--text); font-size: var(--fs-lg); font-weight: 700; line-height: 1.3; letter-spacing: 0; text-transform: none;
+}
+.fr-card > b:first-child { display: block; margin: calc(-1 * var(--sp-5)) calc(-1 * var(--sp-6)) 0; padding: 11px 16px; background: var(--warn-soft); color: var(--text); font-size: var(--fs-lg); line-height: 1.3; }
+.live-permission > .capability-eyebrow:first-child + h4 { margin-top: 0; }
+.live-permission pre.code { background: var(--bg-sidebar, var(--surface)); border-radius: 10px; }
+
 /* task list (in the thread and in the Tasks pane) */
 .task-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-4) 0; }
 .task-item { display: flex; align-items: center; gap: var(--sp-5); padding: var(--sp-2) 0; font-size: var(--fs-md); }
@@ -1252,6 +1264,13 @@ pre.code code, .terminal, .file-view, .diff-code { font-size: var(--fs-code, var
 }
 .picker-panel input:focus { border-color: var(--accent); }
 .picker-list { overflow-y: auto; }
+.composer-under [hidden] { display: none !important; }
+.picker-foot { flex: none; display: grid; gap: var(--sp-3); margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.picker-foot-row { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: var(--sp-3); }
+.picker-foot-row select { width: 100%; min-width: 0; }
+.picker-foot .picker-seg { gap: 4px; }
+.picker-foot .picker-chip[aria-checked="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+@media (max-width: 600px) { .picker-foot .picker-chip, .picker-foot select { min-height: 44px; } }
 .picker-group { padding: var(--sp-4) var(--sp-5) var(--sp-1); font-size: var(--fs-xs); color: var(--text-dim); }
 .picker-item { display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: var(--sp-4) var(--sp-5); border-radius: var(--r-md); text-align: left; }
 .picker-item:hover, .picker-item.active { background: var(--hover); }
@@ -2072,6 +2091,15 @@ details.thinking[open] summary::before { transform: rotate(90deg); }
 .offline-line { margin: var(--sp-4) 0; color: var(--text-dim); font-size: var(--fs-sm); }
 .offline-chip { display: inline-flex; align-items: center; padding: 0 var(--sp-4); border: 1px solid var(--line); border-radius: 999px; color: var(--text-dim); font-size: var(--fs-xs); }
 .offline-chip[hidden] { display: none; }
+.composer-row .offline-chip { flex: none; height: 24px; margin-right: var(--sp-2); }
+/* MB17: the error line is a notice over the page (still role alert); a plain one fades after a while, one with a button stays */
+.composer-foot .error-line:not(:empty) {
+  position: fixed; left: 50%; top: var(--sp-8); transform: translateX(-50%); z-index: var(--z-toast);
+  max-width: min(560px, calc(100vw - 32px)); padding: var(--sp-5) var(--sp-8);
+  background: var(--bad-text); color: var(--on-bad); border-radius: var(--r-xl); box-shadow: var(--shadow-modal);
+  font-size: var(--fs-md); animation: bunny-pop var(--t-base) var(--ease); cursor: pointer;
+}
+.composer-foot .error-line:not(:empty):has(button) { cursor: default; }
 
 /* D-2: Session, Changes and Files panes */
 .pane-section .kv { display: flex; gap: var(--sp-5); padding: var(--sp-2) 0; font-size: var(--fs-sm); }
@@ -2871,6 +2899,7 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .composer-hint { display: none; }
 /* Tab reaches the starters right after the box; the row under the box comes after them in the page's order but stays above them on the screen */
 .dock { display: flex; flex-direction: column; }
+.dock > .composer, .dock > .peek-anchor { width: 100%; } /* in a column the box would shrink to its text, and the mascot (set at the box's right edge) would sit over the greeting */
 .dock > .composer-under { order: 1; } .dock > .composer-foot { order: 2; } .dock > .home-extra { order: 3; }
 @media (max-width: 760px) { .app:not(.sidebar-open) > .sidebar { visibility: hidden; } .app.sidebar-open > .sidebar { visibility: visible; } }
 
@@ -2898,3 +2927,29 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .commit-row .path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .commit-row.is-ignored { opacity: .55; }
 .commit-modal textarea, .commit-modal .input { width: 100%; margin-top: var(--sp-2, 8px); }
+
+/* F5: the "+" menu (desktop app), the screenshot chip and the Find a file window */
+.plus-menu { min-width: 260px; max-width: min(340px, calc(100vw - 32px)); }
+.plus-menu .menu-item { display: grid; gap: 2px; text-align: left; }
+.plus-menu .menu-item .hint { color: var(--text-dim); font-size: var(--fs-xs); }
+.chat-where { margin-left: var(--sp-5); padding: 2px var(--sp-4); border-radius: 999px; background: var(--bg-sidebar, var(--surface)); color: var(--text-dim); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
+.chat-where[hidden] { display: none; }
+@media (max-width: 700px) { .chat-where { display: none; } }
+.folder-menu-now { display: grid; gap: 2px; padding: var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--line); margin-bottom: var(--sp-2); }
+.folder-menu-now .label { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-menu-now .hint { color: var(--text-dim); font-size: var(--fs-xs); }
+.file-chip.is-shot img { width: 64px; height: 40px; border-radius: var(--r-sm, 6px); }
+.file-notice { flex-basis: 100%; margin: 0; color: var(--text-dim); font-size: var(--fs-xs); }
+.find-modal { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.find-modal .modal-body { overflow-y: auto; min-height: 0; }
+.find-bar { display: flex; gap: var(--sp-3, 12px); }
+.find-input { flex: 1; min-width: 0; }
+.find-status { margin: var(--sp-3, 12px) 0; color: var(--text-dim); font-size: var(--fs-sm); }
+.find-results { list-style: none; margin: 0; padding: 0; }
+.find-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4, 16px); min-height: 48px; border-bottom: 1px solid var(--line); }
+.find-row:last-child { border-bottom: 0; }
+.find-text { display: grid; min-width: 0; }
+.find-name, .find-folder { overflow-wrap: anywhere; }
+.find-folder { color: var(--text-dim); font-size: var(--fs-xs); }
+.find-off { margin-top: var(--sp-4, 16px); display: grid; gap: var(--sp-3, 12px); justify-items: start; }
+@media (max-width: 700px) { .find-row .btn, .plus-menu .menu-item { min-height: 44px; } }

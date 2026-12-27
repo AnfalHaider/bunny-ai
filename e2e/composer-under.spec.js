@@ -34,7 +34,7 @@ for (const mode of ['chat', 'code']) {
         }
         await expect(page.locator('#picker-button .label')).toBeVisible();
         const under = page.locator('.composer-under');
-        await expect(under).toBeVisible();
+        await expect(under).toBeAttached(); // MB11/MB12: the row holds no visible control any more
         const m = await page.evaluate(() => {
           const u = document.querySelector('.composer-under').getBoundingClientRect();
           const kids = [...document.querySelectorAll('.composer-under > *')].filter((e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).display !== 'none').map((e) => { const b = e.getBoundingClientRect(); return { id: e.id || e.className, left: b.left, right: b.right, top: b.top, bottom: b.bottom }; });
@@ -54,7 +54,7 @@ for (const mode of ['chat', 'code']) {
         expect(m.label.length).toBeGreaterThan(3);
         if (w >= 600 || m.label === 'Best pick') expect(m.clipped).toBe(false); // the first word of the chip is never cut (Best pick, or the model name up to its end)
         expect(m.metaText.length === 0 || m.metaVisible > 30).toBe(true); // what follows Auto is readable: an ellipsis only at its end
-        if (mode === 'code') for (const id of ['folder-chip', 'mode-button', 'job-button']) await expect(page.locator('#' + id)).toBeInViewport();
+        if (mode === 'code') for (const id of ['folder-chip', 'mode-button']) await expect(page.locator('#' + id)).toBeInViewport();
       });
     }
   }
