@@ -103,6 +103,7 @@
   import { everyText } from './schedule-text.js';
   import { ux } from './ux-words.js';
   import { PLACES_STRINGS } from './i18n-places.js';
+  import { shownCommand } from './mask-secrets.js';
   getJSON('/api/settings').then((s) => { applyAppearance(s); applyLanguage(s.language ?? 'en'); }).catch(() => {});
   applyEmbed();
 
@@ -157,13 +158,15 @@
   }
 
   // ---- rules: a command when something happens ----
+  // a key or password written into a command is not put on the screen (as in Tools)
+  const masked = (command) => { const [program, ...args] = String(command).split(/\s+/).filter(Boolean); return program ? shownCommand(program, args, {}) : ''; };
   const eventText = (event) => [...$('hook-event').options].find((o) => o.value === event)?.textContent ?? event;
   async function renderHooks() {
     const rows = await getJSON('/api/hooks');
     const host = $('hook-list');
     host.replaceChildren();
     if (!rows.length) { host.append(quiet('No rules yet.')); return; }
-    for (const h of rows) host.append(row(h.name, `${eventText(h.event)} · ${h.command}`, h.enabled, `/api/hooks/${h.id}`, renderHooks, 'On'));
+    for (const h of rows) host.append(row(h.name, `${eventText(h.event)} · ${masked(h.command)}`, h.enabled, `/api/hooks/${h.id}`, renderHooks, 'On'));
   }
 
   const pageLang = () => (document.documentElement.lang || 'en').slice(0, 2); // the schedule words follow the page language
