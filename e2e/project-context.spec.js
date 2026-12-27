@@ -57,7 +57,6 @@ async function open(page) {
   await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click();
 }
 async function useFolder(page, dir) {
-  await page.locator('#mode-code').click();
   if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click();
   await page.locator('input[aria-label="Folder path"]').fill(dir);
   await page.getByRole('button', { name: 'Use folder' }).click();
@@ -111,6 +110,7 @@ test('the project page: memory is listed with Edit and Delete, an item can be ad
   const project = await (await request.post('/api/projects', { data: { name: 'Carrot shop' } })).json();
   await request.post(`/api/projects/${project.id}/memory`, { data: { kind: 'fact', text: 'Hosting is a static bucket.' } });
   await page.goto('/');
+  await page.locator('#nav-projects').click(); // the project filter is behind the Projects row since R2
   await page.locator('#project-filter').selectOption(project.id);
   await page.locator('#edit-project').click();
   const form = page.locator('.project-form');

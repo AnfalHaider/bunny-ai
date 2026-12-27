@@ -52,7 +52,7 @@ for (const mode of ['chat', 'code']) {
         for (const it of row.items) { expect(it.left).toBeGreaterThanOrEqual(row.left - 1); expect(it.right).toBeLessThanOrEqual(row.right + 1); } // the mic, + and Send still fit
         // the chip name is readable: at least the first part of the name, an ellipsis only at the end
         expect(m.label.length).toBeGreaterThan(3);
-        if (w >= 600 || m.label === 'Auto') expect(m.clipped).toBe(false); // the first word of the chip is never cut (Auto, or the model name up to its end)
+        if (w >= 600 || m.label === 'Best pick') expect(m.clipped).toBe(false); // the first word of the chip is never cut (Best pick, or the model name up to its end)
         expect(m.metaText.length === 0 || m.metaVisible > 30).toBe(true); // what follows Auto is readable: an ellipsis only at its end
         if (mode === 'code') for (const id of ['folder-chip', 'mode-button', 'job-button']) await expect(page.locator('#' + id)).toBeInViewport();
       });

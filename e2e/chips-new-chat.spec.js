@@ -10,7 +10,7 @@ test('New chat does not show the last chat\'s suggested questions', async ({ pag
   const chips = page.locator('#prompt-suggestions .prompt-suggestion');
   await expect(chips.first()).toBeVisible({ timeout: 15_000 });
   await page.locator('#new-chat').click();
-  await expect(page.locator('.empty-title')).toBeVisible();
+  await expect(page.locator('#greeting')).toBeVisible(); // the new chat screen shows the greeting; the old generic title under it is hidden since R1
   await expect(chips).toHaveCount(0);
   await expect(page.locator('#prompt-suggestions')).toBeHidden();
 });

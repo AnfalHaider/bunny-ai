@@ -138,6 +138,7 @@ test('a chat can be pinned and archived from its row menu', async ({ page }) => 
 
 test('search finds a chat by what was said in it', async ({ page }) => {
   await connectAndChat(page, 'my favourite colour is ultramarine');
+  await page.locator('#palette-open').click(); // the search box opens from the search icon since R2
   await page.locator('#search').fill('ultramarine');
   await expect(page.locator('#sessions .session-row')).toHaveCount(1);
 
@@ -360,6 +361,7 @@ test('a project groups chats and filters the sidebar', async ({ page }) => {
   await connectAnthropic(page);
   await page.goto('/');
 
+  await page.locator('#nav-projects').click(); // the project block opens from the Projects row since R2
   await page.locator('#new-project').click();
   await page.locator('.project-form input').fill('Contracts');
   await page.locator('.project-form input').press('Enter');
@@ -417,6 +419,7 @@ test('a Markdown table in a reply is drawn as a table', async ({ page }) => {
 test('a project can be renamed, given instructions, and deleted from the sidebar', async ({ page, request }) => {
   const created = await (await request.post('/api/projects', { data: { name: 'Old name' } })).json();
   await page.goto('/');
+  await page.locator('#nav-projects').click(); // the project filter is behind the Projects row since R2
   await page.locator('#project-filter').selectOption(created.id);
   await page.locator('#edit-project').click();
   const form = page.locator('#projects .project-form');
@@ -440,13 +443,14 @@ test('a project can be renamed, given instructions, and deleted from the sidebar
   await expect(page.locator('#edit-project')).toHaveCount(0);
 });
 
-test('a project's name is a second line on its chats, and the + beside the chosen project starts a chat saved in it', async ({ page, request }) => {
+test('the project name is a second line on its chats, and the + beside the chosen project starts a chat saved in it', async ({ page, request }) => {
   await connectAnthropic(page);
   const project = await (await request.post('/api/projects', { data: { name: 'Demo Website' } })).json();
   await request.post('/api/sessions', { data: { title: 'Older chat', projectId: project.id } });
   await page.goto('/');
   await expect(page.locator('.project-head-row')).toHaveCount(0);
   await expect(page.locator('.session-row', { hasText: 'Older chat' }).locator('.project-tag')).toHaveText('Demo Website');
+  await page.locator('#nav-projects').click(); // the project filter is behind the Projects row since R2
   await page.locator('#project-filter').selectOption(project.id);
   await page.screenshot({ path: 'test-results/project-sidebar.png' });
 

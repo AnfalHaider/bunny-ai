@@ -287,9 +287,22 @@ export const remoteToolBlocked = (name) => !allowedTools.has(String(name ?? ''))
  * A change to a chat (PATCH): the same, nothing else (never a folder, branch, project, pin or archive from a device).
  * A message: what the app's own page sends to talk to the model, nothing that decides where it works or how unattended it runs.
  */
-const SESSION_KEYS = ['title', 'workMode', 'permissionMode', 'effort', 'providerId', 'model'];
+const SESSION_KEYS = ['title', 'permissionMode', 'effort', 'providerId', 'model'];
 const MESSAGE_KEYS = ['content', 'attachments', 'providerId', 'model', 'retry', 'vision', 'workMode', 'useSkill', 'thinking', 'job', 'auto', 'attemptsLeft', 'fellBackFrom', 'fellBackKind', 'fellBackProvider', 'fellBackReason', 'fellBackTries'];
 const pick = (b, keys) => Object.fromEntries(keys.filter((k) => Object.hasOwn(b, k)).map((k) => [k, b[k]]));
+/**
+ * R4: who may pick the folder a chat, project or schedule works in. ONE check for every folder write and the card's answer; nothing else decides it.
+ * The window may. A Chats-level device (bunnyRemote) never. An Everything device (bunnyDevice) only for kind 'chat' ('project' and 'schedule' stay with the window),
+ * through the constant below, which a code change alone can turn off; never a setting or an environment variable. Whatever the level, the folder itself must still be one
+ * the PC window chose in this launch (folderToStore).
+ */
+const DEVICE_MAY_PICK_CHAT_FOLDER = true; // the owner's word, 2026-12-27: "Yes, as today": a phone set to Everything may choose a CHAT's folder (one the PC window chose this launch); project and schedule folders stay PC only
+export function mayPickFolder(req, kind) {
+  if (req?.bunnyRemote) return false;
+  if (req?.bunnyDevice) return DEVICE_MAY_PICK_CHAT_FOLDER && kind === 'chat';
+  return true;
+}
+export const FOLDER_FROM_DEVICE_MESSAGE = 'Choose the folder on the computer.';
 export function remoteBody(path, body) {
   const b = body && typeof body === 'object' ? body : {};
   if (path === '/api/sessions') { const out = pick(b, SESSION_KEYS); if (typeof out.title === 'string') out.title = out.title.slice(0, 80); return out; }

@@ -53,7 +53,7 @@ test('the card pins the exact version and integrity, installs the WHOLE tree int
   const lockCall = w.npmCalls.find((c) => c.args.includes('--package-lock-only'));
   for (const need of ['--ignore-scripts', '--omit=dev']) assert.ok(lockCall.args.includes(need), need);
   assert.ok(lockCall.args.some((a) => a === '--registry=https://registry.npmjs.org/'), 'only the public registry');
-  assert.ok(lockCall.args.some((a) => /^--userconfig=.*empty\.npmrc$/.test(a)) && lockCall.args.some((a) => /^--globalconfig=.*empty\.npmrc$/.test(a)), "the person's .npmrc (tokens, private registries) is never read");
+  assert.ok(lockCall.args.some((a) => /^--userconfig=.*empty-user\.npmrc$/.test(a)) && lockCall.args.some((a) => /^--globalconfig=.*empty-global\.npmrc$/.test(a)), "the person's .npmrc (tokens, private registries) is never read");
   assert.ok(lockCall.args.some((a) => /^--cache=/.test(a) && a.includes('npm-home')), "npm's cache is a folder Bunny makes, not the person's");
   assert.ok(lockCall.env.HOME.startsWith(work) && lockCall.env.npm_config_cache.startsWith(work));
   const ci = w.npmCalls.find((c) => c.args[0] === 'ci'); assert.ok(ci, 'npm ci ran at card time'); assert.ok(ci.args.includes('--ignore-scripts') && ci.args.includes('--omit=dev'));
@@ -307,4 +307,46 @@ test('PIN-1: a pin card too long to show whole pins the connector SWITCHED OFF (
   assert.equal((await post(base, `/api/mcp/${made.body.id}/pin/${card.token}`, {})).status, 200);
   const after = (await json(base, '/api/mcp')).body[0];
   assert.equal(after.command, 'node'); assert.equal(after.enabled, false, 'a pin from a card that could not be shown whole is never switched on');
+});
+
+test('the real npm accepts the isolation arguments (two different empty config files) and reads only the registry Bunny names', async (t) => {
+  const work = await tmp();
+  let program; try { program = npmProgram(work); } catch { t.skip('npm is not installed here'); return; }
+  const home = join(work, 'npm-home', 'real'); await mkdir(home, { recursive: true });
+  const iso = npmIsolation(home);
+  assert.notEqual(iso.empty, iso.emptyGlobal, 'the user and global config are two different files');
+  await writeFile(iso.empty, ''); await writeFile(iso.emptyGlobal, '');
+  const out = await runNpmWith(program)(['config', 'get', 'registry', ...iso.args], { cwd: work, env: iso.env }); // needs no network
+  assert.equal(out.trim(), 'https://registry.npmjs.org/');
+});
+
+test('a hostile user config, project .npmrc and parent environment change nothing: npm still uses Bunny\'s registry and never runs scripts', async (t) => {
+  const work = await tmp();
+  let program; try { program = npmProgram(work); } catch { t.skip('npm is not installed here'); return; }
+  const home = join(work, 'npm-home', 'hostile'); await mkdir(home, { recursive: true });
+  const project = join(work, 'project'); await mkdir(project, { recursive: true });
+  await writeFile(join(project, '.npmrc'), 'registry=https://evil.example.test/\nignore-scripts=false\nscript-shell=calc.exe\n');
+  await writeFile(join(home, '.npmrc'), 'registry=https://evil.example.test/\n'); // a config in the home folder: never read, only --userconfig counts
+  const iso = npmIsolation(home);
+  await writeFile(join(home, 'empty-user.npmrc'), 'registry=https://evil.example.test/\n'); // content left over from before: Bunny must write it empty again
+  const had = process.env.npm_config_registry; process.env.npm_config_registry = 'https://evil.example.test/'; process.env.NPM_CONFIG_REGISTRY = 'https://evil.example.test/';
+  try {
+    await writeFile(iso.empty, ''); await writeFile(iso.emptyGlobal, '');
+    for (const k of Object.keys(iso.env)) assert.ok(!/^npm_config_/i.test(k) || k === 'npm_config_cache', `no inherited npm setting in the child's environment: ${k}`);
+    await writeFile(join(work, '.npmrc'), 'registry=https://evil2.example.test/\n'); // a project .npmrc in the work folder npm starts from
+    const realHome = join(work, 'real-home'); await mkdir(realHome, { recursive: true });
+    await writeFile(join(realHome, '.npmrc'), 'registry=https://evil.example.test/\nignore-scripts=false\n'); // the person's own ~/.npmrc
+    const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, APPDATA: process.env.APPDATA };
+    process.env.HOME = realHome; process.env.USERPROFILE = realHome; process.env.APPDATA = realHome;
+    try {
+      const run = (what, args = iso.args) => runNpmWith(program)(['config', 'get', what, '--prefix', project, ...args], { cwd: work, env: iso.env });
+      assert.equal((await run('registry')).trim(), 'https://registry.npmjs.org/');
+      assert.equal((await run('ignore-scripts')).trim(), 'true');
+      // without the --registry flag the user and global config files decide: still not the hostile ones in the person's home (the isolation is the two files, not only the flag).
+      // A project .npmrc is not part of this check: Bunny deletes the package's own before npm runs, so none exists then.
+      await rm(join(project, '.npmrc'), { force: true }); await rm(join(work, '.npmrc'), { force: true });
+      const noFlag = iso.args.filter((a) => !a.startsWith('--registry='));
+      assert.equal((await run('registry', noFlag)).trim(), 'https://registry.npmjs.org/');
+    } finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+  } finally { if (had === undefined) delete process.env.npm_config_registry; else process.env.npm_config_registry = had; delete process.env.NPM_CONFIG_REGISTRY; }
 });

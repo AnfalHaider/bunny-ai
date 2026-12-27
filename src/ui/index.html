@@ -30,10 +30,6 @@
       <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><defs><mask id="brand-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="#fff"/><g fill="#000" stroke="#000" stroke-width="5" stroke-linejoin="round"><path d="M20 8h8l1.5 16h-11Z" stroke="none"/><rect x="16.4" y="4" width="6.2" height="21" rx="3.1" transform="rotate(-9 19.5 25)"/><rect x="25.4" y="4" width="6.2" height="21" rx="3.1" transform="rotate(9 28.5 25)"/></g></mask></defs><g fill="currentColor"><path mask="url(#brand-cut)" d="M24 16.5c8.6 0 15 5.9 15 13.4C39 37.6 32.6 43 24 43S9 37.6 9 29.9C9 22.4 15.4 16.5 24 16.5Z"/><rect x="16.4" y="4" width="6.2" height="21" rx="3.1" transform="rotate(-9 19.5 25)"/><rect x="25.4" y="4" width="6.2" height="21" rx="3.1" transform="rotate(9 28.5 25)"/></g></svg>
       <span data-i18n="app.name">Bunny AI</span>
       <button type="button" class="icon-btn brand-search" id="palette-open" data-i18n-label="nav.search" aria-label="Search everything (Ctrl+K)" title="Search everything (Ctrl+K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></button>
-      <div class="mode-switch" role="group" aria-label="Mode">
-        <button id="mode-chat" class="mode-tab is-active" aria-pressed="true" data-i18n="mode.chat" title="Talk: no tools">Chat</button>
-        <button id="mode-code" class="mode-tab" aria-pressed="false" data-i18n="mode.code" title="Work inside a folder: read, edit and run">Code</button>
-      </div>
     </div>
 
     <div class="newrow">
@@ -47,20 +43,20 @@
     </button>
     </div>
 
+    <button id="nav-projects" class="nav-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><span data-i18n="nav.projects">Projects</span></button>
     <button id="artifacts-toggle" class="nav-row" aria-pressed="false" aria-controls="artifacts" title="Artifacts: opens in the side panel">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
       <span data-i18n="chat.artifacts">Artifacts</span> <span class="count" id="artifact-count">0</span>
     </button>
 
-    <button id="nav-projects" class="nav-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><span data-i18n="nav.projects">Projects</span></button>
     <button id="nav-schedules" class="nav-row" data-settings="automation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span data-i18n="nav.schedules">Schedules</span></button>
     <button id="nav-tools" class="nav-row" data-settings="customize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg><span data-i18n="nav.tools">Tools</span></button>
     <button id="nav-models" class="nav-row" data-settings="providers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><span data-i18n="nav.models">Models</span></button>
-    <search>
+    <search hidden>
       <input id="search" class="side-search" type="search" data-i18n-placeholder="chat.search" placeholder="Search chats" data-i18n-label="chat.search" aria-label="Search chats" />
     </search>
 
-    <div class="side-projects" id="projects"></div>
+    <div class="side-projects" id="projects" hidden></div>
 
     <nav class="sessions" id="sessions" aria-label="Chats"></nav>
 
@@ -196,7 +192,7 @@
           </button>
           <div class="listening" aria-live="polite"><i></i><i></i><i></i><i></i> <span>Listening… release to stop</span></div>
           <span class="row-chips">
-        <button id="folder-chip" class="ctx-chip code-only" title="Working folder">
+        <button id="folder-chip" class="ctx-chip" title="Choose a folder to work in">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>
           <span id="folder-text" data-i18n="composer.noFolder">No folder</span>
         </button>
@@ -238,6 +234,10 @@
         </div>
       </div>
 
+      <div class="home-extra" id="home-extra">
+        <div class="starters" id="starters" role="group" data-i18n-label="chat.starters" aria-label="Ways to start" hidden></div>
+        <section class="waiting" id="waiting" aria-labelledby="waiting-h" hidden><h2 id="waiting-h" data-i18n="chat.waiting">Waiting for you</h2><div id="waiting-list"></div></section>
+      </div>
       <!-- row under the chat bar: [folder][branch] mode | effort | model ...... hint -->
       <div class="composer-under">
         <span class="under-sep code-only">|</span>
@@ -264,10 +264,6 @@
         <span class="composer-hint" id="composer-hint">Enter sends · Shift+Enter new line · <code>/compact</code> <span data-i18n="chat.compact">frees context</span></span>
       </div>
       <div class="composer-foot"><span class="error-line err" id="error" role="alert"></span><span class="local-hint" id="local-hint" hidden></span></div>
-      <div class="home-extra" id="home-extra">
-        <div class="starters" id="starters" role="group" data-i18n-label="chat.starters" aria-label="Ways to start" hidden></div>
-        <section class="waiting" id="waiting" aria-labelledby="waiting-h" hidden><h2 id="waiting-h" data-i18n="chat.waiting">Waiting for you</h2><div id="waiting-list"></div></section>
-      </div>
     </div>
   </main>
 
@@ -443,23 +439,18 @@
     <nav class="settings-nav" aria-label="Settings sections">
       <input class="input sm settings-search" id="settings-search" type="search" placeholder="Search" aria-label="Search settings" />
       <div class="settings-nav-list" id="settings-nav-list">
-        <button class="nav-row" data-section="profile" data-keywords="account name local">Profile</button>
+        <button class="nav-row" data-section="profile" data-keywords="account name local profile you">You</button>
+        <button class="nav-row" data-section="appearance" data-keywords="theme dark light font size width motion code colours transcript view status labels thinking verbose look feel">Look and feel</button>
+        <button class="nav-row" data-section="bunny" data-keywords="instructions memory remember search chats import">Memory</button>
         <div class="settings-sep"></div>
-        <button class="nav-row" data-section="appearance" data-keywords="theme dark light font size width motion code colours transcript view status labels thinking verbose">Appearance</button>
-        <button class="nav-row" data-section="bunny" data-keywords="instructions memory remember search chats import">Memory and instructions</button>
-        <button class="nav-row" data-section="quickask" data-keywords="quick ask bar shortcut tray floating">Quick ask</button>
-        <button class="nav-row" data-section="capabilities" data-keywords="artifacts charts skills connectors computer use">Capabilities</button>
+        <button class="nav-row" data-section="permissions" data-keywords="permission mode rules ask deny allow auto manual plan websites tools helpers commands trusted folders">Permissions</button>
+        <button class="nav-row" data-section="code" data-keywords="permission mode effort defaults branch prefix long jobs keep going steps minutes helpers suggestions unrelated fallback busy wait first reply how bunny works">How Bunny works</button>
+        <button class="nav-row" data-section="capabilities" data-keywords="artifacts charts skills connectors computer use abilities">Abilities</button>
         <div class="settings-sep"></div>
-        <button class="nav-row" data-section="providers" data-keywords="keys api connect ollama openrouter abilities">Providers and abilities</button>
-        <button class="nav-row" data-section="models" data-keywords="allowlist aliases tokens reply fallback busy another model wait first reply">Models</button>
-        <button class="nav-row" data-section="customize" data-keywords="connectors mcp skills plugins discover">Customize</button>
-        <button class="nav-row" data-section="automation" data-keywords="memory mcp schedules hooks skills">Automation</button>
-        <div class="settings-sep"></div>
-        <button class="nav-row" data-section="permissions" data-keywords="permission mode rules ask deny allow auto manual plan websites tools helpers commands">Permissions</button>
-        <button class="nav-row" data-section="code" data-keywords="permission mode effort defaults branch prefix long jobs keep going steps minutes helpers suggestions unrelated">Code chats</button>
-        <button class="nav-row" data-section="desktop" data-keywords="startup login tray install app browser">Desktop app</button>
-        <button class="nav-row" data-section="usage" data-keywords="tokens cost messages claude code codex left over delete">Usage and data<span class="nav-dot" id="usage-dot" hidden role="img" aria-label="Something is left over from Claude Code and Codex"></span></button>
-        <button class="nav-row" data-section="about" data-keywords="version updates">About</button>
+        <button class="nav-row" data-section="desktop" data-keywords="startup login tray install app quick ask bar shortcut floating desktop">Desktop and Quick ask</button>
+        <button class="nav-row" data-section="devices" data-keywords="phone browser devices remote access passcode other devices">Phone and browser</button>
+        <button class="nav-row" data-section="usage" data-keywords="tokens cost messages usage data delete">Usage and data<span class="nav-dot" id="usage-dot" hidden role="img" aria-label="Something is left over from Claude Code and Codex"></span></button>
+        <button class="nav-row" data-section="about" data-keywords="version updates about">About</button>
       </div>
     </nav>
     <div class="settings-body">

@@ -12,7 +12,7 @@ test.beforeAll(async ({ request }) => { await resetProfile(request); });
 test('the two dropdowns offer the groups as drawn, the first choice first, the old four kept', async ({ page, request }) => {
   await resetProfile(request);
   await page.goto('/src/ui/settings.html?section=appearance');
-  for (const [key, first] of [['interfaceFont', 'Default · System'], ['responseFont', 'Match interface']]) {
+  for (const [key, first] of [['interfaceFont', 'Bunny default'], ['responseFont', 'Match interface']]) {
     const sel = page.locator(`select[data-key="${key}"]`);
     const groups = await sel.locator('optgroup').evaluateAll((gs) => gs.map((g) => ({ label: g.label, options: [...g.querySelectorAll('option')].map((o) => o.textContent) })));
     expect(await sel.locator('> option').first().textContent()).toBe(first);

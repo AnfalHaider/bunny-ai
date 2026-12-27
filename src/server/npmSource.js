@@ -36,11 +36,14 @@ export const runNpmWith = (program) => (args, { cwd, env }) => execAbsolute(prog
 
 /** The options and environment npm runs with: this registry only, an empty user and global config, no scripts, no audit or funding calls. */
 export function npmIsolation(home) {
-  const empty = join(home, 'empty.npmrc');
+  // two different empty files: current npm refuses to load one file as both the user and the global config
+  const empty = join(home, 'empty-user.npmrc');
+  const emptyGlobal = join(home, 'empty-global.npmrc');
   return {
-    args: [`--registry=${REGISTRY}/`, `--userconfig=${empty}`, `--globalconfig=${empty}`, '--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier', `--cache=${join(home, 'cache')}`],
+    args: [`--registry=${REGISTRY}/`, `--userconfig=${empty}`, `--globalconfig=${emptyGlobal}`, '--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier', `--cache=${join(home, 'cache')}`],
     env: installEnv({ PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '', TEMP: process.env.TEMP ?? process.env.TMPDIR ?? '', HOME: home, USERPROFILE: home, APPDATA: home, npm_config_cache: join(home, 'cache') }),
     empty,
+    emptyGlobal,
   };
 }
 
@@ -114,7 +117,7 @@ export async function prepareNpm(text, { workDir, fetchJson, fetchBytes, runNpm 
     const home = join(workDir, 'npm-home', `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`); // this run's own npm home and cache, deleted when the card is made: nothing of the person's cache or config is reused
     await mkdir(home, { recursive: true });
     const iso = npmIsolation(home);
-    await writeFile(iso.empty, '');
+    await writeFile(iso.empty, ''); await writeFile(iso.emptyGlobal, '');
     iso.env.npm_config_git = join(home, 'no-git'); // a program that does not exist: a dependency (of a dependency) that names a git address can never be cloned, so nothing outside the registry is fetched while the lock is made
     await runNpm(['install', '--package-lock-only', '--omit=dev', '--prefix', root, ...iso.args], { cwd: workDir, env: iso.env }); // cwd is the work folder, never the package's own
     const lockBytes = await readFile(join(root, 'package-lock.json'));

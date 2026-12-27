@@ -21,13 +21,20 @@ async function load(page, w, h) {
 const box = (page, sel) => page.locator(sel).evaluate((e) => { const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; });
 
 for (const [w, h] of [[360, 640], [390, 844], [412, 915], [720, 800]]) {
-  test(`F2 + F3 at ${w}x${h}: the Job menu opens inside the screen and the row under the box is one line`, async ({ page }) => {
+  test(`F2 + F3 at ${w}x${h}: the Job menu opens inside the screen and the row under the box is one line (the mode chip now lives in the box's own row)`, async ({ page }) => {
     await load(page, w, h);
     const under = await box(page, '.composer-under');
-    const tops = await page.locator('#mode-button, #effort-level, #job-button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    const tops = await page.locator('#effort-level, #job-button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
     expect(Math.max(...tops) - Math.min(...tops), 'one line: every part of the row starts at the same height (within a chip)').toBeLessThanOrEqual(6);
     expect(under.height, 'one line high').toBeLessThanOrEqual(40);
     for (const sel of ['#mode-button', '#effort-level', '#job-button']) { const b = await box(page, sel); expect(b.right, sel).toBeLessThanOrEqual(w + 0.5); expect(b.left, sel).toBeGreaterThanOrEqual(-0.5); }
+    // the permission mode chip moved into the box's own row: it must be inside the box and whole on the screen
+    const inBox = await page.evaluate(() => document.querySelector('.composer').contains(document.getElementById('mode-button')));
+    expect(inBox, '#mode-button is inside .composer').toBe(true);
+    const mb = await box(page, '#mode-button');
+    expect(mb.left, 'mode chip left').toBeGreaterThanOrEqual(-0.5); expect(mb.right, 'mode chip right').toBeLessThanOrEqual(w + 0.5);
+    expect(mb.top, 'mode chip top').toBeGreaterThanOrEqual(-0.5); expect(mb.bottom, 'mode chip bottom').toBeLessThanOrEqual(h + 0.5);
+    await expect(page.locator('#send')).toBeInViewport();
     await page.locator('#job-button').click();
     await expect(page.locator('#job-menu')).toBeVisible();
     const m = await box(page, '#job-menu');
@@ -51,8 +58,9 @@ for (const [w, h] of [[640, 360], [740, 360], [844, 390]]) {
     await load(page, w, h);
     const thread = await box(page, '#thread, .thread');
     expect(thread.height, 'room for the chat between the top bar and the box').toBeGreaterThanOrEqual(h === 360 ? 150 : 170);
-    const dock = await box(page, '.dock');
+    const dock = await box(page, '.composer'); // the dock also holds the starters on a new chat now (the page scrolls), so the box itself is what must be on the screen
     expect(dock.bottom).toBeLessThanOrEqual(h + 0.5);
+    await expect(page.locator('#send')).toBeInViewport();
     if (await page.locator('#sidebar-toggle').isVisible()) await page.locator('#sidebar-toggle').click();
     await expect(page.locator('#settings-open')).toBeVisible();
     const s = await box(page, '#settings-open');
@@ -77,8 +85,6 @@ test.describe('F8: on a touch screen the controls are at least 32 px high', () =
     test(`at ${w}x${h}`, async ({ page }) => {
       await load(page, w, h);
       for (const sel of ['#mode-button', '#effort-level', '#job-button']) expect((await box(page, sel)).height, sel).toBeGreaterThanOrEqual(31.5);
-      await page.locator('#sidebar-toggle').tap();
-      for (const sel of ['#mode-chat', '#mode-code']) expect((await box(page, sel)).height, sel).toBeGreaterThanOrEqual(31.5);
     });
   }
 });

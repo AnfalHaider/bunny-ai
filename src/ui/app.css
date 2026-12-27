@@ -2839,4 +2839,51 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .composer-row .ctx-chip svg { color: var(--accent); width: 16px; height: 16px; }
 .composer-row .ctx-chip span, .composer-row .picker-btn .value { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mode-menu { left: 0; }
-@media (max-width: 700px) { .composer-row .ctx-chip, .composer-row .picker-btn { min-height: 44px; } .composer-row .row-chips { flex: 1 0 100%; order: 5; } }
+@media (max-width: 700px) { .composer-row .ctx-chip, .composer-row .picker-btn { min-height: 36px; height: 36px; padding: 0 var(--sp-4); } .composer-row .row-chips { flex: 1 0 100%; order: 5; } }
+
+/* the box sits high on a new chat, so its popups open downward there (they would run off the top of the window); the model list is a bottom sheet on a phone and stays one */
+.main.is-empty .composer .menu.up, .main.is-empty .composer-under .menu.up, .main.is-empty .composer .slash.menu {
+  bottom: auto; top: calc(100% + 8px); max-height: max(240px, calc(100dvh - 400px));
+}
+@media (min-width: 701px) { .main.is-empty .composer .picker-panel { bottom: auto; top: calc(100% + 8px); max-height: max(260px, calc(100dvh - 400px)); } }
+/* a short screen (a phone on its side) keeps room above the box even on a new chat */
+@media (max-height: 560px) {
+  /* a short window: the new chat screen keeps only the greeting and the box, so the box and the row under it are always whole on the screen (the starters and "Waiting for you" are one scroll away) */
+  .main.is-empty .thread { padding-top: var(--sp-3); }
+  .main.is-empty .peek-anchor, .main.is-empty .greeting-more { display: none; }
+  .main.is-empty .greeting { font-size: 24px; margin: 0 0 var(--sp-3); }
+  .main.is-empty .dock { margin-top: var(--sp-3); padding-bottom: var(--sp-3); }
+  .main.is-empty .home-extra { display: none !important; }
+}
+/* the account menu has more rows now (Import, Archived): on a short screen it scrolls inside the window instead of running off the top */
+@media (max-height: 460px) { .account-menu { max-height: calc(100dvh - 64px); overflow-y: auto; } }
+
+/* ===== R2/R3 findings round (2026-12-27) ===== */
+.side-projects[hidden], search[hidden] { display: none; }
+.need-mark { width: 18px; height: 18px; flex: none; display: inline-grid; place-items: center; border-radius: 50%; background: var(--warn); color: var(--on-warn); font: 800 12px/1 var(--font-head); margin-right: 6px; }
+.session-row .tag.status-tag.is-needs-you { display: none; }
+.side-search:focus-visible, #search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.wait-row { border-color: transparent; }
+.wait-row:hover { border-color: var(--warn); }
+.composer-hint { display: none; }
+/* Tab reaches the starters right after the box; the row under the box comes after them in the page's order but stays above them on the screen */
+.dock { display: flex; flex-direction: column; }
+.dock > .composer-under { order: 1; } .dock > .composer-foot { order: 2; } .dock > .home-extra { order: 3; }
+@media (max-width: 760px) { .app:not(.sidebar-open) > .sidebar { visibility: hidden; } .app.sidebar-open > .sidebar { visibility: visible; } }
+
+/* R4: the folder card and the confirm under the folder chip. Names come from the model or the folder: they wrap, never overflow. */
+.folder-card .folder-dest { margin: 0 0 8px; overflow-wrap: anywhere; }
+.folder-card .folder-dest-name { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.92em; }
+.folder-card .folder-files { list-style: none; margin: 8px 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--line, var(--border, rgba(127,127,127,.25))); border-radius: 10px; }
+.folder-card .folder-files li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--line, var(--border, rgba(127,127,127,.2))); }
+.folder-card .folder-files li:last-child { border-bottom: 0; }
+.folder-card .folder-file-name { min-width: 0; overflow-wrap: anywhere; }
+.folder-card .folder-file-size { flex: none; color: var(--text-muted, var(--muted, inherit)); opacity: 0.8; }
+.folder-card .folder-line { border-inline-start: 3px solid var(--warn, #d97706); padding-inline-start: 10px; margin: 8px 0; }
+.folder-card .folder-says blockquote { margin: 4px 0 8px; padding-inline-start: 10px; border-inline-start: 3px solid var(--line, var(--border, rgba(127,127,127,.35))); font-style: normal; overflow-wrap: anywhere; }
+.folder-card .folder-skipped { margin: 8px 0; padding-inline-start: 18px; font-size: 0.92em; }
+.folder-card .folder-wait { margin: 8px 0; }
+.folder-card .permission-actions { flex-wrap: wrap; }
+.folder-chip.is-held, #folder-chip.is-held { opacity: 0.8; font-style: italic; }
+/* R4: the confirm under the folder chip sits above the box; the bunny that peeks over the box steps aside while it is up */
+.main:has(.folder-confirm) .peek-anchor { display: none; }

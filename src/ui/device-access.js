@@ -97,7 +97,7 @@ export function chooseLevel(doc, { label, current = 'chats', first = true } = {}
   return new Promise((resolve) => {
     let picked = current === 'everything' ? 'everything' : 'chats';
     const previous = doc.activeElement;
-    const scrim = make(doc, 'div', { id: 'level-dialog', style: 'position:fixed;inset:0;z-index:2147482000;background:rgba(20,21,24,.45);display:grid;place-items:center;padding:14px' });
+    const scrim = make(doc, 'div', { id: 'level-dialog', style: 'position:fixed;inset:0;z-index:2147482000;background:rgba(20,21,24,.45);display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:14px' });
     const dlg = make(doc, 'div', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'level-title', style: 'width:460px;max-width:100%;max-height:100%;overflow:auto;background:var(--surface,#fff);color:var(--text,#1f2023);border:1px solid var(--line,#e6e2da);border-radius:16px;box-shadow:0 14px 44px rgba(0,0,0,.35);padding:18px 20px;display:grid;gap:10px;font:14px/1.5 var(--font-sans,system-ui,sans-serif);text-align:left' });
     dlg.append(make(doc, 'h4', { id: 'level-title', text: first ? `${label} signed in. What may it do?` : `What may ${label} do?`, style: 'margin:0;font-size:16px' }));
     dlg.append(make(doc, 'div', { text: first ? 'It works as Chats right now. You can change this at any time in Settings.' : 'You can change this at any time. Chats takes effect at once.', style: `color:${DIM};font-size:13px` }));
