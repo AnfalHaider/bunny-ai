@@ -350,3 +350,14 @@ test('who writes workMode: only the window\'s folder write, create, the schedule
   assert.deepEqual(stray, [], `a caller writes workMode that is not on the list:\n${stray.join('\n')}`);
   assert.ok(found.length >= 3, 'the known callers were found');
 });
+
+test('12. a held chat in Plan mode: leave_plan_mode gives no tool, and the command the model tries next does not run', async (t) => {
+  const w = await world(t, [{ name: 'request_capability', args: { capability: 'leave_plan_mode', reason: 'to run it' } }, { name: 'run_command', args: { command: 'echo hi' } }]);
+  const s = await chat(w);
+  await w.app.sessions.update(s.id, { folder: w.folderDir, workMode: 'chat', permissionMode: 'plan' });
+  const events = await say(w, s.id);
+  assert.equal(events.some((e) => e.event === 'capability'), false, 'no card was asked: there is nothing to run commands in');
+  assert.match(String(w.seen[1]?.messages?.filter((m) => m.role === 'tool').at(-1)?.content ?? ''), /No folder is chosen/);
+  assert.ok(!events.some((e) => e.event === 'tool' && e.data.tool === 'run_command' && e.data.status !== 'denied'), 'no command ran');
+  assert.equal((await w.app.sessions.get(s.id)).permissionMode, 'plan', 'still Plan');
+});
