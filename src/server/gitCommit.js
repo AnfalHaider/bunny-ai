@@ -24,6 +24,13 @@ const NUL = String.fromCharCode(0);
 export function createGitCommit({ git, filterDrivers, isSecretPath }) {
   const run = (top, args, o = {}) => git(['--literal-pathspecs', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'protocol.allow=never', ...args], { cwd: top, ...o });
 
+  /** An object store that borrows from other folders is refused (it could point at a network share): any non-blank line in the alternates file refuses; only a missing file is fine. */
+  async function refuseAlternates(gitDir) {
+    let text = '';
+    try { text = await readFile(join(gitDir, 'objects', 'info', 'alternates'), 'utf8'); } catch (err) { if (err?.code !== 'ENOENT') throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.'); }
+    if (text.split(/\r?\n/).some((l) => l.trim() && !l.trim().startsWith('#'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+  }
+
   /** The repository this folder is in, found without running git. */
   async function findTop(folder, copyRepo) {
     let dir = await realpath(folder);
@@ -39,12 +46,12 @@ export function createGitCommit({ git, filterDrivers, isSecretPath }) {
           if (!target || target.startsWith('\\\\') || target.startsWith('//') || !copyRepo) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
           const abs = isAbsolute(target) ? target : resolve(dir, target);
           if (!startsWithFolder(abs, join(copyRepo, '.git'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+          await refuseAlternates(join(copyRepo, '.git'));
         }
         else {
           // a plain repository folder never has a commondir (that marks a linked worktree), and its object store never borrows from a network folder
           if (existsSync(join(dir, '.git', 'commondir'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
-          const alternates = await readFile(join(dir, '.git', 'objects', 'info', 'alternates'), 'utf8').catch(() => '');
-          if (alternates.split(/\r?\n/).some((l) => l.startsWith('\\\\') || l.startsWith('//'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+          await refuseAlternates(join(dir, '.git'));
         }
         return dir;
       }
