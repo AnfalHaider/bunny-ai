@@ -123,7 +123,7 @@
 @media (max-width: 760px) {
   body:has(#messages .msg) .chats-back { display: inline-grid; place-items: center; min-width: 40px; min-height: 44px; }
   body:has(.app.sidebar-open:not(.chats-page)) .pbar { display: none; }
-  body:has(.app.chats-page) .pbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0; height: calc(62px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--surface); border-top: 1px solid var(--line); z-index: calc(var(--z-modal) + 1); }
+  body:has(#app.chats-page) .pbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0; height: calc(62px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--surface); border-top: 1px solid var(--line); z-index: calc(var(--z-modal) + 1); }
   .pbar button[aria-current="page"] { color: var(--accent); font-weight: 700; }
   .app.chats-page.sidebar-open > .sidebar { width: 100vw; bottom: calc(62px + env(safe-area-inset-bottom, 0px)); box-shadow: none; overflow-y: auto; }
   .app.chats-page.sidebar-open > .sidebar > :is(.brand, #nav-projects, #artifacts-toggle, #nav-schedules, #nav-tools, #nav-models, #projects, .sidebar-foot), .app.chats-page.sidebar-open .sidebar-close { display: none; }
@@ -132,7 +132,7 @@
   .app.chats-page .sidebar .sessions { flex: none; overflow: visible; }
 }
 @media (max-width: 760px) and (max-height: 500px) {
-  body:has(.app.chats-page) .pbar { height: 46px; }
+  body:has(#app.chats-page) .pbar { height: 46px; }
   .app.chats-page.sidebar-open > .sidebar { bottom: 46px; }
   .app.sidebar-open > .sidebar { overflow-y: auto; }
   .app.sidebar-open > .sidebar .sessions { flex: none; overflow: visible; } /* a short screen scrolls the whole drawer, so the profile row stays reachable */
