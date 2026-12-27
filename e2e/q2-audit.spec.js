@@ -112,11 +112,13 @@ test('chat row menu: rename, archive and restore, and an incognito chat is not s
   await page.locator('.session-row .row-menu').first().click();
   await page.getByRole('menuitem', { name: 'Archive' }).click();
   await expect(page.locator('.session-row')).toHaveCount(0);
+  await page.locator('#account-button').click();
   await page.locator('#archived-toggle').click();
   await expect(page.locator('.session-row')).toHaveCount(1);
   await page.locator('.session-row').first().hover();
   await page.locator('.session-row .row-menu').first().click();
   await page.getByRole('menuitem', { name: /Unarchive/ }).click();
+  await page.locator('#account-button').click();
   await page.locator('#archived-toggle').click();
   await expect(page.locator('.session-row')).toHaveCount(1);
   const before = (await (await request.get('/api/sessions')).json()).length;

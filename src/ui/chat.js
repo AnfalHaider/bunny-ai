@@ -4752,6 +4752,7 @@ function bindAccountMenu() {
   });
   menu.querySelector('[data-action="palette"]')?.addEventListener('click', () => { closeAccountMenu(); openPalette(); });
   menu.querySelector('[data-action="quit"]')?.addEventListener('click', () => window.bunnyDesktop?.quit());
+  menu.addEventListener('click', (e) => { if (e.target.closest('.menu-item')) closeAccountMenu(); }); // a chosen row closes the menu
   menu.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { closeAccountMenu(); buttonEl.focus(); }
   });

@@ -112,6 +112,7 @@ test('20: an archived chat carries an "Archived" mark in the list', async ({ pag
   const made = await (await request.post('/api/sessions', { data: { title: 'Old carrots' } })).json();
   await request.patch(`/api/sessions/${made.id}`, { data: { archived: true } });
   await page.goto('/');
+  await page.locator('#account-button').click();
   await page.locator('#archived-toggle').click();
   const row = page.locator('.session-row', { hasText: 'Old carrots' }).first();
   await expect(row.locator('.archived-tag')).toHaveText('Archived');

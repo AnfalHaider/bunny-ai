@@ -44,6 +44,7 @@ test('a transcript from another tool can be imported', async ({ page }) => {
   await connectAnthropic(page);
   await page.goto('/');
 
+  await page.locator('#account-button').click();
   await page.locator('#import').click();
   await expect(page.locator('#import-backdrop')).toBeVisible();
   await page.locator('#import-text').fill(
@@ -59,6 +60,7 @@ test('a transcript from another tool can be imported', async ({ page }) => {
 
 test('an empty import is refused with a message', async ({ page }) => {
   await page.goto('/');
+  await page.locator('#account-button').click();
   await page.locator('#import').click();
   await page.locator('#import-run').click();
   await expect(page.locator('#import-error')).toContainText(/nothing/i);

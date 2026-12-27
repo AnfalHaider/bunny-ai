@@ -131,6 +131,7 @@ test('a chat can be pinned and archived from its row menu', async ({ page }) => 
   // Archived chats leave the normal list.
   await expect(page.locator('#sessions .session-row')).toHaveCount(0);
 
+  await page.locator('#account-button').click();
   await page.locator('#archived-toggle').click();
   await expect(page.locator('#sessions .session-row')).toHaveCount(1);
 });
