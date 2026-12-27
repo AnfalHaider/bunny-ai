@@ -236,7 +236,7 @@ for (const scheme of ['light', 'dark']) {
       await shot(page, 'device-chats', scheme);
     });
 
-    test('Everything: the line says so (with the idle limit), nothing is locked, and device access says only Bunny\'s window can change it', async ({ page }) => {
+    test('Everything: the line says so (with the idle limit), only the three settings no device may change are locked, and device access says only Bunny\'s window can change it', async ({ page }) => {
       await devicePage(page, '/src/ui/settings.html', 'everything');
       await page.goto('/src/ui/settings.html?section=desktop');
       await expect(page.locator('#device-note')).toHaveCount(0); // BN-9: no notice, only the chip
