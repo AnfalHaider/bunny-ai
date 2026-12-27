@@ -17,3 +17,6 @@ Contrast figures: `contrast.txt` (output of `scripts/contrast.mjs`; every pair 4
 
 ## e2e specs to run later
 fonts, brand-bunny, chips-new-chat, composer-under, d1-design-fixes, design-pass2-0119, install-app, chat-switch, theme-apply, webapp, plus any first-run and empty-state specs.
+
+## Release-note risk (fonts)
+Someone who once clicked "Default · System" in Settings has `interfaceFont = system` saved, so they keep the old look (and the old look on headings too). They can pick "Bunny default" in Settings. A person who never touched the setting gets the new default. A chosen font also covers headings; Nunito headings come only with the Bunny default. Option labels: "Bunny default" / "System font" (all four languages, no font name). Unit tests: test/interface-font.test.js (absent, '', 'system', a named font, response and code font). The settings route accepts '' (no check on interfaceFont), no server change.
