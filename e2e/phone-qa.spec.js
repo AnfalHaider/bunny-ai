@@ -56,6 +56,8 @@ test('F2: the permission menu stays on the screen at 360 too', async ({ page }) 
 for (const [w, h] of [[640, 360], [740, 360], [844, 390]]) {
   test(`F6 + F7 at ${w}x${h} (landscape): the chat keeps room, the sidebar's foot and the account menu stay on the screen`, async ({ page }) => {
     await load(page, w, h);
+    // a new chat has an empty thread (the greeting and the box sit high); the room that matters is the thread's once a reply is in
+    await page.evaluate(() => { for (const [role, text] of [['user', 'hello'], ['assistant', 'Hi. Here is a short answer.']]) { const m = document.createElement('div'); m.className = `msg ${role}`; m.innerHTML = '<div class="body"></div>'; m.firstChild.textContent = text; document.querySelector('#thread').append(m); } document.querySelector('.main')?.classList.remove('is-empty'); });
     const thread = await box(page, '#thread, .thread');
     expect(thread.height, 'room for the chat between the top bar and the box').toBeGreaterThanOrEqual(h === 360 ? 150 : 170);
     const dock = await box(page, '.composer'); // the dock also holds the starters on a new chat now (the page scrolls), so the box itself is what must be on the screen

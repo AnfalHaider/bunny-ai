@@ -9,6 +9,7 @@ export const OWN_PAGE_PATHS = Object.freeze([
   '/src/ui/providers.html',
   '/src/ui/automation.html',
   '/src/ui/customize.html',
+  '/src/ui/projects.html',
 ]);
 
 const parse = (value) => { try { return new URL(String(value ?? '')); } catch { return null; } };

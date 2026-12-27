@@ -205,3 +205,19 @@ test('an Everything-level device keeps the folder chip with the path box; the co
   await page.locator('.folder-confirm').getByRole('button', { name: 'Use this folder' }).click();
   await expect(page.locator('#folder-chip')).toHaveAttribute('title', /Working folder/); // a new chat holds the pick until its first message
 });
+
+test('the card says which folder it now works in after a pick (Smart mode), and the tools arrive in the same reply', async ({ page, request }) => {
+  await resetProfile(request);
+  await request.put('/api/settings', { data: { defaultPermissionMode: 'smart' } });
+  await connectModel(request, [{ tool: ['request_capability', { capability: 'code_mode', reason: 'edit your notes' }] }, { final: 'Done.' }]);
+  await page.goto('/');
+  await ask(page, 'fix my notes');
+  const card = page.locator('.folder-card');
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  const dir = folderWith({ 'a.txt': 'x' });
+  await card.getByRole('button', { name: 'Choose a folder…' }).click();
+  await typePath(page, dir);
+  await expect(card).toContainText('Working in', { timeout: 15_000 });
+  await expect(page.getByText('Done.')).toBeVisible({ timeout: 20_000 });
+  expect(toolSaid(model.requests[1])).toMatch(/Code mode is on/);
+});
