@@ -24,20 +24,20 @@ for (const lock of [true, false]) {
       const made = await (await request.post('/api/sessions', { data: { title: 'Phone row', workMode: 'code', folder } })).json();
       await page.goto(`/?s=${made.id}`);
       await expect(page.locator('#folder-chip')).toBeVisible();
-      await expect(page.locator('#job-button')).toBeVisible();
-      if (lock) await expect(page.locator('.composer-under .window-only-note')).toBeVisible();
+      await expect(page.locator('#picker-button')).toBeVisible(); // MB11/MB12: job and effort are in the model popup now
+      if (lock) await expect(page.locator('.composer .window-only-note').first()).toBeVisible();
       await page.waitForTimeout(300);
       const m = await page.evaluate(() => {
-        const kids = [...document.querySelectorAll('.composer-under > *, .composer-under .job-wrap > *')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && !e.classList.contains('menu'); });
+        const kids = [...document.querySelectorAll('.composer-under > *, .composer .ctx-chip, .composer #mode-button, .composer .window-only-note')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && !e.classList.contains('menu'); });
         const cut = kids.map((e) => ({ id: e.id || e.className, right: e.getBoundingClientRect().right, left: e.getBoundingClientRect().left }));
         // a chip's label is not shortened: its text is not wider than its box (the folder's own name here is a 56-letter one, which is shortened by design)
-        const clipped = [...document.querySelectorAll('.composer-under .ctx-chip span, .composer-under .picker-btn .value')].filter((e) => e.getBoundingClientRect().width > 0 && e.scrollWidth > e.clientWidth + 1 && e.id !== 'folder-text').map((e) => e.textContent.trim());
+        const clipped = [...document.querySelectorAll('.composer .ctx-chip span, .composer .picker-btn .value')].filter((e) => e.getBoundingClientRect().width > 0 && e.scrollWidth > e.clientWidth + 1 && e.id !== 'folder-text').map((e) => e.textContent.trim());
         return { vw: window.innerWidth, docW: document.documentElement.scrollWidth, cut, clipped, ids: kids.map((e) => e.id).filter(Boolean) };
       });
       for (const k of m.cut) { expect(k.right, `${k.id} stays inside the right edge`).toBeLessThanOrEqual(m.vw + 0.5); expect(k.left, `${k.id} stays inside the left edge`).toBeGreaterThanOrEqual(-0.5); }
       expect(m.clipped, 'no chip label is shortened').toEqual([]);
       expect(m.docW, 'the page does not scroll sideways').toBeLessThanOrEqual(m.vw);
-      for (const id of ['folder-chip', 'branch-chip', 'mode-button', 'effort-level', 'job-button']) expect(m.ids, `${id} is still in the row`).toContain(id);
+      for (const id of ['folder-chip', 'branch-chip', 'mode-button']) expect(m.ids, `${id} is still in the row`).toContain(id);
     });
   }
 }

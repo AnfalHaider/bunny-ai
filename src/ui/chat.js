@@ -46,6 +46,7 @@ import { openFindFile, openPlusMenu, pictureNotice, plusExtras } from './plus-me
 import { exportPdf } from './export-pdf.js';
 import { askConfirm } from './confirm.js';
 import { buildFolderCard, confirmPick } from './folder-card.js';
+import { openFolderMenu } from './folder-menu.js';
 import { buildFirstRun } from './first-run.js';
 import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered, codeReadyOnly } from './model-abilities.js';
 
@@ -416,6 +417,42 @@ function closePicker() {
   $('picker-button')?.setAttribute('aria-expanded', 'false');
 }
 
+/** MB11/MB12: the job and the effort live at the foot of the model popup. They drive the same state as before (job choice, the effort select, which still holds the value). */
+function pickerFoot() {
+  const avail = jobAvailability(state.models ?? []);
+  const jobSelect = element('select', { id: 'job-select', className: 'select quiet', 'aria-label': 'Job' });
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  jobSelect.append(element('option', { value: 'auto', textContent: 'Best pick: Auto, from each message' }));
+  for (const [id, job] of Object.entries(JOBS)) {
+    const a = avail[id];
+    const none = a.runnable === 0;
+    const o = element('option', { value: id, textContent: none ? `${job.label}: no model yet` : `${job.label} · ${plural(a.runnable, 'model')}` });
+    o.disabled = none;
+    jobSelect.append(o);
+  }
+  jobSelect.value = state.jobChoice ?? 'auto';
+  jobSelect.addEventListener('change', () => {
+    state.jobChoice = jobSelect.value;
+    localStorage.setItem('bunny.job', state.jobChoice);
+    refreshAutoPreview(); // paints the chip again, which closes the popup: it is opened again, with the new job in it
+    const t = $('picker-button');
+    if (t && state.models.length) { t.setAttribute('aria-expanded', 'false'); openPicker($('picker'), t); }
+  });
+  const nowEffort = $('effort-level')?.value ?? 'medium';
+  const seg = element('div', { className: 'picker-seg', role: 'radiogroup', 'aria-label': 'Effort' });
+  for (const [v, label] of [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['max', 'Max']]) {
+    const b = button(label, { type: 'button', role: 'radio', 'aria-checked': String(v === nowEffort), className: 'picker-chip', 'aria-pressed': String(v === nowEffort), 'data-effort': v });
+    b.addEventListener('click', () => {
+      const sel = $('effort-level');
+      if (sel) { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      for (const o of seg.children) { const on = o.dataset.effort === v; o.setAttribute('aria-checked', String(on)); o.setAttribute('aria-pressed', String(on)); }
+    });
+    seg.append(b);
+  }
+  return element('div', { className: 'picker-foot' },
+    element('label', { className: 'picker-foot-row' }, element('span', { className: 'picker-details-k', textContent: 'Job' }), jobSelect),
+    element('div', { className: 'picker-foot-row' }, element('span', { className: 'picker-details-k', textContent: 'Effort' }), seg));
+}
 function openPicker(host, trigger) {
   trigger.setAttribute('aria-expanded', 'true');
   const panel = element('div', {
@@ -480,7 +517,7 @@ function openPicker(host, trigger) {
       return element('div', { className: 'hint picker-problem', role: 'status', title: r.message ?? '' }, `${r.providerName} couldn't load its models. `, again);
     }));
   };
-  panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, problems, list);
+  panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, problems, list, pickerFoot());
   paintProblems();
   panel.querySelector('.picker-handle').addEventListener('click', () => { closePicker(); trigger.focus(); });
   // On a phone the list is a bottom sheet over a dimmed page; a tap on the dimmed page closes it
@@ -3848,7 +3885,19 @@ function renderJobMenu() {
   }
 }
 
+/** MB17: an error from the message box shows as a notice over the page (role alert, as before). A plain one fades after a while or on a click; one that holds a button stays until it is dealt with. */
+function bindErrorToast() {
+  const el = $('error');
+  if (!el) return;
+  let timer = null;
+  const arm = () => { clearTimeout(timer); if (el.textContent && el.childElementCount === 0) timer = setTimeout(() => { if (el.childElementCount === 0) el.textContent = ''; }, 12_000); };
+  new MutationObserver(arm).observe(el, { childList: true, characterData: true, subtree: true });
+  el.addEventListener('click', () => { if (el.childElementCount === 0) el.textContent = ''; });
+  el.title = 'Click to dismiss';
+}
+
 function bindAutoPickers() {
+  bindErrorToast();
   state.jobChoice = localStorage.getItem('bunny.job') ?? 'auto';
   state.modelAuto = localStorage.getItem('bunny.modelAuto') !== '0';
   const buttonEl = $('job-button');
@@ -4870,7 +4919,16 @@ async function boot() {
   }
 
   // ---- folder chip ----
-  $('folder-chip')?.addEventListener('click', () => (state.sessionId && !state.incognito && state.session?.folder && ['code', 'delegate', 'cowork'].includes(state.session?.workMode) ? openWorkingFolder() : chooseFolder()));
+  $('folder-chip')?.addEventListener('click', () => {
+    const folder = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder;
+    if (!folder) { chooseFolder(); return; }
+    const open = document.getElementById('folder-menu');
+    if (open) { open.remove(); $('folder-chip').setAttribute('aria-expanded', 'false'); return; }
+    const settings = Boolean(state.sessionId && !state.incognito && state.session?.folder && ['code', 'delegate', 'cowork'].includes(state.session?.workMode));
+    const branch = state.sessionId ? state.session?.branch : state.pendingFolder?.branch;
+    const note = state.session?.worktree?.branch ? `${state.session.worktree.branch} · own copy` : (branch ? `Branch ${branch}` : '');
+    openFolderMenu({ anchor: $('folder-chip'), folder, note, settings, say, choose: (what) => (what === 'settings' ? openWorkingFolder() : chooseFolder()) });
+  });
 
   // ---- branch chip ----
   // The branch is read from the folder's git repository; clicking reads it again.

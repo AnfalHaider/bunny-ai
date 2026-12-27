@@ -103,7 +103,7 @@ test.describe('10: touch targets', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test('the chips under the message box are at least 44 px high on a phone', async ({ page }) => {
     await page.goto('/');
-    for (const sel of ['#mode-button', '#effort-level', '#job-button']) {
+    for (const sel of ['#mode-button']) {
       const h = (await page.locator(sel).boundingBox())?.height ?? 0;
       expect(h, sel).toBeGreaterThanOrEqual(43.5);
     }

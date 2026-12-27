@@ -1252,6 +1252,13 @@ pre.code code, .terminal, .file-view, .diff-code { font-size: var(--fs-code, var
 }
 .picker-panel input:focus { border-color: var(--accent); }
 .picker-list { overflow-y: auto; }
+.composer-under [hidden] { display: none !important; }
+.picker-foot { flex: none; display: grid; gap: var(--sp-3); margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.picker-foot-row { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: var(--sp-3); }
+.picker-foot-row select { width: 100%; min-width: 0; }
+.picker-foot .picker-seg { gap: 4px; }
+.picker-foot .picker-chip[aria-checked="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+@media (max-width: 600px) { .picker-foot .picker-chip, .picker-foot select { min-height: 44px; } }
 .picker-group { padding: var(--sp-4) var(--sp-5) var(--sp-1); font-size: var(--fs-xs); color: var(--text-dim); }
 .picker-item { display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: var(--sp-4) var(--sp-5); border-radius: var(--r-md); text-align: left; }
 .picker-item:hover, .picker-item.active { background: var(--hover); }
@@ -2072,6 +2079,15 @@ details.thinking[open] summary::before { transform: rotate(90deg); }
 .offline-line { margin: var(--sp-4) 0; color: var(--text-dim); font-size: var(--fs-sm); }
 .offline-chip { display: inline-flex; align-items: center; padding: 0 var(--sp-4); border: 1px solid var(--line); border-radius: 999px; color: var(--text-dim); font-size: var(--fs-xs); }
 .offline-chip[hidden] { display: none; }
+.composer-row .offline-chip { flex: none; height: 24px; margin-right: var(--sp-2); }
+/* MB17: the error line is a notice over the page (still role alert); a plain one fades after a while, one with a button stays */
+.composer-foot .error-line:not(:empty) {
+  position: fixed; left: 50%; top: var(--sp-8); transform: translateX(-50%); z-index: var(--z-toast);
+  max-width: min(560px, calc(100vw - 32px)); padding: var(--sp-5) var(--sp-8);
+  background: var(--bad-text); color: var(--on-bad); border-radius: var(--r-xl); box-shadow: var(--shadow-modal);
+  font-size: var(--fs-md); animation: bunny-pop var(--t-base) var(--ease); cursor: pointer;
+}
+.composer-foot .error-line:not(:empty):has(button) { cursor: default; }
 
 /* D-2: Session, Changes and Files panes */
 .pane-section .kv { display: flex; gap: var(--sp-5); padding: var(--sp-2) 0; font-size: var(--fs-sm); }
@@ -2904,6 +2920,9 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .plus-menu { min-width: 260px; max-width: min(340px, calc(100vw - 32px)); }
 .plus-menu .menu-item { display: grid; gap: 2px; text-align: left; }
 .plus-menu .menu-item .hint { color: var(--text-dim); font-size: var(--fs-xs); }
+.folder-menu-now { display: grid; gap: 2px; padding: var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--line); margin-bottom: var(--sp-2); }
+.folder-menu-now .label { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-menu-now .hint { color: var(--text-dim); font-size: var(--fs-xs); }
 .file-chip.is-shot img { width: 64px; height: 40px; border-radius: var(--r-sm, 6px); }
 .file-notice { flex-basis: 100%; margin: 0; color: var(--text-dim); font-size: var(--fs-xs); }
 .find-modal { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
