@@ -44,8 +44,8 @@ const script = (body) => {
     if (tools === 1) return call('update_tasks', { tasks: [{ text: 'Look', done: true }, { text: 'Write' }, { text: 'Check' }] });
     return frame({ content: 'Planned.' });
   }
-  if (/write one/.test(asked)) return tools === 0 ? call('write_file', { path: 'note.txt', content: 'carrots\n' }) : frame({ content: 'Wrote note.txt.' });
-  if (/change tracked/.test(asked)) return tools === 0 ? call('write_file', { path: 'README.md', content: '# changed by Bunny\n' }) : frame({ content: 'Changed README.md.' });
+  if (/write one/.test(asked)) return tools === 0 ? call('read_file', { path: 'note.txt' }) : tools === 1 ? call('write_file', { path: 'note.txt', content: 'carrots\n' }) : frame({ content: 'Wrote note.txt.' });
+  if (/change tracked/.test(asked)) return tools === 0 ? call('read_file', { path: 'README.md' }) : tools === 1 ? call('write_file', { path: 'README.md', content: '# changed by Bunny\n' }) : frame({ content: 'Changed README.md.' });
   if (/run echo/.test(asked)) return tools === 0 ? call('run_command', { command: 'echo hi-from-q2' }) : frame({ content: 'Ran it.' });
   if (/make page/.test(asked)) return tools === 0 ? call('create_artifact', { title: 'Carrot page', kind: 'html', content: '<h1>Carrots</h1>' }) : frame({ content: 'Made the page.' });
   return frame({ content: 'hello' });

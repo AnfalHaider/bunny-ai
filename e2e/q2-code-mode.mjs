@@ -72,7 +72,7 @@ await page.waitForTimeout(500);
 await page.locator('#mode-button').click(); await page.locator('#mode-menu button', { hasText: 'Auto' }).click();
 log('folder chip title:', await page.locator('#folder-chip').getAttribute('title'), '| branch chip:', (await page.locator('#branch-chip').innerText()).trim());
 
-const send = async (t, wait = 15000) => { await page.locator('#input').fill(t); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'hidden', timeout: wait }).catch(() => {}); await page.waitForTimeout(600); };
+const send = async (t, wait = 15000) => { await page.locator('#input').fill(t); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); await page.locator('#stop').waitFor({ state: 'hidden', timeout: wait }).catch(() => {}); await page.waitForTimeout(600); };
 
 // ---- write files, then look at Changes / Files / Session ----
 await send('write files');

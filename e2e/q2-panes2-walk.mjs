@@ -38,8 +38,8 @@ const model = createServer((req, res) => {
     if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"data":[{"id":"scripted"}]}'); }
     const body = JSON.parse(raw); const asked = String([...body.messages].reverse().find((m) => m.role === 'user')?.content ?? ''); const tools = body.messages.filter((m) => m.role === 'tool').length;
     res.writeHead(200, { 'content-type': 'text/event-stream' }); const end = (s) => res.end(s + 'data: [DONE]' + NL + NL);
-    if (/write note/.test(asked)) return end(tools === 0 ? call('write_file', { path: 'note.txt', content: 'carrots' + NL + 'and more' + NL }) : frame({ content: 'Wrote note.txt.' }));
-    if (/edit greet/.test(asked)) return end(tools === 0 ? call('write_file', { path: 'src/greet.js', content: 'export const greet = (n) => `hello ${n}`;' + NL + 'export const bye = () => 1;' + NL }) : frame({ content: 'Edited greet.js.' }));
+    if (/write note/.test(asked)) return end(tools === 0 ? call('read_file', { path: 'note.txt' }) : tools === 1 ? call('write_file', { path: 'note.txt', content: 'carrots' + NL + 'and more' + NL }) : frame({ content: 'Wrote note.txt.' }));
+    if (/edit greet/.test(asked)) return end(tools === 0 ? call('read_file', { path: 'src/greet.js' }) : tools === 1 ? call('write_file', { path: 'src/greet.js', content: 'export const greet = (n) => `hello ${n}`;' + NL + 'export const bye = () => 1;' + NL }) : frame({ content: 'Edited greet.js.' }));
     if (/read it/.test(asked)) return end(tools === 0 ? call('read_file', { path: 'src/greet.js' }) : frame({ content: 'Read it.' }));
     if (/run server/.test(asked)) return end(tools === 0 ? call('start_process', { command: 'node -e "setInterval(function(){},1000)"' }) : frame({ content: 'Started.' }));
     if (/make plan/.test(asked)) {
