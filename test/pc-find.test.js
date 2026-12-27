@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createPcAttach } from '../electron/pc-attach.js';
 import { takeScreenshot } from '../electron/screenshot.js';
 import { pcWorld } from './support/pc-world.mjs';
@@ -62,12 +62,15 @@ test('attach: the main process gets the real file for a listed ref; a page canno
 
 test('a key far into a long text file is caught at attach (the whole file is looked at); a private chat leaves no words in the record', async (t) => {
   const long = `${'plain words here. '.repeat(8000)}\npassword = hunter2hunter2hunter2\nsecret_key = abcdefabcdefabcdefabcdef12345678\n`;
-  const w = await pcWorld(t, { files: { 'Documents/report long.txt': long, 'Documents/report short.txt': 'fine' }, settings: { pcSearchEnabled: true } });
+  const w = await pcWorld(t, { files: { 'Documents/report long.txt': long, 'Documents/report short.txt': 'fine', 'Documents/report wide.txt': 'placeholder' }, settings: { pcSearchEnabled: true } });
   assert.ok(long.length > 64 * 1024);
   const r = await find(w, 'report');
   const byName = Object.fromEntries(r.results.map((x) => [x.name, x]));
   assert.equal((await (await attach(w, byName['report long.txt'].ref)).json()).ok, false, 'the whole file is looked at, not its first 64 KB');
   assert.equal((await (await attach(w, byName['report short.txt'].ref)).json()).ok, true);
+  // a UTF-16 file with a password line is read the way its reader will read it, so it is caught
+  await writeFile(w.files['Documents/report wide.txt'], Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('password = hunter2hunter2hunter2\r\nsecret_key = abcdefabcdefabcdefabcdef12345678\r\n', 'utf16le')]));
+  assert.equal((await (await attach(w, byName['report wide.txt'].ref)).json()).ok, false, 'a UTF-16 key file is refused');
   const quiet = await fetch(`${w.base}/api/pcsearch/find`, { method: 'POST', headers: json, body: JSON.stringify({ words: 'report', incognito: true }) }).then((x) => x.json());
   assert.equal(quiet.state, 'ok');
   const record = JSON.stringify((await (await fetch(`${w.base}/api/pcsearch/activity`)).json()).entries);

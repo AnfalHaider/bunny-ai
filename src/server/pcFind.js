@@ -11,6 +11,15 @@ import { readDocument as defaultRead } from './documents.js';
 export const FIND_MAX_BYTES = 30 * 1024 * 1024; // as the Attach button
 const WORDS_MAX = 120;
 const TEXT_KINDS = new Set(['.txt', '.md', '.csv', '.log']);
+/** Text as the reader of the attached file will see it: a byte-order mark picks UTF-16, else UTF-8; a file that still holds NUL characters cannot be checked (null). */
+function decodeText(buf) {
+  let text;
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) text = buf.subarray(2).toString('utf16le');
+  else if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) text = Buffer.from(buf.subarray(2)).swap16().toString('utf16le');
+  else text = buf.toString('utf8');
+  return text.includes('\u0000') ? null : text;
+}
+
 const PICTURE_KINDS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.heic']); // no text to look at
 const norm = (p) => String(p).replace(/\//g, '\\').toLowerCase();
 
@@ -67,7 +76,8 @@ export function createPcFind({ pc, lstatImpl = lstat, realpathImpl = realpath, r
     const kind = extname(got.real).toLowerCase();
     if (!PICTURE_KINDS.has(kind)) {
       let text;
-      try { text = TEXT_KINDS.has(kind) ? got.buffer.toString('utf8') : String((await read(got.buffer, { name: entry.name }))?.text ?? ''); } catch { return { ok: false, reason: 'Bunny could not check that file for passwords or keys.' }; }
+      try { text = TEXT_KINDS.has(kind) ? decodeText(got.buffer) : String((await read(got.buffer, { name: entry.name }))?.text ?? ''); } catch { return { ok: false, reason: 'Bunny could not check that file for passwords or keys.' }; }
+      if (text === null) return { ok: false, reason: 'Bunny could not check that file for passwords or keys.' };
       if (textLooksSecret(text)) return { ok: false, reason: 'It looks like it holds a password or key.' };
     }
     return { ok: true, real: got.real, name: entry.name };
