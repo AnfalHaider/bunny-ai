@@ -21,8 +21,8 @@
   .place-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
   .sch-tabs { margin: 16px 0; flex-wrap: wrap; }
   .sch-tabs button { min-height: 36px; }
-  dialog.sch-dlg { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-panel, var(--bg)); color: var(--text); padding: var(--sp-5); }
-  dialog.sch-dlg::backdrop { background: rgb(0 0 0 / .4); }
+  dialog.sch-dlg { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-panel, var(--bg)); color: var(--text); padding: 20px; margin: auto; }
+  dialog.sch-dlg::backdrop { background: var(--scrim); } /* the same dimming as the other dialogs */
   .sch-dlg form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   #schedule-dialog h2, #hook-dialog h2 { margin: 0 !important; } /* app.css spaces page headings with !important; a dialog title has none */
   .sch-dlg label { display: grid; gap: 4px; }

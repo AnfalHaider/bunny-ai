@@ -20,11 +20,12 @@
   /* R6 Tools: page styles stay with the page */
   .place-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
   .cz-where { display: flex; flex-wrap: wrap; gap: 16px; }
-  .cz-where label { display: inline-flex; gap: 8px; align-items: center; min-height: 32px; }
+  .cz-where label { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; padding: 0 8px; cursor: pointer; } /* the whole label is the target */
   #cz-connector-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
   #cz-connector-form fieldset[hidden] { display: none; }
   #cz-by-program code { overflow-wrap: anywhere; }
   .cz-read { margin: 8px 0 4px; white-space: normal; }
+  .cz-head[hidden] { display: none; }
   .cz-read p { margin: 0 0 6px; }
   .cz-acts { display: grid; grid-template-columns: 64px 76px; gap: 8px; align-items: center; justify-items: stretch; }
   .cz-acts > * { justify-content: center; text-align: center; }
@@ -412,13 +413,15 @@
     const list = $('cz-list');
     list.replaceChildren();
     shownIds = [];
-    $('cz-all').hidden = view.scope !== 'yours';
     list.classList.toggle('is-discover', view.scope === 'discover');
     $('cz-sub').textContent = PLACES_STRINGS.en[`places.tools.${view.kind}`];
     if (view.scope === 'yours') paintYours(); else paintDiscover();
     const count = list.children.length;
     $('cz-col-name').textContent = `${count} ${count === 1 ? { connectors: 'connector', skills: 'skill', plugins: 'plugin' }[view.kind] : view.kind}`;
     const empty = !list.children.length;
+    // nothing of your own yet: no select-all for nothing and no "0 connectors", only the sentence below
+    $('cz-all').hidden = view.scope !== 'yours' || empty;
+    document.querySelector('.cz-head').hidden = view.scope === 'yours' && !data[view.kind].length;
     $('cz-note').textContent = notice ? notice : empty
       ? (view.q ? 'Nothing matches that search.'
         : view.scope === 'yours' ? `No ${view.kind} yet. Add one, or look in Discover.` : 'Nothing to discover here yet.')
