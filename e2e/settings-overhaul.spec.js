@@ -34,10 +34,10 @@ test('Models: an allowed-models list with no model I know is refused, nothing is
   expect((await (await request.get('/api/settings')).json()).allowlist ?? []).toEqual([]);
 });
 
-test('Code chats has its own headings, and a switch shows a Saved mark', async ({ page }) => {
+test('How Bunny works has its own headings, and a switch shows a Saved mark', async ({ page }) => {
   await page.goto('/src/ui/settings.html?embed=1&section=code');
-  await expect(page.locator('[data-section="code"] h2').first()).toHaveText('Code chats');
-  await expect(page.locator('[data-section="code"] .grp-head')).toHaveText(['Branches', 'Long jobs', 'Helpers', 'After a reply', 'New tasks']);
+  await expect(page.locator('[data-section="code"] h2').first()).toHaveText('How Bunny works'); // R7: the approved drawing's ten sections
+  await expect(page.locator('[data-section="code"] .grp-head')).toHaveText(['Long jobs', 'After a reply', 'Models', 'Git']);
   const toggle = page.locator('[data-section="code"] input[type="checkbox"]').first();
   await toggle.click();
   await expect(toggle.locator('xpath=ancestor::div[contains(@class,"right")]').locator('.sv')).toHaveText('Saved');
@@ -48,8 +48,8 @@ test('Quick ask is one section: it has no file-search row, and says files are as
   await page.goto('/src/ui/settings.html?embed=1&section=quickask');
   await expect(page.locator('#pc-bar-auto')).toHaveCount(0);
   await expect(page.locator('#pc-bar-why')).toHaveCount(0);
-  await expect(page.locator('[data-section="quickask"]')).toContainText('it never looks at your files');
-  await expect(page.locator('[data-section="quickask"]')).toContainText('ask in a Bunny chat');
+  await expect(page.locator('[data-section="desktop"]')).toContainText('it never looks at your files');
+  await expect(page.locator('[data-section="desktop"]')).toContainText('ask in a Bunny chat');
   await expect(page.locator('#quickask-browser-note')).toBeVisible(); // a browser tab: the on/off switch and shortcut are the desktop window's
 });
 
@@ -65,8 +65,8 @@ test('merged sections: Notifications in Appearance, Connection and Default effor
   await page.goto('/src/ui/settings.html');
   for (const gone of ['notifications', 'privacy', 'connection']) await expect(page.locator(`section[data-section="${gone}"]`)).toHaveCount(0);
   await expect(page.locator('section[data-section="appearance"] #notifications')).toHaveCount(1);
-  await expect(page.locator('section[data-section="models"] #cur-provider')).toHaveCount(1);
-  await expect(page.locator('section[data-section="models"] #default-effort')).toHaveCount(1);
+  await expect(page.locator('section[data-section="code"] #cur-provider')).toHaveCount(1);
+  await expect(page.locator('section[data-section="code"] #default-effort')).toHaveCount(1);
   await expect(page.locator('section[data-section="usage"] #storage')).toHaveCount(1);
   await expect(page.locator('section[data-section="usage"] h2').first()).toHaveText('Usage and data');
   await page.goto('/');
@@ -75,7 +75,7 @@ test('merged sections: Notifications in Appearance, Connection and Default effor
 
 test('Appearance: "Code" is no longer a heading here; the group is "Code blocks"', async ({ page }) => {
   await page.goto('/src/ui/settings.html?embed=1&section=appearance');
-  await expect(page.locator('#code-look')).toHaveText('Code blocks');
+  await expect(page.locator('#code-look')).toHaveText('Code'); // R7: the drawing names it Code now that the Code chats section is gone
 });
 
 test('the rule form: each of its four fields has its own help line, and every control that has a name has help', async ({ page }) => {

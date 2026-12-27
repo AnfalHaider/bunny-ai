@@ -61,6 +61,8 @@ export async function resetProfile(request) {
 export async function connectAnthropic(page) {
   await page.goto('/src/ui/providers.html');
   await page.waitForSelector('#available .row');
+  const all = page.locator('#show-all'); // R6: the long list is folded after the first few
+  if (await all.isVisible()) await all.click();
   await page.getByRole('button', { name: 'Connect Anthropic' }).click();
   await expect(page.locator('#f-anthropic-apiKey')).toBeVisible();
   await page.locator('#f-anthropic-apiKey').fill('sk-test-000000000000');

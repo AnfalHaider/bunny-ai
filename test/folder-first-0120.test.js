@@ -170,9 +170,9 @@ test('14: "Every chat" still saves globally, and "Don\'t save" saves nothing', a
 
 test('15: Manage under Memory and instructions opens a page titled Memory; 12: no double question mark on a card title', () => {
   const settings = readFileSync(new URL('../src/ui/settings.html', import.meta.url), 'utf8');
-  assert.match(settings, /section: 'automation', view: 'memory'/);
+  assert.match(settings, /data-i18n="places\.n\.memories">Your memories<\/h3>[\s\S]*id="memory-list"/); // R7: the list is in Settings, Memory itself, so there is no Manage step
   const auto = readFileSync(new URL('../src/ui/automation.html', import.meta.url), 'utf8');
-  assert.match(auto, /location\.hash === '#memory'[\s\S]*h1'\)\.textContent = 'Memory'/);
+  assert.match(auto, /location\.hash === '#memory'\) location\.replace\([\s\S]*section=bunny/); // an old link to the Memory page goes to Settings
   const chatjs = readFileSync(new URL('../src/ui/chat.js', import.meta.url), 'utf8');
   assert.match(chatjs, /extra\.view === 'memory'[\s\S]*'Memory'/);
   assert.match(chatjs, /`Allow: \$\{String\(info\.title\)\.replace\(\/\[\?\\s\]\+\$\/, ''\)\}\?`/);

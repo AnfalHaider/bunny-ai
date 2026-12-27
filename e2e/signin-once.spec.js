@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
 
-// SIGN-IN-ONCE: Settings, "Clear browsing data (sign-ins and cookies)": a confirm that says what happens, then the panel's data goes; a failure says so and says you are still signed in.
+// SIGN-IN-ONCE: Settings, "Browser sign-ins and cookies": a confirm that says what happens, then the panel's data goes; a failure says so and says you are still signed in.
 // The desktop bridge is a stand-in (the real partition is checked in e2e/signin-once-window.mjs).
 const bridge = (answer) => `window.__sent = []; window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => ({}), browserView: { send: async (m) => { window.__sent.push(m); return ${answer}; } } };`;
 
 test('Clear browsing data asks first; Cancel changes nothing; Clear sends one clearData and says it worked', async ({ page }) => {
   await page.addInitScript(bridge('{ ok: true }'));
   await page.goto('/src/ui/settings.html?embed=1&section=desktop');
-  await expect(page.getByText('Clear browsing data (sign-ins and cookies)')).toBeVisible();
+  await expect(page.getByText('Browser sign-ins and cookies')).toBeVisible();
   const confirm = page.locator('.confirm-modal');
   await expect(confirm).toHaveCount(0);
   await page.locator('#clear-browsing-data').click();

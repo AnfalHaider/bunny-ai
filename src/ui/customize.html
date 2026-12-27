@@ -13,17 +13,52 @@
 <meta name="apple-mobile-web-app-title" content="Bunny">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Customize — Bunny AI</title>
+<title>Tools — Bunny AI</title>
 <link rel="stylesheet" href="./app.css" />
 <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<style>
+  /* R6 Tools: page styles stay with the page */
+  .place-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+  .cz-where { display: flex; flex-wrap: wrap; gap: 16px; }
+  .cz-where label { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; padding: 0 8px; cursor: pointer; } /* the whole label is the target */
+  #cz-connector-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
+  #cz-connector-form fieldset[hidden] { display: none; }
+  #cz-by-program code { overflow-wrap: anywhere; }
+  .cz-read { margin: 8px 0 4px; white-space: normal; }
+  .cz-head[hidden] { display: none; }
+  .cz-read p { margin: 0 0 6px; }
+  .cz-acts { display: grid; grid-template-columns: 64px 76px; gap: 8px; align-items: center; justify-items: stretch; }
+  .cz-acts > * { justify-content: center; text-align: center; }
+  #cz-list.is-discover .tr-row.is-reading { align-items: start; }
+  #cz-list.is-discover .tr-l1 { flex-wrap: wrap; }
+  #cz-list.is-discover .tr-l1 b, #cz-list.is-discover .tr-l2 { white-space: normal; overflow: visible; }
+  @container (max-width: 420px) {
+    .cz-acts { grid-template-columns: 76px; gap: 4px; }
+    .cz-acts > .cz-none { display: none; }
+    #cz-list.is-discover .tr-l1 b { flex: 1 0 100%; } /* the name, then its tag on the next line */
+    #cz-list.is-discover .tr-l1 .tr-chip { max-width: 100%; }
+  }
+</style>
 </head>
 <body>
 <!-- Connectors (MCP servers), skills and plugins in one place.
      Connectors and skills use the same stores as Automation; a plugin is a bundle
      of connectors and skills, recorded in settings.plugins so it can be removed as one. -->
 <main class="page cz-page">
-  <h1>Customize</h1>
-  <p class="sub">Connectors, skills and plugins the model can use in your chats</p>
+  <div class="place-head">
+    <div><h1>Tools</h1><p class="sub" id="cz-sub">Services and programs Bunny can use in your chats.</p></div>
+    <div class="cz-add-wrap">
+      <button class="btn btn-primary btn-sm" id="cz-add" aria-haspopup="menu" aria-expanded="false">＋ Add</button>
+      <div class="menu down cz-add-menu" id="cz-add-menu" role="menu" hidden>
+        <button class="menu-item" role="menuitem" data-add="connector"><span class="label">Connector<small>An MCP server at an address, or a program on this PC</small></span></button>
+        <button class="menu-item" role="menuitem" data-add="skill"><span class="label">Skill<small>Instructions the model follows when it is on</small></span></button>
+        <button class="menu-item" role="menuitem" data-add="github"><span class="label">Plugin from GitHub<small>Paste a repository link: its skills and connectors are added</small></span></button>
+        <button class="menu-item" role="menuitem" data-add="address"><span class="label">Add from address…<small>A link, a package name or a skill file</small></span></button>
+        <button class="menu-item" role="menuitem" data-add="plugin"><span class="label">Plugin from file<small>A .json bundle of connectors and skills</small></span></button>
+      </div>
+      <input type="file" id="cz-plugin-file" accept=".json,application/json" hidden />
+    </div>
+  </div>
   <!-- 0.1.19 (design-pass2, finding 12): the safety words show on the Connectors tab only, one line and the rest behind a link -->
   <div class="cz-safety" id="cz-safety">
     <p class="sub" id="cz-address-help">Connectors are checked before they run, and every call is checked again. <a href="#cz-how" id="cz-how-link">How connectors are checked</a></p>
@@ -44,25 +79,26 @@
       <button data-scope="discover" aria-pressed="false">Discover</button>
     </div>
     <input class="input sm cz-search" id="cz-search" type="search" placeholder="Search" aria-label="Search" />
-    <div class="cz-add-wrap">
-      <button class="btn btn-primary btn-sm" id="cz-add" aria-haspopup="menu" aria-expanded="false">＋ Add</button>
-      <div class="menu down cz-add-menu" id="cz-add-menu" role="menu" hidden>
-        <button class="menu-item" role="menuitem" data-add="connector"><span class="label">Connector<small>An MCP server reached over https</small></span></button>
-        <button class="menu-item" role="menuitem" data-add="skill"><span class="label">Skill<small>Instructions the model follows when it is on</small></span></button>
-        <button class="menu-item" role="menuitem" data-add="github"><span class="label">Plugin from GitHub<small>Paste a repository link: its skills and connectors are added</small></span></button>
-        <button class="menu-item" role="menuitem" data-add="address"><span class="label">Add from address…<small>A link, a package name or a skill file</small></span></button>
-        <button class="menu-item" role="menuitem" data-add="plugin"><span class="label">Plugin from file<small>A .json bundle of connectors and skills</small></span></button>
-      </div>
-      <input type="file" id="cz-plugin-file" accept=".json,application/json" hidden />
-    </div>
   </div>
 
   <!-- add forms -->
   <form class="card card-form cz-form" id="cz-connector-form" hidden>
-    <div class="form-row">
-      <input class="input" name="title" placeholder="Name" aria-label="Connector name" required />
-      <input class="input" name="url" type="url" placeholder="https://example.com/mcp" aria-label="Connector address" required />
+    <div class="cz-where" role="radiogroup" aria-label="Where it runs">
+      <label><input type="radio" name="where" value="address" checked /> Address</label>
+      <label><input type="radio" name="where" value="local" id="cz-where-local" /> Program on this PC</label>
     </div>
+    <fieldset id="cz-by-address">
+      <div class="form-row">
+        <input class="input" name="title" placeholder="Name" aria-label="Connector name" required />
+        <input class="input" name="url" type="url" placeholder="https://example.com/mcp" aria-label="Connector address" required />
+      </div>
+    </fieldset>
+    <fieldset id="cz-by-program" hidden disabled>
+      <p class="field-help">Runs as a program on this computer, like most published MCP servers, for example <code>npx -y @modelcontextprotocol/server-filesystem C:\notes</code></p>
+      <input class="input" id="mcp-local-name" placeholder="Name" aria-label="Local connector name" />
+      <input class="input" id="mcp-local-command" placeholder="npx -y @modelcontextprotocol/server-filesystem C:\notes" aria-label="Command that runs the connector" spellcheck="false" />
+      <textarea class="textarea" id="mcp-local-env" rows="2" placeholder="Settings it needs, one per line: API_KEY=..." aria-label="Settings, one per line" spellcheck="false"></textarea>
+    </fieldset>
     <div class="actions"><button type="submit" class="btn btn-primary btn-sm">Add connector</button><button type="button" class="btn btn-ghost btn-sm" data-cancel>Cancel</button><span class="err" data-err></span></div>
   </form>
   <form class="card card-form cz-form" id="cz-github-form" hidden>
@@ -110,6 +146,8 @@
   import { keyBox } from './connector-key.js';
   import { askConfirm, askPath } from './confirm.js';
   import { ux } from './ux-words.js';
+  import { PLACES_STRINGS, PLACES_CATALOG } from './i18n-places.js';
+  import { shownCommand } from './mask-secrets.js';
   applyEmbed();
 
   const $ = (id) => document.getElementById(id);
@@ -133,6 +171,7 @@
         instructions: 'Explain things in plain words a smart non-specialist understands. Lead with the answer, use one concrete example, define any term you cannot avoid, and keep it short.' },
       { name: 'Test writer', description: 'Writes focused tests for a function',
         instructions: 'When asked for tests, cover the normal case, the edge cases and one failure case. Name each test after the promise it checks. Use the project test framework if one is visible.' },
+      ...PLACES_CATALOG.skills,
     ],
     plugins: [
       { name: 'Developer docs pack', description: 'DeepWiki and Context7 connectors plus a skill that cites its sources',
@@ -142,6 +181,7 @@
         ],
         skills: [{ name: 'Cite sources', description: 'Says where an answer came from',
           instructions: 'When you use a connector to answer, name the source (repository, library and page) next to the claim it supports.' }] },
+      ...PLACES_CATALOG.plugins,
     ],
   };
 
@@ -226,7 +266,7 @@
     const list = $('cz-list');
     const provided = { label: 'Provided by its plugin', disabled: true };
     if (view.kind === 'connectors') {
-      for (const s of data.connectors.filter((s) => matches(s.name, s.url))) {
+      for (const s of data.connectors.filter((s) => matches(s.name, s.url, s.command))) {
         const plugin = pluginOf('connectors', s.id);
         const flow = flows.get(s.id);
         const signedIn = s.oauth?.signedIn === true;
@@ -263,14 +303,15 @@
           if (!x.addedBy) return { text: 'Added before Bunny checked addresses: review', tone: 'warn' };
           return null;
         };
-        const st = connectorStatus(s, flow);
+        const local = s.type === 'local'; // a program on this PC has no address and no sign-in
+        const st = local ? { word: s.status === 'connected' ? `✓ ${s.tools?.length ?? 0} tools` : s.status === 'error' ? 'Error' : 'Not checked', detail: s.status === 'error' ? s.lastError ?? '' : '', tone: s.status === 'error' ? 'bad' : s.status === 'connected' ? 'ok' : '', wait: false, canSignIn: false } : connectorStatus(s, flow);
         const needs = st.tone === 'warn' || st.tone === 'bad' || st.wait; // a chip shows only when something needs the person
         const primary = st.wait ? { label: 'Cancel', run: () => { flows.clear(s.id); paint(); } } : st.canSignIn ? { label: st.signInLabel, run: () => startSignIn(s) } : null;
         list.append(row({
           id: s.id,
           name: s.name,
           chips: [plugin ? { text: 'Plugin' } : null, addressChip(s), s.unpinned ? { text: 'Not pinned: runs whatever version the registry has today', tone: 'warn' } : null, needs ? { text: st.word, tone: st.tone === 'bad' ? 'bad' : 'warn' } : null].filter(Boolean),
-          dim: dimLine(plugin ? `Provided by the ${plugin.name} plugin` : hostOrUrl(s.url), needs ? st.detail : signedIn ? `Signed in as ${s.oauth.account ?? 'your account'}` : st.tone === 'ok' ? st.word.replace('✓ ', '') : '', s.hasKey ? `Key saved (${s.keyHeader})` : '', plugin ? '' : scopeDim(s)),
+          dim: dimLine(plugin ? `Provided by the ${plugin.name} plugin` : local ? `Program: ${shownCommand(s.command, s.args ?? [], {})}` : hostOrUrl(s.url), needs ? st.detail : signedIn ? `Signed in as ${s.oauth.account ?? 'your account'}` : st.tone === 'ok' ? st.word.replace('✓ ', '') : '', s.hasKey ? `Key saved (${s.keyHeader})` : '', plugin ? '' : scopeDim(s)),
           extra: flows.clientIdBox(s) ?? (keyOpen.has(s.id) ? keyBox({ server: s, save: (header, value) => sendJSON(`/api/mcp/${s.id}/key`, 'PUT', { header, value }), done: async () => { keyOpen.delete(s.id); await load(); }, cancel: () => { keyOpen.delete(s.id); paint(); } }) : null),
           primary,
           toggle: { on: s.enabled, label: `Use ${s.name}`, change: async (on) => { await sendJSON(`/api/mcp/${s.id}`, 'PATCH', { enabled: on }); await load(); } },
@@ -327,6 +368,15 @@
 
   const hostOrUrl = (url) => String(url ?? '').replace(/^https?:\/\//, '');
 
+  // F8: what a skill or pack will tell the model, in full, on the row before Add
+  const reading = new Set();
+  function fullText(item) {
+    const parts = view.kind === 'skills' ? [item] : item.skills;
+    const links = (item.connectors ?? []).map((c) => el('p', { text: `Connector ${c.name}: ${c.url}` }));
+    return el('div', { className: 'cz-read' }, ...links,
+      ...parts.map((s) => el('p', {}, el('b', { text: view.kind === 'plugins' ? `${s.name}: ` : '' }), s.instructions)));
+  }
+
   function paintDiscover() {
     const list = $('cz-list');
     const have = (url) => data.connectors.some((c) => c.url === url);
@@ -337,17 +387,25 @@
       if (view.kind === 'connectors') { added = have(item.url); add = () => sendJSON('/api/mcp', 'POST', { name: item.name, url: item.url, enabled: true }); }
       else if (view.kind === 'skills') { added = haveSkill(item.name); add = () => sendJSON('/api/skills', 'POST', { ...item, enabled: true }); }
       else { added = havePlugin(item.name); add = () => install(item); }
-      list.append(row({
+      // "added" is judged by name, so something of the person's own with the same name shows as Added
+      const press = async (e) => {
+        const button = e.currentTarget;
+        if (button.disabled) return;
+        button.disabled = true; button.textContent = 'Adding…'; showError('');
+        try { await add(); } catch (err) { showError(`${item.name} could not be added: ${err.message}`); }
+        await load();
+      };
+      const read = view.kind === 'connectors' ? el('span', { className: 'cz-none' })
+        : el('button', { type: 'button', className: 'btn btn-ghost btn-sm', 'aria-expanded': String(reading.has(item.name)), 'aria-label': `Read ${item.name}`, text: reading.has(item.name) ? 'Close' : 'Read',
+          onclick: () => { if (!reading.delete(item.name)) reading.add(item.name); paint(); document.querySelector(`[aria-label="Read ${item.name}"]`)?.focus(); } });
+      const made = row({
         name: item.name, chips: [{ text: 'No sign-in' }], dim: item.desc ?? item.description,
-        status: added ? el('span', { className: 'tr-chip is-ok', text: '✓ Added' }) : null,
-        primary: added ? null : { label: 'Add', run: async (e) => {
-          const button = e.currentTarget;
-          if (button.disabled) return;
-          button.disabled = true; button.textContent = 'Adding…'; showError('');
-          try { await add(); } catch (err) { showError(`${item.name} could not be added: ${err.message}`); }
-          await load();
-        } },
-      }));
+        extra: reading.has(item.name) ? fullText(item) : null,
+        status: el('span', { className: 'cz-acts' }, read,
+          added ? el('span', { className: 'tr-chip is-ok', text: '✓ Added' }) : el('button', { type: 'button', className: 'btn btn-sm', text: 'Add', onclick: press })),
+      });
+      if (reading.has(item.name)) made.classList.add('is-reading');
+      list.append(made);
     }
   }
 
@@ -355,11 +413,15 @@
     const list = $('cz-list');
     list.replaceChildren();
     shownIds = [];
-    $('cz-all').hidden = view.scope !== 'yours';
+    list.classList.toggle('is-discover', view.scope === 'discover');
+    $('cz-sub').textContent = PLACES_STRINGS.en[`places.tools.${view.kind}`];
     if (view.scope === 'yours') paintYours(); else paintDiscover();
     const count = list.children.length;
     $('cz-col-name').textContent = `${count} ${count === 1 ? { connectors: 'connector', skills: 'skill', plugins: 'plugin' }[view.kind] : view.kind}`;
     const empty = !list.children.length;
+    // nothing of your own yet: no select-all for nothing and no "0 connectors", only the sentence below
+    $('cz-all').hidden = view.scope !== 'yours' || empty;
+    document.querySelector('.cz-head').hidden = view.scope === 'yours' && !data[view.kind].length;
     $('cz-note').textContent = notice ? notice : empty
       ? (view.q ? 'Nothing matches that search.'
         : view.scope === 'yours' ? `No ${view.kind} yet. Add one, or look in Discover.` : 'Nothing to discover here yet.')
@@ -520,7 +582,7 @@
     err.textContent = '';
     try {
       const added = await sendJSON(url, 'POST', body); // (through the window's own channel in the desktop app: adding a connector is window-only)
-      if (kind === 'connectors' && added?.id) await fetch(`/api/mcp/${added.id}/tools`).catch(() => {}); // a 401 marks it "Needs sign-in"
+      if (kind === 'connectors' && added?.id && added.type !== 'local') await fetch(`/api/mcp/${added.id}/tools`).catch(() => {}); // a 401 marks it "Needs sign-in"
       form.reset(); form.hidden = true;
       view.kind = kind; view.scope = 'yours';
       document.querySelector(`.cz-tab[data-kind="${kind}"]`).click();
@@ -531,8 +593,37 @@
   $('cz-connector-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = e.currentTarget;
+    if ($('cz-where-local').checked) return addProgram(f);
     submit(f, '/api/mcp', { name: f.elements.namedItem('title').value, url: f.elements.namedItem('url').value, enabled: true }, 'connectors');
   });
+  // a connector is either at an address or a program here; only the chosen part is shown, checked and sent
+  function paintWhere(local) {
+    for (const [id, on] of [['cz-by-address', !local], ['cz-by-program', local]]) { $(id).hidden = !on; $(id).disabled = !on; }
+  }
+  $('cz-connector-form').addEventListener('change', (e) => { if (e.target.name === 'where') paintWhere(e.target.value === 'local'); });
+  $('cz-connector-form').addEventListener('reset', () => paintWhere(false));
+
+  // A command line split into the program and its arguments; "quoted parts" stay together.
+  function splitCommand(line) {
+    const parts = [];
+    for (const m of String(line).matchAll(/"((?:[^"]|"")*)"|(\S+)/g)) parts.push(m[1] !== undefined ? m[1].replace(/""/g, '"') : m[2]);
+    return parts;
+  }
+  async function addProgram(form) {
+    const err = form.querySelector('[data-err]');
+    err.textContent = '';
+    const [command, ...args] = splitCommand($('mcp-local-command').value.trim());
+    if (!command) { err.textContent = 'Type the command that runs the connector.'; return; }
+    const env = {};
+    for (const line of $('mcp-local-env').value.split('\n')) {
+      const at = line.indexOf('=');
+      if (at > 0) env[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+    }
+    // It runs a program: say exactly which, and only go on with a yes. A value that looks secret is not put on the screen (mask-secrets.js).
+    const shown = shownCommand(command, args, env);
+    if (!(await askConfirm({ title: ux('confirm.connector.title'), lines: [ux('confirm.connector.body')], code: shown, dim: ux('confirm.connector.dim'), action: ux('confirm.connector.go'), danger: false })).ok) return;
+    await submit(form, '/api/mcp', { name: $('mcp-local-name').value, command, args, env, confirmLocal: true }, 'connectors');
+  }
   $('cz-skill-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = e.currentTarget;

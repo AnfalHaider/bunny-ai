@@ -31,15 +31,17 @@ test('every provider from the picker screen is listed', async ({ page }) => {
   await page.goto('/src/ui/providers.html');
   for (const name of [
     'Nvidia', 'OpenCode Go', 'OpenCode Console', 'Anthropic', 'GitHub Copilot',
-    'OpenAI', 'Google', 'OpenRouter', 'Vercel AI Gateway', 'Ollama',
+    'OpenAI', 'Google', 'OpenRouter', 'Vercel AI Gateway',
   ]) {
     await expect(page.locator('#available')).toContainText(name);
   }
+  await expect(page.locator('#local-servers')).toContainText('Ollama'); // R6: a server on this PC is under On this PC
 });
 
 test('every connect button has its own name', async ({ page }) => {
   await page.goto('/src/ui/providers.html');
   await page.waitForSelector('#available .row');
+  await page.locator('#show-all').click(); // R6: the long list is folded after the first few
   // Ten buttons all reading "＋ Connect" are indistinguishable to a screen
   // reader. Object.assign never reflects aria-* onto the DOM, so this is a
   // regression guard for that class of bug.

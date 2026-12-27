@@ -10,6 +10,7 @@ test.beforeEach(async ({ request }) => {
 
 test('the providers page lists ModelScope, SiliconFlow and Gitee AI with a link to get a key', async ({ page }) => {
   await page.goto('/src/ui/providers.html');
+  await page.locator('#show-all').click(); // R6: the long list is folded after the first few
   for (const name of ['ModelScope', 'SiliconFlow', 'Gitee AI', 'DeepSeek']) {
     const row = page.locator('#available .row', { hasText: name }).first();
     await expect(row).toBeVisible();
@@ -19,6 +20,7 @@ test('the providers page lists ModelScope, SiliconFlow and Gitee AI with a link 
 
 test('a custom provider is added from the form, shows as Custom, and can be removed', async ({ page }) => {
   await page.goto('/src/ui/providers.html');
+  await page.getByText('Use another server').click(); // R6: the form is under this
   await page.fill('#custom-name', 'Team gateway');
   await page.fill('#custom-url', 'https://llm.example.com/v1');
   await page.fill('#custom-key', 'sk-team-1234567890');
@@ -28,6 +30,7 @@ test('a custom provider is added from the form, shows as Custom, and can be remo
   await expect(row.locator('.tag', { hasText: 'Custom' })).toBeVisible();
   await expect(page.locator('#custom-name')).toHaveValue('');
 
+  await row.locator('summary').click(); // R6: Disconnect and Remove are in the row's options menu
   await row.getByRole('button', { name: 'Remove Team gateway' }).click();
   await page.locator('.confirm-modal .confirm-go').click(); // the app's own confirm dialog (UX-AUDIT 1)
   await expect(page.locator('#connected .row', { hasText: 'Team gateway' })).toHaveCount(0);

@@ -32,7 +32,7 @@ test('1: no page asks with the system confirm or prompt box any more; the one di
   for (const f of ['chat.js', 'automation.html', 'customize.html', 'providers.html', 'settings.html']) {
     const src = readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /(?<![\w.])(?:window\.)?(?:confirm|prompt)\(/, `${f} still uses a system box`);
-    assert.match(src, /askConfirm/, `${f} uses askConfirm`);
+    if (f !== 'automation.html') assert.match(src, /askConfirm/, `${f} uses askConfirm`); // R6: its one question (a program on this PC) moved to Tools
   }
 });
 

@@ -61,7 +61,7 @@ test('an Allow that a Deny already covers is added with a warning, not blocked',
   await open(page);
   await add(page, 'command', 'Remove-Item -Recurse*', 'deny');
   await add(page, 'command', 'Remove-Item -Recurse build', 'allow');
-  await expect(page.locator('#rules-line')).toContainText('A Deny rule already covers this: Remove-Item -Recurse*');
+  await expect(page.locator('#rules-line')).toContainText('A Never rule already covers this: Remove-Item -Recurse*');
   await expect(page.locator('#rules-lists .rl.allow .pat')).toHaveText('Remove-Item -Recurse build');
 });
 

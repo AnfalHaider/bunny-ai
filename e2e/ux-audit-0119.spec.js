@@ -91,15 +91,12 @@ test('3: a setting that fails to save is put back and says "Not saved"', async (
   expect(await box.isChecked(), 'the switch went back').toBe(before);
 });
 
-test('8: the empty lists on the Automation page say what they are for and offer one action; "MCP servers" is "Connected tools"', async ({ page }) => {
+test('8: the empty list on the Schedules page says what it is for, and one button adds; the old "MCP servers" words are gone', async ({ page }) => {
   await page.goto('/src/ui/automation.html');
-  await expect(page.locator('h2', { hasText: 'Connected tools' })).toBeVisible();
-  await expect(page.locator('h2', { hasText: 'MCP servers' })).toHaveCount(0);
-  // design-pass2 (19): the empty lists of Memory and Schedules add no button of their own; the form's button is the only "Add a memory" / "Add a schedule"
-  await expect(page.locator('.empty-list button', { hasText: 'Add a connected tool' })).toBeVisible();
-  for (const name of ['Add a memory', 'Add a schedule']) { await expect(page.locator('.empty-list button', { hasText: name })).toHaveCount(0); await expect(page.getByRole('button', { name })).toHaveCount(1); }
-  await page.locator('.empty-list button', { hasText: 'Add a connected tool' }).click();
-  await expect(page.locator('#mcp-name')).toBeFocused();
+  await expect(page.locator('#schedule-list .empty-list')).toContainText('No schedules yet.');
+  await expect(page.locator('.empty-list button')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New schedule' })).toHaveCount(1);
+  await expect(page.locator('h1, h2, button', { hasText: 'MCP servers' })).toHaveCount(0);
 });
 
 test.describe('10: touch targets', () => {

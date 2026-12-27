@@ -59,7 +59,8 @@ test('Code → Permission rules: one left edge for the heading, the text, the sw
   expect(lefts.h3 - lefts.card).toBeGreaterThanOrEqual(16);
   const style = await page.evaluate(() => getComputedStyle(document.querySelector('#perm-rules')));
   expect(parseFloat(style.paddingLeft)).toBeGreaterThanOrEqual(16);
-  expect(style.borderTopWidth).toBe('1px');
+  // R7: the rules have a card of their own, and the card's edge is the line above the block
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('#perm-rules').parentElement).borderTopWidth)).toBe('1px');
 });
 
 test('Privacy → Storage rows: the labels are 16 px in from the border, like every settings row', async ({ page }) => {

@@ -1403,7 +1403,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
 
     // ---- usage ----
     if (path === '/api/usage' && method === 'GET') {
-      return sendJson(res, 200, { providers: await usage.list(), total: await usage.total() });
+      return sendJson(res, 200, { providers: await usage.list(), total: await usage.total(), ...(await usage.days()) });
     }
     if (path === '/api/usage' && method === 'DELETE') {
       await usage.reset();

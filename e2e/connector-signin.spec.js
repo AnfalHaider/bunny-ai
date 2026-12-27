@@ -150,21 +150,3 @@ test('on a phone a connector is one tight row: a chip says what needs you, the s
   await expect(row.locator('.tr-l2')).toContainText('Signed in as', { timeout: 10_000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
 });
-
-test('the Automation page shows the same status words and can start the sign-in', async ({ page, request, baseURL }) => {
-  await addFake(request);
-  await page.goto('/src/ui/automation.html');
-  const row = page.locator('#mcp-list .tr-row', { hasText: 'Fake docs' });
-  await expect(statusChip(row)).toHaveCount(0);
-  await menu(row, 'Check tools');
-  await expect(statusChip(row)).toHaveText('Needs sign-in');
-  const popup = page.waitForEvent('popup');
-  await row.getByRole('button', { name: 'Sign in' }).click();
-  const opened = await popup;
-  await expect(statusChip(row)).toHaveText('Waiting for your browser');
-  await comeBack(baseURL, opened.url());
-  await opened.close();
-  await expect(row.locator('.tr-l2')).toContainText('Signed in as pat@example.test', { timeout: 10_000 });
-  await menu(row, 'Sign out');
-  await noMenuItem(row, 'Sign out');
-});

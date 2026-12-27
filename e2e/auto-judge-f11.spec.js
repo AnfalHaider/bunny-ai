@@ -10,7 +10,7 @@ test('Settings, Permissions: the check on Auto actions says what it does, saves 
   await page.goto('/src/ui/settings.html?embed=1&section=permissions'); // the row lives under Permissions, next to the default mode
   await expect(page.locator('section[data-section="permissions"] #auto-judge-row')).toBeVisible();
   const row = page.locator('#auto-judge-row');
-  await expect(row).toContainText('Check Auto actions with a second model');
+  await expect(row).toContainText('Check risky actions with a second model');
   await expect(row).toContainText('only your own typed words and the action, never file or page text');
   await expect(row).toContainText('broad Allow rules (such as node*, powershell* or curl*) are not used in Auto');
   const sw = row.locator('input[data-cap="autoJudgeEnabled"]');

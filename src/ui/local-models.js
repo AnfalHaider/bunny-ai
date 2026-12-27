@@ -90,6 +90,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     const s = status;
     const label = s.installed ? (open ? 'Close' : 'Manage') : (open ? 'Close' : 'Set up');
     host.append(el('div', { class: 'row lm-provider-row' },
+      el('div', { class: 'glyph', 'aria-hidden': 'true', textContent: 'B' }),
       el('div', { class: 'meta-col' }, el('div', { class: 'name' }, document.createTextNode('Bunny local '), el('span', { class: 'tag lm-new', textContent: 'New' })), el('div', { class: 'desc', textContent: 'Models Bunny downloads and runs on this PC. No key, no account' })),
       el('div', { class: 'right' }, el('span', { class: 'tag', textContent: 'Managed' }), el('button', { type: 'button', class: 'btn btn-primary', textContent: label, 'aria-expanded': String(open), 'aria-controls': 'lm-body', onclick: () => { open = !open; paint(); } }))));
     if (!open) return;

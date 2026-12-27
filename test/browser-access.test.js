@@ -61,7 +61,7 @@ test('the shell wires it: a button and a tray item, only a Bunny page may ask, n
   assert.doesNotMatch(preload, /app:open-browser'[^)]*,\s*\w/, 'no argument goes with it');
   const page = await readFile(new URL('../src/ui/settings.html', import.meta.url), 'utf8');
   assert.match(page, /Use Bunny in a browser/);
-  assert.match(page, /Keep the same address after restart/);
+  assert.match(page, /Keep the same address</); // R7: the approved drawing renames the row; what it does is unchanged
 });
 
 test('/api/health says whether window-only changes are kept to the window', async (t) => {
