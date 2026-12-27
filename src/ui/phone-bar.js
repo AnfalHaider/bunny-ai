@@ -64,9 +64,11 @@ export function bindBottomBar(doc = document) {
   const sheet = doc.createElement('div'); sheet.id = 'places-menu'; sheet.className = 'places-menu'; sheet.setAttribute('role', 'menu'); sheet.setAttribute('aria-label', 'Places'); sheet.hidden = true;
   const press = (selector) => doc.querySelector(selector)?.click();
   const openDrawer = () => { if (!doc.getElementById('app')?.classList.contains('sidebar-open')) press('#sidebar-toggle'); };
+  const chats = chatsPage(doc, openDrawer);
   const leave = () => { // whatever place is open is closed first
     if (doc.getElementById('settings-backdrop')?.hidden === false) press('#settings-close');
     if (doc.getElementById('artifacts')?.hidden === false) press('#artifacts-toggle');
+    chats.close({ back: false });
     doc.getElementById('app')?.classList.remove('sidebar-open');
   };
   const closeSheet = () => { sheet.hidden = true; nav.querySelector('[data-place="more"]').setAttribute('aria-expanded', 'false'); };
@@ -90,9 +92,11 @@ export function bindBottomBar(doc = document) {
     const b = e.target.closest('button'); if (!b) return;
     e.stopPropagation(); // the page's "a click outside closes the drawer" must not undo this one
     const id = b.dataset.place;
-    if (id === 'more') { sheet.hidden = !sheet.hidden; b.setAttribute('aria-expanded', String(!sheet.hidden)); if (!sheet.hidden) sheet.firstElementChild.focus(); return; }
-    closeSheet(); leave();
-    if (id === 'chats') openDrawer();
+    if (id === 'more') { if (sheet.hidden) leave(); sheet.hidden = !sheet.hidden; b.setAttribute('aria-expanded', String(!sheet.hidden)); if (!sheet.hidden) sheet.firstElementChild.focus(); return; }
+    closeSheet();
+    if (id === 'chats' && chats.isOpen()) return;
+    leave();
+    if (id === 'chats') chats.open();
     else if (id === 'new') press('#new-chat');
     else press('#artifacts-toggle');
   });
@@ -103,4 +107,57 @@ export function bindBottomBar(doc = document) {
   const place = doc.getElementById('settings-backdrop');
   const View = doc.defaultView;
   if (place && View?.MutationObserver) new View.MutationObserver(() => { closeSheet(); (place.hidden ? doc.body : place).append(sheet, nav); }).observe(place, { attributes: true, attributeFilter: ['hidden'] });
+}
+
+// SB7, the drawn Chats page: on a phone, "Chats" (and the back arrow of a chat) shows the sidebar's own list as a full page. There is no second list: the same rows, menus, states and search.
+// The browser's Back and Esc close it. What a device may see is whatever the list already shows it.
+export function chatsPage(doc, openDrawer) {
+  const View = doc.defaultView;
+  const app = doc.getElementById('app');
+  const side = app?.querySelector('.sidebar');
+  const none = { open: () => openDrawer(), close: () => {}, isOpen: () => false };
+  if (!app || !side || !View?.history) return none;
+  const search = side.querySelector('search');
+  const title = doc.createElement('h1'); title.className = 'chats-title'; title.tabIndex = -1; title.textContent = 'Chats';
+  side.prepend(title);
+  const isOpen = () => app.classList.contains('chats-page');
+  const mark = (on) => { const b = doc.querySelector('#phone-places [data-place="chats"]'); if (on) b?.setAttribute('aria-current', 'page'); else b?.removeAttribute('aria-current'); };
+  let searchWasHidden = true;
+  const shut = () => { // the page's own dress comes off; the list is left as the drawer shows it
+    app.classList.remove('chats-page', 'sidebar-open');
+    mark(false);
+    const box = doc.getElementById('search');
+    if (box?.value) { box.value = ''; box.dispatchEvent(new View.Event('input', { bubbles: true })); }
+    if (search) search.hidden = searchWasHidden;
+  };
+  const open = () => {
+    if (isOpen()) return;
+    openDrawer();
+    app.classList.add('chats-page');
+    mark(true);
+    if (search) { searchWasHidden = search.hidden; search.hidden = false; }
+    View.history.pushState({ bunnyChats: true }, '', View.location.href);
+    title.focus();
+  };
+  // a chat was chosen (or the list closed some other way): our history entry becomes an ordinary one
+  const settle = () => { if (View.history.state?.bunnyChats) View.history.replaceState(null, '', View.location.href); };
+  const close = ({ back = true } = {}) => {
+    if (!isOpen()) return;
+    if (back && View.history.state?.bunnyChats) { View.history.back(); return; } // the popstate below closes it
+    settle(); shut();
+  };
+  View.addEventListener('popstate', (e) => { if (isOpen()) { e.stopImmediatePropagation(); shut(); doc.getElementById('chats-back')?.focus(); } }, true); // the chat underneath has not changed
+  side.addEventListener('click', (e) => { if (isOpen() && e.target.closest('a, #new-chat, #incognito')) settle(); }, true); // before the chat is opened and writes its own address
+  new View.MutationObserver(() => { if (isOpen() && !app.classList.contains('sidebar-open')) { settle(); shut(); } }).observe(app, { attributes: true, attributeFilter: ['class'] });
+  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen() && !e.defaultPrevented && !doc.querySelector('.menu:not([hidden])')) { e.stopPropagation(); close(); } }, true);
+  View.matchMedia?.('(max-width: 760px)').addEventListener?.('change', (q) => { if (!q.matches) close({ back: false }); });
+  const bar = doc.querySelector('.topbar');
+  if (bar && !doc.getElementById('chats-back')) {
+    const back = doc.createElement('button');
+    back.type = 'button'; back.id = 'chats-back'; back.className = 'icon-btn chats-back'; back.title = 'All chats'; back.setAttribute('aria-label', 'All chats');
+    back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+    back.addEventListener('click', (e) => { e.stopPropagation(); open(); });
+    bar.prepend(back);
+  }
+  return { open, close, isOpen };
 }

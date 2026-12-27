@@ -97,13 +97,13 @@
 /* R8: the phone's bottom bar (phone-bar.js). Shown on the new-chat screen and over a place, never inside a chat. */
 .pbar, .places-menu { display: none; }
 @media (max-width: 760px) { /* the widths at which the sidebar is a drawer */
-  body:not(:has(#messages .msg)) .pbar, body:has(#settings-backdrop:not([hidden])) .pbar, body:has(#artifacts:not([hidden])) .pbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0; height: calc(62px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--surface); border-top: 1px solid var(--line); z-index: calc(var(--z-modal) + 1); }
+  body:not(:has(#messages .msg)) .pbar, body:has(#settings-backdrop:not([hidden])) .pbar, body:has(#artifacts:not([hidden])) .pbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0; height: calc(62px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--surface); border-top: 1px solid var(--line); z-index: var(--z-menu); } /* under dialogs and sheets, over the Workbench drawer */
   .pbar button { display: grid; place-items: center; align-content: center; gap: 2px; min-height: 44px; font-size: var(--fs-sm); color: var(--text-dim); }
   .pbar svg { width: 22px; height: 22px; }
   .pbar button[aria-expanded="true"] { color: var(--accent); font-weight: 700; }
   body:not(:has(#messages .msg)) .app { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
   body:has(#settings-backdrop:not([hidden])) .settings-backdrop, body:has(#artifacts:not([hidden])) .pane.is-open { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
-  .places-menu:not([hidden]) { display: grid; position: fixed; inset-inline: 8px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); z-index: calc(var(--z-modal) + 2); padding: var(--sp-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-modal); }
+  .places-menu:not([hidden]) { display: grid; position: fixed; inset-inline: 8px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); z-index: calc(var(--z-menu) + 1); padding: var(--sp-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-modal); }
   .places-menu .menu-item { min-height: 44px; }
 }
 @media (max-width: 760px) and (max-height: 500px) {
@@ -112,14 +112,28 @@
   body:not(:has(#messages .msg)) .app, body:has(#settings-backdrop:not([hidden])) .settings-backdrop, body:has(#artifacts:not([hidden])) .pane.is-open { padding-bottom: 46px; }
   .places-menu:not([hidden]) { bottom: 52px; max-height: calc(100dvh - 60px); overflow-y: auto; }
 }
-@media (max-width: 760px) { body:not(:has(#messages .msg)) .app.sidebar-open > .sidebar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); } }
-@media (max-width: 760px) and (max-height: 500px) { body:not(:has(#messages .msg)) .app.sidebar-open > .sidebar { bottom: 46px; } }
 /* CH23, CH24: the memory suggestion card and "Remember for this project, or everywhere?" look like the other "Bunny asks you" cards. */
 .pm-card { border: 2px solid var(--warn); border-radius: 16px; overflow: hidden; background: var(--surface); }
 .pm-card-head { margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-5)) var(--sp-2); padding: 11px 16px; background: var(--warn-soft); color: var(--text); font-size: var(--fs-lg); }
 .pm-modal[aria-label="Remember"] { border: 2px solid var(--warn); border-radius: 16px; overflow: hidden; }
 .pm-modal[aria-label="Remember"] .modal-head { background: var(--warn-soft); padding-bottom: var(--sp-4); }
 .pm-modal[aria-label="Remember"] .modal-foot { flex-wrap: wrap; }
-/* TB9: the devices line in the me menu */
-#account-devices .label { white-space: normal; text-align: start; }
-#account-devices.is-bad { color: var(--bad); font-weight: 700; }
+/* SB7: the drawn Chats page is the sidebar's list, full width, without the places (they are under More). */
+.chats-title, .chats-back { display: none; }
+@media (max-width: 760px) {
+  body:has(#messages .msg) .chats-back { display: inline-grid; place-items: center; min-width: 40px; min-height: 44px; }
+  body:has(.app.sidebar-open:not(.chats-page)) .pbar { display: none; }
+  body:has(.app.chats-page) .pbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0; height: calc(62px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--surface); border-top: 1px solid var(--line); z-index: calc(var(--z-modal) + 1); }
+  .pbar button[aria-current="page"] { color: var(--accent); font-weight: 700; }
+  .app.chats-page.sidebar-open > .sidebar { width: 100vw; bottom: calc(62px + env(safe-area-inset-bottom, 0px)); box-shadow: none; overflow-y: auto; }
+  .app.chats-page.sidebar-open > .sidebar > :is(.brand, #nav-projects, #artifacts-toggle, #nav-schedules, #nav-tools, #nav-models, #projects, .sidebar-foot), .app.chats-page.sidebar-open .sidebar-close { display: none; }
+  .app.chats-page .chats-title { display: block; margin: 0 0 var(--sp-4); font-size: var(--fs-xl); }
+  .app.chats-page .chats-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .app.chats-page .sidebar .sessions { flex: none; overflow: visible; }
+}
+@media (max-width: 760px) and (max-height: 500px) {
+  body:has(.app.chats-page) .pbar { height: 46px; }
+  .app.chats-page.sidebar-open > .sidebar { bottom: 46px; }
+  .app.sidebar-open > .sidebar { overflow-y: auto; }
+  .app.sidebar-open > .sidebar .sessions { flex: none; overflow: visible; } /* a short screen scrolls the whole drawer, so the profile row stays reachable */
+}

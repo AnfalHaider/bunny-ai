@@ -60,29 +60,12 @@ export function chipView(status, events = []) {
   return { ...w, bad: w.bad || chipText(status).bad, count: events.length, kind: latest.kind };
 }
 
-/** TB9: the same words as the chip, as a line in the me menu (red when a device has Everything). It opens Settings, Phone and browser. */
-function paintMenuLine(doc, v) {
-  const menu = doc.getElementById('account-menu');
-  let line = doc.getElementById('account-devices');
-  if (!menu || !v) { line?.remove(); return; }
-  if (!line) {
-    line = doc.createElement('button');
-    line.type = 'button'; line.id = 'account-devices'; line.className = 'menu-item'; line.setAttribute('role', 'menuitem');
-    line.append(Object.assign(doc.createElement('span'), { className: 'label' }));
-    line.addEventListener('click', () => { doc.getElementById('settings-open')?.click(); doc.querySelector('#settings-nav-list [data-section="devices"]')?.click(); });
-    menu.append(line);
-  }
-  if (line.firstChild.textContent !== v.text) line.firstChild.textContent = v.text;
-  line.classList.toggle('is-bad', Boolean(v.bad));
-}
-
 /** The chip, in the top bar (left of Export). Returns the chip, or null while access is off. Redrawn only when its words change, so a screen reader hears each event once. */
 export function paintChip(doc, status, { events = [], onClick, reducedMotion = false } = {}) {
   let chip = doc.getElementById('remote-chip');
   const shut = events.some((e) => e.kind === 'shutoff');
-  if (!status?.enabled && !shut) { chip?.remove(); paintMenuLine(doc, null); return null; } // a shut-off stays on the chip even with access closed
+  if (!status?.enabled && !shut) { chip?.remove(); return null; } // a shut-off stays on the chip even with access closed
   const v = chipView(status, events);
-  paintMenuLine(doc, v);
   const sig = `${v.text}|${v.count}|${v.bad}|${v.kind}`;
   if (!chip) {
     chip = doc.createElement('button');
