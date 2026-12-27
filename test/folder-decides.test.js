@@ -330,3 +330,23 @@ test('11. /api/folder/check warns about a folder as wide as a drive or the home 
   const home = (await post(w.base, '/api/folder/check', { folder: process.env.USERPROFILE ?? process.env.HOME })).body;
   assert.match(String(home.wide), /home folder|holds/);
 });
+
+test('who writes workMode: only the window\'s folder write, create, the schedule run, a helper and the demo route (a new caller fails here and goes to Security)', async () => {
+  const { readdir, readFile } = await import('node:fs/promises');
+  const dir = new URL('../src/server/', import.meta.url);
+  const found = [];
+  const walk = async (d) => {
+    for (const e of await readdir(d, { withFileTypes: true })) {
+      const u = new URL(e.name + (e.isDirectory() ? '/' : ''), d);
+      if (e.isDirectory()) { await walk(u); continue; }
+      if (!e.name.endsWith('.js')) continue;
+      const text = (await readFile(u, 'utf8')).replace(/\s+/g, ' ');
+      for (const m of text.matchAll(/sessions\.(?:update|create)\((?:(?!sessions\.(?:update|create)\().){0,600}?workMode.{0,60}/g)) found.push(`${e.name}: ${m[0]}`);
+    }
+  };
+  await walk(dir);
+  const allowed = [/folder: next, workMode: next \? 'code' : 'chat'/, /workMode: schedule\.folder \? 'code' : 'chat'/, /workMode: workspace \? 'code' : 'chat'/, /folder, workMode: 'code', permissionMode: 'auto'/];
+  const stray = found.filter((l) => !allowed.some((r) => r.test(l)));
+  assert.deepEqual(stray, [], `a caller writes workMode that is not on the list:\n${stray.join('\n')}`);
+  assert.ok(found.length >= 3, 'the known callers were found');
+});

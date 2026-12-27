@@ -86,6 +86,8 @@ test('names: ".." ".env" "con" "nul.txt" "a:b" "x. " "..\\x" and an empty title 
     assert.ok(!/[\\/:]/.test(got) && got !== '.' && got !== '..');
   }
   assert.equal(cleanName('', 'Bunny files'), 'Bunny files');
+  assert.equal(cleanName('report\u202Etxt.exe'), 'reporttxt.exe', 'bidirectional control characters are removed');
+  assert.equal(cleanName('\u202E\u2066', 'file'), 'file');
   assert.ok(cleanName('x'.repeat(300)).length <= 80);
 });
 

@@ -30,7 +30,7 @@ const DEVICE_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 /** The one strict name function (files and the subfolder). Never `.` or `..`, no separators, drive or UNC, `:`, control characters, device names, no leading dot, no trailing dot or space, at most 80. */
 export function cleanName(text, fallback = 'file') {
   let t = String(text ?? '').normalize('NFC');
-  t = t.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim();
+  t = t.replace(/[\u202a-\u202e\u2066-\u2069\u200e\u200f]/g, '').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim();
   t = t.replace(/^[.\s]+/, '').replace(/[.\s]+$/, '');
   if (DEVICE_NAMES.test(t.split('.')[0])) t = `${t}_`;
   t = t.slice(0, 80).replace(/[.\s]+$/, '');
