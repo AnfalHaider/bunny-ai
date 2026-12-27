@@ -32,7 +32,12 @@ export function initPaneLayout({ onNewWindow } = {}) {
       toggle.setAttribute('aria-label', state.sidebarHidden ? 'Show sidebar' : 'Hide sidebar');
     }
     document.querySelectorAll('[data-dock]').forEach((b) => b.classList.toggle('is-selected', b.dataset.dock === dock));
-    document.querySelectorAll('[data-fill]').forEach((b) => b.classList.toggle('is-selected', String(Boolean(state.fill)) === b.dataset.fill));
+    for (const b of document.querySelectorAll('.pane-fill-btn')) {
+      const label = state.fill ? 'Back beside the chat' : 'Fill the window';
+      b.setAttribute('aria-pressed', String(Boolean(state.fill)));
+      b.setAttribute('aria-label', label);
+      b.title = label;
+    }
   }
 
   // ---- drag to resize ----
@@ -93,13 +98,19 @@ export function initPaneLayout({ onNewWindow } = {}) {
     menu.style.left = `${Math.round(Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8))}px`;
     apply();
   }
+  // each panel head: "Fill the window" (WB10), then the menu that moves the panel, then close
   for (const close of document.querySelectorAll('.pane [data-close], #artifacts-close')) {
+    const fill = document.createElement('button');
+    fill.className = 'icon-btn pane-fill-btn';
+    fill.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
+    fill.addEventListener('click', () => apply(write({ fill: !read().fill })));
+    close.before(fill);
     const b = document.createElement('button');
     b.className = 'icon-btn pane-layout-btn';
     b.setAttribute('aria-label', 'Panel layout');
     b.setAttribute('aria-haspopup', 'menu');
     b.title = 'Panel layout';
-    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
+    b.textContent = '⋯';
     b.addEventListener('click', (e) => { e.stopPropagation(); if (menu.hidden) openMenu(b); else menu.hidden = true; });
     close.before(b);
   }
@@ -107,7 +118,6 @@ export function initPaneLayout({ onNewWindow } = {}) {
     const item = e.target.closest('button');
     if (!item) return;
     if (item.dataset.dock) apply(write({ dock: item.dataset.dock, fill: false }));
-    if (item.dataset.fill) apply(write({ fill: item.dataset.fill === 'true' }));
     if (item.dataset.action === 'window') { menu.hidden = true; onNewWindow?.(); }
   });
   document.addEventListener('click', (e) => { if (menu && !menu.hidden && !e.target.closest('#pane-layout-menu')) menu.hidden = true; });
