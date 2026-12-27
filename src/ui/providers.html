@@ -110,6 +110,7 @@
 <script type="module">
   import { getJSON, sendJSON, esc, applyAppearance } from './api.js';
   import { applyEmbed } from './embed.js';
+  import { isDevicePage } from './browser-mode.js';
   import { applyLanguage, t } from './i18n.js';
   import { mountLocalModels } from './local-models.js';
   import { askConfirm } from './confirm.js';
@@ -322,8 +323,9 @@
       const said = el('p', { className: 'prov-said', role: 'status' });
       say1(said, state.said.get(p.id) ?? '');
       const item = (text, run) => el('button', { className: 'ghost', textContent: text, 'aria-label': `${text.replace('…', '')}: ${p.name}`, onclick: (e) => { e.currentTarget.closest('details').open = false; run(); } });
-      menu.append(item('Test connection', () => testConnection(p, said)));
-      if (p.kind === 'apiKey') menu.append(item('Change key…', () => openKey(p)));
+      // the server refuses these two from any device, so a device page does not draw them
+      if (!isDevicePage()) menu.append(item('Test connection', () => testConnection(p, said)));
+      if (p.kind === 'apiKey' && !isDevicePage()) menu.append(item('Change key…', () => openKey(p)));
       menu.append(item('Show models', () => showModels(p)));
       menu.append(el('button', {
         className: 'danger',

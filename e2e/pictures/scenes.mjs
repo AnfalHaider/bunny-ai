@@ -304,7 +304,9 @@ export const scenes = {
     api.cleanup(async () => { for (const p of await (await api.request.get('/api/processes')).json()) await api.request.post(`/api/processes/${p.id}/stop`).catch(() => {}); });
     await ask(page, 'Start a preview server for me.');
     await page.getByText('The preview server is running.').first().waitFor({ timeout: 10_000 });
-    await page.locator('[aria-label*="Terminal"], #toggle-terminal, button[title*="Terminal"]').first().click();
+    const tab = page.locator('#wb-tabs [data-view="terminal"]'); // R5: the Terminal is a Workbench tab
+    if (!(await tab.isVisible())) await page.locator('#rail-toggle').click();
+    await tab.click();
     await page.getByText('AI: node server.js').click(); // the program's own tab: the Shell tab shows this PC's folder names
     await page.locator('text=Preview server ready >> visible=true').first().waitFor({ timeout: 10_000 });
     await page.waitForTimeout(500); // the three request lines
@@ -337,6 +339,7 @@ export const scenes = {
     if (!followed.ok()) throw new Error(`Follow was refused: ${await followed.text()}`);
     writeFileSync(join(folder, 'AGENTS.md'), 'Use tabs.\nSay goodbye.\n'); // somebody changed the file after it was followed
     await page.locator('#folder-chip').click();
+    await page.getByRole('menuitem', { name: 'Folder settings…' }).click(); // R3: the chip opens the folder menu
     const card = page.locator('.modal[aria-label="Working folder"]');
     await card.locator('.fr-row:has(.fr-n:text-is("AGENTS.md"))', { hasText: 'changed since it was read' }).waitFor({ timeout: 10_000 });
   },
