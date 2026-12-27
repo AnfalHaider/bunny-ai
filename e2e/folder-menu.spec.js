@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resetProfile } from './helpers.js';
+import { heldProvider } from './pictures/held-provider.mjs';
 
 // R3: the folder menu: "No folder", earlier folders (Bunny's window only), Choose another folder, Folder settings.
 test.beforeEach(async ({ request }) => { await resetProfile(request); });
@@ -56,4 +57,69 @@ test('in a browser tab there is no list and no earlier folder name: the chip goe
   await page.locator('#folder-chip').click();
   await expect(page.getByRole('menu', { name: 'Folder' })).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Choose a folder' })).toBeVisible();
+});
+
+// R4: a folder changed or taken away while a reply runs stops that reply, so it asks first; a first folder never asks; a reply that ends by itself closes the question.
+test.describe('a folder change while a reply runs', () => {
+  let model;
+  test.afterEach(async () => { await model?.close().catch(() => {}); model = null; });
+  const folderOf = async (request, id) => (await (await request.get(`/api/sessions/${id}`)).json()).folder ?? null;
+  async function running(page, request, { folder, steps = [{ say: 'Working on it' }] }) {
+    model = await heldProvider(steps);
+    await request.post('/api/providers/custom', { data: { name: 'Held model', baseUrl: model.url } });
+    const other = mkdtempSync(join(tmpdir(), 'bunny-e2e-menu-o-'));
+    for (const f of [folder, other].filter(Boolean)) expect((await request.post('/api/folder/check', { data: { folder: f } })).ok()).toBeTruthy();
+    if (folder) await request.post('/api/sessions', { data: { title: 'Older', folder: other } });
+    const made = await (await request.post('/api/sessions', { data: { title: 'Busy', ...(folder ? { folder } : {}) } })).json();
+    await fakeWindow(page);
+    await page.goto(`/?s=${made.id}`);
+    await page.locator('#input').fill('please keep going');
+    await page.locator('#send').click();
+    await expect(page.locator('#stop')).toBeVisible({ timeout: 15_000 });
+    return { made, other };
+  }
+  const dialog = (page) => page.locator('.confirm-modal');
+
+  test('removing the folder asks; No keeps the reply and the folder; Yes stops the reply and removes it', async ({ page, request }) => {
+    const a = mkdtempSync(join(tmpdir(), 'bunny-e2e-menu-a-'));
+    const { made } = await running(page, request, { folder: a });
+    await page.locator('#folder-chip').click();
+    await page.getByRole('menuitemradio', { name: /No folder/ }).click();
+    await expect(dialog(page)).toContainText('Stop the reply and remove the folder?');
+    await dialog(page).locator('.confirm-cancel').click();
+    await expect(page.locator('#stop')).toBeVisible();
+    expect(await folderOf(request, made.id)).toBe(a);
+    await page.locator('#folder-chip').click();
+    await page.getByRole('menuitemradio', { name: /No folder/ }).click();
+    await dialog(page).locator('.confirm-go').click();
+    await expect.poll(() => folderOf(request, made.id)).toBe(null);
+    await expect(page.locator('#stop')).toBeHidden({ timeout: 10_000 });
+  });
+
+  test('picking another folder asks the same; the question goes away if the reply ends by itself', async ({ page, request }) => {
+    const a = mkdtempSync(join(tmpdir(), 'bunny-e2e-menu-a-'));
+    const { made, other } = await running(page, request, { folder: a });
+    await page.locator('#folder-chip').click();
+    await page.locator('[data-folder="recent"][aria-checked="false"]').first().click();
+    await expect(dialog(page)).toContainText('Stop the reply and change the folder?');
+    await dialog(page).locator('.confirm-cancel').click();
+    expect(await folderOf(request, made.id)).toBe(a);
+    await page.locator('#folder-chip').click();
+    await page.locator('[data-folder="recent"][aria-checked="false"]').first().click();
+    await expect(dialog(page)).toBeVisible();
+    await model.close(); // the model's stream ends: the reply is over on its own
+    await expect(dialog(page)).toHaveCount(0, { timeout: 10_000 });
+    await expect.poll(() => folderOf(request, made.id)).toBe(other);
+  });
+
+  test('the first folder of a chat never asks, even while a reply runs', async ({ page, request }) => {
+    const first = mkdtempSync(join(tmpdir(), 'bunny-e2e-menu-f-'));
+    await page.addInitScript((dir) => { window.addEventListener('DOMContentLoaded', () => { if (window.bunnyDesktop) window.bunnyDesktop.pickFolder = async () => dir; }); }, first);
+    const { made } = await running(page, request, { folder: '' });
+    await request.post('/api/folder/check', { data: { folder: first } });
+    await page.locator('#folder-chip').click();
+    await expect.poll(() => folderOf(request, made.id)).toBe(first); // saved at once: no question about stopping the reply
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator('#stop')).toBeVisible();
+  });
 });

@@ -3998,11 +3998,17 @@ async function pickFolderChecked(target = chatTarget()) {
 async function okToStopForFolder(removing, next) {
   const had = state.sessionId && !state.incognito ? state.session?.folder : null;
   if (!state.streaming || !had || (!removing && next === had)) return true;
+  // if the reply ends by itself while the question is open, the question goes away and the change goes ahead (there is nothing left to stop)
+  let ended = false;
+  const watch = setInterval(() => { if (!state.streaming) { ended = true; document.querySelector('.confirm-cancel')?.click(); } }, 250);
   const answer = await askConfirm({
     title: removing ? 'Stop the reply and remove the folder?' : 'Stop the reply and change the folder?',
     lines: ['Bunny is answering now. Changing the folder stops this reply.', 'What it already did stays: the files it wrote stay where they are, and the chat stays.'],
     action: removing ? 'Stop and remove' : 'Stop and change', danger: false,
   });
+  clearInterval(watch);
+  if (ended) return true;
+  if (answer?.ok) state.streaming?.abort();
   return Boolean(answer?.ok);
 }
 
