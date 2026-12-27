@@ -73,6 +73,7 @@ export function lockSelectorsFor(pathname, keys = []) {
   const name = String(pathname ?? '').split('/').pop();
   if (name === 'settings.html') return [...SETTINGS_IDS, '#perm-rules', ...keys.map((k) => `[data-cap="${k}"]`)];
   if (name === 'customize.html' || name === 'providers.html' || name === 'automation.html') return [WHOLE_PAGE];
+  if (name === 'projects.html') return isDevicePage() ? [] : ['#new-folder-pick']; // a project's folder is chosen in the window (the server refuses it from a browser)
   if (name === 'index.html') return isDevicePage() ? [] : ['#mode-button']; // a signed-in device chooses the mode of its own chats
   return [];
 }

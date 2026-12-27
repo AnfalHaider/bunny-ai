@@ -770,6 +770,11 @@ test('F2: Run now is the window\'s: a device is refused at Everything too, and n
   assert.equal(refused.json().code, 'request.windowOnly');
   const list = await (await fetch(d.base + '/api/schedules')).json();
   assert.equal(list.find((x) => x.id === made.id).running, false, 'it did not start');
+  // a Chats-level device too
+  assert.equal((await setLevel(d, 'chats')).status, 200);
+  const chats = await lan(d.url, { method: 'POST', path: `/api/schedules/${made.id}/run`, headers: d.w, body: {} });
+  assert.equal(chats.status, 403, chats.text);
+  assert.equal((await (await fetch(d.base + '/api/schedules')).json()).find((x) => x.id === made.id).running, false, 'it did not start');
 });
 
 test('DEVICE-FULL: even at Everything a device cannot touch /api/remote* (no level, not even its own; no turning access off; no list; no signing out other devices); it can sign itself out', async (t) => {

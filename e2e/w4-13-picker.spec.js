@@ -120,7 +120,7 @@ test('no horizontal scroll at 390 px', async ({ page }) => {
 // slice 2c: Best for is one row per model like All models, Sort, context size on the right, Speech only for models that make sound
 test('Best for Chat: one row per model with the same provider tags, and the arrow keys follow the Free-first order', async ({ page }) => {
   const best = page.locator('.picker-panel .picker-model[data-section="best"]');
-  expect(await best.count()).toBeGreaterThan(0);
+  await expect(best.first()).toBeVisible(); // wait for the rows: a list drawn before the models arrive is empty for a moment
   const ids = await best.evaluateAll((els) => els.map((e) => e.dataset.model));
   expect(new Set(ids).size).toBe(ids.length); // no model twice
   const second = best.nth(1);

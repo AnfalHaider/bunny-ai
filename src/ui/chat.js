@@ -987,7 +987,7 @@ function newChatInProject(projectId) {
   const folder = state.projects.find((p) => p.id === projectId)?.folder;
   if (folder) { // the project's folder: new chats here start in Code mode in it
     const target = chatTarget(); // taken now, before the request: the pick belongs to the chat that is open now
-    sendJSON('/api/folder/check', 'POST', { folder }).then(async (picked) => { if (target !== chatTarget()) return; if (await confirmPick({ picked: { ...picked, target }, mode: currentPermissionMode, say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder })) renderComposerHeader(); }).catch((err) => { $('error').textContent = err.message; });
+    sendJSON('/api/folder/check', 'POST', { folder }).then(async (picked) => { if (target !== chatTarget()) return; if (await confirmPick({ picked: { ...picked, target }, mode: currentPermissionMode, device: isDevicePage(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder })) renderComposerHeader(); }).catch((err) => { $('error').textContent = err.message; });
   }
   flashStatus(`New chat in ${name}: it is saved there when you send the first message`, 5000);
   const empty = $('empty-text');

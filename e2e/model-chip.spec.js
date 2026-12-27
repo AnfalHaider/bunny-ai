@@ -45,7 +45,12 @@ for (const [label, size] of [['desktop', { width: 1280, height: 800 }], ['phone'
         await expect(panel).toBeVisible();
         await expect(page.locator('.picker-panel input[type="search"]')).toBeFocused();
         const [p, c] = await Promise.all([panel.boundingBox(), chip.boundingBox()]);
-        if (label === 'desktop') expect(p.y + p.height).toBeLessThanOrEqual(c.y + 1); // always opens upward
+        // a new chat has its box high on the page, so the list opens below the box (the drawing): it never covers the chip and it fits the window; a started chat opens it upward
+        if (label === 'desktop') {
+          const below = p.y >= c.y + c.height - 1;
+          if (below) expect(p.y + p.height).toBeLessThanOrEqual(size.height + 1);
+          expect(p.y + p.height <= c.y + 1 || below, 'the list does not cover the chip').toBe(true);
+        }
         if (label === 'phone') {
           expect(Math.round(p.x)).toBe(0);
           expect(Math.round(p.width)).toBe(size.width);
