@@ -128,13 +128,13 @@ Search this PC is for chats only. The Quick ask bar does not search your files: 
 **I do:** Set up a **scheduled task**. Setting up a schedule that changes things asks you first, and Gmail, Calendar and Drive only work if you allowed them at Google sign-in. I search and read mail, write drafts (sending always asks), and see and add calendar events.
 **You see:** the schedule in my task list, and the results when it runs.
 
-**How a task is doing** shows on its own line under it, on the Automation page:
+**How a task is doing** shows on its own line under it, on the **Schedules** page (in the sidebar):
 
 - **The last run failed: …** means that run ended in an error, whatever text came before it (a provider with no credits, a model that was removed, a connection that stopped). Look at the reason, fix what it names (add credits, pick another model for the task, reconnect the provider) and the next run starts as usual.
 - **Paused after 3 failed runs: …** means three runs in a row failed, so I stopped trying and told you once. Fix the reason, then turn the task back on with its switch.
 - **Ran on X; Y failed: …** (in amber, not red) means the task worked, but its own model didn't answer, so another model did the job and the line says which. If that keeps happening, choose another model for the task.
 
-<p align="center"><img src="docs/images/automation-status.png" alt="The Automation page: a paused task with the reason, a failed run, and a run that another model carried out, each on its own line under the task" width="560" /> <img src="docs/images/automation-status-390.png" alt="The same Automation rows at phone width" width="240" /></p>
+<p align="center"><img src="docs/images/automation-status.png" alt="The Schedules page: a paused task with the reason, a failed run, and a run that another model carried out, each on its own line under the task" width="560" /> <img src="docs/images/automation-status-390.png" alt="The same Schedules rows at phone width" width="240" /></p>
 
 ### 9. "Use two helpers to review this code"
 **You say:** *Have two helpers review this code, one for bugs and one for readability, and combine their reports.*
@@ -155,9 +155,9 @@ Search this PC is for chats only. The Quick ask bar does not search your files: 
 **I do:** Serve the chat to the phone over your network only. A chip in my top bar shows signed-in devices; tap it for each device's level, last-seen time and **Activity**, which lists tool names and setting changes (never the details) for the last 500 entries or 30 days.
 **You see:** me on your phone, with the same chats.
 
-If your PC has more than one network connection (Wi-Fi, Ethernet, a VPN, the virtual adapters that Docker or WSL add), **Settings → Use Bunny in a browser** names the one I open on and why. Open the **Network adapter** list to pick another: I mark the virtual ones, which a phone usually can't reach, and the ones that are a VPN (everyone on that VPN could reach me, though they still need your passcode). Changing it while access is on opens me at the new address and signs the devices out, and they sign in again. Leave it on **Let Bunny pick** unless the address I show doesn't work from your phone.
+If your PC has more than one network connection (Wi-Fi, Ethernet, a VPN, the virtual adapters that Docker or WSL add), **Settings → Phone and browser** names the one I open on and why. Open the **Network adapter** list to pick another: I mark the virtual ones, which a phone usually can't reach, and the ones that are a VPN (everyone on that VPN could reach me, though they still need your passcode). Changing it while access is on opens me at the new address and signs the devices out, and they sign in again. Leave it on **Let Bunny pick** unless the address I show doesn't work from your phone.
 
-<p align="center"><img src="docs/images/phone-adapter.png" alt="Settings, Use Bunny in a browser: the row naming the network adapter Bunny opens on, with a list to choose another" width="560" /> <img src="docs/images/phone-adapter-390.png" alt="The adapter row at phone width" width="240" /></p>
+<p align="center"><img src="docs/images/phone-adapter.png" alt="Settings, Phone and browser: the row naming the network adapter Bunny opens on, with a list to choose another" width="560" /> <img src="docs/images/phone-adapter-390.png" alt="The adapter row at phone width" width="240" /></p>
 
 ### 12. "Do this one in Claude Code" (removed in 0.1.19)
 Claude Code and Codex CLI are no longer part of Bunny. Code chats run on my own engine, the one every Code chat already used by default.
@@ -171,7 +171,7 @@ Claude Code and Codex CLI are no longer part of Bunny. Code chats run on my own 
 ## Everything I do
 
 ### I keep going until the job is done
-I keep a task list and tell you "Still working · step 140". If a model gives up, another takes the task over: how long I wait first is yours to set under **Settings → Models → Wait for a first reply** (15, 30, 60, 90 or 120 seconds, or your own number from 10 to 600; 30 is the default; reasoning, image and video models get twice that, up to 600). I stop when it's finished, when you press **Stop**, or when I truly need you, and then I ask with a card.
+I keep a task list and tell you "Still working · step 140". If a model gives up, another takes the task over: how long I wait first is yours to set under **Settings → How Bunny works → Wait for a first reply** (15, 30, 60, 90 or 120 seconds, or your own number from 10 to 600; 30 is the default; reasoning, image and video models get twice that, up to 600). I stop when it's finished, when you press **Stop**, or when I truly need you, and then I ask with a card.
 
 ```mermaid
 flowchart LR
@@ -201,7 +201,7 @@ While I work, one little line at the bottom of my reply shows me hopping along (
 <p align="center"><img src="docs/images/working-line.png" alt="The working line: the hopping bunny, &quot;Binkying… thinking · 1s&quot;, opened to show the thinking" width="900" /></p>
 
 ### I build apps you can use straight away
-Apps, games and landing pages open as **artifacts** beside the chat, each in its own sandbox, and every change is kept as a new version.
+Apps, games and landing pages open as **artifacts** beside the chat, each in its own sandbox, and every change is kept as a new version. **Artifacts** in the sidebar shows them all in one place, with search.
 
 ### Real coding, with a plan and an undo button
 In Code mode I read your project, search it (regular expressions, file patterns, context lines), edit files (one change, every match, or several at once), run your tests and show my plan as a checklist. Every reply that changed files gets an **Undo** button that puts them back exactly as they were. Changes made by commands I ran are not undone, and I say so.
@@ -242,7 +242,7 @@ ModelScope, SiliconFlow, Gitee AI, DeepSeek, Moonshot (Kimi), Zhipu (GLM), Aliba
 **When a model fails, Auto moves on.** With Auto on, if the model I picked has no credits, is busy, was removed or doesn't answer, I try the next best model for the job in the same message and carry on from what's already done, steps and screenshots included. The model chip shows the model being asked now, and the reply says which model answered and why the earlier one didn't (for example "no credits"). A model that has just refused rests for a while so I don't ask it first again; **Settings** has a switch for moving on when a model is busy. If every model fails, the chat says why and what to do next (add credits at that provider, check a key, or choose another model). A chat only takes a model as its own once that model has answered.
 
 ### Models that run on this PC
-**Bunny local** runs models on your own PC, with no other app and no key. On the Providers page, under **Available: on this PC**, choose **Set up Bunny local**. I download my runner program (llama.cpp, from GitHub) and check it against a fixed fingerprint. Then I offer two models to start with, Qwen3 4B and Granite 4.1 3B, from Hugging Face. Each one says whether it fits your PC's memory before you download it. Downloads are checked by fingerprint too, and they can pause and pick up where they stopped.
+**Bunny local** runs models on your own PC, with no other app and no key. On the **Models** page (in the sidebar), under **On this PC**, choose **Set up Bunny local**. I download my runner program (llama.cpp, from GitHub) and check it against a fixed fingerprint. Then I offer two models to start with, Qwen3 4B and Granite 4.1 3B, from Hugging Face. Each one says whether it fits your PC's memory before you download it. Downloads are checked by fingerprint too, and they can pause and pick up where they stopped.
 
 On NVIDIA graphics cards I use the card. Other PCs run on the processor, which is slower but works everywhere. Your first message starts the model ("Starting your local model…"), and it stops by itself after the idle time you choose, or when you press **Stop now**. The runner only listens on this PC and needs a key only I hold. Phones and other devices can chat with it while it runs, but only my own window can set it up, start it or change it.
 
@@ -280,10 +280,11 @@ Plugins, skills and downloads from other apps are shown in my words: a `SKILL.md
 - **I use a browser panel:** I open pages, read them, click and type, with you watching.
 - **I can control the desktop** when you allow it: look at the screen, click, type and press keys.
 - **I build my own tools** when nothing else fits: small scripts you read and approve before I save them.
-- **I remember** lasting facts you share, and **I run tasks on a schedule**.
+- **I remember** lasting facts you share (read, change or remove them in **Settings → Memory**), and **I run tasks on a schedule** (**Schedules** in the sidebar).
 - **Auto picks the model** for each message, moves on when one doesn't answer, and tells you who answered.
-- **Projects, branches, search, incognito chats, voice input, read-aloud, import and export.**
-- **Connectors (MCP), skills and plugins** for even more of me, including local connectors that run as a program on your PC (you confirm the exact command).
+- **Branches, search, incognito chats, voice input, read-aloud, import and export.**
+- **Projects** (in the sidebar): a folder and standing instructions that several chats share. You can also choose **Files Bunny always reads**: up to 10 text files, 32 KB each and 64 KB in all, sent to the model’s provider with every message in that project. A phone set to **Chats** only does not get them, and files in OneDrive, Dropbox or Google Drive folders are refused.
+- **Connectors (MCP), skills and plugins** for even more of me, including local connectors that run as a program on your PC (you confirm the exact command). They are on the **Tools** page, in the sidebar.
 - **Gmail, Calendar and Drive** when you allow them at Google sign-in: I search and read mail, write drafts (sending always asks), see and add events, and read Docs and Sheets.
 - **Your phone or another computer:** with **Allow other devices to open Bunny** on, a signed-in device reaches me on your network. You give each device a level from my window only: **Chats** (the default) or **Everything**. A device at Everything is signed out after 30 minutes idle (Chats: 2 hours). A chip in my top bar shows the devices signed in; there's no banner. The setting stays on after a restart, and on a different network, such as a café's Wi-Fi, I don't open myself again on my own.
 - **Phones fit:** on a phone the chat top bar becomes a menu, the title, the devices chip and a more button; Settings is a list that opens each section.
@@ -294,7 +295,7 @@ Plugins, skills and downloads from other apps are shown in my words: a `SKILL.md
 - **Quick ask:** a light floating bar for a quick question, with the answer opening below it. It can search the web and read pages, cites its sources, and in the bar I can only search the web and read pages; I don't look at your files there (ask in a chat; the bar offers **Ask in Bunny**), and I can't change files or run anything. **Ctrl+Enter** opens the chat in me, and with no model connected it offers **Open Bunny settings**.
 - **13 fonts and instant themes:** Inter, Source Sans 3, IBM Plex Sans, Atkinson Hyperlegible, Lexend, Nunito, Quicksand, Lora, Literata, Source Serif 4, Noto Serif, JetBrains Mono and IBM Plex Mono are built in. Changing the theme applies at once everywhere. Licences are under **Settings → About**.
 - **Chats open without a reload:** Back and Forward work, and Ctrl-click a chat link to open it the way your browser would.
-- **Settings stay put:** what you change is kept after a restart, and each Settings tab shows only its own settings.
+- **Settings stay put:** what you change is kept after a restart, and each Settings section shows only its own settings.
 
 ---
 
@@ -309,10 +310,10 @@ You decide what I may do. I'll grumble, but I'll obey.
 | **Auto** | I work on my own; I still ask before building a new tool, setting up a schedule that changes things, adding a local connector, or sending email |
 | **Plan** | I only look, and propose a plan |
 
-**Permission rules** go further: in **Settings → Code** you can tell me "always allow `npm test*`", "always ask before `git push*`" or "never touch `secrets/**`", for every folder or just one. Deny always wins, Plan mode still means look-only, and **Try a command** shows what I'd do without running anything. The rules are a guard rail against my mistakes, not a sandbox.
+**Permission rules** go further: in **Settings → Permissions** you can tell me "always allow `npm test*`", "always ask before `git push*`" or "never touch `secrets/**`", for every folder or just one. A **Never** rule always wins, Plan mode still means look-only, and **Try a command** shows what I'd do without running anything. The rules are a guard rail against my mistakes, not a sandbox.
 
 <p align="center">
-  <img src="docs/images/permission-rules.png" alt="Settings, Permissions: permission rules with Deny, Ask and Allow lists" width="440" />
+  <img src="docs/images/permission-rules.png" alt="Settings, Permissions: permission rules with Never, Ask and Allow lists" width="440" />
   <img src="docs/images/blocked-asked.png" alt="A step denied by a rule, tagged in amber, then a card Asked because of your rule git push" width="440" />
 </p>
 
@@ -358,7 +359,7 @@ The same card asks a second question, **Run in Auto here?**: **Trust this folder
 
 **Download for Windows**
 
-Grab the **Bunny-AI-Setup** installer from the [latest release](../../releases/latest), run it, open **Providers**, connect a model (Nvidia and OpenRouter have free ones), and say hi.
+Grab the **Bunny-AI-Setup** installer from the [latest release](../../releases/latest), run it, open **Models** in the sidebar, connect a model (Nvidia and OpenRouter have free ones), and say hi.
 
 I'm not code-signed yet, so Windows SmartScreen may say it doesn't recognise me. Choose **More info**, then **Run anyway**.
 

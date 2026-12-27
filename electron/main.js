@@ -22,10 +22,11 @@ import { childWindowOptions, isOwnPage, navigationAllowed, openDecision } from '
 import { installMediaPermission } from './media-permission.js';
 import { createPcOpen } from './pc-open.js';
 import { createMadeFile, findMadeFile } from './made-file.js';
+import { createPdfSave } from './pdf-save.js';
 import { createStartFolders } from './start-folder.js';
 import { createAttachPicker } from './attach-files.js';
 import { createChooserGate } from './chooser-gate.js';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { browserAddress, listenWithFallback, portToKeepNow, wantedPort } from './browser-access.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -231,6 +232,12 @@ const madeFile = createMadeFile({
 ipcMain.handle('made:open', (event, chat, file) => madeFile.open(event, chat, file));
 ipcMain.handle('made:show', (event, chat, file) => madeFile.show(event, chat, file));
 ipcMain.handle('made:save', (event, chat, file) => madeFile.save(event, chat, file));
+// F4: a chat as PDF. Only the main window's top frame may ask; the path comes from the save dialog.
+const pdfSave = createPdfSave({
+  BrowserWindow, fromPartition: (name) => session.fromPartition(name), dialog, writeFile, windowOf, startFolders,
+  allowedSender: (event) => Boolean(win) && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame && isOwn(event.senderFrame?.url ?? ''),
+});
+ipcMain.handle('pdf:save', (event, title, html) => pdfSave.save(event, title, html));
 // LOCAL-MODELS: Show in folder for Bunny local's models folder. No argument: the main process knows the folder itself, and only Bunny's own window may ask.
 ipcMain.handle('local:show-folder', async (event) => {
   if (!isOwn(event.senderFrame?.url ?? '')) return { ok: false, message: 'Not allowed' };

@@ -247,6 +247,7 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       submit.disabled = true;
+      submit.textContent = 'Connecting…'; // saving the key can take some seconds on a busy computer
       err.textContent = '';
       const body = Object.fromEntries(specs.map((f) => [f.name, inputs[f.name].value]));
       try {
@@ -259,6 +260,7 @@
         err.textContent = state.errors.get(p.id);
       } finally {
         submit.disabled = false;
+        submit.textContent = 'Connect';
       }
     });
     return form;

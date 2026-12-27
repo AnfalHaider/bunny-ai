@@ -68,7 +68,7 @@ test('2: "No models available" and Add a provider open Settings → Providers ov
   await page.locator('#input').fill('a draft that must survive');
   await page.locator('#picker-button, #model-button, .picker-btn').first().click({ trial: true }).catch(() => {});
   const chip = page.locator('text=No models available').first();
-  if (await chip.count()) await chip.click(); else await page.locator('.first-run button', { hasText: 'Add a provider' }).click();
+  if (await chip.count()) await chip.click(); else await page.locator('.first-run button', { hasText: 'Add a key' }).click();
   await expect(page.locator('#settings-backdrop')).toBeVisible();
   await expect(page).toHaveURL(/index\.html$/); // the chat page was not replaced
   await expect.poll(() => page.locator('#settings-frame').getAttribute('src')).toContain('providers.html');
@@ -81,12 +81,13 @@ test('9: the first run shows the card with three steps, the box is off until a m
   await page.goto('/');
   const card = page.locator('#first-run');
   await expect(card).toBeVisible();
-  await expect(card).toContainText('Bunny is an AI assistant that runs on your PC.');
+  await expect(card).toContainText('Your chats stay on this PC.');
+  await expect(page.locator('#empty')).toContainText('I run on your PC.'); // R8: the drawing's sentence sits under the greeting
   await expect(card.locator('.fr-step')).toHaveCount(3);
   await expect(card.getByRole('button', { name: 'Use a model on this PC' })).toBeVisible();
   await expect(page.locator('#input')).toBeDisabled();
   await expect(page.locator('#input')).toHaveAttribute('placeholder', 'Connect a model to start…');
-  await expect(page.locator('#greeting')).toContainText('Welcome to Bunny');
+  await expect(page.locator('#greeting')).toContainText('I’m Bunny'); // R8: the drawing's greeting
   await card.getByRole('button', { name: 'Hide this' }).click();
   await expect(card).toHaveCount(0);
   await page.reload();
@@ -97,7 +98,7 @@ test('9: the first run shows the card with three steps, the box is off until a m
 
 test('9: after a model is connected in Settings the card moves to its next step, a prompt chip fills the box, and the first send ends the card', async ({ page }) => {
   await page.goto('/');
-  await page.locator('#first-run').getByRole('button', { name: 'Add a provider' }).click();
+  await page.locator('#first-run').getByRole('button', { name: 'Add a key' }).click();
   const frame = page.frameLocator('#settings-frame');
   await frame.locator('#available .row').first().waitFor();
   await frame.getByRole('button', { name: 'Connect Anthropic' }).click();

@@ -217,7 +217,7 @@ test('10: "No model connected" leads with Open Bunny settings and has no Try aga
 
 test('11 and 12: at rest the pill is just the mark and the placeholder; the first keystroke brings + and Send; + is reached by Tab even when hidden', async ({ page }) => {
   await openBar(page);
-  await expect(page.locator('#text')).toHaveAttribute('placeholder', 'What are we burrowing into?');
+  await expect(page.locator('#text')).toHaveAttribute('placeholder', 'Ask anything'); // R8: the drawing's words
   const rest = await page.evaluate(() => {
     const bar = getComputedStyle(document.getElementById('bar'));
     const w = (id) => ({ opacity: getComputedStyle(document.getElementById(id)).opacity });

@@ -1,0 +1,17 @@
+/* R8: first start as drawn (redesign, "setup"): no card around it, three numbered steps under the greeting */
+.first-run { max-width: 560px; border: 0; background: none; box-shadow: none; padding: 0 4px; }
+.first-run .fr-step { gap: 16px; padding: 16px 0; border-top: 0; border-bottom: 1px solid var(--line); }
+.first-run .fr-step:last-child { border-bottom: 0; }
+.first-run .fr-step-n { width: 30px; height: 30px; font-size: var(--fs-md); border-color: var(--field-line); color: var(--text); }
+.first-run .fr-step.is-done .fr-step-n { color: var(--on-accent); }
+.first-run .fr-title { font-size: var(--fs-lg); }
+.first-run .fr-body { font-size: var(--fs-md); }
+.first-run .fr-opts { align-items: center; }
+.first-run .fr-alt { border: 1px solid var(--field-line); }
+.first-run .fr-go { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 12px; }
+.first-run .fr-go .btn, .first-run .fr-hide { min-height: 44px; }
+.first-run .fr-go .fr-body { margin: 0; }
+.first-run .fr-skip { text-align: left; border-top: 0; padding-top: 4px; }
+.first-run .fr-hide { padding-inline: 0; }
+.first-run .fr-lead { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--text-dim); text-align: center; }
+@media (max-width: 700px) { .first-run .btn, .first-run .fr-prompt, .first-run .fr-link { min-height: 44px; } }

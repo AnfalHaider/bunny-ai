@@ -114,7 +114,7 @@
     "capture": {
       "locator": "section[data-section=\"permissions\"]"
     },
-    "alt": "Settings, Permissions: permission rules with Deny, Ask and Allow lists",
+    "alt": "Settings, Permissions: permission rules with Never, Ask and Allow lists",
     "usedBy": [
       "README.md"
     ]
@@ -257,7 +257,7 @@
     "capture": {
       "locator": "#schedule-list"
     },
-    "alt": "The Automation page: a paused task with the reason, a failed run, and a run that another model carried out, each on its own line under the task",
+    "alt": "The Schedules page: a paused task with the reason, a failed run, and a run that another model carried out, each on its own line under the task",
     "usedBy": [
       "README.md"
     ]
@@ -273,7 +273,7 @@
     "capture": {
       "locator": "#schedule-list"
     },
-    "alt": "The same Automation rows at phone width",
+    "alt": "The same Schedules rows at phone width",
     "usedBy": [
       "README.md"
     ]
@@ -289,7 +289,7 @@
     "capture": {
       "locator": "#remote-adapter-row"
     },
-    "alt": "Settings, Use Bunny in a browser: the row naming the network adapter Bunny opens on, with a list to choose another",
+    "alt": "Settings, Phone and browser: the row naming the network adapter Bunny opens on, with a list to choose another",
     "usedBy": [
       "README.md"
     ]

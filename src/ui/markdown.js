@@ -30,6 +30,7 @@ function safeHref(raw) {
 /** Inline formatting, applied to already-escaped text. */
 // SEARCH-PC SP-3: an answer that quotes file text from this PC loads nothing by itself: a picture shows as its address, and a link shows its full address beside it
 let noAutoLoad = false;
+let noRemoteImages = false; // F4: a picture from the web shows its description and is never put in the page (export to PDF)
 function inline(text) {
   let out = escapeHtml(text);
 
@@ -48,6 +49,7 @@ function inline(text) {
     const ok = /^https:\/\//i.test(src) || /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(src);
     if (!ok) return whole;
     if (noAutoLoad) return `${alt} (${src})`;
+    if (noRemoteImages && !/^data:/i.test(src)) return alt || 'picture';
     images.push(`<img class="md-image" src="${src}" alt="${alt}" loading="lazy" />`);
     return `\u0001${images.length - 1}\u0001`;
   });
@@ -124,9 +126,10 @@ function codeBlock(language, code, { fold = false } = {}) {
  * @returns {DocumentFragment}
  */
 export function renderMarkdown(markdown, options = {}) {
-  const before = noAutoLoad;
+  const before = [noAutoLoad, noRemoteImages];
   noAutoLoad = options.noAutoLoad === true;
-  try { return renderMarkdownBody(markdown, options); } finally { noAutoLoad = before; }
+  noRemoteImages = options.noRemoteImages === true;
+  try { return renderMarkdownBody(markdown, options); } finally { [noAutoLoad, noRemoteImages] = before; }
 }
 
 function renderMarkdownBody(markdown, { foldCode = false } = {}) {
