@@ -206,7 +206,7 @@ test('an Everything-level device keeps the folder chip with the path box; the co
   await expect(page.locator('#folder-chip')).toHaveAttribute('title', /Working folder/); // a new chat holds the pick until its first message
 });
 
-test('the card says which folder it now works in after a pick (Smart mode), and the tools arrive in the same reply', async ({ page, request }) => {
+test('after a pick in Smart mode the chat shows the folder it works in, and the tools arrive in the same reply', async ({ page, request }) => {
   await resetProfile(request);
   await request.put('/api/settings', { data: { defaultPermissionMode: 'smart' } });
   await connectModel(request, [{ tool: ['request_capability', { capability: 'code_mode', reason: 'edit your notes' }] }, { final: 'Done.' }]);
@@ -217,7 +217,8 @@ test('the card says which folder it now works in after a pick (Smart mode), and 
   const dir = folderWith({ 'a.txt': 'x' });
   await card.getByRole('button', { name: 'Choose a folder…' }).click();
   await typePath(page, dir);
-  await expect(card).toContainText('Working in', { timeout: 15_000 });
+  // the card's own "Working in" line is shown only until the reply goes on, so it is not asserted; what stays is the folder on the chat
+  await expect(page.locator('#folder-chip')).toHaveAttribute('title', /Working folder/, { timeout: 15_000 });
   await expect(page.getByText('Done.')).toBeVisible({ timeout: 20_000 });
   expect(toolSaid(model.requests[1])).toMatch(/Code mode is on/);
 });
