@@ -139,7 +139,7 @@ test('a message or a new chat from another device: what the app\'s page sends, m
   const m = remoteBody('/api/sessions/0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f/messages', { content: 'hi', workMode: 'code', folder: 'C:\\x', scheduledTask: 'x', browserControl: true, textOnly: true, providerId: 'p', model: 'm', useSkill: 'a' });
   assert.deepEqual(m, { content: 'hi', workMode: 'code', providerId: 'p', model: 'm', useSkill: 'a' });
   const s = remoteBody('/api/sessions', { title: 'x'.repeat(200), folder: 'C:\\x', permissionMode: 'auto', workMode: 'code', origin: 'quick-ask', agent: 'helper', branch: 'main' });
-  assert.deepEqual(Object.keys(s).sort(), ['permissionMode', 'title', 'workMode']);
+  assert.deepEqual(Object.keys(s).sort(), ['permissionMode', 'title']); // R4: a device no longer sends a work mode: the folder decides
   assert.equal(s.title.length, 80);
   assert.deepEqual(remoteBody('/api/sessions', null), {});
 });
@@ -286,10 +286,13 @@ test('signed in: a HttpOnly SameSite=Strict cookie, the app\'s pages WITHOUT the
   assert.equal(noCsrf.json().code, 'request.csrf');
   const wrongCsrf = await lan(url, { method: 'POST', path: '/api/sessions', headers: { ...authed, origin: `http://${host}`, 'x-bunny-csrf': 'f'.repeat(48) }, body: { title: 'x' } });
   assert.equal(wrongCsrf.status, 403);
-  const made = await lan(url, { method: 'POST', path: '/api/sessions', headers: { ...authed, origin: `http://${host}`, 'x-bunny-csrf': csrf }, body: { title: 'From my phone', folder: 'C:\\Users', permissionMode: 'auto', workMode: 'code' } });
+  // R4: a device never picks a folder: a chat asked for with one is refused (it used to be made without it), and no device sets a work mode
+  const withFolder = await lan(url, { method: 'POST', path: '/api/sessions', headers: { ...authed, origin: `http://${host}`, 'x-bunny-csrf': csrf }, body: { title: 'From my phone', folder: 'C:\\Users', permissionMode: 'auto', workMode: 'code' } });
+  assert.equal(withFolder.status, 403);
+  const made = await lan(url, { method: 'POST', path: '/api/sessions', headers: { ...authed, origin: `http://${host}`, 'x-bunny-csrf': csrf }, body: { title: 'From my phone', permissionMode: 'auto', workMode: 'code' } });
   assert.equal(made.status, 200);
-  assert.equal(made.json().workMode, 'code', 'the device chooses the work mode');
-  assert.equal(made.json().folder, null, 'but never a folder: only the window picks one');
+  assert.equal(made.json().workMode, 'chat', 'the device cannot choose the work mode: the folder decides');
+  assert.equal(made.json().folder, null, 'and never a folder: only the window picks one');
   assert.equal(made.json().permissionMode, 'auto', 'and the mode of its own chat');
 });
 
@@ -510,9 +513,11 @@ test('R1: a device answers code_mode and leave_plan_mode cards but never compute
 
 test('R3: a device cannot attach a folder, project or anything else to a chat; only the chat\'s own title, modes, effort, model and provider change', async (t) => {
   const d = await deviceSetup(t);
-  const made = await (await lan(d.url, { method: 'POST', path: '/api/sessions', headers: d.w, body: { title: 'Phone', folder: d.folder, projectId: 'p', branch: 'x', pinned: true, agent: 'helper' } })).json();
+  assert.equal((await lan(d.url, { method: 'POST', path: '/api/sessions', headers: d.w, body: { title: 'Phone', folder: d.folder } })).status, 403, 'R4: a folder in a device\'s new chat is refused');
+  const made = await (await lan(d.url, { method: 'POST', path: '/api/sessions', headers: d.w, body: { title: 'Phone', projectId: 'p', branch: 'x', pinned: true, agent: 'helper' } })).json();
   assert.deepEqual([made.folder, made.projectId, made.branch, made.pinned, made.agent], [null, null, null, false, undefined]);
-  const patched = await lan(d.url, { method: 'PATCH', path: '/api/sessions/' + made.id, headers: d.w, body: { title: 'Renamed', folder: d.folder, projectId: 'p', branch: 'x', pinned: true, archived: true, permissionMode: 'plan', effort: 'high' } });
+  assert.equal((await lan(d.url, { method: 'PATCH', path: '/api/sessions/' + made.id, headers: d.w, body: { title: 'Renamed', folder: d.folder } })).status, 403, 'R4: a folder in a device\'s change is refused');
+  const patched = await lan(d.url, { method: 'PATCH', path: '/api/sessions/' + made.id, headers: d.w, body: { title: 'Renamed', projectId: 'p', branch: 'x', pinned: true, archived: true, permissionMode: 'plan', effort: 'high' } });
   assert.equal(patched.status, 200, patched.text);
   const after = await (await fetch(d.base + '/api/sessions/' + made.id)).json();
   assert.deepEqual([after.title, after.permissionMode, after.effort], ['Renamed', 'plan', 'high']);
