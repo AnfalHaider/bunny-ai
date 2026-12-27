@@ -1911,6 +1911,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
     // F2: Run now. Window only (windowOnly.js). It answers at once; the row says "Running…" until the run is done.
     const runMatch = path.match(/^\/api\/schedules\/([a-f0-9-]{36})\/run$/);
     if (runMatch && method === 'POST') {
+      if (req.bunnyRemote || req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Run a task from Bunny's window." }); // a device of either level, Everything too
       const schedule = await schedules.get(runMatch[1]);
       if (!schedule) return sendJson(res, 404, { code: 'schedule.notFound', message: 'No such schedule' });
       const refuse = (code, message) => sendJson(res, 409, { code, message });

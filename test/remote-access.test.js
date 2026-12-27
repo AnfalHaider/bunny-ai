@@ -760,6 +760,18 @@ test('DEVICE-FULL: a device at Everything does what the window does (every setti
   assert.deepEqual(deviceTools, windowTools, 'the same tools as the window\'s chat');
 });
 
+test('F2: Run now is the window\'s: a device is refused at Everything too, and nothing runs', async (t) => {
+  const d = await deviceSetup(t);
+  assert.equal((await setLevel(d, 'everything')).status, 200);
+  const made = await (await fetch(d.base + '/api/schedules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Nightly', prompt: 'say hi', everyMinutes: 60 }) })).json();
+  assert.ok(made.id, 'the window made a task');
+  const refused = await lan(d.url, { method: 'POST', path: `/api/schedules/${made.id}/run`, headers: d.w, body: {} });
+  assert.equal(refused.status, 403, refused.text);
+  assert.equal(refused.json().code, 'request.windowOnly');
+  const list = await (await fetch(d.base + '/api/schedules')).json();
+  assert.equal(list.find((x) => x.id === made.id).running, false, 'it did not start');
+});
+
 test('DEVICE-FULL: even at Everything a device cannot touch /api/remote* (no level, not even its own; no turning access off; no list; no signing out other devices); it can sign itself out', async (t) => {
   const d = await deviceSetup(t);
   assert.equal((await setLevel(d, 'everything')).status, 200);
