@@ -1,6 +1,7 @@
 // F6: the files a person chose for a project go to the model as quoted data, never as instructions.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -119,4 +120,70 @@ test('routes: window only; a body cannot set files; the desktop app takes only a
   const desktop = await startApp(t, { folderPickerOnly: true });
   const made = await desktop.app.projects.create({ name: 'd' });
   assert.equal((await post(desktop.base, `/api/projects/${made.id}/files`, { path: file })).status, 403);
+});
+
+// Security's condition: asserted on what the model is given, not on what it says.
+const PASS = 'correct horse battery staple';
+const lan = (url, { method = 'GET', path = '/', headers = {}, body = null } = {}) => new Promise((resolve, reject) => {
+  const u = new URL(url);
+  const req = http.request({ host: u.hostname, port: u.port, path, method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers } }, (res) => {
+    let text = '';
+    res.on('data', (c) => { text += c; });
+    res.on('end', () => resolve({ status: res.statusCode, text, headers: res.headers }));
+  });
+  req.on('error', reject);
+  req.end(body ? JSON.stringify(body) : undefined);
+});
+
+test('a Chats device\'s turn goes without the files and says so; the window and an Everything device have them', async (t) => {
+  const w = await world(t);
+  const file = await w.put('plan.md', 'FILE-MARKER-7');
+  const seen = [];
+  const model = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"gpt-4o"}]}'); return; }
+      seen.push(raw);
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Noted.' } }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise((r) => model.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => model.close(r)));
+  const { app, base } = await startApp(t, { fake: false, lanAddress: '127.0.0.1' });
+  await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${model.address().port}/v1` });
+  const project = (await post(base, '/api/projects', { name: 'p' })).body;
+  await app.projects.addFile(project.id, { path: file, name: 'plan.md' });
+  const session = (await post(base, '/api/sessions', { title: 'c', projectId: project.id })).body;
+  const message = { content: 'hello', providerId: 'openai', model: 'gpt-4o', workMode: 'chat' };
+
+  await (await fetch(`${base}/api/sessions/${session.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(message) })).text();
+  assert.ok(seen.at(-1).includes('FILE-MARKER-7'), 'the window has the files');
+
+  const on = await (await fetch(`${base}/api/remote`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true, passcode: PASS }) })).json();
+  t.after(() => app.remote.disable());
+  const url = on.url.replace(/\/$/, '');
+  const host = new URL(url).host;
+  const signin = await lan(url, { method: 'POST', path: '/api/remote/signin', headers: { host, origin: `http://${host}` }, body: { passcode: PASS } });
+  const cookie = String(signin.headers['set-cookie']?.[0] ?? '').split(';')[0];
+  const csrf = /name="bunny-csrf" content="([a-f0-9]+)"/.exec((await lan(url, { path: '/src/ui/index.html', headers: { host, cookie } })).text)[1];
+  const phone = () => lan(url, { method: 'POST', path: `/api/sessions/${session.id}/messages`, headers: { host, cookie, origin: `http://${host}`, 'x-bunny-csrf': csrf }, body: { ...message, level: 'everything' } });
+  const level = (to) => fetch(`${base}/api/remote/devices/${app.remote.list()[0].id}/level`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ level: to }) });
+
+  let before = seen.length;
+  const held = await phone();
+  assert.ok(seen.length > before, held.text);
+  assert.ok(!seen.slice(before).join('').includes('FILE-MARKER-7'), 'a Chats device: no file text in the model\'s input, whatever the body claims');
+  assert.ok(held.text.includes('does not use the project'), held.text);
+
+  assert.equal((await level('everything')).status, 200);
+  before = seen.length;
+  await phone();
+  assert.ok(seen.slice(before).join('').includes('FILE-MARKER-7'), 'an Everything device has them');
+
+  assert.equal((await level('chats')).status, 200);
+  before = seen.length;
+  await phone();
+  assert.ok(seen.length > before && !seen.slice(before).join('').includes('FILE-MARKER-7'), 'lowered again: dropped at the next reply');
 });

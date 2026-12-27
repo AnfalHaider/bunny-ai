@@ -498,7 +498,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
    */
   // F6: a device sees the chosen files' names only, never their paths
   const projectSeenBy = (req, p) => (p?.files && (req.bunnyRemote || req.bunnyDevice) ? { ...p, files: p.files.map((f) => ({ name: f.name })) } : p);
-  const projectContextFor = async (session, { freeze = false, folderText = '' } = {}) => {
+  // F6 (Security): a Chats device is meant to reach no file on this PC, and a model given the files would repeat them on request, so its turns go without them
+  const projectContextFor = async (session, { freeze = false, folderText = '', chatsDevice = false } = {}) => {
     const project = session.projectId ? await projects.get(session.projectId) : null;
     let recent = typeof session.projectRecent === 'string' ? session.projectRecent : null;
     if (project && recent === null) {
@@ -516,9 +517,11 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       }
       if (freeze) await sessions.update(session.id, { projectRecent: recent });
     }
-    const chosen = project?.files?.length && session.projectContext !== false ? (await projectFiles.read(project)).text : ''; // F6: read fresh every reply
-    const built = assembleProjectContext({ standing: settings.instructions, project, recent: recent ?? '', folderText, filesText: chosen, chatOn: session.projectContext !== false, memoryOn: settings.memoryEnabled !== false, incognito: Boolean(session.incognito) });
-    return { project, built };
+    const wanted = Boolean(project?.files?.length) && session.projectContext !== false;
+    const chosen = wanted && !chatsDevice ? (await projectFiles.read(project)).text : ''; // F6: read fresh every reply
+    const filesHeld = wanted && chatsDevice;
+    const built = assembleProjectContext({ standing: settings.instructions, project, recent: recent ?? '', folderText, filesText: chosen, filesHeld, chatOn: session.projectContext !== false, memoryOn: settings.memoryEnabled !== false, incognito: Boolean(session.incognito) });
+    return { project, built, filesHeld };
   };
   // FOLDER-RULES + ONE-INSTRUCTIONS (v0.1.15): the folder's instructions files, ONE set for every engine (see folderRules.js). FROZEN BY CONTENT (Security's replacement for PG-4's instructions part): at Follow them the exact
   // text the person was shown is kept in the folder's trust record (settings.folderRulesTrusted[].frozen, per folder, not per chat) with its sha256. Every reply of Bunny's engine, every engine prompt and every handover
@@ -1636,7 +1639,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // P4 as it really is: the followed folder's FROZEN copy (the text FOLDER-RULES sends), or nothing before Follow. Shown here only; it is sent by FOLDER-RULES, not twice.
       let folderText = '';
       try { const set = session.folder || session.worktree ? await followedFolderRules(session, {}, await effectiveRoot(session)) : null; if (set) folderText = bunnyNote(set.files); } catch { folderText = ''; }
-      const { project, built } = await projectContextFor(session, { folderText });
+      const { project, built } = await projectContextFor(session, { folderText, chatsDevice: Boolean(req.bunnyRemote) });
       const device = req.bunnyRemote ?? req.bunnyDevice;
       return sendJson(res, 200, { project: project ? { id: project.id, name: project.name } : null, enabled: session.projectContext !== false, cut: built.cut, size: built.size, parts: built.parts.map((p) => ({ n: p.n, title: p.title, size: p.size, state: p.state, ...((device && req.bunnyRemote) || (p.n === 6 && (req.bunnyRemote || req.bunnyDevice)) ? {} : { text: p.text }) })) }); // F6: no device reads the chosen files' text
     }
@@ -2923,7 +2926,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       session = await sessions.get(id);
 
       // Project instructions ride in front of the transcript, never into it.
-      const { project, built: projectCtx } = await projectContextFor(session, { freeze: true });
+      const { project, built: projectCtx, filesHeld } = await projectContextFor(session, { freeze: true, chatsDevice: Boolean(req.bunnyRemote) }); // the server's own device session, never a body value
       // What the model reads: the chat since the latest summary, with the steps it took,
       // so it remembers what it already did (vision: whether this model can see pictures).
       // a picture that got no answer lately stays out of this chat's requests for 10 minutes (kept in memory only), so each message does not wait for it again
@@ -3384,6 +3387,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const googleAccount = (await accounts.status()).google;
       const googleOn = Boolean(googleAccount?.workspace);
       // W4-14e: a Code chat whose folder is missing says so to the person once, with the folder picker, instead of leaving it to the model.
+      if (filesHeld) send('notice', { text: "This chat does not use the project's files on a phone set to Chats only." }); // F6: said on every such reply
       if (workMode === 'code' && !workspace) send('notice', { text: 'No folder is chosen (or it is no longer there), so Bunny cannot run commands yet. Choose a folder to work in.', folderPicker: true });
       // SEARCH-PC: the chat gets the two tools when the switch is on; the bar only for a request from the main process (the admin secret) that asks for them; a Chats device never (REMOTE_TOOLS_DENIED)
       const pcWho = (req.bunnyRemote ?? req.bunnyDevice)?.label ?? 'window';

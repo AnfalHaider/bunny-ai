@@ -180,7 +180,7 @@
     const [found, to] = await Promise.all([getJSON(`/api/projects/${project.id}/files`), goesTo().catch(() => '')]);
     if (openId !== project.id) return;
     const sent = found.files.filter((f) => f.ok).length;
-    $('files-total').textContent = `${sent === 1 ? '1 file' : `${sent} files`}, ${Math.ceil((found.total ?? 0) / 1024)} KB, sent with every message in this project to the provider of the model each chat uses${to ? ` (${to})` : ''}.`;
+    $('files-total').textContent = `${sent === 1 ? '1 file' : `${sent} files`}, ${Math.ceil((found.total ?? 0) / 1024)} KB, sent with every message in this project, except from a phone set to Chats only, to the provider of the model each chat uses${to ? ` (${to})` : ''}.`;
     $('files-first').hidden = found.files.length > 0;
     $('files-add').disabled = found.files.length >= 10;
     $('files-full').hidden = found.files.length < 10;
