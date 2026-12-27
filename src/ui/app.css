@@ -33,7 +33,8 @@
   --surface:       #ffffff;  /* composer, cards, menus, modals, inputs */
   --hover:         #e9e3fc;  /* row / icon hover, active tool button */
   --line:          #e0daf0;  /* hairlines, borders */
-  --line-strong:   #c9c0e2;  /* input borders, dividers in menus */
+  --line-strong:   #c9c0e2;  /* dividers in menus */
+  --field-line:    #8a7fa6;  /* the edge of an input, select or the message box: 3:1 against the page and the sidebar */
 
   /* text */
   --text:          #221a36;  /* primary */
@@ -88,6 +89,7 @@
   --hover:         #2f2546;
   --line:          #3a304e;
   --line-strong:   #51446b;
+  --field-line:    #7a6e96;
   --text:          #f0ecf8;
   --text-dim:      #b3a9c8;
   --text-faint:    #9d92b6;
@@ -123,7 +125,7 @@
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     color-scheme: dark;
     --bg: #1b1527; --bg-sidebar: #15101f; --surface: #251e35; --hover: #2f2546;
-    --line: #3a304e; --line-strong: #51446b; --text: #f0ecf8; --text-dim: #b3a9c8;
+    --line: #3a304e; --line-strong: #51446b; --field-line: #7a6e96; --text: #f0ecf8; --text-dim: #b3a9c8;
     --text-faint: #9d92b6; --accent: #b3a1ff; --accent-hover: #c6b8ff;
     --accent-soft: #362b58; --accent-ring: rgba(179,161,255,.5);
     --on-accent: #1b1233; --ink: #b3a1ff; --on-ink: #1b1233;
@@ -593,11 +595,11 @@ body:has(> .app) { overflow: hidden; }
   position: relative;
   max-width: var(--thread-max); margin: 0 auto;
   padding: var(--sp-7) var(--sp-7) var(--sp-5);
-  background: var(--surface); border: 1px solid var(--line);
+  background: var(--surface); border: 1px solid var(--field-line);
   border-radius: var(--r-3xl); box-shadow: var(--shadow-pop);
   transition: border-color var(--t-fast);
 }
-.composer:focus-within { border-color: var(--line-strong); }
+.composer:focus-within { border-color: var(--accent); }
 .composer-input {
   display: block; width: 100%; min-height: 24px; max-height: 40vh;
   padding: var(--sp-1) var(--sp-3) var(--sp-7);
@@ -791,7 +793,7 @@ body:has(> .app) { overflow: hidden; }
 .input, .select, .textarea {
   width: 100%; height: 38px; padding: 0 var(--sp-6);
   background: var(--surface); color: var(--text);
-  border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  border: 1px solid var(--field-line); border-radius: var(--r-md);
   font-size: var(--fs-md); outline: none;
   transition: border-color var(--t-fast), box-shadow var(--t-fast);
 }
@@ -1021,7 +1023,7 @@ button.small { height: 26px; padding: 0 var(--sp-4); font-size: var(--fs-xs); }
 .project-form { flex: 1 0 100%; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) var(--sp-2); }
 .project-form input, .project-form textarea {
   width: 100%; padding: var(--sp-3) var(--sp-5); border-radius: var(--r-md);
-  border: 1px solid var(--line); background: var(--surface); font-size: var(--fs-md); outline: none;
+  border: 1px solid var(--field-line); background: var(--surface); font-size: var(--fs-md); outline: none;
 }
 .project-form input:focus, .project-form textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
@@ -1352,7 +1354,7 @@ main.page h2 + .group, main.page p.sub + .group { margin-top: var(--sp-6); }
 .right select, .right input:not([type="checkbox"]), .page select, .page input[type="text"], .page input[type="url"],
 .page input[type="number"], .page input[type="password"], .page input:not([type]), .page textarea {
   height: 32px; padding: 0 var(--sp-5); border-radius: var(--r-md);
-  border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  border: 1px solid var(--field-line); background: var(--surface); color: var(--text);
   font-size: var(--fs-md); outline: none; transition: border-color var(--t-fast), box-shadow var(--t-fast);
 }
 .page select { appearance: none; padding-right: 28px; cursor: pointer;
@@ -1360,7 +1362,7 @@ main.page h2 + .group, main.page p.sub + .group { margin-top: var(--sp-6); }
   background-repeat: no-repeat; background-position: right 8px center; background-size: 14px; }
 .page textarea { height: auto; min-height: 76px; padding: var(--sp-4) var(--sp-5); font-family: var(--font-mono); font-size: var(--fs-xs); line-height: var(--lh-base); resize: vertical; width: 100%; }
 .page input::placeholder, .page textarea::placeholder { color: var(--text-faint); }
-.page select:hover, .page input:hover, .page textarea:hover { border-color: var(--line-strong); }
+.page select:hover, .page input:hover, .page textarea:hover { border-color: var(--text-faint); }
 .page select:focus, .page input:focus, .page textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 /* only plain, unstyled buttons (e.g. "Check for updates"); styled ones keep their own look */
 .page :not(.mode-switch) > button:not([class]) {
@@ -2773,3 +2775,42 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .session-row { border-radius: var(--r-lg); min-height: 36px; }
 .session-row .session-link[aria-current="page"] { background: var(--surface); font-weight: 600; box-shadow: var(--shadow-sm); }
 .sidebar-foot { border-top: 1px solid var(--line); padding-top: var(--sp-4); }
+
+/* ===== R3 (2026-12-27): the message box, look only. The controls and their hooks are where they were; moving the chips into the box and the popups come with the folder work. ===== */
+.composer { border-radius: var(--r-3xl); padding: var(--sp-7) var(--sp-8) var(--sp-5); }
+.composer-input { font-size: var(--fs-base); }
+.send-btn, .stop-btn { width: 38px; height: 38px; border-radius: 50%; }
+.send-btn svg, .stop-btn svg { width: 18px; height: 18px; }
+.composer-row .picker-trigger { height: 34px; border-radius: var(--r-pill); font-weight: 600; }
+.composer-under .picker-btn { height: 30px; padding: 0 var(--sp-5); border-radius: var(--r-pill); font-weight: 600; }
+.composer-under .picker-btn:hover, .composer-under .picker-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
+.composer-under .under-sep { display: none; }
+
+/* ===== R1 follow-up: the new chat screen as drawn: greeting, the box right under it, then the starters and "Waiting for you", all in the upper middle ===== */
+.main.is-empty { overflow-y: auto; }
+.main.is-empty .thread { flex: none; overflow: visible; padding-top: 11vh; padding-bottom: 0; }
+.main.is-empty .empty-state:not(:has(.first-run)) { min-height: 0; padding-top: 0; }
+.main.is-empty:has(.first-run) .thread { flex: 1; overflow-y: auto; padding-top: var(--sp-4); }
+.main.is-empty .dock { margin-top: var(--sp-8); }
+.home-extra { display: none; max-width: var(--thread-max); margin: var(--sp-8) auto 0; }
+.main.is-empty:not(:has(.first-run)) .home-extra { display: block; }
+.home-extra .starters { margin-top: 0; }
+.home-extra .waiting { margin-top: var(--sp-10); }
+.empty-state:not(:has(.first-run)) .empty-title { display: none; }
+.empty-state.has-start .empty-sub:not(:has(.empty-cta)) { display: none; }
+.peek-anchor svg { bottom: -12px; }
+@media (max-width: 700px) {
+  .peek-anchor svg { bottom: -8px; }
+  .main.is-empty .thread { padding-top: 5vh; }
+  .empty-state:not(:has(.first-run)) .greeting-more { max-width: calc(100% - 112px); }
+  .page select, .page input[type="text"], .page input[type="url"], .page input[type="number"], .page input[type="password"], .page input:not([type]), .right select, .right input:not([type="checkbox"]) { min-height: 44px; }
+}
+
+/* R1 follow-up (Design review): the whole model row is highlighted, the palette scrolls with room for its last row, and at phone width its grey line sits under the name */
+.picker-row:has(.picker-item[aria-selected="true"]) { background: var(--accent-soft); border-radius: var(--r-md); }
+.picker-row:has(.picker-item[aria-selected="true"]) .picker-item { background: transparent; }
+.palette-list { max-height: min(50vh, 420px); scroll-padding-bottom: var(--sp-8); padding-bottom: var(--sp-8); }
+@media (max-width: 700px) {
+  .palette-item { flex-wrap: wrap; row-gap: 2px; }
+  .palette-hint { margin-left: 0; width: 100%; }
+}

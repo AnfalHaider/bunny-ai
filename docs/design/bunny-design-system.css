@@ -30,7 +30,8 @@
   --surface:       #ffffff;  /* composer, cards, menus, modals, inputs */
   --hover:         #e9e3fc;  /* row / icon hover, active tool button */
   --line:          #e0daf0;  /* hairlines, borders */
-  --line-strong:   #c9c0e2;  /* input borders, dividers in menus */
+  --line-strong:   #c9c0e2;  /* dividers in menus */
+  --field-line:    #8a7fa6;  /* the edge of an input, select or the message box: 3:1 against the page and the sidebar */
 
   /* text */
   --text:          #221a36;  /* primary */
@@ -85,6 +86,7 @@
   --hover:         #2f2546;
   --line:          #3a304e;
   --line-strong:   #51446b;
+  --field-line:    #7a6e96;
   --text:          #f0ecf8;
   --text-dim:      #b3a9c8;
   --text-faint:    #9d92b6;
@@ -120,7 +122,7 @@
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     color-scheme: dark;
     --bg: #1b1527; --bg-sidebar: #15101f; --surface: #251e35; --hover: #2f2546;
-    --line: #3a304e; --line-strong: #51446b; --text: #f0ecf8; --text-dim: #b3a9c8;
+    --line: #3a304e; --line-strong: #51446b; --field-line: #7a6e96; --text: #f0ecf8; --text-dim: #b3a9c8;
     --text-faint: #9d92b6; --accent: #b3a1ff; --accent-hover: #c6b8ff;
     --accent-soft: #362b58; --accent-ring: rgba(179,161,255,.5);
     --on-accent: #1b1233; --ink: #b3a1ff; --on-ink: #1b1233;
@@ -590,11 +592,11 @@ body:has(> .app) { overflow: hidden; }
   position: relative;
   max-width: var(--thread-max); margin: 0 auto;
   padding: var(--sp-7) var(--sp-7) var(--sp-5);
-  background: var(--surface); border: 1px solid var(--line);
+  background: var(--surface); border: 1px solid var(--field-line);
   border-radius: var(--r-3xl); box-shadow: var(--shadow-pop);
   transition: border-color var(--t-fast);
 }
-.composer:focus-within { border-color: var(--line-strong); }
+.composer:focus-within { border-color: var(--accent); }
 .composer-input {
   display: block; width: 100%; min-height: 24px; max-height: 40vh;
   padding: var(--sp-1) var(--sp-3) var(--sp-7);
@@ -788,7 +790,7 @@ body:has(> .app) { overflow: hidden; }
 .input, .select, .textarea {
   width: 100%; height: 38px; padding: 0 var(--sp-6);
   background: var(--surface); color: var(--text);
-  border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  border: 1px solid var(--field-line); border-radius: var(--r-md);
   font-size: var(--fs-md); outline: none;
   transition: border-color var(--t-fast), box-shadow var(--t-fast);
 }

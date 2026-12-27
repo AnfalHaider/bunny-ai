@@ -1497,6 +1497,7 @@ function paintStart() {
   if (!starters || !waiting) return;
   const ready = !state.firstRun && (state.models?.length ?? 0) > 0; // the first-run card has its own examples; with no model the box cannot take them
   starters.hidden = !ready;
+  $('empty')?.classList.toggle('has-start', ready);
   if (ready && !starters.childElementCount) {
     for (const [key, ic] of STARTERS) {
       const text = say(key);
