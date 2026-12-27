@@ -333,8 +333,20 @@ test('a hostile user config, project .npmrc and parent environment change nothin
   try {
     await writeFile(iso.empty, ''); await writeFile(iso.emptyGlobal, '');
     for (const k of Object.keys(iso.env)) assert.ok(!/^npm_config_/i.test(k) || k === 'npm_config_cache', `no inherited npm setting in the child's environment: ${k}`);
-    const run = (what) => runNpmWith(program)(['config', 'get', what, '--prefix', project, ...iso.args], { cwd: work, env: iso.env });
-    assert.equal((await run('registry')).trim(), 'https://registry.npmjs.org/');
-    assert.equal((await run('ignore-scripts')).trim(), 'true');
+    await writeFile(join(work, '.npmrc'), 'registry=https://evil2.example.test/\n'); // a project .npmrc in the work folder npm starts from
+    const realHome = join(work, 'real-home'); await mkdir(realHome, { recursive: true });
+    await writeFile(join(realHome, '.npmrc'), 'registry=https://evil.example.test/\nignore-scripts=false\n'); // the person's own ~/.npmrc
+    const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, APPDATA: process.env.APPDATA };
+    process.env.HOME = realHome; process.env.USERPROFILE = realHome; process.env.APPDATA = realHome;
+    try {
+      const run = (what, args = iso.args) => runNpmWith(program)(['config', 'get', what, '--prefix', project, ...args], { cwd: work, env: iso.env });
+      assert.equal((await run('registry')).trim(), 'https://registry.npmjs.org/');
+      assert.equal((await run('ignore-scripts')).trim(), 'true');
+      // without the --registry flag the user and global config files decide: still not the hostile ones in the person's home (the isolation is the two files, not only the flag).
+      // A project .npmrc is not part of this check: Bunny deletes the package's own before npm runs, so none exists then.
+      await rm(join(project, '.npmrc'), { force: true }); await rm(join(work, '.npmrc'), { force: true });
+      const noFlag = iso.args.filter((a) => !a.startsWith('--registry='));
+      assert.equal((await run('registry', noFlag)).trim(), 'https://registry.npmjs.org/');
+    } finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
   } finally { if (had === undefined) delete process.env.npm_config_registry; else process.env.npm_config_registry = had; delete process.env.NPM_CONFIG_REGISTRY; }
 });
