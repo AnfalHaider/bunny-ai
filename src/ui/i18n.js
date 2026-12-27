@@ -150,6 +150,7 @@ const en = {
   'folderAsk.copying': 'Working in {name}. The files are being copied into a new folder there. The originals stay in Bunny.',
   'folderAsk.declined': 'Working in {name}. The files stay in Bunny and are out of reach of file tools. Nothing asks about them again by itself.',
   'folderAsk.now': 'Not now. Bunny carries on as a chat, with no files and no commands. You can ask again any time.',
+  'folderAsk.noRules': "Working in {name}. Bunny could not read this folder's rules, so nothing was copied. The files stay in Bunny.",
   'folderAsk.notSaved': 'The folder could not be saved, so nothing changed.',
   'folderAsk.wait': 'Waiting for your answer below. Nothing is copied until the folder question is answered or closed ("Not now" counts).',
   'folderAsk.stopnote': 'If the window is closed, or you press Stop, nothing is copied and this ends as "Not now".',

@@ -139,13 +139,13 @@ export function buildFolderCard(info, deps) {
       if (copyFiles) {
         // trust first: the folder's own question (instruction files, Auto) is answered or closed before one file is copied
         const q = await deps.trustOpen();
-        if (q === 'error') { await send({ granted: true, copyFiles: false }, say('folderAsk.declined', { name })); return; } // the question could not be read: nothing is copied
+        if (q === 'error') { await send({ granted: true, copyFiles: false }, say('folderAsk.noRules', { name })); return; } // the question could not be read: nothing is copied
         if (q === 'open') {
           wait.hidden = false;
           await deps.trustSettled();
           if (finished || !card.isConnected) return; // closed meanwhile: nothing is sent
           wait.hidden = true;
-          if ((await deps.trustOpen()) !== 'none') { await send({ granted: true, copyFiles: false }, say('folderAsk.declined', { name })); return; } // asked again meanwhile: look once more, copy nothing if it is open
+          if ((await deps.trustOpen()) !== 'none') { await send({ granted: true, copyFiles: false }, say('folderAsk.noRules', { name })); return; } // asked again meanwhile: look once more, copy nothing if it is open
         }
       }
       await send({ granted: true, copyFiles: copyFiles === true }, copyFiles ? say('folderAsk.copying', { name }) : copyable ? say('folderAsk.declined', { name }) : say('folderAsk.working', { name }));
