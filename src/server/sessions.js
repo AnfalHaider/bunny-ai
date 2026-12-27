@@ -428,6 +428,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
       projectId: parent.projectId,
       folder: parent.folder,
       branch: parent.branch,
+      workMode: parent.workMode, // R4: a branch has what its parent had, never more
       permissionMode: parent.permissionMode,
       effort: parent.effort,
       parentId: parent.id,

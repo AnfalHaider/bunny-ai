@@ -287,9 +287,21 @@ export const remoteToolBlocked = (name) => !allowedTools.has(String(name ?? ''))
  * A change to a chat (PATCH): the same, nothing else (never a folder, branch, project, pin or archive from a device).
  * A message: what the app's own page sends to talk to the model, nothing that decides where it works or how unattended it runs.
  */
-const SESSION_KEYS = ['title', 'workMode', 'permissionMode', 'effort', 'providerId', 'model'];
+const SESSION_KEYS = ['title', 'permissionMode', 'effort', 'providerId', 'model'];
 const MESSAGE_KEYS = ['content', 'attachments', 'providerId', 'model', 'retry', 'vision', 'workMode', 'useSkill', 'thinking', 'job', 'auto', 'attemptsLeft', 'fellBackFrom', 'fellBackKind', 'fellBackProvider', 'fellBackReason', 'fellBackTries'];
 const pick = (b, keys) => Object.fromEntries(keys.filter((k) => Object.hasOwn(b, k)).map((k) => [k, b[k]]));
+/**
+ * R4: who may pick the folder a chat, project or schedule works in. ONE check for every folder write and the card's answer; nothing else decides it.
+ * Strict: only Bunny's own window on this PC, never a device at any level. `kind` is 'chat', 'project' or 'schedule'. The middle form (a chat's folder
+ * from an Everything device) exists only as the constant below, switched on by a code change, never by a setting or an environment variable.
+ */
+const DEVICE_MAY_PICK_CHAT_FOLDER = false;
+export function mayPickFolder(req, kind) {
+  if (req?.bunnyRemote) return false;
+  if (req?.bunnyDevice) return DEVICE_MAY_PICK_CHAT_FOLDER && kind === 'chat';
+  return true;
+}
+export const FOLDER_FROM_DEVICE_MESSAGE = 'Choose the folder on the computer.';
 export function remoteBody(path, body) {
   const b = body && typeof body === 'object' ? body : {};
   if (path === '/api/sessions') { const out = pick(b, SESSION_KEYS); if (typeof out.title === 'string') out.title = out.title.slice(0, 80); return out; }
