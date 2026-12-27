@@ -1309,7 +1309,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (path === '/api/pcsearch/find' && method === 'POST') { // F5: the window's own search for the "+" menu; the results go to the window only, never to a model
         if (windowOnly(req, res)) return;
         const body = await readBody(req);
-        return sendJson(res, 200, await pcFind.find(body.words));
+        return sendJson(res, 200, await pcFind.find(body.words, { incognito: body.incognito === true }));
       }
       if (path === '/api/pcsearch/attach-ref' && method === 'POST') { // F5: main process only; judged again, and it names the real file the main process may read
         if (!adminOk(req)) return sendJson(res, 403, { code: 'request.windowOnly', message: "Only Bunny's window can attach a result." });

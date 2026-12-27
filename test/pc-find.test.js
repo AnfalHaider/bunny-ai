@@ -59,6 +59,20 @@ test('attach: the main process gets the real file for a listed ref; a page canno
   assert.equal((await (await attach(w, plan.ref)).json()).ok, false, 'judged again at attach');
 });
 
+test('a key far into a long text file is caught at attach (the whole file is looked at); a private chat leaves no words in the record', async (t) => {
+  const long = `${'plain words here. '.repeat(8000)}\npassword = hunter2hunter2hunter2\nsecret_key = abcdefabcdefabcdefabcdef12345678\n`;
+  const w = await pcWorld(t, { files: { 'Documents/report long.txt': long, 'Documents/report short.txt': 'fine' }, settings: { pcSearchEnabled: true } });
+  assert.ok(long.length > 64 * 1024);
+  const r = await find(w, 'report');
+  const byName = Object.fromEntries(r.results.map((x) => [x.name, x]));
+  assert.equal((await (await attach(w, byName['report long.txt'].ref)).json()).ok, false, 'the whole file is looked at, not its first 64 KB');
+  assert.equal((await (await attach(w, byName['report short.txt'].ref)).json()).ok, true);
+  const quiet = await fetch(`${w.base}/api/pcsearch/find`, { method: 'POST', headers: json, body: JSON.stringify({ words: 'report', incognito: true }) }).then((x) => x.json());
+  assert.equal(quiet.state, 'ok');
+  const record = JSON.stringify((await (await fetch(`${w.base}/api/pcsearch/activity`)).json()).entries);
+  assert.equal((record.match(/"label":"report"/g) ?? []).length, 1, 'only the search from a chat that is not private wrote its words');
+});
+
 test('the search and the attach are refused to a device at every level', async (t) => {
   const w = await pcWorld(t, { files, settings: { pcSearchEnabled: true }, startOptions: { lanAddress: '127.0.0.1' } });
   const src = await readFile(new URL('../src/shared/windowOnly.js', import.meta.url), 'utf8');
@@ -74,6 +88,7 @@ test('the main process reads a found file only for Bunny\'s own top frame, by re
     resolve: async (ref) => { calls.push(ref); return ref === 'good' ? { ok: true, real: 'C:\\docs\\a.txt' } : { ok: false, reason: 'That result is no longer available. Search again.' }; },
     allowedSender: (e) => e.top === true,
     readFile: async (p) => ({ file: { name: 'a.txt', mime: '', bytes: new Uint8Array([1]) }, from: p }),
+    realpath: async (p) => p,
   });
   assert.deepEqual(await attachRef({ top: false }, 'good'), { ok: false, message: 'Not allowed' });
   assert.deepEqual(calls, [], 'a sub-frame sender is refused before anything is looked up');
@@ -81,6 +96,17 @@ test('the main process reads a found file only for Bunny\'s own top frame, by re
   assert.equal((await attachRef({ top: true }, 'nope')).ok, false);
   assert.equal((await attachRef({ top: true }, 'x'.repeat(200))).ok, false);
   assert.equal((await attachRef({ top: true }, { path: 'C:\\x' })).ok, false, 'an object (a path) instead of a ref is refused');
+  // a folder swapped for a link after the server judged the path: the real path no longer matches, before or after the read
+  let swapped = false;
+  const guarded = createPcAttach({
+    resolve: async () => ({ ok: true, real: 'C:\\docs\\a.txt' }), allowedSender: () => true,
+    readFile: async () => { swapped = true; return { file: { name: 'a.txt', mime: '', bytes: new Uint8Array([1]) } }; },
+    realpath: async (p) => (swapped ? 'D:\\elsewhere\\a.txt' : p),
+  });
+  const late = await guarded({}, 'good');
+  assert.equal(late.ok, false, 'a swap during the read gives nothing back');
+  const early = await createPcAttach({ resolve: async () => ({ ok: true, real: 'C:\\docs\\a.txt' }), allowedSender: () => true, readFile: async () => { throw new Error('must not read'); }, realpath: async () => 'D:\\x\\a.txt' })({}, 'good');
+  assert.equal(early.ok, false, 'a swap before the read is refused before anything is read');
   const main = await readFile(new URL('../electron/main.js', import.meta.url), 'utf8');
   assert.match(main, /const mainFrameOnly = \(event\) => Boolean\(win\) && event\.sender === win\.webContents && event\.senderFrame === win\.webContents\.mainFrame/);
   assert.match(main, /ipcMain\.handle\('screenshot:take', async \(event\) => \(mainFrameOnly\(event\)/);

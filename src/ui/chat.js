@@ -3376,7 +3376,7 @@ function notifyWaiting(info) {
 }
 
 /** Where a picture goes when the message is sent: the chosen model's provider (or a say-so for Auto). */
-const pictureWhere = () => ({ local: state.selected?.providerId === 'bunny-local', name: state.selected?.providerName ?? '' });
+const pictureWhere = () => ({ local: state.selected?.providerId === 'bunny-local', name: state.selected?.providerName ?? '', incognito: Boolean(state.incognito) });
 
 /** Files picked but not yet sent. */
 function renderPendingFiles() {

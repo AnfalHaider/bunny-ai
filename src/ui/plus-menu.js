@@ -93,7 +93,7 @@ export function openFindFile({ desktop, say, getJSON, sendJSON, post, onFile, wh
     list.replaceChildren();
     say1(say('find.searching'));
     let r;
-    try { r = await post('/api/pcsearch/find', { words }); } catch { r = { state: 'unavailable' }; }
+    try { r = await post('/api/pcsearch/find', { words, incognito: Boolean(where()?.incognito) }); } catch { r = { state: 'unavailable' }; }
     if (mine !== seq) return;
     if (r.state === 'off') { drawOff(); return; }
     if (r.state === 'ok') { say1(say('find.count', { n: r.results.length }) + ' ' + say('find.sentWarn', { provider: where()?.local ? say('find.thisPc') : (where()?.name || say('find.theModel')) })); drawResults(r.results); return; }

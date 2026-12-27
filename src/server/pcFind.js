@@ -5,16 +5,17 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { canOpen } from './pcService.js';
-import { createPcTurn, textLooksSecret } from './pcTools.js';
-import { addRefs } from './pcTools.js';
+import { addRefs, createPcTurn, textLooksSecret } from './pcTools.js';
+import { readDocument as defaultRead } from './documents.js';
 
 export const FIND_MAX_BYTES = 30 * 1024 * 1024; // as the Attach button
 const WORDS_MAX = 120;
-const TEXT_KINDS = new Set(['.txt', '.md', '.csv', '.log', '.rtf']);
+const TEXT_KINDS = new Set(['.txt', '.md', '.csv', '.log']);
+const PICTURE_KINDS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.heic']); // no text to look at
 const norm = (p) => String(p).replace(/\//g, '\\').toLowerCase();
 
-/** @param {{ pc: any, lstatImpl?: Function, realpathImpl?: Function }} d */
-export function createPcFind({ pc, lstatImpl = lstat, realpathImpl = realpath }) {
+/** @param {{ pc: any, lstatImpl?: Function, realpathImpl?: Function, read?: Function }} d */
+export function createPcFind({ pc, lstatImpl = lstat, realpathImpl = realpath, read = defaultRead }) {
   /** Why this result may not be attached, or '' when it may. Judged on the path as listed and on what it really is. */
   async function refusal(entry) {
     const v = await pc.exclusions.allowedPath(entry.path);
@@ -31,7 +32,7 @@ export function createPcFind({ pc, lstatImpl = lstat, realpathImpl = realpath })
   }
 
   /** @returns {Promise<{ state: 'off'|'ok'|'nothing'|'unavailable'|'timeout'|'busy'|'bad', message?: string, results?: object[] }>} */
-  async function find(words) {
+  async function find(words, { incognito = false } = {}) {
     if (!pc.enabled()) return { state: 'off', message: 'Search this PC is off.' };
     const text = String(words ?? '').replace(/\s+/g, ' ').trim().slice(0, WORDS_MAX);
     if (!text) return { state: 'bad', message: 'Type a word or two.' };
@@ -44,11 +45,12 @@ export function createPcFind({ pc, lstatImpl = lstat, realpathImpl = realpath })
       if (await refusal({ path: row.path })) continue;
       kept.push({ ...row, snippet: '' });
     }
-    if (!kept.length) { pc.activity.log({ who: 'you', kind: 'search', results: 0, label: text }); return { state: 'nothing', message: 'No results.' }; }
+    const label = incognito ? '' : text; // a private chat leaves no words on disk
+    if (!kept.length) { pc.activity.log({ who: 'you', kind: 'search', results: 0, label }); return { state: 'nothing', message: 'No results.' }; }
     const entries = addRefs(turn, kept.slice(0, 30));
     for (const e of entries) e.chat = 'window';
     pc.remember?.(entries);
-    pc.activity.log({ who: 'you', kind: 'search', results: entries.length, label: text });
+    pc.activity.log({ who: 'you', kind: 'search', results: entries.length, label });
     return { state: 'ok', results: entries.map((e) => ({ ref: e.ref, name: e.name, folder: e.folder, modified: e.modified, size: e.size })) };
   }
 
@@ -58,9 +60,16 @@ export function createPcFind({ pc, lstatImpl = lstat, realpathImpl = realpath })
     if (!entry) return { ok: false, reason: 'That result is no longer available. Search again.' };
     const why = await refusal(entry);
     if (why) return { ok: false, reason: why };
-    const got = await pc.exclusions.readAllowed(entry.path, { maxBytes: 64 * 1024 });
+    // everything that would be attached is looked at: the whole of a text file, the extracted text of a document; one that cannot be looked at in full is not attached
+    const got = await pc.exclusions.readAllowed(entry.path, { maxBytes: FIND_MAX_BYTES });
     if (!got.ok) return { ok: false, reason: got.reason ? `Bunny does not open that file: ${got.reason}.` : 'Bunny does not open files there.' };
-    if (TEXT_KINDS.has(extname(got.real).toLowerCase()) && textLooksSecret(got.buffer.toString('utf8'))) return { ok: false, reason: 'It looks like it holds a password or key.' };
+    if (got.partial) return { ok: false, reason: 'The file is over 30 MB.' };
+    const kind = extname(got.real).toLowerCase();
+    if (!PICTURE_KINDS.has(kind)) {
+      let text;
+      try { text = TEXT_KINDS.has(kind) ? got.buffer.toString('utf8') : String((await read(got.buffer, { name: entry.name }))?.text ?? ''); } catch { return { ok: false, reason: 'Bunny could not check that file for passwords or keys.' }; }
+      if (textLooksSecret(text)) return { ok: false, reason: 'It looks like it holds a password or key.' };
+    }
     return { ok: true, real: got.real, name: entry.name };
   }
 
