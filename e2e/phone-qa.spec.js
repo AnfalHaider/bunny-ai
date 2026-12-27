@@ -21,10 +21,10 @@ async function load(page, w, h) {
 const box = (page, sel) => page.locator(sel).evaluate((e) => { const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; });
 
 for (const [w, h] of [[360, 640], [390, 844], [412, 915], [720, 800]]) {
-  test(`F2 + F3 at ${w}x${h}: the Job menu opens inside the screen and the row under the box is one line`, async ({ page }) => {
+  test(`F2 + F3 at ${w}x${h}: the Job menu opens inside the screen and the row under the box is one line (the mode chip now lives in the box's own row)`, async ({ page }) => {
     await load(page, w, h);
     const under = await box(page, '.composer-under');
-    const tops = await page.locator('#mode-button, #effort-level, #job-button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    const tops = await page.locator('#effort-level, #job-button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
     expect(Math.max(...tops) - Math.min(...tops), 'one line: every part of the row starts at the same height (within a chip)').toBeLessThanOrEqual(6);
     expect(under.height, 'one line high').toBeLessThanOrEqual(40);
     for (const sel of ['#mode-button', '#effort-level', '#job-button']) { const b = await box(page, sel); expect(b.right, sel).toBeLessThanOrEqual(w + 0.5); expect(b.left, sel).toBeGreaterThanOrEqual(-0.5); }
@@ -51,7 +51,7 @@ for (const [w, h] of [[640, 360], [740, 360], [844, 390]]) {
     await load(page, w, h);
     const thread = await box(page, '#thread, .thread');
     expect(thread.height, 'room for the chat between the top bar and the box').toBeGreaterThanOrEqual(h === 360 ? 150 : 170);
-    const dock = await box(page, '.dock');
+    const dock = await box(page, '.composer'); // the dock also holds the starters on a new chat now (the page scrolls), so the box itself is what must be on the screen
     expect(dock.bottom).toBeLessThanOrEqual(h + 0.5);
     if (await page.locator('#sidebar-toggle').isVisible()) await page.locator('#sidebar-toggle').click();
     await expect(page.locator('#settings-open')).toBeVisible();

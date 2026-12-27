@@ -440,7 +440,7 @@ test('a project can be renamed, given instructions, and deleted from the sidebar
   await expect(page.locator('#edit-project')).toHaveCount(0);
 });
 
-test('a project's name is a second line on its chats, and the + beside the chosen project starts a chat saved in it', async ({ page, request }) => {
+test('the project name is a second line on its chats, and the + beside the chosen project starts a chat saved in it', async ({ page, request }) => {
   await connectAnthropic(page);
   const project = await (await request.post('/api/projects', { data: { name: 'Demo Website' } })).json();
   await request.post('/api/sessions', { data: { title: 'Older chat', projectId: project.id } });
