@@ -10,6 +10,7 @@ test('1: Delete project asks in the app\'s own dialog: Cancel (left, focused) an
   page.on('dialog', () => { throw new Error('a system confirm box was used'); });
   const created = await (await request.post('/api/projects', { data: { name: 'Carrot shop' } })).json();
   await page.goto('/');
+  await page.locator('#nav-projects').click(); // the project filter is behind the Projects row since R2
   await page.locator('#project-filter').selectOption(created.id);
   await page.locator('#edit-project').click();
   const form = page.locator('#projects .project-form');

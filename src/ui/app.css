@@ -2839,7 +2839,7 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .composer-row .ctx-chip svg { color: var(--accent); width: 16px; height: 16px; }
 .composer-row .ctx-chip span, .composer-row .picker-btn .value { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mode-menu { left: 0; }
-@media (max-width: 700px) { .composer-row .ctx-chip, .composer-row .picker-btn { min-height: 36px; height: 36px; padding: 0 var(--sp-4); } .composer-row .row-chips { flex: 1 1 auto; } }
+@media (max-width: 700px) { .composer-row .ctx-chip, .composer-row .picker-btn { min-height: 36px; height: 36px; padding: 0 var(--sp-4); } .composer-row .row-chips { flex: 1 0 100%; order: 5; } }
 
 /* the box sits high on a new chat, so its popups open downward there (they would run off the top of the window); the model list is a bottom sheet on a phone and stays one */
 .main.is-empty .composer .menu.up, .main.is-empty .composer-under .menu.up, .main.is-empty .composer .slash.menu {
@@ -2850,3 +2850,16 @@ textarea.bad, input.bad { border-color: var(--bad); }
 @media (max-height: 460px) { .main.is-empty .thread { flex: 1 0 auto; min-height: 180px; } }
 /* the account menu has more rows now (Import, Archived): on a short screen it scrolls inside the window instead of running off the top */
 @media (max-height: 460px) { .account-menu { max-height: calc(100dvh - 64px); overflow-y: auto; } }
+
+/* ===== R2/R3 findings round (2026-12-27) ===== */
+.side-projects[hidden], search[hidden] { display: none; }
+.need-mark { width: 18px; height: 18px; flex: none; display: inline-grid; place-items: center; border-radius: 50%; background: var(--warn); color: var(--on-warn); font: 800 12px/1 var(--font-head); margin-right: 6px; }
+.session-row .tag.status-tag.is-needs-you { display: none; }
+.side-search:focus-visible, #search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.wait-row { border-color: transparent; }
+.wait-row:hover { border-color: var(--warn); }
+.composer-hint { display: none; }
+/* Tab reaches the starters right after the box; the row under the box comes after them in the page's order but stays above them on the screen */
+.dock { display: flex; flex-direction: column; }
+.dock > .composer-under { order: 1; } .dock > .composer-foot { order: 2; } .dock > .home-extra { order: 3; }
+@media (max-width: 760px) { .app:not(.sidebar-open) > .sidebar { visibility: hidden; } .app.sidebar-open > .sidebar { visibility: visible; } }

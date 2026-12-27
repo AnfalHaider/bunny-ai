@@ -384,11 +384,11 @@ function renderPicker() {
     trigger.classList.add('is-auto');
     trigger.append(
       chipDot(pick?.providerName ?? 'auto'),
-      element('span', { className: 'label', textContent: 'Auto' }),
+      element('span', { className: 'label', textContent: say('chat.bestPick') }),
       element('span', { className: 'meta', textContent: pick ? `· ${pick.displayName ?? pick.id}` : '· no model for this job' }),
     );
     if (pick?.freeKind) trigger.append(element('span', { className: 'chip-free', textContent: 'Free' }));
-    const full = pick ? `Auto: ${pick.displayName ?? pick.id} (${pick.providerName})` : 'Auto: no model for this job';
+    const full = pick ? `${say('chat.bestPick')}: ${pick.displayName ?? pick.id} (${pick.providerName})` : `${say('chat.bestPick')}: no model for this job`;
     trigger.title = full; trigger.setAttribute('aria-label', `Model: ${full}`);
   } else if (state.selected) {
     const row = state.models.find((m) => m.id === state.selected.model && m.providerId === state.selected.providerId) ?? state.models.find((m) => m.id === state.selected.model);
@@ -624,7 +624,7 @@ function openPicker(host, trigger) {
       const autoItem = button('', { className: 'picker-item picker-auto', role: 'option', 'aria-selected': String(Boolean(state.modelAuto)) });
       autoItem.id = 'model-auto';
       autoItem.append(
-        element('span', { className: 'model-name', textContent: 'Auto' }),
+        element('span', { className: 'model-name', textContent: say('chat.bestPick') }),
         element('span', { className: 'model-desc', textContent: `Best available for ${JOBS[job].label.toLowerCase()}, then the next if it fails` }),
       );
       autoItem.addEventListener('click', () => {
@@ -1079,7 +1079,10 @@ function renderSessionRow(s, depth) {
   }
   // Settings → Code → Label chats by status.
   const STATUS = { working: 'Working', 'needs-you': 'Needs you', ready: 'Ready', failed: 'Failed' };
-  if (state.settings?.statusLabels !== false && STATUS[s.replyStatus] && !(s.id === state.sessionId && s.replyStatus === 'ready')) {
+  if (state.settings?.statusLabels !== false && s.replyStatus === 'needs-you' && !state.query.trim()) {
+    // under the "Needs you" heading the drawn orange mark says it; the words stay for screen readers
+    a.append(element('span', { className: 'need-mark', role: 'img', 'aria-label': STATUS['needs-you'], title: STATUS['needs-you'], textContent: '!' }));
+  } else if (state.settings?.statusLabels !== false && STATUS[s.replyStatus] && !(s.id === state.sessionId && s.replyStatus === 'ready')) {
     a.append(element('span', { className: `tag status-tag is-${s.replyStatus}`, textContent: STATUS[s.replyStatus] }));
   }
   if (s.id === state.sessionId && state.streaming) {
@@ -4776,7 +4779,7 @@ const PALETTE_COMMANDS = [
   { name: 'Schedules', hint: 'Things Bunny does on its own', run: () => openSettings('automation') },
   { name: 'Tools', hint: 'Connectors, skills and plugins', run: () => openSettings('customize') },
   { name: 'Models', hint: 'Connected providers and their models', run: () => openSettings('providers') },
-  { name: 'Projects', hint: 'Choose or make a project', run: () => $('project-filter')?.focus() },
+  { name: 'Projects', hint: 'Choose or make a project', run: () => { $('projects').hidden = false; $('project-filter')?.focus(); } },
   { name: 'Keyboard shortcuts', hint: 'See every key that does something (Ctrl+/)', run: () => openShortcuts(document) },
 ];
 
@@ -5045,8 +5048,8 @@ async function boot() {
     }, 150);
   });
 
-  $('palette-open')?.addEventListener('click', () => openPalette());
-  $('nav-projects')?.addEventListener('click', () => { const f = $('project-filter'); f?.scrollIntoView?.({ block: 'nearest' }); f?.focus(); });
+  $('palette-open')?.addEventListener('click', () => { const row = document.querySelector('search'); if (!row) return; row.hidden = !row.hidden; $('palette-open').setAttribute('aria-expanded', String(!row.hidden)); if (!row.hidden) $('search')?.focus(); });
+  $('nav-projects')?.addEventListener('click', () => { const host = $('projects'); host.hidden = !host.hidden; $('nav-projects').setAttribute('aria-expanded', String(!host.hidden)); if (!host.hidden) $('project-filter')?.focus(); });
   $('archived-toggle').addEventListener('click', async (e) => {
     state.archivedView = !state.archivedView;
     e.currentTarget.setAttribute('aria-pressed', String(state.archivedView));

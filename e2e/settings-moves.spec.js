@@ -150,12 +150,13 @@ test.describe('what the chat shows', () => {
       await route.fulfill({ json: rows.map((r, i) => (i === 0 ? { ...r, replyStatus: 'needs-you' } : r)) });
     });
     await page.reload(); // draws the list again, now with that status
-    const tag = page.locator('#sessions .status-tag').first();
-    await expect(tag).toHaveText('Needs you');
+    // R2: "Needs you" is the drawn orange mark under the "Needs you" heading (its words stay in the label for screen readers); the other states keep their word tags
+    const tag = page.locator('#sessions .need-mark').first();
+    await expect(tag).toHaveAttribute('aria-label', 'Needs you');
     await change(page, 'appearance', '[data-key="statusLabels"]', (c) => c.evaluate((el) => el.click()), true);
-    await expect(page.locator('#sessions .status-tag')).toHaveCount(0);
+    await expect(page.locator('#sessions .need-mark')).toHaveCount(0);
     await change(page, 'appearance', '[data-key="statusLabels"]', (c) => c.evaluate((el) => el.click()), false);
-    await expect(page.locator('#sessions .status-tag').first()).toHaveText('Needs you');
+    await expect(page.locator('#sessions .need-mark').first()).toHaveAttribute('aria-label', 'Needs you');
   });
 
   test('Transcript text size and width change the chat itself', async ({ page }) => {

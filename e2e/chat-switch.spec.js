@@ -86,6 +86,7 @@ test('the project filter follows a chat opened from another project (the command
   const { one, a, b } = await twoProjects(request);
   await page.goto('/');
   await page.evaluate(() => { window.__samePage = 'still here'; });
+  await page.locator('#nav-projects').click(); // the project filter is behind the Projects row since R2
   await page.locator('#project-filter').selectOption(one.id);
   await row(page, 'Alpha chat').click();
   await expect(page).toHaveURL(new RegExp(`\\?s=${a.id}$`));
