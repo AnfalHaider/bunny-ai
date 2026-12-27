@@ -34,6 +34,7 @@ import { offlineProbe, offlineDiscover } from '../providers/offline.js';
 import { createSessionStore } from './sessions.js';
 import { NEEDS_PROVIDER_MESSAGE, speechProvider, transcribe } from './transcribe.js'; // VOICE-INPUT
 import { createProjectStore } from './projects.js';
+import { createProjectFiles } from './projectFiles.js';
 import { assemble as assembleProjectContext, recentWorkPart } from './projectContext.js';
 import { createArtifactStore } from './artifacts.js';
 import { normaliseAttachments, prepareAttachments, safeName, toModelMessage } from './attachments.js';
@@ -378,6 +379,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   const folderTrust = createFolderTrust({ file: join(dataDir, 'folder-trust.json') }); // F12: the folders trusted for Auto, by real path
   let judgeDownUntil = 0; // F12: while Bunny's check could not answer, Smart starts every chat in Ask (never plain Auto)
   const projects = createProjectStore({ file: join(dataDir, 'projects.json') });
+  const projectFiles = createProjectFiles({ dataDir, rules: () => settings.permissionRules });
+  const chosenFiles = new Set(); // F6: files the person chose in the file window this launch (desktop app)
+  const chooseFile = async (path) => { const r = await projectFiles.readOne(path); if (r.ok) chosenFiles.add(r.path.toLowerCase()); return r.ok ? { ok: true } : { ok: false, why: r.why }; };
   const artifacts = createArtifactStore({ dir: join(dataDir, 'artifacts') });
   const copyRecords = createCopyRecord({ dir: join(dataDir, 'folder-copies') }); // R4: what was copied into a folder for each chat, once
   const MADE_MIME = { '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
@@ -510,7 +514,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       }
       if (freeze) await sessions.update(session.id, { projectRecent: recent });
     }
-    const built = assembleProjectContext({ standing: settings.instructions, project, recent: recent ?? '', folderText, chatOn: session.projectContext !== false, memoryOn: settings.memoryEnabled !== false, incognito: Boolean(session.incognito) });
+    const chosen = project?.files?.length && session.projectContext !== false ? (await projectFiles.read(project)).text : ''; // F6: read fresh every reply
+    const built = assembleProjectContext({ standing: settings.instructions, project, recent: recent ?? '', folderText, filesText: chosen, chatOn: session.projectContext !== false, memoryOn: settings.memoryEnabled !== false, incognito: Boolean(session.incognito) });
     return { project, built };
   };
   // FOLDER-RULES + ONE-INSTRUCTIONS (v0.1.15): the folder's instructions files, ONE set for every engine (see folderRules.js). FROZEN BY CONTENT (Security's replacement for PG-4's instructions part): at Follow them the exact
@@ -1504,7 +1509,41 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
     }
 
     // ---- projects ----
-    if (path === '/api/projects' && method === 'GET') return sendJson(res, 200, await projects.list());
+    if (path === '/api/projects' && method === 'GET') {
+      const list = await projects.list();
+      // F6: a device sees the chosen files' names only, never their paths
+      return sendJson(res, 200, req.bunnyRemote || req.bunnyDevice ? list.map((p) => (p.files ? { ...p, files: p.files.map((f) => ({ name: f.name })) } : p)) : list);
+    }
+    // F6: "Files Bunny always reads". The window's alone, an Everything device included.
+    const filesMatch = path.match(/^\/api\/projects\/([a-f0-9-]{36})\/files(?:\/(\d))?$/);
+    if (filesMatch) {
+      const [, pid, n] = filesMatch;
+      const project = await projects.get(pid);
+      if (!project) return sendJson(res, 404, { code: 'project.notFound', message: 'No such project' });
+      const device = req.bunnyRemote || req.bunnyDevice;
+      if (method === 'GET' && n === undefined) {
+        if (device) return sendJson(res, 200, { files: (project.files ?? []).map((f) => ({ name: f.name })) });
+        const found = await projectFiles.read(project);
+        return sendJson(res, 200, { files: found.files.map((f, i) => ({ name: f.name, path: project.files[i].path, ok: f.ok, size: f.ok ? f.size : 0, why: f.ok ? (f.cut ? 'cut at 32 KB' : '') : f.why })), total: found.total });
+      }
+      if (windowOnly(req, res)) return;
+      if (device) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
+      try {
+        if (method === 'DELETE' && n !== undefined) { await projects.removeFile(pid, Number(n)); return sendJson(res, 200, { ok: true }); }
+        if (method === 'POST' && n === undefined) {
+          const asked = String((await readBody(req))?.path ?? '');
+          // in the desktop app the path comes only from the file window
+          if (folderPickerOnly && !chosenFiles.has(asked.toLowerCase())) return sendJson(res, 403, { code: 'files.notChosen', message: 'Choose the file with "Add a file" first.' });
+          const r = await projectFiles.readOne(asked, project.folder);
+          if (!r.ok) return sendJson(res, 400, { code: `files.${r.code}`, message: `${r.name || 'That file'} was not added: ${r.why}.` });
+          await projects.addFile(pid, { path: r.path, name: r.name });
+          return sendJson(res, 200, { ok: true });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { code: err.code ?? 'files.failed', message: err.message });
+      }
+      return sendJson(res, 404, { code: 'request.notFound', message: 'No such thing' });
+    }
     if (path === '/api/projects' && method === 'POST') {
       try {
         const body = await readBody(req);
@@ -5745,6 +5784,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
     getSettings: () => settings,
     siteRules: () => rulesFor(settings.permissionRules, null).filter((r) => r.kind === 'domain'), // PG1-c: the browser panel (electron/main.js) judges every request with these
     chooseFolder,
+    chooseFile,
     dataDir,
     apiToken: guard.token,
     /** For the Electron main process only: a request that carries both the token and the window-only secret. */
