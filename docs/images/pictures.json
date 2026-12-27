@@ -165,7 +165,7 @@
     "theme": "light",
     "scale": 1,
     "capture": {
-      "locator": "section[data-section=\"models\"]"
+      "locator": ".group:has(#wait-row)"
     },
     "alt": "Settings: Try another model when yours is busy, with Wait for a first reply under it",
     "usedBy": [

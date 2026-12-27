@@ -125,7 +125,7 @@ async function adapterRow(page, api) {
   const remote = { enabled: true, url: 'http://192.168.1.20:52814/', signedIn: 0, autoChats: [], devices: [], hasPasscode: true, notOpened: '', networkAddress: '192.168.1.20', networkAdapter: 'Wi-Fi', adapterChosen: false, adapterMissing: false, adapters };
   await page.addInitScript(() => { window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => ({}) }; });
   await page.route('**/api/remote', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: remote }) : route.continue()));
-  await api.open('/src/ui/settings.html?embed=1&section=desktop');
+  await api.open('/src/ui/settings.html?embed=1&section=devices');
   await page.locator('#remote-adapter-row').waitFor({ state: 'visible' });
 }
 
@@ -156,7 +156,7 @@ export const scenes = {
   'phone-adapter': async (page, api) => { await adapterRow(page, api); },
 
   'settings-wait': async (page, api) => {
-    await api.open('/src/ui/settings.html');
+    await api.open('/src/ui/settings.html?embed=1&section=code'); // How Bunny works
     await page.waitForSelector('#wait-select');
     await page.locator('.group:has(#wait-row)').scrollIntoViewIfNeeded();
   },
@@ -168,6 +168,7 @@ export const scenes = {
 
   'custom-provider': async (page, api) => {
     await api.open('/src/ui/providers.html');
+    await page.locator('#custom-details > summary').click(); // the form is folded under "Use another server"
     await page.waitForSelector('#custom-form');
     await page.locator('#custom-form').scrollIntoViewIfNeeded();
     await page.locator('#custom-name').fill('Company gateway');
