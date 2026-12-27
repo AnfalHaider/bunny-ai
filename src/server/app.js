@@ -496,6 +496,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
    * PROJECT-CONTEXT: what a chat in a project is given (P1 to P5). P5 is built once, at the start of a chat, and kept with it; `freeze` builds it when the chat has none yet.
    * @returns {Promise<{project: object|null, built: object}>}
    */
+  // F6: a device sees the chosen files' names only, never their paths
+  const projectSeenBy = (req, p) => (p?.files && (req.bunnyRemote || req.bunnyDevice) ? { ...p, files: p.files.map((f) => ({ name: f.name })) } : p);
   const projectContextFor = async (session, { freeze = false, folderText = '' } = {}) => {
     const project = session.projectId ? await projects.get(session.projectId) : null;
     let recent = typeof session.projectRecent === 'string' ? session.projectRecent : null;
@@ -1510,9 +1512,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
 
     // ---- projects ----
     if (path === '/api/projects' && method === 'GET') {
-      const list = await projects.list();
-      // F6: a device sees the chosen files' names only, never their paths
-      return sendJson(res, 200, req.bunnyRemote || req.bunnyDevice ? list.map((p) => (p.files ? { ...p, files: p.files.map((f) => ({ name: f.name })) } : p)) : list);
+      return sendJson(res, 200, (await projects.list()).map((p) => projectSeenBy(req, p)));
     }
     // F6: "Files Bunny always reads". The window's alone, an Everything device included.
     const filesMatch = path.match(/^\/api\/projects\/([a-f0-9-]{36})\/files(?:\/(\d))?$/);
@@ -1554,7 +1554,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           body.folder = stored;
         }
-        return sendJson(res, 200, await projects.create(body));
+        return sendJson(res, 200, projectSeenBy(req, await projects.create(body)));
       } catch (err) {
         return sendJson(res, 400, { code: err.code ?? 'project.failed', message: err.message });
       }
@@ -1570,7 +1570,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           patch.folder = stored;
         }
-        return sendJson(res, 200, await projects.update(projectMatch[1], patch));
+        return sendJson(res, 200, projectSeenBy(req, await projects.update(projectMatch[1], patch)));
       } catch (err) {
         return sendJson(res, 404, { code: err.code ?? 'project.failed', message: err.message });
       }
@@ -1638,7 +1638,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       try { const set = session.folder || session.worktree ? await followedFolderRules(session, {}, await effectiveRoot(session)) : null; if (set) folderText = bunnyNote(set.files); } catch { folderText = ''; }
       const { project, built } = await projectContextFor(session, { folderText });
       const device = req.bunnyRemote ?? req.bunnyDevice;
-      return sendJson(res, 200, { project: project ? { id: project.id, name: project.name } : null, enabled: session.projectContext !== false, cut: built.cut, size: built.size, parts: built.parts.map((p) => ({ n: p.n, title: p.title, size: p.size, state: p.state, ...(device && req.bunnyRemote ? {} : { text: p.text }) })) });
+      return sendJson(res, 200, { project: project ? { id: project.id, name: project.name } : null, enabled: session.projectContext !== false, cut: built.cut, size: built.size, parts: built.parts.map((p) => ({ n: p.n, title: p.title, size: p.size, state: p.state, ...((device && req.bunnyRemote) || (p.n === 6 && (req.bunnyRemote || req.bunnyDevice)) ? {} : { text: p.text }) })) }); // F6: no device reads the chosen files' text
     }
 
     // ---- artifacts ----

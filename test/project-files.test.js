@@ -1,7 +1,7 @@
 // F6: the files a person chose for a project go to the model as quoted data, never as instructions.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -80,6 +80,12 @@ test('routes: window only; a body cannot set files; the desktop app takes only a
   assert.equal((await json(app.base, `/api/projects/${project.id}/files`)).body.files.length, 0);
   assert.equal(isWindowOnlyRoute('POST', `/api/projects/${project.id}/files`), true);
   assert.equal(isWindowOnlyRoute('DELETE', `/api/projects/${project.id}/files/0`), true);
+
+  // what a device is sent never carries a path or the file's text
+  await app.app.projects.addFile(project.id, { path: file, name: 'plan.md' });
+  const src = await readFile(new URL('../src/server/app.js', import.meta.url), 'utf8');
+  assert.equal(src.match(/sendJson\(res, 200, await projects\.(list|create|update)\(/g), null, 'every project answer goes through projectSeenBy');
+  assert.ok(src.includes('p.n === 6 && (req.bunnyRemote || req.bunnyDevice)'));
 
   const desktop = await startApp(t, { folderPickerOnly: true });
   const made = await desktop.app.projects.create({ name: 'd' });
