@@ -70,7 +70,7 @@ test('Find a file: search, results with name and folder, Attach adds an ordinary
   await expect(dialog.locator('.find-row')).toContainText('budget plan.txt');
   await expect(dialog.locator('.find-row')).toContainText('Documents');
   await expect(dialog.locator('.find-status')).toContainText('is sent to');
-  expect(asked).toEqual([{ words: 'budget' }]);
+  expect(asked).toEqual([{ words: 'budget', incognito: false }]);
   await dialog.getByRole('button', { name: 'Attach budget plan.txt' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('.file-chip')).toContainText('budget plan.txt');
