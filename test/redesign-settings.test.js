@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PLACES_STRINGS } from '../src/ui/i18n-places.js';
 import { matches } from '../src/ui/settings-search.js';
+import { weekDays } from '../src/ui/usage-week.js';
 
 const html = await readFile(new URL('../src/ui/settings.html', import.meta.url), 'utf8');
 
@@ -27,4 +28,11 @@ test('search matches every word, in any order, and nothing else', () => {
   assert.equal(matches('Wait for a first reply', 'reply WAIT'), true);
   assert.equal(matches('Wait for a first reply', 'wait theme'), false);
   assert.equal(matches('anything', '  '), true);
+});
+
+test('the week chart: seven days ending today, "not counted" before counting began, never zero there', () => {
+  const week = weekDays({ '2026-12-26': { messages: 2, tokens: 30 } }, '2026-12-25', new Date(2026, 11, 27, 0, 1));
+  assert.deepEqual(week.map((d) => d.key), ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']);
+  assert.deepEqual(week.map((d) => d.tokens), [null, null, null, null, 0, 30, 0]);
+  assert.deepEqual(weekDays({}, undefined).map((d) => d.counted), Array(7).fill(false));
 });

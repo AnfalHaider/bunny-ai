@@ -20,6 +20,17 @@
   /* R7 settings: page styles stay with the page (existing tokens only) */
   .desc.warn { color: var(--warn, #b45309); }
   .q-miss { display: none !important; }
+  /* F9: the week chart */
+  .week { display: block; }
+  .week-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+  .week-head h3 { margin: 0; }
+  .week-pick button[aria-pressed="true"] { border-color: var(--accent); font-weight: 600; }
+  .week-bars { display: flex; gap: 6px; align-items: flex-end; margin: 12px 0; }
+  .week-day { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; font-size: var(--fs-xs, 12px); }
+  .week-day i { display: block; width: 100%; max-width: 40px; height: 3px; border-radius: 4px 4px 0 0; background: var(--accent); }
+  .week-day i.zero { background: var(--line); }
+  .week-day i.uncounted { height: 36px; background: repeating-linear-gradient(45deg, transparent 0 5px, var(--line) 5px 7px); border: 1px dashed var(--line); }
+  .week-list { margin: 8px 0 0; padding-inline-start: 18px; }
 </style>
 </head>
 <body>
@@ -874,6 +885,7 @@
   import { askConfirm } from './confirm.js';
   import { filterSettings } from './settings-search.js';
   import { mountMemory } from './memory-list.js';
+  import { weekChart } from './usage-week.js';
   import { PLACES_STRINGS } from './i18n-places.js';
   import { ux } from './ux-words.js';
 
@@ -2019,6 +2031,8 @@
     const host = $('usage');
     const data = await getJSON('/api/usage');
     host.replaceChildren();
+    const week = weekChart(data); // F9: nothing until the server sends days
+    if (week) host.append(week);
     if (!data.providers.length) {
       const row = document.createElement('div');
       row.className = 'row';
