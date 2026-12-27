@@ -1,6 +1,6 @@
 // The Workbench side of the chat page: the session overview rail, the terminal tabs and the artifact list and viewer.
 // Moved out of chat.js unchanged; what they share with the page (its state and a few helpers) is handed in once.
-import { getJSON, sendJSON, terminalCreate, terminalRead, terminalKill } from './api.js';
+import { getJSON, sendJSON, terminalRead, terminalKill } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import { chartSpec, renderChart } from './chart.js';
 import { resolveArtifact, htmlDocument, printDocument, PRINT_SANDBOX } from './artifact-content.js';
@@ -55,41 +55,94 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
   }
   bindBench();
 
-  async function terminalStart({ fresh = false } = {}) {
-    if (state.terminalId && !fresh) return;
-    if (state.terminalId) terminalStop();
-    try {
-      // No folder set: the server starts the shell in its own working folder.
-      const cwd = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder ?? undefined;
-      const result = await terminalCreate({ cwd });
-      state.terminalId = result.id;
-      terminalPoll();
-    } catch (err) {
-      $('error').textContent = `Terminal failed: ${err.message}`;
+  // Several terminals a chat. Each is { id, chat, n }; a chat shows only its own. chat is null before a new chat is saved.
+  state.terminals = [];
+  const picked = new Map(); // the tab last shown in each chat
+  const chatKey = () => state.sessionId ?? null;
+  const ownTerminals = () => state.terminals.filter((t) => t.chat === chatKey());
+  // whatever types into "the terminal" (the input box, Run and open) reaches this chat's, never another's
+  Object.defineProperty(state, 'terminalId', {
+    configurable: true,
+    get: () => (ownTerminals().find((t) => t.id === picked.get(chatKey())) ?? ownTerminals().at(-1))?.id ?? null,
+  });
+  state.adoptTerminals = (sessionId) => {
+    for (const t of state.terminals.filter((x) => x.chat === null)) {
+      t.chat = sessionId;
+      if (picked.get(null) === t.id) picked.set(sessionId, t.id);
+      sendJSON('/api/terminal/adopt', 'POST', { id: t.id, sessionId }).catch(() => {});
     }
+    picked.delete(null);
+    state.terminalChat = sessionId;
+  };
+
+  function terminalNote(text) {
+    const note = $('terminal-note');
+    if (note) { note.textContent = text; note.hidden = !text; }
+  }
+
+  let opening = null; // opening the pane asks twice in a row; only one shell starts
+  async function terminalStart({ fresh = false } = {}) {
+    state.terminalChat = chatKey();
+    if (!fresh && state.terminalId) { terminalPoll(); return; }
+    if (!fresh && opening) return opening;
+    const run = (async () => {
+      const chat = chatKey();
+      try {
+        // No folder set: the server starts the shell in its own working folder.
+        const cwd = (chat ? state.session?.folder : null) ?? state.pendingFolder?.folder ?? undefined;
+        const { id } = await sendJSON('/api/terminal/create', 'POST', { shell: 'powershell.exe', cwd, rows: 40, cols: 120, ...(chat ? { sessionId: chat } : {}) });
+        const taken = new Set(state.terminals.filter((t) => t.chat === chat).map((t) => t.n));
+        let n = 1; while (taken.has(n)) n += 1;
+        state.terminals.push({ id, chat, n });
+        picked.set(chat, id);
+        state.terminalView = 'shell';
+        terminalNote('');
+      } catch (err) {
+        if (err.code === 'terminal.limit') terminalNote(err.message);
+        else $('error').textContent = `Terminal failed: ${err.message}`;
+      }
+      terminalPoll();
+    })();
+    opening = run;
+    try { await run; } finally { if (opening === run) opening = null; }
   }
 
   async function terminalPoll() {
-    if (!state.terminalId) return;
+    clearTimeout(state.terminalPoll); // one loop, however often this is asked
     const output = $('terminal-output');
+    const chat = chatKey();
+    if (chat !== state.terminalChat) {
+      // another chat: its own terminals, one started for it if the Terminal tab is showing
+      state.terminalChat = chat;
+      state.terminalView = 'shell';
+      terminalNote('');
+      if (output) output.textContent = '';
+      if (!state.terminalId && currentView() === 'terminal') { terminalStart(); return; }
+    }
+    const id = state.terminalId;
     try {
-      // Programs the AI started in this chat get a tab each beside the shell.
-      const programs = state.sessionId ? await getJSON(`/api/processes?sessionId=${state.sessionId}`).catch(() => []) : [];
+      // Programs the AI started in this chat get a tab each beside the shells.
+      const programs = chat ? await getJSON(`/api/processes?sessionId=${chat}`).catch(() => []) : [];
+      if (chat !== chatKey()) throw new Error('moved');
       renderTerminalTabs(programs);
       const view = state.terminalView ?? 'shell';
       const atBottom = !output || output.scrollHeight - output.scrollTop - output.clientHeight < 40;
-      if (view === 'shell') {
-        const result = await terminalRead(state.terminalId);
-        if (output) output.textContent = result.text;
-      } else {
+      let text;
+      if (view !== 'shell') {
         const log = await getJSON(`/api/processes/${view}/log`);
-        if (output) output.textContent = `> ${log.command}\n${log.output}${log.running ? '' : `\n[finished, exit code ${log.exitCode}]`}`;
+        text = `> ${log.command}\n${log.output}${log.running ? '' : `\n[finished, exit code ${log.exitCode}]`}`;
+      } else if (id) {
+        text = (await terminalRead(id).catch((err) => { state.terminals = state.terminals.filter((t) => t.id !== id); throw err; })).text;
+      } else text = 'No terminal open. Press ＋ to start one.';
+      if (output && chat === chatKey() && id === state.terminalId) {
+        output.textContent = text;
+        // Follow new output, unless the person scrolled up to read.
+        if (atBottom) output.scrollTop = output.scrollHeight;
       }
-      // Follow new output, unless the person scrolled up to read.
-      if (output && atBottom) output.scrollTop = output.scrollHeight;
     } catch {
-      // terminal or program may have exited
+      // the terminal or program ended, or another chat was opened meanwhile
     }
+    clearTimeout(state.terminalPoll);
     state.terminalPoll = setTimeout(terminalPoll, 1000);
   }
 
@@ -100,22 +153,28 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     const view = state.terminalView ?? 'shell';
     if (view !== 'shell' && !programs.some((p) => p.id === view)) state.terminalView = 'shell';
     host.hidden = false;
-    $('terminal-input')?.closest('.terminal-input-row')?.toggleAttribute('hidden', (state.terminalView ?? 'shell') !== 'shell');
-    const key = JSON.stringify([state.terminalView ?? 'shell', programs.map((p) => [p.id, p.running])]);
+    const shell = (state.terminalView ?? 'shell') === 'shell';
+    $('terminal-input')?.closest('.terminal-input-row')?.toggleAttribute('hidden', !shell || !state.terminalId);
+    const own = ownTerminals();
+    const key = JSON.stringify([state.terminalView ?? 'shell', state.terminalId, own.map((t) => t.id), programs.map((p) => [p.id, p.running])]);
     if (host.dataset.key === key) return;
     host.dataset.key = key;
-    const tab = (id, label, running) => {
+    const again = () => { host.dataset.key = ''; terminalPoll(); };
+    const tab = (on, label, choose, running) => {
       const b = button(label, {
-        className: `terminal-tab${(state.terminalView ?? 'shell') === id ? ' is-active' : ''}`, role: 'tab',
-        'aria-selected': String((state.terminalView ?? 'shell') === id), title: label,
-        onclick: () => { state.terminalView = id; host.dataset.key = ''; clearTimeout(state.terminalPoll); terminalPoll(); },
+        className: `terminal-tab${on ? ' is-active' : ''}`, role: 'tab', 'aria-selected': String(on), title: label,
+        onclick: () => { choose(); again(); },
       });
       if (running !== undefined) b.prepend(element('span', { className: `dot${running ? '' : ' is-off'}`, 'aria-hidden': 'true' }));
       return b;
     };
-    host.replaceChildren(tab('shell', 'Terminal 1'));
+    host.replaceChildren();
+    for (const t of own) {
+      host.append(tab(shell && state.terminalId === t.id, `Terminal ${t.n}`, () => { picked.set(chatKey(), t.id); state.terminalView = 'shell'; if ($('terminal-output')) $('terminal-output').textContent = ''; }),
+        button('×', { className: 'ghost sm terminal-close', 'aria-label': `Close Terminal ${t.n}`, title: `Close Terminal ${t.n}`, onclick: () => { closeTerminal(t.id); again(); } }));
+    }
     for (const p of programs) {
-      host.append(tab(p.id, `${say('terminal.ai')}: ${p.command.slice(0, 40)}`, p.running));
+      host.append(tab(state.terminalView === p.id, `${say('terminal.ai')}: ${p.command.slice(0, 40)}`, () => { state.terminalView = p.id; }, p.running));
       if (p.running && (state.terminalView ?? 'shell') === p.id) {
         host.append(button(say('terminal.stop'), {
           className: 'ghost sm terminal-stop', 'aria-label': `Stop ${p.command}`,
@@ -125,12 +184,20 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     }
   }
 
+  /** Closing a tab ends that shell only. */
+  function closeTerminal(id) {
+    terminalKill(id).catch(() => {});
+    const own = ownTerminals();
+    const at = own.findIndex((t) => t.id === id);
+    state.terminals = state.terminals.filter((t) => t.id !== id);
+    const next = own[at + 1] ?? own[at - 1];
+    if (next) picked.set(chatKey(), next.id);
+    terminalNote('');
+    if ($('terminal-output')) $('terminal-output').textContent = '';
+  }
+
   function terminalStop() {
-    if (state.terminalPoll) { clearTimeout(state.terminalPoll); state.terminalPoll = null; }
-    if (state.terminalId) {
-      terminalKill(state.terminalId).catch(() => {});
-      state.terminalId = null;
-    }
+    if (state.terminalId) closeTerminal(state.terminalId);
   }
 
   /**

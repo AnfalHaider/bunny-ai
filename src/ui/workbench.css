@@ -50,3 +50,6 @@
 .wb-term-strip { justify-content: flex-start; }
 @media (max-width: 760px) { .artifact-rename-form .input, .artifact-rename-form .btn, .wb-term-strip .terminal-tab { min-height: 44px; } }
 @media (max-width: 760px) { #file-content .tree-row { min-height: 40px; } }
+.wb-term-note { margin: 0; padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); color: #f0c674; border-top: 1px solid #ffffff1f; }
+.wb-term-strip .terminal-close { margin-inline-start: calc(-1 * var(--sp-2)); color: inherit; }
+@media (max-width: 760px) { .wb-term-strip .terminal-close { min-width: 44px; min-height: 44px; } }

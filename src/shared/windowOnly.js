@@ -49,7 +49,7 @@ export const WINDOW_ONLY_ROUTES = [
   [['POST'], `^/api/sessions/${UUID}/capability/${UUID}$`], // answering a capability prompt (computer use, building tools)
   [['POST'], `^/api/sessions/${UUID}/question/${UUID}$`],   // answering a question card ("Keep going?")
   [['POST'], '^/api/computer/.*$'],                         // driving the computer
-  [['POST'], '^/api/terminal/(create|write|resize|kill)$'], // a terminal runs commands
+  [['POST'], '^/api/terminal/(create|adopt|write|resize|kill)$'], // a terminal runs commands
   [['POST'], '^/api/providers/custom$'],                    // where model traffic goes
   [['DELETE'], '^/api/providers/custom-[a-z0-9-]+$'],
   [['POST'], '^/api/providers/[a-z0-9-]+/(connect|disconnect|test)$'],
