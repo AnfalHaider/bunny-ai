@@ -98,7 +98,7 @@ test('9: the first run shows the card with three steps, the box is off until a m
 
 test('9: after a model is connected in Settings the card moves to its next step, a prompt chip fills the box, and the first send ends the card', async ({ page }) => {
   await page.goto('/');
-  await page.locator('#first-run').getByRole('button', { name: 'Add a provider' }).click();
+  await page.locator('#first-run').getByRole('button', { name: 'Add a key' }).click();
   const frame = page.frameLocator('#settings-frame');
   await frame.locator('#available .row').first().waitFor();
   await frame.getByRole('button', { name: 'Connect Anthropic' }).click();
