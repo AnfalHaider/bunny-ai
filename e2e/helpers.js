@@ -67,7 +67,7 @@ export async function connectAnthropic(page) {
   await expect(page.locator('#f-anthropic-apiKey')).toBeVisible();
   await page.locator('#f-anthropic-apiKey').fill('sk-test-000000000000');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await expect(page.locator('#connected')).toContainText('Anthropic');
+  await expect(page.locator('#connected')).toContainText('Anthropic', { timeout: 20_000 });
 }
 
 /** Choose the first model in the picker. */

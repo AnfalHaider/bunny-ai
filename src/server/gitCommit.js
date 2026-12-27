@@ -15,7 +15,6 @@ const FILTER_REFUSAL = 'This project runs its own programs on files, so commit f
 const stop = (status, code, message) => Object.assign(new Error(message), { status, code });
 const slash = (p) => p.split(sep).join('/');
 const sameFolder = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
-const startsWithFolder = (child, parent) => { const c = resolve(child); const p = resolve(parent); return sameFolder(c, p) || (process.platform === 'win32' ? c.toLowerCase().startsWith(`${p.toLowerCase()}${sep}`) : c.startsWith(`${p}${sep}`)); };
 const NUL = String.fromCharCode(0);
 
 /**
@@ -23,6 +22,13 @@ const NUL = String.fromCharCode(0);
  */
 export function createGitCommit({ git, filterDrivers, isSecretPath }) {
   const run = (top, args, o = {}) => git(['--literal-pathspecs', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'protocol.allow=never', ...args], { cwd: top, ...o });
+
+  /** An object store that borrows from other folders is refused (it could point at a network share): any non-blank line in the alternates file refuses; only a missing file is fine. */
+  async function refuseAlternates(gitDir) {
+    let text = '';
+    try { text = await readFile(join(gitDir, 'objects', 'info', 'alternates'), 'utf8'); } catch (err) { if (err?.code !== 'ENOENT') throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.'); }
+    if (text.length) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+  }
 
   /** The repository this folder is in, found without running git. */
   async function findTop(folder, copyRepo) {
@@ -37,14 +43,19 @@ export function createGitCommit({ git, filterDrivers, isSecretPath }) {
           const line = (await readFile(join(dir, '.git'), 'utf8').catch(() => '')).split(/\r?\n/).find((l) => l.startsWith('gitdir:')) ?? '';
           const target = line.slice(7).trim();
           if (!target || target.startsWith('\\\\') || target.startsWith('//') || !copyRepo) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
-          const abs = isAbsolute(target) ? target : resolve(dir, target);
-          if (!startsWithFolder(abs, join(copyRepo, '.git'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+          const abs = resolve(dir, target); // folds any '..' before the parent is looked at
+          if (!sameFolder(resolve(dirname(abs)), resolve(copyRepo, '.git', 'worktrees'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.'); // a copy's own entry, directly under the project's .git/worktrees
+          // the entry must belong to THIS copy: its gitdir points back here, its commondir is the project's own .git
+          const norm = (x) => (process.platform === 'win32' ? resolve(x).toLowerCase() : resolve(x));
+          const back = (await readFile(join(abs, 'gitdir'), 'utf8').catch(() => '')).trim();
+          const common = (await readFile(join(abs, 'commondir'), 'utf8').catch(() => '')).trim();
+          if (!back || !common || norm(back) !== norm(join(dir, '.git')) || common !== '../..' || norm(resolve(abs, common)) !== norm(join(copyRepo, '.git'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+          await refuseAlternates(join(copyRepo, '.git'));
         }
         else {
           // a plain repository folder never has a commondir (that marks a linked worktree), and its object store never borrows from a network folder
           if (existsSync(join(dir, '.git', 'commondir'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
-          const alternates = await readFile(join(dir, '.git', 'objects', 'info', 'alternates'), 'utf8').catch(() => '');
-          if (alternates.split(/\r?\n/).some((l) => l.startsWith('\\\\') || l.startsWith('//'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+          await refuseAlternates(join(dir, '.git'));
         }
         return dir;
       }

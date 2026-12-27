@@ -2851,14 +2851,15 @@ textarea.bad, input.bad { border-color: var(--bad); }
 /* a short screen (a phone on its side) keeps room above the box even on a new chat */
 @media (max-height: 560px) {
   /* a short window: the new chat screen keeps only the greeting and the box, so the box and the row under it are always whole on the screen (the starters and "Waiting for you" are one scroll away) */
+  .main:not(.is-empty) .composer-input { padding-bottom: var(--sp-2); }
+  .main:not(.is-empty) .dock { padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px)); } /* held sideways, the chat keeps the room the bottom padding would take */
   .main.is-empty .thread { padding-top: var(--sp-3); }
   .main.is-empty .peek-anchor, .main.is-empty .greeting-more { display: none; }
   .main.is-empty .greeting { font-size: 24px; margin: 0 0 var(--sp-3); }
   .main.is-empty .dock { margin-top: var(--sp-3); padding-bottom: var(--sp-3); }
-  .main.is-empty .home-extra { display: none !important; }
 }
 /* the account menu has more rows now (Import, Archived): on a short screen it scrolls inside the window instead of running off the top */
-@media (max-height: 460px) { .account-menu { max-height: calc(100dvh - 64px); overflow-y: auto; } }
+@media (max-height: 460px) { .account-menu { max-height: calc(100dvh - 76px); overflow-y: auto; } }
 
 /* ===== R2/R3 findings round (2026-12-27) ===== */
 .side-projects[hidden], search[hidden] { display: none; }
