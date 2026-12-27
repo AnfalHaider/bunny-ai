@@ -90,7 +90,7 @@
   .composer-row .row-chips { display: contents; }
   .composer-row #branch-chip, .composer-row #mode-button { flex: none; }
   .composer-row #folder-chip { flex: 0 1000 auto; min-width: 34px; }
-  .composer-row .picker { flex: 0 1 auto; min-width: 72px; }
+  .composer-row .picker { flex: 0 1 auto; min-width: 100px; } /* about six characters of the model name; its tip has the whole name */
 }
 /* a long status message shortens instead of pushing the chat column sideways */
 .topbar #status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
