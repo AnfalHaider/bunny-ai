@@ -13,27 +13,54 @@
 <meta name="apple-mobile-web-app-title" content="Bunny">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Providers — Bunny AI</title>
+<title>Models — Bunny AI</title>
 <link rel="stylesheet" href="./app.css" />
 <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<style>
+  /* R6 Models: page styles stay with the page (existing tokens only) */
+  .place-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; margin-bottom: 8px; }
+  .place-sec { margin-top: 28px; }
+  .place-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .best-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 8px 16px; max-width: 560px; margin: 0; }
+  .best-list dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+  .prov-menu { position: relative; }
+  .prov-menu summary { list-style: none; cursor: pointer; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); }
+  .prov-menu summary::-webkit-details-marker { display: none; }
+  .prov-menu > div { position: absolute; inset-inline-end: 0; z-index: 5; display: flex; flex-direction: column; gap: 4px; min-width: 160px; padding: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+  .q-more { display: none !important; }
+  #connected { overflow: visible; } /* the options menu may hang below the last row */
+</style>
 </head>
 <body>
 <main class="page">
-  <h1>Providers</h1>
-  <p class="sub">Connect and manage model providers</p>
+  <div class="place-head">
+    <div><h1>Models</h1><p class="sub" data-i18n="places.models.sub">Where Bunny's answers come from.</p></div>
+    <button type="button" class="primary" id="add-provider" data-i18n="places.models.addProvider">Add a provider</button>
+  </div>
 
-  <h2>Connected providers</h2>
+  <h2 data-i18n="places.models.connected">Connected</h2>
   <div class="group" id="connected" aria-live="polite"></div>
 
-  <h2 style="margin-top:28px">Available: on this PC</h2>
-  <div class="group lm-card-host" id="bunny-local" aria-live="polite"></div>
+  <section class="place-sec">
+    <h2 data-i18n="places.models.onPc">On this PC</h2>
+    <p class="desc" data-i18n="places.models.onPcDesc">Free and private. Works with no internet.</p>
+    <div class="group lm-card-host" id="bunny-local" aria-live="polite"></div>
+    <div class="group" id="local-servers"></div>
+  </section>
 
-  <h2 style="margin-top:28px">Popular providers</h2>
-  <div class="group" id="available"></div>
+  <section class="place-sec" id="best" hidden>
+    <h2 data-i18n="places.models.best">What Best pick uses right now</h2>
+    <dl class="best-list" id="best-list"></dl>
+    <p class="desc" id="best-note" data-i18n="places.models.freeOnly" hidden>Only free models are counted. Settings, How Bunny works, can show all of them.</p>
+  </section>
 
-  <!-- design-pass2 (24): the order is Connected, Bunny local, Popular, and the custom provider last, so "pick a provider" lands on the choices -->
-  <h2 style="margin-top:28px" data-i18n="providers.customTitle">Add a custom provider (any OpenAI-compatible server)</h2>
-  <div class="group">
+  <section class="place-sec" id="more">
+    <h2 data-i18n="places.models.more">More providers</h2>
+    <div class="group" id="available"></div>
+    <div class="place-bar"><button type="button" class="btn" id="show-all" hidden></button></div>
+    <details class="how-rules" id="custom-details">
+      <summary data-i18n="places.models.otherServer">Use another server</summary>
+      <div class="group">
     <form class="custom-provider-form" id="custom-form" novalidate>
       <p class="desc" data-i18n="providers.customDesc">Any server that speaks the OpenAI API (<code>/chat/completions</code> and <code>/models</code>): a company gateway, a cloud not listed above, or a server on your network.</p>
       <label class="field" for="custom-name"><span data-i18n="providers.name">Name</span><input id="custom-name" name="name" autocomplete="off" placeholder="My provider" /></label>
@@ -43,12 +70,13 @@
       <div class="actions"><button class="primary" type="submit" id="custom-add" data-i18n="providers.add">Add and connect</button></div>
       <div class="err" role="alert" id="custom-err"></div>
     </form>
-  </div>
-
-  <p class="note">
-    Keys are encrypted with Windows DPAPI for your user account — never stored in plain text,
-    never sent anywhere except the provider you chose.
-  </p>
+      </div>
+    </details>
+    <p class="note">
+      Keys are encrypted with Windows DPAPI for your user account — never stored in plain text,
+      never sent anywhere except the provider you chose.
+    </p>
+  </section>
   <p class="note page-links"><a href="./index.html">← Back to chat</a></p>
 </main>
 
@@ -59,12 +87,16 @@
   import { mountLocalModels } from './local-models.js';
   import { askConfirm } from './confirm.js';
   import { ux } from './ux-words.js';
+  import { JOBS, rankModels, preferLastAnswered } from './model-abilities.js';
+  import { PLACES_STRINGS } from './i18n-places.js';
+  const say = (key) => PLACES_STRINGS.en[`places.models.${key}`];
   applyEmbed();
   const tt = (key) => t(key, document.documentElement.lang || 'en');
   // The page speaks the language chosen in Settings.
   try { const saved = await getJSON('/api/settings'); applyAppearance(saved); applyLanguage(saved.language ?? 'en'); } catch { /* English it is */ }
 
-  const state = { providers: [], openForm: null, models: new Map(), errors: new Map() };
+  const state = { providers: [], openForm: null, showAll: false, models: new Map(), errors: new Map() };
+  const FIRST = 4; // providers offered before "Show all"
 
   // Object.assign sets JS properties. Properties like `aria-label` and
   // `data-x` are not reflected onto the element, so they have to go through
@@ -234,7 +266,11 @@
     // Bunny local has its own card (local-models.js): no address, no key, no Connect button
     const shown = state.providers.filter((p) => p.id !== 'bunny-local');
     const connected = shown.filter((p) => p.status === 'connected');
-    const rest = shown.filter((p) => p.status !== 'connected');
+    // a server on this PC belongs under On this PC; a provider that failed comes first, so it is never folded away
+    const rest = shown.filter((p) => p.status !== 'connected').sort((a, b) => (b.status === 'error') - (a.status === 'error'));
+    const localEl = document.getElementById('local-servers');
+    localEl.replaceChildren();
+    let offered = 0;
 
     // Paint both lists before asking any provider for models. A slow model list
     // must not leave the connectable rows showing a provider that is now gone.
@@ -253,7 +289,8 @@
       const right = row.querySelector('.right');
       right.append(el('span', { className: 'tag', textContent: p.custom ? 'Custom' : p.kind === 'local' ? 'Local' : 'API key' }));
       right.append(el('span', { className: 'hint' }, el('span', { className: 'dot' }), el('span', { textContent: p.maskedKey || 'ready' })));
-      right.append(el('button', {
+      const menu = el('div', {});
+      menu.append(el('button', {
         className: 'danger',
         textContent: 'Disconnect',
         'aria-label': `Disconnect ${p.name}`,
@@ -264,7 +301,7 @@
         },
       }));
       if (p.custom) {
-        right.append(el('button', {
+        menu.append(el('button', {
           className: 'ghost', textContent: tt('providers.remove'), 'aria-label': `Remove ${p.name}`,
           onclick: async () => {
             if (!(await askConfirm({ title: ux('confirm.removeProvider.title', { name: p.name }), lines: [ux('confirm.removeProvider.body')], action: ux('confirm.removeProvider.go') })).ok) return;
@@ -274,6 +311,7 @@
           },
         }));
       }
+      right.append(el('details', { className: 'prov-menu' }, el('summary', { textContent: '⋯', 'aria-label': `Options for ${p.name}` }), menu));
       connectedEl.append(row);
 
       const slot = el('div', { className: 'row', style: 'display:block' },
@@ -298,12 +336,20 @@
       });
       toggles.set(p.id, toggle);
       right.append(toggle);
-      availableEl.append(row);
+      const host = p.kind === 'local' ? localEl : availableEl;
+      const folded = host === availableEl && p.status !== 'error' && !state.showAll && offered >= FIRST;
+      if (host === availableEl) offered += 1;
+      if (folded) row.classList.add('q-more');
+      host.append(row);
 
       const form = renderForm(p);
       forms.set(p.id, form);
-      availableEl.append(form);
+      host.append(form);
     }
+    const showAll = document.getElementById('show-all');
+    showAll.hidden = state.showAll || offered <= FIRST;
+    showAll.textContent = say('showAll').replace('{count}', offered);
+    localEl.hidden = !localEl.children.length;
 
     syncOpen();
 
@@ -315,16 +361,55 @@
         return;
       }
       const list = el('ul', { className: 'modellist' });
+      const fold = el('details', { className: 'how-rules' }, el('summary', { textContent: `${models.length} models available` }), list);
       for (const m of models.slice(0, 8)) list.append(el('li', { textContent: m.id }));
       if (models.length > 8) list.append(el('li', { textContent: `+ ${models.length - 8} more` }));
-      slot.append(el('div', { className: 'desc', textContent: `${models.length} models available` }), list);
+      slot.append(fold);
     }));
+  }
+
+  // What "Best pick" would answer with, read only: the same ranking the message box uses, over the same models.
+  async function renderBest() {
+    const box = document.getElementById('best');
+    try {
+      const [settings, all] = await Promise.all([getJSON('/api/settings'), getJSON('/api/models')]);
+      const models = settings.modelFilter === 'all' ? all : all.filter((m) => m.providerId === 'nvidia' || m.providerId === 'bunny-local' || m.free === true || /(?::|-)free$/i.test(m.id));
+      let last = null;
+      try { last = JSON.parse(localStorage.getItem('bunny.lastAnswered') || 'null'); } catch { /* none remembered */ }
+      const list = document.getElementById('best-list');
+      list.replaceChildren();
+      // the message box only counts free models unless Settings, Show models says all: say so, not 'Nothing connected'
+      document.getElementById('best-note').hidden = !(all.length > models.length);
+      for (const [job, info] of Object.entries(JOBS)) {
+        const pick = preferLastAnswered(rankModels(models, job), last)[0];
+        const name = pick ? pick.displayName ?? pick.id : say(all.length ? 'noModel' : 'nothing');
+        list.append(el('dt', { textContent: info.label }), el('dd', { textContent: pick && job === 'speech' ? `${name} · ${say('voice')}` : name }));
+      }
+      box.hidden = false;
+    } catch { box.hidden = true; }
   }
 
   async function reload() {
     state.providers = await getJSON('/api/providers');
+    renderBest();
     await render();
   }
+
+  document.getElementById('show-all').addEventListener('click', () => { state.showAll = true; render(); });
+  document.getElementById('add-provider').addEventListener('click', () => {
+    state.showAll = true;
+    render();
+    document.getElementById('more').scrollIntoView({ block: 'start' });
+  });
+  // an open options menu closes on Escape or a click elsewhere
+  document.addEventListener('click', (e) => { for (const d of document.querySelectorAll('.prov-menu[open]')) if (!d.contains(e.target)) d.open = false; });
+  document.addEventListener('keydown', (e) => {
+    const open = e.key === 'Escape' && document.querySelector('.prov-menu[open]');
+    if (!open) return;
+    e.preventDefault();
+    open.open = false;
+    open.querySelector('summary').focus();
+  }, true);
 
   // ---- a provider the person describes ----
   document.getElementById('custom-form').addEventListener('submit', async (e) => {

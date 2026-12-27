@@ -1,0 +1,16 @@
+# R6: what is built
+
+Pictures here use an invented profile and a made-up key.
+
+## Models (`src/ui/providers.html`)
+
+- Title, one line, and "Add a provider" at the top (opens the whole list).
+- Connected: each provider with its key state; Disconnect and Remove are in the row's "Options" menu; the model list is folded under its count.
+- On this PC: the Bunny local card, then servers on this PC (Ollama).
+- What Best pick uses right now: read only, the same ranking the message box uses, over the same models. When Settings offers only free models, the page says so.
+- More providers: four, then "Show all". A provider that failed is listed first, never folded away.
+- "Use another server": the custom provider form, same fields and ids.
+
+Not checked: any end-to-end run (waiting for a slot), a keyboard-only walk, contrast measurement.
+
+Still to do in R6: Tools (with F8), Schedules, Projects, Artifacts.
