@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { resetProfile, connectAnthropic } from './helpers.js';
 
 // DEVICE-FULL, the visible parts, as the owner approved them (Design's drawing, version 5): the choice when a device signs in, Settings → Signed-in devices
 // (level, Change, Activity, Sign out, the warning), the status line that names the devices, and what a device sees at each level.
@@ -251,6 +252,17 @@ for (const scheme of ['light', 'dark']) {
       await expect(note.locator('input[type="checkbox"]')).toBeDisabled();
       await note.scrollIntoViewIfNeeded();
       await shot(page, 'device-everything', scheme);
+    });
+
+    test('Everything: a provider menu has no Test connection or Change key (the server refuses both), Show models stays', async ({ page, request }) => {
+      await resetProfile(request);
+      await connectAnthropic(page);
+      await devicePage(page, '/src/ui/providers.html', 'everything');
+      await page.goto('/src/ui/providers.html');
+      const menu = page.locator('#connected .prov-menu').first();
+      await menu.locator('summary').click();
+      await expect(menu.getByRole('button', { name: /^Show models/ })).toBeVisible();
+      await expect(menu.getByRole('button', { name: /^(Test connection|Change key)/ })).toHaveCount(0);
     });
 
     test('when the window changes the level, the page starts over so what it locks is what the server will refuse', async ({ page }) => {

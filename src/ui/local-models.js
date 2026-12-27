@@ -1,5 +1,6 @@
 // LOCAL-MODELS: the "Bunny local" card on the Providers page (design-local-models @ 4ee59efc). One module, five states: Not set up, Setting up, Ready, Running, and
 // the plain errors. Every button is the window's alone: the server refuses a device (LM-13), and this page shows no button to a page that is not the window.
+import { isDevicePage } from './browser-mode.js';
 import { mountPlaces } from './local-places.js';
 const GB = 1024 ** 3;
 const gb = (n) => `${(n / GB).toFixed(1)} GB`; // one decimal everywhere, so the numbers on a card agree
@@ -92,7 +93,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     host.append(el('div', { class: 'row lm-provider-row' },
       el('div', { class: 'glyph', 'aria-hidden': 'true', textContent: 'B' }),
       el('div', { class: 'meta-col' }, el('div', { class: 'name' }, document.createTextNode('Bunny local '), el('span', { class: 'tag lm-new', textContent: 'New' })), el('div', { class: 'desc', textContent: 'Models Bunny downloads and runs on this PC. No key, no account' })),
-      el('div', { class: 'right' }, el('span', { class: 'tag', textContent: 'Managed' }), el('button', { type: 'button', class: 'btn btn-primary', textContent: label, 'aria-expanded': String(open), 'aria-controls': 'lm-body', onclick: () => { open = !open; paint(); } }))));
+      el('div', { class: 'right' }, el('span', { class: 'tag', textContent: 'Managed' }), isDevicePage() ? null : el('button', { type: 'button', class: 'btn btn-primary', textContent: label, 'aria-expanded': String(open), 'aria-controls': 'lm-body', onclick: () => { open = !open; paint(); } }))));
     if (!open) return;
     const body = el('div', { class: 'lm-body', id: 'lm-body' });
     const real = host;
