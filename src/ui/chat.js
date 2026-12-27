@@ -3766,6 +3766,7 @@ function renderArtifactList() {
       element('p', { className: 'hint', textContent: 'Use “Save as artifact” on a reply to keep it here.' })));
     return;
   }
+  host.append(button('All artifacts', { id: 'open-artifacts-page', className: 'ghost small', onclick: () => showSettingsSection('artifacts') }));
   const search = element('input', {
     className: 'input sm artifact-search', type: 'search', placeholder: 'Search artifacts', 'aria-label': 'Search artifacts',
     value: state.artifactQuery ?? '',
