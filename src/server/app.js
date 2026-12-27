@@ -53,6 +53,7 @@ import { redactDeep, redactError } from './redactKey.js';
 import { thinkingBody, modelThinkingBody, validCapValue } from '../providers/thinking.js';
 import { createConnectorSignIn, NEEDS_SIGN_IN, KEY_REFUSED } from './connectorSignIn.js';
 import { createScheduleStore } from './scheduler.js';
+import { nextRun } from './scheduleTimes.js';
 import { createHookStore, EVENTS as HOOK_EVENTS } from './hooks.js';
 import { createSkillStore } from './skills.js';
 import { listTools as httpListTools, callTool as httpCallTool, connectorTools, mcpResultText, connectorInstructions, isReadOnlyTool, relistReason, RETRY_FAILED_MS, outsideTrust } from './mcp.js';
@@ -777,22 +778,30 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   }
 
   async function runDuePass() {
-    const due = await schedules.due();
     const results = [];
-    for (const schedule of due) {
-      if (schedulesInFlight.has(schedule.id)) continue;
-      schedulesInFlight.add(schedule.id);
-      try {
+    for (const schedule of await schedules.due()) {
+      if (!schedulesInFlight.has(schedule.id)) await runOne(schedule, results);
+    }
+    return results;
+  }
+
+  /** One run of one schedule, for the timed pass and for Run now (manual). It is in the in-flight set from its first line. */
+  async function runOne(schedule, results = [], { manual = false } = {}) {
+    schedulesInFlight.add(schedule.id);
+    // mark(result, how) writes the outcome; a failed Run now does not count toward the pause
+    const mark = (result, how = {}) => schedules.markRun(schedule.id, result, { ...how, manual });
+    try {
+      await schedules.start(schedule.id, { slot: schedule.dueSlot ?? null, late: schedule.dueLate ?? false });
         const providerId = schedule.providerId ?? settings.providerId;
         const model = schedule.model ?? settings.model;
         if (!providerId || !model) {
-          await schedules.markRun(schedule.id, 'failed: no provider or model chosen', { ok: false });
-          continue;
+          await mark('failed: no provider or model chosen', { ok: false });
+          return;
         }
         const provider = registry.list().find((p) => p.id === providerId);
         if (!provider || provider.status !== 'connected') {
-          await schedules.markRun(schedule.id, 'failed: the provider is not connected', { ok: false });
-          continue;
+          await mark('failed: the provider is not connected', { ok: false });
+          return;
         }
         // The run goes through the normal chat route, so it has the same tools a chat has:
         // look-only unless the task was set up to make changes, and never a card to answer.
@@ -809,9 +818,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           let answered = null; let failedEvent = null; let first = true;
           const candidates = await scheduleCandidates({ providerId, model, job });
           if (!candidates.length) {
-            await schedules.markRun(schedule.id, 'failed: every model that could do this is resting after a refusal (no credits, a rate limit or not available). It is tried again when it is next due; or choose another model for this schedule.', { ok: false });
+            await mark('failed: every model that could do this is resting after a refusal (no credits, a rate limit or not available). It is tried again when it is next due; or choose another model for this schedule.', { ok: false });
             results.push({ schedule: schedule.id, session: run.id, text: '', failed: true });
-            continue;
+            return;
           }
           for (const c of candidates) {
             const res = await fetch(`http://127.0.0.1:${port}/api/sessions/${run.id}/messages`, {
@@ -835,13 +844,13 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
             // no model could finish: this is a failure, not a result (the words that did arrive are kept after it)
             // E4 (Builder C): a run that errored is a FAILED run, whether or not some text came first; three in a row pause the task (the counting is in scheduler.js)
             const reason = failedEvent.message ?? 'the run failed';
-            await schedules.markRun(schedule.id, `${text ? 'stopped' : 'failed'}: ${reason}${text ? `\n${text.slice(0, 300)}` : ''}${skippedText ? `\n${skippedText}` : ''}`, { ok: false });
+            await mark(`${text ? 'stopped' : 'failed'}: ${reason}${text ? `\n${text.slice(0, 300)}` : ''}${skippedText ? `\n${skippedText}` : ''}`, { ok: false });
             results.push({ schedule: schedule.id, session: run.id, text, failed: true });
-            continue;
+            return;
           }
-          await schedules.markRun(schedule.id, `${moved}${skippedText ? `${text.slice(0, 300)}\n${skippedText}` : text.slice(0, 500)}`); // a replaced model is not a failed run: ok stays true
+          await mark(`${moved}${skippedText ? `${text.slice(0, 300)}\n${skippedText}` : text.slice(0, 500)}`); // a replaced model is not a failed run: ok stays true
           results.push({ schedule: schedule.id, session: run.id, text, skipped });
-          continue;
+          return;
         }
         const session = await sessions.create({ title: schedule.name, providerId, model });
         await sessions.append(session.id, { role: 'user', content: schedule.prompt });
@@ -859,15 +868,13 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           assembled += delta;
         }
         await sessions.append(session.id, { role: 'assistant', content: assembled });
-        await schedules.markRun(schedule.id, assembled.slice(0, 500));
+        await mark(assembled.slice(0, 500));
         results.push({ schedule: schedule.id, session: session.id, text: assembled });
-      } catch (err) {
-        await schedules.markRun(schedule.id, `failed: ${redactSecrets(err.message)}`, { ok: false });
-      } finally {
-        schedulesInFlight.delete(schedule.id);
-      }
+    } catch (err) {
+      await mark(`failed: ${redactSecrets(err.message)}`, { ok: false });
+    } finally {
+      schedulesInFlight.delete(schedule.id);
     }
-    return results;
   }
 
   // POLISH S6: a provider whose model list could not be read is remembered here, so the picker can say so (and offer a retry) instead of the provider just being gone
@@ -1795,7 +1802,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
     }
 
     // ---- schedules ----
-    if (path === '/api/schedules' && method === 'GET') return sendJson(res, 200, await schedules.list());
+    if (path === '/api/schedules' && method === 'GET') return sendJson(res, 200, (await schedules.list()).map((s) => ({ ...s, running: schedulesInFlight.has(s.id), next: nextRun(s, Date.now()) })));
     if (path === '/api/schedules' && method === 'POST') {
       try {
         const body = await readBody(req);
@@ -1810,6 +1817,19 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         return sendJson(res, 400, { code: err.code ?? 'schedule.failed', message: err.message });
       }
     }
+    // F2: Run now. Window only (windowOnly.js). It answers at once; the row says "Running…" until the run is done.
+    const runMatch = path.match(/^\/api\/schedules\/([a-f0-9-]{36})\/run$/);
+    if (runMatch && method === 'POST') {
+      const schedule = await schedules.get(runMatch[1]);
+      if (!schedule) return sendJson(res, 404, { code: 'schedule.notFound', message: 'No such schedule' });
+      const refuse = (code, message) => sendJson(res, 409, { code, message });
+      if (!(schedule.providerId ?? settings.providerId) || !(schedule.model ?? settings.model)) return refuse('schedule.noModel', 'No model is set for this task.');
+      if (schedule.folder && !(await stat(schedule.folder).then((x) => x.isDirectory(), () => false))) return refuse('schedule.folderGone', 'The folder this task works in is gone.');
+      // nothing may be awaited between this check and runOne adding the id, or two presses make two runs
+      if (schedulesInFlight.has(schedule.id)) return refuse('schedule.running', 'This task is already running.');
+      runOne({ ...schedule }, [], { manual: true }).catch(() => {});
+      return sendJson(res, 202, { ok: true });
+    }
     const scheduleMatch = path.match(/^\/api\/schedules\/([a-f0-9-]{36})$/);
     if (scheduleMatch && method === 'PATCH') {
       try {
@@ -1822,7 +1842,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         }
         return sendJson(res, 200, await schedules.update(scheduleMatch[1], patch));
       } catch (err) {
-        return sendJson(res, 404, { code: err.code ?? 'schedule.failed', message: err.message });
+        return sendJson(res, err.code === 'schedule.badTime' ? 400 : 404, { code: err.code ?? 'schedule.failed', message: err.message });
       }
     }
     if (scheduleMatch && method === 'DELETE') {
