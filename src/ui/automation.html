@@ -28,6 +28,12 @@
   .sch-dlg label { display: grid; gap: 4px; }
   .sch-dlg .every { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .sch-dlg .every input { width: 110px; }
+  /* when it runs next and what was missed must be readable on a phone: the lines wrap, the buttons go under */
+  #schedule-list .tr-l2 { white-space: normal; overflow-wrap: anywhere; }
+  @media (max-width: 560px) {
+    #schedule-list .tr-row.tr-nobox { grid-template-columns: 28px minmax(0, 1fr); }
+    #schedule-list .tr-right { grid-column: 2; justify-content: flex-start; }
+  }
   .sch-dlg .every[hidden], .sch-dlg .rowb[hidden], .sch-dlg label[hidden] { display: none; }
   .sch-dlg .rowb { display: flex; flex-wrap: wrap; gap: 12px; }
   .sch-dlg .rowb label { flex: 1 1 140px; }

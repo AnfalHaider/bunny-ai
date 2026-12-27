@@ -38,3 +38,14 @@ Still to do in R6: Tools (with F8), Schedules, Projects, Artifacts.
 | PL14, PL16 | Remote servers and skills: in Tools only. Old `#servers`, `#skills` and `#memory` links are forwarded |
 
 Differences from the drawing: a rule still has a name (the server keeps one); "When" offers only every N minutes, and there is no "Run now", until F1 and F2 have their server part.
+
+## Added: F1 fixed times and F2 Run now (Schedules)
+
+| Item | Built | Commit |
+|---|---|---|
+| F1: every day, weekdays, one day a week; "Next: …", "Ran late: …", "Missed …", "Did not finish."; 2 h / 12 h late limits; a bad stored time pauses | yes | 8d076524, a0c3de46, 96ddc231 |
+| F2: Run now; asks first when the task may make changes; window only; one run at a time; a failed Run now does not count toward the pause | yes | a0c3de46, ba1e28cb, 96ddc231 |
+
+Pictures: schedules-*, schedules-run-now-*, schedules-new-* (light and dark, 360 and 1360).
+Differences: times follow this PC's format ("8:00 AM"); on a phone the row's lines wrap and the buttons sit under them.
+Not checked: no end-to-end run yet; Run now in the real desktop window (the window-only secret); a real clock change on this PC (the tests use two time zones).
