@@ -223,6 +223,20 @@ test('after a pick in Smart mode the chat shows the folder it works in, and the 
   expect(toolSaid(model.requests[1])).toMatch(/Code mode is on/);
 });
 
+test('while the reply is held back, the card stays and says which folder it now works in', async ({ page, request }) => {
+  await resetProfile(request);
+  await request.put('/api/settings', { data: { defaultPermissionMode: 'smart' } });
+  await connectModel(request, [{ tool: ['request_capability', { capability: 'code_mode', reason: 'edit your notes' }] }, { think: 'Reading the folder' }]);
+  await page.goto('/');
+  await ask(page, 'fix my notes');
+  const card = page.locator('.folder-card');
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  const dir = folderWith({ 'a.txt': 'x' });
+  await card.getByRole('button', { name: 'Choose a folder…' }).click();
+  await typePath(page, dir);
+  await expect(card).toContainText('Working in', { timeout: 15_000 }); // the second reply is held open, so nothing removes the card
+});
+
 test('Stop after the folder was saved keeps the folder and the tools on for the chat', async ({ page, request }) => {
   await resetProfile(request);
   await request.put('/api/settings', { data: { defaultPermissionMode: 'ask' } });
