@@ -23,10 +23,13 @@
   .art-card { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); text-align: left; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
   .art-card b { display: block; }
   .art-card small { display: block; color: var(--text-dim); }
-  /* the picture is the start of the artifact's own text with its kind's mark: nothing is drawn that is not in it */
-  .art-thumb { display: block; position: relative; aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--field-line); border-radius: var(--r-md); margin-bottom: 8px; padding: 10px; background: var(--bg-panel, var(--bg)); font: var(--fs-xs) / 1.5 var(--font-mono); color: var(--text-dim); }
+  /* the picture is the artifact's own first words with its kind's mark: nothing is drawn that is not in it */
+  .art-thumb { display: block; position: relative; height: 140px; border: 1px solid var(--line); border-radius: var(--r-md); margin-bottom: 8px; padding: 10px; background: var(--bg-panel, var(--bg)); }
+  .art-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; white-space: pre-line; color: var(--text-dim); font-size: var(--fs-sm); line-height: 1.5; }
+  .art-words.is-code { white-space: pre-wrap; font-family: var(--font-mono); font-size: var(--fs-xs); }
   .art-thumb i { position: absolute; right: 8px; bottom: 6px; padding: 0 6px; border-radius: var(--r-md); background: var(--bg); color: var(--text); font-style: normal; }
-  .art-card:hover .art-thumb { outline: 2px solid var(--field-line); }
+  .art-card:hover .art-thumb, .art-card:focus-visible .art-thumb { border-color: var(--accent); }
+  @media (max-width: 700px) { .art-thumb { height: 120px; } .art-words { -webkit-line-clamp: 4; } }
   .art-card:focus-visible { outline: 3px solid var(--focus, currentColor); outline-offset: 4px; }
 </style>
 </head>
@@ -45,6 +48,7 @@
   import { getJSON, applyAppearance } from './api.js';
   import { applyEmbed } from './embed.js';
   import { applyLanguage } from './i18n.js';
+  import { resolveArtifact } from './artifact-content.js';
   import { PLACES_STRINGS } from './i18n-places.js';
   getJSON('/api/settings').then((s) => { applyAppearance(s); applyLanguage(s.language ?? 'en'); }).catch(() => {});
   applyEmbed();
@@ -65,6 +69,35 @@
   }
   const el = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 
+  /** A card's words: a page's title and first heading (parsed, never run), a document without its marks, code as it is. */
+  function words(content, storedKind) {
+    const shown = resolveArtifact(content, storedKind);
+    if (shown.kind === 'html') {
+      const page = new DOMParser().parseFromString(shown.body, 'text/html');
+      const heading = page.querySelector('h1, h2, h3')?.textContent.trim() ?? '';
+      return { code: false, text: [...new Set([page.title.trim(), heading].filter(Boolean))].join('\n') };
+    }
+    const lines = shown.body.split('\n');
+    if (shown.kind === 'code') return { code: true, text: lines.slice(0, 8).join('\n') };
+    const plain = lines.filter((l) => !/^\s*(```|[|:\-\s]*$)/.test(l)).map((l) => l
+      .replace(/^\s*(#{1,6}|>|[-*+]|\d+\.)\s+/, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/(\*\*|__|`|~~)/g, '')
+      .replace(/^\||\|$/g, '').replace(/\s*\|\s*/g, '  ')
+      .trim()).filter(Boolean);
+    return { code: false, text: plain.slice(0, 8).join('\n') };
+  }
+  const read = new Map(); // id and last change -> the words, so an artifact is read once
+  async function fill(a, node) {
+    const key = `${a.id} ${a.updatedAt}`;
+    if (!read.has(key)) read.set(key, getJSON(`/api/artifacts/${a.id}`).then((full) => words(full.versions.at(-1)?.content ?? '', full.kind)));
+    try {
+      const got = await read.get(key);
+      node.textContent = got.text;
+      node.classList.toggle('is-code', got.code);
+    } catch { read.delete(key); } // the card stays, with its mark and name
+  }
+
   function card(a) {
     const [label, mark] = KIND[a.shownKind ?? a.kind] ?? KIND.markdown;
     const name = a.name ?? a.title;
@@ -72,9 +105,11 @@
     open.type = 'button';
     open.setAttribute('aria-label', `Open ${name}`);
     open.dataset.id = a.id;
-    const thumb = el('span', 'art-thumb', a.preview ?? '');
+    const thumb = el('span', 'art-thumb');
+    const text = el('span', 'art-words');
     thumb.setAttribute('aria-hidden', 'true');
-    thumb.append(el('i', '', mark));
+    thumb.append(text, el('i', '', mark));
+    fill(a, text);
     open.append(thumb, el('b', '', name), el('small', '', `${label} · v${a.versionCount} · ${timeAgo(a.updatedAt)}${a.starred ? ' · ★' : ''}`));
     // in the app the chat page opens it beside the chat; on its own, the artifact opens in a tab
     open.addEventListener('click', () => {
