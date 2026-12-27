@@ -49,3 +49,11 @@ Differences from the drawing: a rule still has a name (the server keeps one); "W
 Pictures: schedules-*, schedules-run-now-*, schedules-new-* (light and dark, 360 and 1360).
 Differences: times follow this PC's format ("8:00 AM"); on a phone the row's lines wrap and the buttons sit under them.
 Not checked: no end-to-end run yet; Run now in the real desktop window (the window-only secret); a real clock change on this PC (the tests use two time zones).
+
+## Added: F7 provider menu (Models)
+
+Test connection, Change key… and Show models (with Free tags) beside Disconnect. A new key is tried at the stored address first;
+until it passes the old one stays in use; one the provider cannot check needs "Replace anyway". A request carrying a key never
+follows a redirect. Both routes are window only and refused to every device.
+Pictures: models-menu-*, models-tested-*, models-list-*, models-key-*, models-key-unchecked-*.
+Not checked: no end-to-end run; a real provider; the real desktop window; the local and sign-in kinds by hand.
