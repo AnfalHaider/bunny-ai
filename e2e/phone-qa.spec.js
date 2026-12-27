@@ -85,8 +85,6 @@ test.describe('F8: on a touch screen the controls are at least 32 px high', () =
     test(`at ${w}x${h}`, async ({ page }) => {
       await load(page, w, h);
       for (const sel of ['#mode-button', '#effort-level', '#job-button']) expect((await box(page, sel)).height, sel).toBeGreaterThanOrEqual(31.5);
-      await page.locator('#sidebar-toggle').tap();
-      for (const sel of ['#mode-chat', '#mode-code']) expect((await box(page, sel)).height, sel).toBeGreaterThanOrEqual(31.5);
     });
   }
 });

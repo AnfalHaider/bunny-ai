@@ -138,6 +138,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
       parentId: session.parentId ?? null,
       projectId: session.projectId ?? null,
       folder: session.folder ?? null,
+      workMode: session.workMode ?? 'chat', // R4: the sidebar names the folder only for a chat that works in it
       branch: session.branch ?? null,
       worktree: session.worktree ? { branch: session.worktree.branch } : null, // W2-9: the branch only, never the path
       permissionMode: session.permissionMode ?? 'ask',

@@ -1899,3 +1899,18 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .dock { display: flex; flex-direction: column; }
 .dock > .composer-under { order: 1; } .dock > .composer-foot { order: 2; } .dock > .home-extra { order: 3; }
 @media (max-width: 760px) { .app:not(.sidebar-open) > .sidebar { visibility: hidden; } .app.sidebar-open > .sidebar { visibility: visible; } }
+
+/* R4: the folder card and the confirm under the folder chip. Names come from the model or the folder: they wrap, never overflow. */
+.folder-card .folder-dest { margin: 0 0 8px; overflow-wrap: anywhere; }
+.folder-card .folder-dest-name { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.92em; }
+.folder-card .folder-files { list-style: none; margin: 8px 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--line, var(--border, rgba(127,127,127,.25))); border-radius: 10px; }
+.folder-card .folder-files li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--line, var(--border, rgba(127,127,127,.2))); }
+.folder-card .folder-files li:last-child { border-bottom: 0; }
+.folder-card .folder-file-name { min-width: 0; overflow-wrap: anywhere; }
+.folder-card .folder-file-size { flex: none; color: var(--text-muted, var(--muted, inherit)); opacity: 0.8; }
+.folder-card .folder-line { border-inline-start: 3px solid var(--warn, #d97706); padding-inline-start: 10px; margin: 8px 0; }
+.folder-card .folder-says blockquote { margin: 4px 0 8px; padding-inline-start: 10px; border-inline-start: 3px solid var(--line, var(--border, rgba(127,127,127,.35))); font-style: normal; overflow-wrap: anywhere; }
+.folder-card .folder-skipped { margin: 8px 0; padding-inline-start: 18px; font-size: 0.92em; }
+.folder-card .folder-wait { margin: 8px 0; }
+.folder-card .permission-actions { flex-wrap: wrap; }
+.folder-chip.is-held, #folder-chip.is-held { opacity: 0.8; font-style: italic; }

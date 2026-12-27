@@ -39,6 +39,7 @@ import { afterCreditsFailure, attemptsAfterCredits } from './credit-fallback.js'
 import { installFocusTrap } from './focus-trap.js';
 import { openShortcuts } from './shortcuts.js';
 import { askConfirm } from './confirm.js';
+import { buildFolderCard, confirmPick } from './folder-card.js';
 import { buildFirstRun } from './first-run.js';
 import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered, codeReadyOnly } from './model-abilities.js';
 
@@ -280,9 +281,11 @@ function renderComposerHeader() {
 
   const folder = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder ?? null;
   const branch = (state.sessionId ? state.session?.branch : null) ?? state.pendingFolder?.branch ?? null;
-  if (folderText) folderText.textContent = folder ? folder.split(/[\\/]/).filter(Boolean).pop() : say('composer.noFolder');
+  const held = Boolean(state.sessionId && state.session?.folder && !state.session?.worktree && !['code', 'delegate', 'cowork'].includes(state.session?.workMode)); // R4: a folder stored on the chat that is not working (an older chat)
+  if (folderText) folderText.textContent = folder ? `${folder.split(/[\\/]/).filter(Boolean).pop()}${held ? ' · Not in use' : ''}` : say('composer.noFolder');
+  $('folder-chip')?.classList.toggle('is-held', held);
   const frUsed = state.sessionId ? frCounts.get(state.sessionId) ?? 0 : 0; // FOLDER-RULES: the instruction files this chat's folder has, counted when the trust card or the folder card loaded them
-  $('folder-chip')?.setAttribute('title', folder ? `Working folder: ${folder}${frUsed ? ` · ${frUsed} instruction file${frUsed === 1 ? '' : 's'}` : ''}` : 'Choose a folder to work in');
+  $('folder-chip')?.setAttribute('title', held ? `${say('folderAsk.chipOld')} (${folder})` : folder ? `Working folder: ${folder}${frUsed ? ` · ${frUsed} instruction file${frUsed === 1 ? '' : 's'}` : ''}` : 'Choose a folder to work in');
   // W2-9: a chat with its own copy shows the copy's branch in the accent colour, with "own copy"
   const copyBranch = state.sessionId ? state.session?.worktree?.branch ?? null : null;
   if (branchText) branchText.textContent = copyBranch ? `${copyBranch} · own copy` : (branch ?? say('composer.noBranch'));
@@ -1003,7 +1006,7 @@ function newChatInProject(projectId) {
   const name = state.projects.find((p) => p.id === projectId)?.name ?? 'the project';
   const folder = state.projects.find((p) => p.id === projectId)?.folder;
   if (folder) { // the project's folder: new chats here start in Code mode in it
-    sendJSON('/api/folder/check', 'POST', { folder }).then(({ folder: real, branch }) => { state.pendingFolder = { folder: real, branch }; applyWorkMode('code'); renderComposerHeader(); }).catch((err) => { $('error').textContent = err.message; });
+    sendJSON('/api/folder/check', 'POST', { folder }).then(async (picked) => { if (await confirmPick({ picked, mode: currentPermissionMode(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder })) renderComposerHeader(); }).catch((err) => { $('error').textContent = err.message; });
   }
   flashStatus(`New chat in ${name}: it is saved there when you send the first message`, 5000);
   const empty = $('empty-text');
@@ -1090,7 +1093,10 @@ function renderSessionRow(s, depth) {
     a.append(element('span', { className: 'dot', role: 'img', 'aria-label': 'Working' }));
   }
   const col = element('span', { className: 'session-col' }, element('span', { className: 'session-title', textContent: s.title }));
-  if (s.projectId) col.append(element('small', { className: 'project-tag', textContent: projectName(s.projectId) }));
+  // R4: under the title, the project and the folder the chat works in (its name only; the whole path is the tooltip)
+  const folderName = s.folder && ['code', 'delegate', 'cowork'].includes(s.workMode) ? String(s.folder).split(/[\\/]/).filter(Boolean).pop() : '';
+  const tag = [s.projectId ? projectName(s.projectId) : '', folderName].filter(Boolean).join(' · ');
+  if (tag) { const small = element('small', { className: 'project-tag', textContent: tag }); if (folderName) small.title = s.folder; col.append(small); }
   a.append(col);
 
   const menuButton = button('⋯', {
@@ -1215,7 +1221,7 @@ function renderProjects() {
     const close = () => { state.projectEdit = null; renderProjects(); };
     // PROJECT-CONTEXT: the project's folder, the two switches, its memory, and where its text goes
     let folderValue = current.folder ?? '';
-    const folderText = element('span', { className: 'pm-folder', textContent: folderValue || 'No folder: new chats here start in Chat mode' });
+    const folderText = element('span', { className: 'pm-folder', textContent: folderValue || 'No folder: new chats here start with no folder' });
     const pick = button('Change', { className: 'ghost small', onclick: async () => {
       let picked = null;
       if (window.bunnyDesktop?.pickFolder) picked = await window.bunnyDesktop.pickFolder();
@@ -1223,13 +1229,13 @@ function renderProjects() {
       if (!picked) return;
       try { const r = await sendJSON('/api/folder/check', 'POST', { folder: picked }); folderValue = r.folder; folderText.textContent = folderValue; } catch (ex) { err.textContent = ex.message; }
     } });
-    const noFolder = button('Remove', { className: 'ghost small', onclick: () => { folderValue = ''; folderText.textContent = 'No folder: new chats here start in Chat mode'; } });
+    const noFolder = button('Remove', { className: 'ghost small', onclick: () => { folderValue = ''; folderText.textContent = 'No folder: new chats here start with no folder'; } });
     const useMem = element('input', { type: 'checkbox', id: 'project-use-memory' });
     useMem.checked = current.useMemory !== false;
     const shareRecent = element('input', { type: 'checkbox', id: 'project-share-recent' });
     shareRecent.checked = current.shareRecent !== false;
     form.append(name, element('div', { className: 'pm-folder-row' }, element('b', { textContent: 'Folder (optional)' }), folderText, pick, noFolder),
-      element('p', { className: 'modal-sub', textContent: 'New chats here start in Code mode in this folder.' }));
+      element('p', { className: 'modal-sub', textContent: 'New chats here use this folder.' }));
     form.append(instructions, element('label', { className: 'pm-tick' }, useMem, ' Use project memory'), element('label', { className: 'pm-tick' }, shareRecent, ' Share recent work between chats'),
       memoryPanel(current, { onChange: () => {} }),
       element('p', { className: 'modal-sub', textContent: PROVIDER_SENTENCE }));
@@ -2649,7 +2655,7 @@ function showLiveNotice(bodyEl, info) {
   card.append(element('p', { className: 'capability-reason', textContent: String(info.text ?? '') }));
   if (info.folderPicker) {
     const actions = element('div', { className: 'permission-actions' });
-    actions.append(button(say('cap.folder'), { className: 'primary', onclick: async () => { await chooseFolder(); applyWorkMode('code', { save: true }); } }));
+    actions.append(button(say('cap.folder'), { className: 'primary', onclick: async () => { await chooseFolder(); } }));
     card.append(actions);
   }
   msg.before(card);
@@ -2658,8 +2664,20 @@ function showLiveNotice(bodyEl, info) {
 function showLiveCapability(bodyEl, info) {
   const msg = bodyEl.closest('.msg');
   if (!msg) return;
+  if (info.capability === 'code_mode' || info.capability === 'copy_files') {
+    const card = buildFolderCard(info, {
+      say, element, button, device: isDevicePage(), mode: currentPermissionMode, pick: pickFolderChecked, write: saveFolder,
+      nameOf: (path) => String(path).split(/[\\/]/).filter(Boolean).pop() ?? String(path),
+      subfolderHint: () => state.session?.title ?? '',
+      answer: (body) => sendJSON(`/api/sessions/${state.sessionId}/capability/${info.id}`, 'POST', body),
+      trustOpen: async () => { await showTrustCard().catch(() => {}); return Boolean(document.getElementById('fr-trust-card')); },
+      trustSettled: () => new Promise((done) => { const t = setInterval(() => { if (!document.getElementById('fr-trust-card') || !document.querySelector('.folder-card')) { clearInterval(t); done(); } }, 250); }),
+    });
+    msg.before(card);
+    card.scrollIntoView({ block: 'end' });
+    return;
+  }
   const yesLabel = {
-    code_mode: info.hasFolder ? say('cap.code') : say('cap.folder'),
     leave_plan_mode: say('cap.leavePlan'),
     computer_use: say('cap.computer'),
     custom_tools: say('cap.build'),
@@ -2684,10 +2702,6 @@ function showLiveCapability(bodyEl, info) {
   const answer = async (granted) => {
     try {
       if (granted && info.capability === 'sign_in') openSettings('profile'); // F5-4: the sign-in is in Settings › Profile
-      if (granted && info.capability === 'code_mode') {
-        if (!info.hasFolder) await chooseFolder();
-        applyWorkMode('code', { save: true });
-      }
       actions.replaceChildren(element('span', { className: 'hint', textContent: granted ? say('cap.given') : say('cap.notNow') }));
       await sendJSON(`/api/sessions/${state.sessionId}/capability/${info.id}`, 'POST', { granted });
       if (granted && info.capability === 'leave_plan_mode') { // the server moved this chat to Ask: show it
@@ -2875,8 +2889,6 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
         model: pick.id,
         ...(chosenThinking(pick.providerId, pick.id) ? { thinking: chosenThinking(pick.providerId, pick.id) } : {}),
         attachments: firstIsRetry || i > 0 ? [] : files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
-        // v0.1.22: a chat that has not arrived yet (opened, its record still on the way) has no mode of the page's to claim: the server then keeps the chat's own
-        ...(state.sessionId && state.session?.id !== state.sessionId ? {} : { workMode: state.workMode ?? 'chat' }),
         browserControl: Boolean(window.bunnyDesktop?.browserAct),
         vision: canSee(pick.providerId, pick.id),
         job,
@@ -3120,11 +3132,12 @@ function startNewChat({ incognito = false } = {}) {
   state.session = null;
   state.pendingMode = null;
   state.pendingEffort = null;
+  state.pendingFolder = null; // R4: a folder picked for a chat that was never sent does not follow into the next one
+  document.querySelectorAll('.folder-confirm').forEach((n) => n.remove());
   state.messages = [];
   state.incognito = incognito;
   history.replaceState(null, '', './index.html');
-  // A new chat starts in the mode the person last picked by hand, not the one the last chat was in.
-  applyWorkMode(localStorage.getItem('bunny.workMode') ?? 'chat');
+  applyWorkMode('chat'); // R4: a new chat has no folder yet, so it starts as a chat
   paintMessages();
   renderContext(null);
   renderMode();
@@ -3439,7 +3452,6 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
       if (state.pendingFolder.branch) await sessionSetting(session.id, 'branch', state.pendingFolder.branch);
       state.pendingFolder = null;
     }
-    await sessionSetting(session.id, 'workMode', state.workMode ?? 'chat');
     const permission = $('permission-mode')?.value;
     if (permission) await sessionSetting(session.id, 'permissionMode', permission);
     const effort = $('effort-level')?.value;
@@ -4108,35 +4120,22 @@ const MODE_HINTS = {
   code: { placeholder: 'Ask about or change the code in your folder…', empty: 'Choose a folder below, then ask Bunny to read, change or run things in it.' },
 };
 
-// Only a mode the person picks by hand becomes the default for new chats; opening a chat,
-// or saying yes to Code mode on a card, changes that chat alone.
-function applyWorkMode(mode, { save = false, remember = false } = {}) {
-  if (mode === 'cowork' || mode === 'delegate') mode = 'code'; // retired modes: both used tools
+// R4: there is no Chat/Code switch. A chat works in a folder when the person picked one (the server stores that);
+// this only paints what the chat already is: its words and the page's own memory of it.
+function applyWorkMode(mode) {
+  if (mode === 'cowork' || mode === 'delegate') mode = 'code'; // retired names: all used tools
   if (!WORK_MODES.includes(mode)) mode = 'chat';
   state.workMode = mode;
   document.body.dataset.workMode = mode;
-  if (state.firstRun) queueMicrotask(() => paintFirstRun()); // the card's step 2 reads differently in Code mode
+  if (state.firstRun) queueMicrotask(() => paintFirstRun()); // the card's step 2 reads differently in a folder
   const input = $('input');
   if (input) input.placeholder = MODE_HINTS[mode].placeholder;
   const emptyText = $('empty-text');
   if (emptyText && state.models?.length) emptyText.textContent = MODE_HINTS[mode].empty;
-  if (save && state.sessionId && !state.incognito) {
-    sessionSetting(state.sessionId, 'workMode', mode).catch(() => {});
-  }
-  for (const m of WORK_MODES) {
-    const b = $(`mode-${m}`);
-    if (!b) continue;
-    b.classList.toggle('is-active', m === mode);
-    b.setAttribute('aria-pressed', String(m === mode));
-  }
-  if (remember) localStorage.setItem('bunny.workMode', mode);
 }
 
 function bindModeSwitch() {
-  for (const m of WORK_MODES) {
-    $(`mode-${m}`)?.addEventListener('click', () => applyWorkMode(m, { save: true, remember: true }));
-  }
-  applyWorkMode(localStorage.getItem('bunny.workMode') ?? 'chat');
+  applyWorkMode('chat');
 }
 
 function syncModeMenu() {
@@ -4263,33 +4262,58 @@ function bindAutoPickers() {
 // ---------------------------------------------------------------------------
 // the folder a chat works in
 
-/** Ask for a folder: the native dialog in the desktop app, a path box in the browser. */
-async function chooseFolder() {
-  const current = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder ?? '';
-  let picked = null;
-  if (window.bunnyDesktop?.pickFolder) picked = await window.bunnyDesktop.pickFolder();
-  else picked = await askForPath(current);
-  if (picked) await useFolder(picked);
+/** The permission mode this chat has now (what the Auto and Smart lines are about). */
+function currentPermissionMode() {
+  return (state.sessionId ? state.session?.permissionMode : state.pendingMode) ?? $('permission-mode')?.value ?? state.settings?.defaultPermissionMode ?? 'smart';
 }
 
-/** Check the folder on the server, read its git branch, and remember both. */
-async function useFolder(path) {
+/** Ask for a folder (the native dialog in the desktop app, a path box in the browser) and check it. Writes nothing. Returns { folder, branch, wide, smartAuto } or null. */
+async function pickFolderChecked() {
+  const current = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder ?? '';
+  const path = window.bunnyDesktop?.pickFolder ? await window.bunnyDesktop.pickFolder() : await askForPath(current);
+  if (!path) return null;
   $('error').textContent = '';
+  try { return await sendJSON('/api/folder/check', 'POST', { folder: path }); } catch (err) { $('error').textContent = err.message; return null; }
+}
+
+/** Save a picked folder on the chat (the window's own write: it is what turns the tools on). True only when it was saved. */
+async function saveFolder(picked) {
   try {
-    const { folder, branch } = await sendJSON('/api/folder/check', 'POST', { folder: path });
     if (state.sessionId && !state.incognito) {
-      await sessionSetting(state.sessionId, 'folder', folder);
-      await sessionSetting(state.sessionId, 'branch', branch ?? '');
-      state.session = { ...state.session, folder, branch };
+      const saved = await sessionSetting(state.sessionId, 'folder', picked.folder);
+      await sessionSetting(state.sessionId, 'branch', picked.branch ?? '');
+      state.session = { ...state.session, folder: saved?.folder ?? picked.folder, branch: picked.branch ?? '', workMode: saved?.workMode ?? 'code' };
+      applyWorkMode(state.session.workMode);
     } else {
-      state.pendingFolder = { folder, branch };
+      state.pendingFolder = { folder: picked.folder, branch: picked.branch };
+      applyWorkMode('code');
     }
     renderComposerHeader();
     state.browser?.refresh();
-    flashStatus(`Working in ${folder}`);
+    flashStatus(`Working in ${picked.folder}`);
+    return true;
   } catch (err) {
     $('error').textContent = err.message;
+    return false;
   }
+}
+
+/** The folder chip's pick: the same lines as the card when they apply, then the save. True only when the folder was saved. A pick here copies nothing. */
+async function chooseFolder() {
+  const picked = await pickFolderChecked();
+  if (!picked) return false;
+  return confirmPick({ picked, mode: currentPermissionMode(), say, element, button, host: document.querySelector('.dock') ?? document.body, write: saveFolder });
+}
+
+/** Read the folder's git branch again and save the branch only: never the folder, so it cannot turn a held chat into a working one. */
+async function refreshBranch() {
+  const folder = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder;
+  if (!folder) return;
+  try {
+    const { branch } = await sendJSON('/api/folder/check', 'POST', { folder });
+    if (state.sessionId && !state.incognito) { await sessionSetting(state.sessionId, 'branch', branch ?? ''); state.session = { ...state.session, branch }; } else if (state.pendingFolder) state.pendingFolder.branch = branch;
+    renderComposerHeader();
+  } catch (err) { $('error').textContent = err.message; }
 }
 
 
@@ -4501,7 +4525,7 @@ function paintFirstRun() {
   const card = buildFirstRun(document, {
     say, connected, connectedName: named, code: state.workMode === 'code',
     onLocal: () => openSettings('providers'), onProvider: () => openSettings('providers'), onChange: () => openSettings('providers'),
-    onFolder: async () => { await chooseFolder(); applyWorkMode('code', { save: true }); },
+    onFolder: async () => { await chooseFolder(); },
     onPrompt: (text) => { input.value = text; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); },
     onHide: () => endFirstRun(),
   });
@@ -5172,14 +5196,14 @@ async function boot() {
   }
 
   // ---- folder chip ----
-  $('folder-chip')?.addEventListener('click', () => (state.sessionId && !state.incognito && state.session?.folder ? openWorkingFolder() : chooseFolder()));
+  $('folder-chip')?.addEventListener('click', () => (state.sessionId && !state.incognito && state.session?.folder && ['code', 'delegate', 'cowork'].includes(state.session?.workMode) ? openWorkingFolder() : chooseFolder()));
 
   // ---- branch chip ----
   // The branch is read from the folder's git repository; clicking reads it again.
   $('branch-chip')?.addEventListener('click', async () => {
     const folder = (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder;
     if (!folder) { chooseFolder(); return; }
-    await useFolder(folder);
+    await refreshBranch();
   });
 
   // ---- permission mode ----

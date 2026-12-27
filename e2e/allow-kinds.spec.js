@@ -55,7 +55,6 @@ async function open(page) {
   await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click();
 }
 async function useFolder(page, dir) {
-  if (page.viewportSize().width >= 700) await page.locator('#mode-code').click();
   if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click();
   await page.locator('input[aria-label="Folder path"]').fill(dir);
   await page.getByRole('button', { name: 'Use folder' }).click();

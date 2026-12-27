@@ -2355,7 +2355,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // a script in a page could otherwise "choose" any folder and read the disk through the Files pane.
       if (!folderPickerOnly) await chooseFolder(result.folder);
       // R4: a folder as wide as a whole drive or the home folder is accepted but warned about (the card and the chip say what it would let Bunny reach)
-      return sendJson(res, 200, { folder: result.folder, branch: await gitBranch(result.folder), wide: labelRefusal(result.folder, { protect: [dataDir] }) });
+      return sendJson(res, 200, { folder: result.folder, branch: await gitBranch(result.folder), wide: labelRefusal(result.folder, { protect: [dataDir] }),
+        // R4: whether Smart would run in Auto in this folder (the card's Smart line); never true from a device
+        smartAuto: !(req.bunnyRemote || req.bunnyDevice) && smartMode({ folderOk: true, judgeOn: settings.autoJudgeEnabled !== false, judgeDown: Date.now() < judgeDownUntil, trust: await folderTrust.get(result.folder) }).mode === 'auto' });
     }
 
     // The Files pane in a new chat, before its first message: only a folder the person chose in this launch, read-only.

@@ -65,15 +65,17 @@ test('14: first-run card on a phone: the empty chat is padded by the message box
   expect(clear).toBe(true);
 });
 
-test('15: first-run card in Code mode: step 2 is "Choose a folder" with no "(optional)"; in Chat mode it keeps it', async ({ page, request }) => {
+test('15: first-run card with a folder picked: step 2 is "Choose a folder" with no "(optional)"; a new chat (no folder) keeps it', async ({ page, request }) => {
   await request.put('/api/settings', { data: { firstRunDone: false } });
   await page.goto('/');
   const step2 = page.locator('#first-run .fr-step').nth(1);
   await expect(step2).toContainText('Choose a folder (optional)');
-  await page.locator('#mode-code').click();
+  // R4: there is no Chat/Code switch; picking a folder is what makes the second step read as plain 'Choose a folder'
+  await page.evaluate(() => { window.bunnyDesktop = { ...(window.bunnyDesktop ?? {}), pickFolder: async () => (window.__dir ?? null) }; });
+  await page.evaluate((d) => { window.__dir = d; }, process.env.TEMP || '/tmp');
+  await page.locator('#first-run').getByRole('button', { name: 'Choose a folder' }).click();
   await expect(step2).not.toContainText('optional');
-  await expect(step2).toContainText('Choose a folder');
-  await page.locator('#mode-chat').click();
+  await page.locator('#new-chat').click();
   await expect(page.locator('#first-run .fr-step').nth(1)).toContainText('(optional)');
 });
 
@@ -189,7 +191,6 @@ test('15: the first-run card "Choose a folder" opens the same native folder dial
   await page.addInitScript((d) => { window.__picks = 0; window.bunnyDesktop = { ...(window.bunnyDesktop ?? {}), pickFolder: async () => { window.__picks += 1; return d; } }; }, dir);
   for (const code of [false, true]) {
     await page.goto('/');
-    if (code) await page.locator('#mode-code').click();
     const before = await page.evaluate(() => window.__picks);
     await page.locator('#first-run').getByRole('button', { name: 'Choose a folder' }).click();
     await expect.poll(() => page.evaluate(() => window.__picks)).toBe(before + 1);
