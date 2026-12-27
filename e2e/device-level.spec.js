@@ -95,7 +95,7 @@ for (const scheme of ['light', 'dark']) {
     test('Settings → Signed-in devices: each device shows its level with Change, Activity and Sign out; Everything says it ends after 30 min idle; the warning stays while a device has it', async ({ page }) => {
       const patches = [];
       await windowWith(page, [{ ...PHONE, asked: true }, LAPTOP], { patches });
-      await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+      await page.goto('/src/ui/settings.html?embed=1&section=devices');
       const rows = page.locator('.device-row');
       await expect(rows).toHaveCount(2);
       await expect(rows.nth(0).locator('.level-pill')).toHaveText('Chats');
@@ -124,7 +124,7 @@ for (const scheme of ['light', 'dark']) {
 
     test('Activity: what the device did by name, newest first, with the limit of the record said under the list; Back returns to the devices', async ({ page }) => {
       await windowWith(page, [{ ...PHONE, asked: true }, LAPTOP]);
-      await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+      await page.goto('/src/ui/settings.html?embed=1&section=devices');
       await page.locator('.device-row').nth(1).getByRole('button', { name: 'Activity' }).click();
       const view = page.locator('.device-activity');
       await expect(view).toContainText('Activity · Kitchen laptop');
@@ -180,7 +180,7 @@ for (const scheme of ['light', 'dark']) {
     test('REMOTE-STAY: the row says it stays on until you turn it off, also after a restart; when Bunny stayed closed at start (another network) one plain sentence says why', async ({ page }) => {
       await page.addInitScript(() => { window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => ({}) }; });
       await page.route('**/api/remote', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { enabled: false, url: null, signedIn: 0, autoChats: [], devices: [], hasPasscode: true, notOpened: "Not opened: this network isn't the one you turned it on with. Turn it on again to allow it here." } }) : r.continue()));
-      await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+      await page.goto('/src/ui/settings.html?embed=1&section=devices');
       const row = page.locator('#remote-on').locator('xpath=ancestor::div[contains(@class,"row")][1]');
       await expect(row).toContainText('It is off until you turn it on, then it stays on, also after Bunny restarts, until you turn it off. Devices sign in again after a restart.');
       await expect(row).not.toContainText('off again every time Bunny starts');
@@ -193,14 +193,14 @@ for (const scheme of ['light', 'dark']) {
     test('RS4-a: while access is on but Bunny could not name the network, the row says it will not reopen by itself after a restart', async ({ page }) => {
       await page.addInitScript(() => { window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => ({}) }; });
       await page.route('**/api/remote', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { enabled: true, url: 'http://192.168.1.24:52814/', signedIn: 0, autoChats: [], devices: [], hasPasscode: true, notOpened: '', reopenNote: 'Bunny could not tell which network this is, so it will not reopen by itself after a restart.' } }) : r.continue()));
-      await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+      await page.goto('/src/ui/settings.html?embed=1&section=devices');
       await expect(page.locator('#remote-not-opened')).toHaveText('Bunny could not tell which network this is, so it will not reopen by itself after a restart.');
     });
 
     test('a narrow window: the devices list wraps and nothing scrolls sideways', async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 800 });
       await windowWith(page, [{ ...PHONE, asked: true }, LAPTOP]);
-      await page.goto('/src/ui/settings.html?embed=1&section=desktop');
+      await page.goto('/src/ui/settings.html?embed=1&section=devices');
       await expect(page.locator('.device-row')).toHaveCount(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await page.locator('.device-row').first().scrollIntoViewIfNeeded();

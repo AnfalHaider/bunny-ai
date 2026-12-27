@@ -27,7 +27,10 @@ export function createUsageStore({ file, now = () => new Date() }) {
     const parsed = await readJson(file);
     if (parsed && typeof parsed === 'object') usage = parsed;
     const saved = await readJson(daysFile); // a missing or damaged file starts empty, counting from today
-    if (typeof saved?.since === 'string' && saved.days && typeof saved.days === 'object') week = saved;
+    if (typeof saved?.since === 'string' && saved.days && typeof saved.days === 'object') {
+      const good = ([, v]) => Number.isFinite(v?.messages) && Number.isFinite(v?.tokens); // a hand-edited entry is dropped
+      week = { since: saved.since, days: Object.fromEntries(Object.entries(saved.days).filter(good)) };
+    }
     else {
       week = { since: dayKey(now()), days: {} };
       await persistDays().catch(() => {}); // written again with the next count

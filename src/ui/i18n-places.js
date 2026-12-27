@@ -38,6 +38,7 @@ export const PLACES_STRINGS = {
     'places.tools.connectors': "Services and programs Bunny can use in your chats.",
     'places.tools.skills': "Instructions Bunny follows when a job needs them.",
     'places.tools.plugins': "Bundles of skills and connectors.",
+    'places.usage.byProvider': "By provider",
     'places.more': "More about this",
     'places.n.address': "Keep the same address",
     'places.n.answers': "How you like answers",

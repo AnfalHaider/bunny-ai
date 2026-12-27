@@ -73,11 +73,12 @@
     </form>
       </div>
     </details>
+  </section>
+
     <p class="note">
       Keys are encrypted with Windows DPAPI for your user account — never stored in plain text,
       never sent anywhere except the provider you chose.
     </p>
-  </section>
   <p class="note page-links"><a href="./index.html">← Back to chat</a></p>
 </main>
 
@@ -325,7 +326,7 @@
       const row = rowShell(p);
       const right = row.querySelector('.right');
       if (p.status === 'error') {
-        right.append(el('span', { className: 'err', textContent: p.lastError || 'Failed' }));
+        row.querySelector('.meta-col').append(el('div', { className: 'err', textContent: p.lastError || 'Failed' }));
       }
       const label = p.kind === 'oauth' ? 'Sign in' : '＋ Connect';
       const aria = p.kind === 'oauth' ? `Sign in with ${p.name}` : `Connect ${p.name}`;

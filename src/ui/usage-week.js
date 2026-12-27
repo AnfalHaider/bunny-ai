@@ -39,7 +39,7 @@ export function weekChart({ days, since }, doc = document, today = new Date()) {
     bars.replaceChildren(...week.map((d) => {
       const col = el('div', 'week-day');
       const bar = el('i', d.counted ? (d[unit] ? '' : 'zero') : 'uncounted');
-      if (d.counted && d[unit]) bar.style.height = `${Math.max(4, Math.round((d[unit] / most) * 100))}px`;
+      if (d.counted && d[unit]) bar.style.height = `${Math.max(4, Math.round((d[unit] / most) * 130))}px`;
       col.append(el('span', '', d.counted ? compact(d[unit]) : ''), bar, el('span', '', d.label));
       return col;
     }));

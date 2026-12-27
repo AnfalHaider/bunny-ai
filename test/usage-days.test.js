@@ -52,3 +52,15 @@ test('90 days are kept, and reset clears the days and counts again from today', 
   assert.deepEqual(await s.usage.days(), { days: {}, since: '2026-04-01' });
   assert.deepEqual(JSON.parse(await readFile(join(s.dir, 'usage-days.json'), 'utf8')), { since: '2026-04-01', days: {} });
 });
+
+test('a day entry that is not two numbers is dropped, and counting goes on', async (t) => {
+  // its own folder: a store made before the file is written would write its own
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-usage-days-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'usage-days.json'), JSON.stringify({ since: '2026-12-25', days: { '2026-12-27': 7, '2026-12-26': { messages: 'x', tokens: 1 }, '2026-12-25': { messages: 1, tokens: 5 } } }));
+  const usage = createUsageStore({ file: join(dir, 'usage.json'), now: () => new Date(2026, 11, 27) });
+  await say(usage);
+  const { days } = await usage.days();
+  assert.deepEqual(Object.keys(days).sort(), ['2026-12-25', '2026-12-27']);
+  assert.equal(days['2026-12-27'].messages, 1);
+});
