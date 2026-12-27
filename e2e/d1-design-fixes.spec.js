@@ -44,14 +44,17 @@ test.describe('on a phone', () => {
     expect(await row.evaluate((el) => getComputedStyle(el).borderRadius)).not.toBe('999px');
   });
 
-  test('every Add button on Automation is full width', async ({ page }) => {
+  test('the Add button of each Schedules form sits whole inside its dialog', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 700 });
     await page.goto('/src/ui/automation.html');
-    const buttons = page.locator('.automation-page button.primary[type="submit"]');
-    const n = await buttons.count();
-    expect(n).toBeGreaterThan(3);
-    for (let i = 0; i < n; i += 1) {
-      const [w, parent] = await buttons.nth(i).evaluate((el) => { const cs = getComputedStyle(el.parentElement); return [el.getBoundingClientRect().width, el.parentElement.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)]; });
-      expect(Math.abs(w - parent)).toBeLessThan(2);
+    for (const [tab, open, dialog] of [['Schedules', '#new-schedule', '#schedule-dialog'], ['When something happens', '#new-rule', '#hook-dialog']]) {
+      await page.getByRole('button', { name: tab, exact: true }).click();
+      await page.locator(open).click();
+      const [button, box] = [await page.locator(`${dialog} button[type="submit"]`).boundingBox(), await page.locator(dialog).boundingBox()];
+      expect(button.x).toBeGreaterThanOrEqual(box.x);
+      expect(button.x + button.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(box.x + box.width).toBeLessThanOrEqual(360);
+      await page.keyboard.press('Escape');
     }
   });
 });

@@ -189,7 +189,9 @@ for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width: 1000, height: 900 });
     await page.goto('/src/ui/automation.html');
-    for (const [list, name] of [['#mcp-list', 'Context7'], ['#skill-list', 'Code reviewer'], ['#hook-list', 'note'], ['#schedule-list', 'morning digest']]) {
+    // R6: connectors and skills are rows in Tools (the tests above); this page has rules and schedules
+    for (const [tab, list, name] of [['Schedules', '#schedule-list', 'morning digest'], ['When something happens', '#hook-list', 'note']]) {
+      await page.getByRole('button', { name: tab, exact: true }).click();
       const row = page.locator(`${list} .tr-row`, { hasText: name });
       await expect(row, list).toBeVisible();
       expect(await height(row), list).toBeLessThan(60);
@@ -198,12 +200,8 @@ for (const scheme of ['light', 'dark']) {
       await expect(row.getByRole('menuitem', { name: 'Delete' }), list).toBeVisible();
       await page.keyboard.press('Escape');
     }
-    const mcp = page.locator('#mcp-list .tr-row', { hasText: 'Context7' });
-    await menuBtn(mcp).click();
-    await expect(mcp.getByRole('menuitem', { name: 'Check tools' })).toBeVisible();
-    await page.keyboard.press('Escape');
     // the switch really switches
-    const box = page.locator('#skill-list .tr-row', { hasText: 'Plain-language explainer' }).locator('.switch input[type="checkbox"]');
+    const box = page.locator('#hook-list .tr-row', { hasText: 'note' }).locator('.switch input[type="checkbox"]');
     await expect(box).not.toBeChecked();
     await box.click();
     await expect(box).toBeChecked();

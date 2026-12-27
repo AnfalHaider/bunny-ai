@@ -38,6 +38,7 @@ test('13 + 19: a schedule reads "every hour" / "every day" / "every N hours" / "
   await expect(list).toContainText('every 45 min · Say hello');
   await expect(list).toContainText('every week · Say hello');
   await expect(list).not.toContainText('1440 min');
+  await page.locator('#new-schedule').click(); // R6: the form is a dialog
   await expect(page.locator('#schedule-every-said')).toHaveText('= every hour');
   await page.locator('#schedule-every').fill('1440');
   await expect(page.locator('#schedule-every-said')).toHaveText('= every day');
@@ -225,8 +226,10 @@ test('13: the schedule words follow the page language (Spanish gets "cada hora")
   await page.goto('/src/ui/automation.html');
   await expect(page.locator('#schedule-list')).toContainText('every hour');
   await page.evaluate(() => { document.documentElement.lang = 'es'; });
+  await page.locator('#new-schedule').click();
   await page.locator('#schedule-every').fill('180');
   await expect(page.locator('#schedule-every-said')).toHaveText('= cada 3 horas');
+  await page.keyboard.press('Escape');
   await page.locator('#schedule-list input[type="checkbox"]').first().click(); // the list is painted again
   await expect(page.locator('#schedule-list')).toContainText('cada hora');
 });

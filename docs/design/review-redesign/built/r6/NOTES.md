@@ -27,3 +27,14 @@ Still to do in R6: Tools (with F8), Schedules, Projects, Artifacts.
 
 - Discover: one column of buttons (Read, then Add or Added); names, tags and lines wrap; the opened text no longer repeats the description. Drawn descriptions used, except Bookkeeping's row, which keeps "Helps keep records. It is not tax or accounting advice." so it shows before Add.
 - Models: one line instead of seven when nothing fits; a fixed label column; Bunny local has a letter avatar. `models-failed-*` shows a provider that failed (answer made up for the picture).
+
+## Schedules, and the local connector in Tools
+
+| Row | Built |
+|---|---|
+| PL3 | Schedules: list, switch, Delete in the row menu, status lines, "New schedule" dialog, the drawn empty and tray words |
+| PL4 | "When something happens": list, switch, "New rule" dialog; the dialog says the command runs on this PC with your Windows account |
+| PL13 (A31) | Tools, Add, Connector: "Address" or "Program on this PC"; the same question with the command before anything is added |
+| PL14, PL16 | Remote servers and skills: in Tools only. Old `#servers`, `#skills` and `#memory` links are forwarded |
+
+Differences from the drawing: a rule still has a name (the server keeps one); "When" offers only every N minutes, and there is no "Run now", until F1 and F2 have their server part.

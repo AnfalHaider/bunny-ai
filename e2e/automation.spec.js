@@ -24,36 +24,49 @@ test('a memory can be written and switched off', async ({ page }) => {
   await expect(page.locator('#memory-list')).toContainText('I prefer short answers');
 });
 
+// R6: connectors and skills are added in Tools; schedules and rules in Schedules, each from a "New" dialog
+const openAdd = async (page, kind) => {
+  await page.goto('/src/ui/customize.html');
+  await page.locator('#cz-add').click();
+  await page.locator(`#cz-add-menu [data-add="${kind}"]`).click();
+};
+
 test('an MCP server is added and refused when it is not an address', async ({ page }) => {
-  await page.goto('/src/ui/automation.html');
+  await openAdd(page, 'connector');
+  const form = page.locator('#cz-connector-form');
 
-  await page.locator('#mcp-name').fill('files');
-  await page.locator('#mcp-url').fill('not-a-url');
-  await page.getByRole('button', { name: 'Add server' }).click();
-  await expect(page.locator('#automation-error')).toContainText(/http/i);
+  await form.getByLabel('Connector name').fill('files');
+  await form.getByLabel('Connector address').fill('ftp://not-an-address');
+  await form.getByRole('button', { name: 'Add connector' }).click();
+  await expect(form.locator('[data-err]')).toContainText(/http/i);
 
-  await page.locator('#mcp-url').fill('http://127.0.0.1:9/mcp');
-  await page.getByRole('button', { name: 'Add server' }).click();
-  await expect(page.locator('#mcp-list')).toContainText('files');
+  await form.getByLabel('Connector address').fill('http://127.0.0.1:9/mcp');
+  await form.getByRole('button', { name: 'Add connector' }).click();
+  await expect(page.locator('#cz-list')).toContainText('files');
 });
 
 test('a schedule is added', async ({ page }) => {
   await page.goto('/src/ui/automation.html');
+  await page.locator('#new-schedule').click();
 
   await page.locator('#schedule-name').fill('morning digest');
   await page.locator('#schedule-prompt').fill('summarise my day');
   await page.getByRole('button', { name: 'Add a schedule' }).click();
 
+  await expect(page.locator('#schedule-dialog')).toBeHidden();
   await expect(page.locator('#schedule-list')).toContainText('morning digest');
   await expect(page.locator('#schedule-list')).toContainText('summarise my day');
 });
 
 test('a hook is added, and is off until it is switched on', async ({ page }) => {
   await page.goto('/src/ui/automation.html');
+  await page.getByRole('button', { name: 'When something happens' }).click();
+  await page.locator('#new-rule').click();
+  await expect(page.locator('#hook-dialog')).toContainText('The command runs on this PC, with your Windows account.');
 
   await page.locator('#hook-name').fill('note');
   await page.locator('#hook-command').fill('echo hi');
-  await page.getByRole('button', { name: 'Add hook' }).click();
+  await page.getByRole('button', { name: 'Create rule' }).click();
 
   await expect(page.locator('#hook-list')).toContainText('note');
   // A hook that runs a command is off by default.
@@ -61,16 +74,22 @@ test('a hook is added, and is off until it is switched on', async ({ page }) => 
 });
 
 test('a skill is added and switched on', async ({ page }) => {
-  await page.goto('/src/ui/automation.html');
+  await openAdd(page, 'skill');
+  const form = page.locator('#cz-skill-form');
 
-  await page.locator('#skill-name').fill('pirate');
-  await page.locator('#skill-description').fill('talk like a pirate');
-  await page.locator('#skill-instructions').fill('Answer like a pirate.');
-  await page.getByRole('button', { name: 'Add skill' }).click();
+  await form.getByLabel('Skill name').fill('pirate');
+  await form.getByLabel('Skill description').fill('talk like a pirate');
+  await form.getByLabel('Skill instructions').fill('Answer like a pirate.');
+  await form.getByRole('button', { name: 'Add skill' }).click();
 
-  await expect(page.locator('#skill-list')).toContainText('pirate');
-  await page.locator('#skill-list .switch input[type="checkbox"]').click();
-  await expect(page.locator('#skill-list .switch input[type="checkbox"]')).toBeChecked();
+  const row = page.locator('#cz-list .tr-row', { hasText: 'pirate' });
+  await expect(row).toBeVisible();
+  const box = row.locator('.switch input[type="checkbox"]');
+  await expect(box).toBeChecked(); // a skill added in Tools starts on
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await box.click();
+  await expect(box).toBeChecked();
 });
 
 test('the automation screen is reachable from the chat screen', async ({ page }) => {
@@ -79,5 +98,5 @@ test('the automation screen is reachable from the chat screen', async ({ page })
   await page.locator('#settings-open').click();
   await page.locator('#settings-nav-list [data-section="automation"]').click();
   const frame = page.frameLocator('#settings-frame');
-  await expect(frame.locator('#mcp-name')).toBeVisible();
+  await expect(frame.locator('#new-schedule')).toBeVisible();
 });

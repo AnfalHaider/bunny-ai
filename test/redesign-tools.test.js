@@ -18,3 +18,12 @@ test('the Tools page shows them, never lists Notion, Linear, Slack or Playwright
   assert.doesNotMatch(page, /notion|linear\.app|slack|playwright/i);
   assert.match(page, /`Read \$\{item\.name\}`/);
 });
+
+test('a program on this PC is added from Tools only after the question that shows the command', async () => {
+  const { readFileSync } = await import('node:fs');
+  const tools = readFileSync(new URL('../src/ui/customize.html', import.meta.url), 'utf8');
+  const add = tools.slice(tools.indexOf('async function addProgram'), tools.indexOf("$('cz-skill-form').addEventListener"));
+  assert.ok(add.indexOf("askConfirm({ title: ux('confirm.connector.title')") > 0);
+  assert.ok(add.indexOf('code: shown') < add.indexOf('confirmLocal: true'), 'asked first, sent after');
+  assert.match(add, /\)\)\.ok\) return;/);
+});
