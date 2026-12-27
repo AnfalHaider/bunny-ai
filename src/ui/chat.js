@@ -4569,6 +4569,9 @@ window.addEventListener('message', async (e) => {
   if (e.data?.type === 'bunny:open-section' && typeof e.data.section === 'string') { showSettingsSection(e.data.section, { view: e.data.view }); return; }
   if (e.data?.type === 'bunny:shortcuts') { openShortcuts(document); return; }
   if (e.data?.type === 'bunny:new-chat-in-project' && typeof e.data.projectId === 'string') { await closeSettings(); await loadProjects(); newChatInProject(e.data.projectId); return; }
+  if (e.source === $('settings-frame')?.contentWindow && e.data?.type === 'bunny:open-artifact' && typeof e.data.id === 'string') { await closeSettings(); await showArtifact(e.data.id); return; } // the Artifacts page only names the artifact: this page opens it
+  if (e.source === $('settings-frame')?.contentWindow && e.data?.type === 'bunny:open-chat' && typeof e.data.sessionId === 'string') { await closeSettings(); await openChatInPlace(e.data.sessionId, { push: true }); return; }
+  if (e.source === $('settings-frame')?.contentWindow && e.data?.type === 'bunny:artifacts-changed') { await loadArtifacts(); return; }
   if (e.data?.type === 'bunny:projects-changed') { await loadProjects(); await loadSessions(); return; }
   if (e.data?.type === 'bunny:escape') { if (e.source === $('settings-frame')?.contentWindow) closeSettings(); return; } // Esc pressed inside the Settings frame
   // SEARCH-PC: Settings asks which model is in use, to name it in the one-time dialog (the model that will get file text)
@@ -4629,8 +4632,8 @@ window.addEventListener('focus', followAppearance);
 document.addEventListener('visibilitychange', followAppearance);
 
 // Sections that live on their own page rather than inside settings.html.
-const SETTINGS_PAGES = { providers: './providers.html', automation: './automation.html', customize: './customize.html', projects: './projects.html' };
-const PAGE_NAMES = { providers: 'Models', automation: 'Schedules', customize: 'Tools', projects: 'Projects' }; // pages the sidebar opens (they have no row in the Settings list)
+const SETTINGS_PAGES = { providers: './providers.html', automation: './automation.html', customize: './customize.html', projects: './projects.html', artifacts: './artifacts.html' };
+const PAGE_NAMES = { providers: 'Models', automation: 'Schedules', customize: 'Tools', projects: 'Projects', artifacts: 'Artifacts' }; // pages the sidebar opens (they have no row in the Settings list)
 
 // PHONE-LAYOUT: under 640 px Settings is a list page of the sections and a tap opens one full screen (CSS shows one or the other by data-page)
 const settingsNarrow = () => window.matchMedia?.('(max-width: 639px)').matches ?? false;
