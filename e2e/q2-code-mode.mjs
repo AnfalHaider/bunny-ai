@@ -72,7 +72,9 @@ await page.waitForTimeout(500);
 await page.locator('#mode-button').click(); await page.locator('#mode-menu button', { hasText: 'Auto' }).click();
 log('folder chip title:', await page.locator('#folder-chip').getAttribute('title'), '| branch chip:', (await page.locator('#branch-chip').innerText()).trim());
 
-const send = async (t, wait = 15000) => { await page.locator('#input').fill(t); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); await page.locator('#stop').waitFor({ state: 'hidden', timeout: wait }).catch(() => {}); await page.waitForTimeout(600); };
+// a permission card is answered the way a person does it, and its words are printed first
+const send = async (t, answer, wait = 15000) => { await page.locator('#input').fill(t); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {});
+  if (answer) { const b = page.getByRole('button', { name: answer, exact: true }); if (await b.waitFor({ timeout: 6000 }).then(() => true).catch(() => false)) { log(`asked first ("${t}"), answered ${answer}:`, (await page.locator('body').innerText()).split('\n').filter((l) => /^Allow:|Asked every time|so it asks you/.test(l)).join(' | ')); await b.click(); } else log(`no permission card for "${t}"`); } await page.locator('#stop').waitFor({ state: 'hidden', timeout: wait }).catch(() => {}); await page.waitForTimeout(600); };
 
 // ---- write files, then look at Changes / Files / Session ----
 await send('write files');
@@ -83,19 +85,20 @@ await page.screenshot({ path: `${OUT}/q2-after-write.png` });
 
 for (const [view, label] of [['diff', 'Changes'], ['file', 'Files'], ['overview', 'Tasks (in Overview)'], ['browser', 'Browser'], ['terminal', 'Terminal']]) {
   await bench(page, view); await page.waitForTimeout(500);
-  const panel = view === 'diff' ? '#pane-diff' : `#pane-${view}`;
+  const panel = view === 'overview' ? '#rail' : `#pane-${view}`; // WB2: Overview is the rail
   const text = (await page.locator(panel).innerText()).replace(/\s+/g, ' ').slice(0, 160);
   log(`pane ${label}: visible=${await page.locator(panel).isVisible()} text="${text}"`);
   if (view === 'diff') { await page.locator('#pane-diff-refresh').click(); await page.waitForTimeout(500); log('  after Refresh:', (await page.locator('#diff-content').innerText()).replace(/\s+/g, ' ')); }
   await page.screenshot({ path: `${OUT}/q2-pane-${view}.png` });
 }
-log('Plan tab visible to a person:', await page.locator('#tab-plan').isVisible(), '| tab strip visible:', await page.locator('.side-pane-tabs').isVisible(), '| Plan pane text:', (await page.locator('#pane-plan').evaluate((e) => e.textContent)).replace(/\s+/g, ' ').trim());
+// TB6/WB3: Tasks is no longer a tab of its own; the plan sits in Overview
+log('Plan (Tasks) in Overview:', (await page.locator('#tasks-content').evaluate((e) => e.textContent)).replace(/\s+/g, ' ').trim() || '(empty)');
 await bench(page, 'overview'); await page.waitForTimeout(500);
 log('Session overview text:', (await page.locator('#rail').innerText()).replace(/\s+/g, ' | '));
 await page.screenshot({ path: `${OUT}/q2-session-rail.png` });
 
 // ---- (a) background & in Code mode ----
-await send('serve it');
+await send('serve it', 'Deny');
 const cmdCards = await page.locator('.tool-call, .tool-step, .tool-call-result').allInnerTexts();
 log('(a) run_command "npx serve -l 3001 &" result cards:', JSON.stringify(cmdCards).slice(0, 500));
 await page.screenshot({ path: `${OUT}/q2-amp.png` });
@@ -107,7 +110,10 @@ log('(b) browser pane after opening localhost:3001 with nothing listening:', (aw
 const frames = page.frames().map((f) => f.url()).filter((u) => !u.startsWith(BASE));
 log('   inner frame urls:', JSON.stringify(frames));
 await page.screenshot({ path: `${OUT}/q2-browser-down.png` });
-await send('start it properly');
+await send('start it properly', 'Allow');
+const again = page.getByRole('button', { name: 'Allow', exact: true });
+if (await again.count()) { log('(b) a second card:', (await page.locator('body').innerText()).split('\n').filter((l) => /^Allow|Asked|so it asks you/.test(l)).join(' | ')); await page.screenshot({ path: `${OUT}/q2-second-card.png` }); await again.first().click(); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 20000 }).catch(() => {}); }
+log('(b) start_process card:',JSON.stringify((await page.locator('.tool-call, .tool-step, .tool-call-result').allInnerTexts()).filter((c) => /Start /.test(c))).slice(0, 400), '| still replying:', await page.locator('#stop').isVisible(), '| asking again:', await page.getByRole('button', { name: 'Allow', exact: true }).count());
 await page.waitForTimeout(1500);
 await page.locator('#browser-reload').click(); await page.waitForTimeout(2000);
 log('(b) after start_process + Reload:', JSON.stringify(page.frames().map((f) => f.url()).filter((u) => !u.startsWith(BASE))));
