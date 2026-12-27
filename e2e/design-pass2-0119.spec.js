@@ -71,15 +71,15 @@ test('15: first-run card with a folder picked: step 2 is "Choose a folder" with 
   await request.put('/api/settings', { data: { firstRunDone: false } });
   await page.goto('/');
   const step2 = page.locator('#first-run .fr-step').nth(1);
-  await expect(step2).toContainText('Choose a folder (optional)');
+  await expect(step2).toContainText('Choose a folder, if you like');
   // R4: there is no Chat/Code switch; picking a folder is what makes the second step read as plain 'Choose a folder'
   await page.evaluate(() => { window.bunnyDesktop = { ...(window.bunnyDesktop ?? {}), pickFolder: async () => (window.__dir ?? null) }; });
   await page.evaluate((d) => { window.__dir = d; }, process.env.TEMP || '/tmp');
   await page.locator('#first-run').getByRole('button', { name: 'Choose a folder' }).click();
   await page.locator('.folder-confirm').getByRole('button', { name: 'Use this folder' }).click(); // R4: the pick is confirmed before it is written
-  await expect(step2).not.toContainText('optional');
+  await expect(step2).not.toContainText('if you like');
   await page.locator('#new-chat').click();
-  await expect(page.locator('#first-run .fr-step').nth(1)).toContainText('(optional)');
+  await expect(page.locator('#first-run .fr-step').nth(1)).toContainText('if you like');
 });
 
 test('16: Settings → Permissions: one paragraph, the rest behind "How rules work"', async ({ page }) => {

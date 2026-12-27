@@ -18,6 +18,8 @@ const make = (doc, tag, props = {}, ...kids) => {
  */
 export function buildFirstRun(doc, o) {
   const say = o.say;
+  // R8: this card's look stays with it (app.css has the plain card; these rules come after it)
+  if (doc.head && !doc.getElementById('first-run-style')) doc.head.append(make(doc, 'link', { id: 'first-run-style', rel: 'stylesheet', href: './first-run.css' }));
   const btn = (text, onClick, primary = false) => { const b = make(doc, 'button', { type: 'button', class: `btn ${primary ? 'btn-primary' : 'btn-ghost fr-alt'}`, text }); b.addEventListener('click', onClick); return b; };
   const step = (n, title, body, opts, { done = false, later = false } = {}) => make(doc, 'li', { class: `fr-step${done ? ' is-done' : ''}${later ? ' is-later' : ''}` },
     make(doc, 'span', { class: 'fr-step-n', 'aria-hidden': 'true', text: done ? '✓' : String(n) }),
@@ -35,12 +37,14 @@ export function buildFirstRun(doc, o) {
   // Code mode (design-pass2, finding 15): the folder is not optional there, so the title drops "(optional)" and, once a model is connected, the button is the primary one
   const folder = step(2, say(o.code ? 'firstRun.step2.titleCode' : 'firstRun.step2.title'), say('firstRun.step2.body'), [btn(say('firstRun.step2.button'), o.onFolder, Boolean(o.code && o.connected))], { later: !o.connected });
   const chips = EXAMPLE_PROMPTS.map((key) => { const text = say(key); const b = make(doc, 'button', { type: 'button', class: 'fr-prompt', text }); b.addEventListener('click', () => o.onPrompt(text)); b.disabled = !o.connected; return b; });
-  const first = step(3, say('firstRun.step3.title'), say('firstRun.step3.body'), chips, { later: !o.connected });
+  const start = btn(say('firstRun.start'), () => { o.onHide(); doc.getElementById('input')?.focus(); }, true);
+  start.disabled = !o.connected;
+  const first = step(3, say('firstRun.step3.title'), say('firstRun.step3.body'), [...chips, start], { later: !o.connected });
   const hide = make(doc, 'button', { type: 'button', class: 'fr-link', text: say('firstRun.hide') });
   hide.addEventListener('click', o.onHide);
 
   return make(doc, 'section', { class: 'first-run', id: 'first-run', 'aria-label': say('firstRun.label') },
-    make(doc, 'p', { class: 'fr-lead' }, make(doc, 'b', { text: say('firstRun.lead1') }), ` ${say('firstRun.lead2')}`),
     make(doc, 'ol', { class: 'fr-steps' }, one, folder, first),
+    make(doc, 'p', { class: 'fr-lead', text: say('firstRun.lead1') }),
     make(doc, 'div', { class: 'fr-skip' }, hide));
 }
