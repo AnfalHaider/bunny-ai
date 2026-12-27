@@ -7,6 +7,7 @@
  */
 
 import { AGENT_STRINGS } from './i18n-agent.js';
+import { PLACES_STRINGS } from './i18n-places.js';
 
 export const LANGUAGES = [
   { code: 'en', name: 'English' },
@@ -524,7 +525,7 @@ export function applyLanguage(code) {
 }
 
 // The agent's screens (i18n-agent.js), merged into each language's table.
-for (const [code, table] of Object.entries({ en, es, fr, ar })) Object.assign(table, AGENT_STRINGS[code]);
+for (const [code, table] of Object.entries({ en, es, fr, ar })) Object.assign(table, AGENT_STRINGS[code], PLACES_STRINGS[code]);
 
 /** Fill {name} placeholders: fill('Show all {n} lines', { n: 40 }). */
 export function fill(text, vars = {}) {

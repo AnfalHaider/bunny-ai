@@ -3208,8 +3208,8 @@ function watchRemote() {
       // the tap panel (Design's drawing): the devices, their levels and last seen, Activity, Turn off and Settings; a setting change offers that device's Activity
       openPanel(document, last, {
         event: ev,
-        onActivity: (id) => openSettings('desktop', id ? { activity: id } : {}),
-        onSettings: () => openSettings('desktop'),
+        onActivity: (id) => openSettings('devices', id ? { activity: id } : {}),
+        onSettings: () => openSettings('devices'),
         onTurnOff: async () => {
           try { show(await sendJSON('/api/remote', 'PUT', { enabled: false })); } catch (err) {
             // POLISH S2: say it did not work, and show what is really true now (it is probably still on), never a silent "off"
@@ -4672,6 +4672,7 @@ document.addEventListener('visibilitychange', followAppearance);
 
 // Sections that live on their own page rather than inside settings.html.
 const SETTINGS_PAGES = { providers: './providers.html', automation: './automation.html', customize: './customize.html' };
+const PAGE_NAMES = { providers: 'Models', automation: 'Schedules', customize: 'Tools' }; // pages the sidebar opens (they have no row in the Settings list)
 
 // PHONE-LAYOUT: under 640 px Settings is a list page of the sections and a tap opens one full screen (CSS shows one or the other by data-page)
 const settingsNarrow = () => window.matchMedia?.('(max-width: 639px)').matches ?? false;
@@ -4698,7 +4699,7 @@ function showSettingsSection(section, extra = {}) {
   const query = (SETTINGS_PAGES[section] ? '?embed=1' : `?embed=1&section=${encodeURIComponent(section)}`) + (typeof extra.activity === 'string' && /^[a-f0-9]{16}$/.test(extra.activity) ? `&activity=${extra.activity}` : '');
   const view = extra.view === 'memory' && section === 'automation' ? 'memory' : ''; // "Manage" under Memory and instructions opens the Memory part of that page, titled Memory
   if (frame) frame.src = base + query + (view ? '#memory' : '');
-  setSettingsPage('section', view ? 'Memory' : (document.querySelector(`#settings-nav-list [data-section="${section}"]`)?.textContent?.trim() ?? ''));
+  setSettingsPage('section', view ? 'Memory' : (document.querySelector(`#settings-nav-list [data-section="${section}"]`)?.textContent?.trim() ?? PAGE_NAMES[section] ?? ''));
   document.querySelectorAll('#settings-nav-list [data-section]').forEach((b) => {
     const on = b.dataset.section === section;
     b.classList.toggle('is-active', on);
