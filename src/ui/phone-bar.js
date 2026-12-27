@@ -16,6 +16,7 @@ export const MORE_ITEMS = [
 
 export function bindPhoneBar(doc = document) {
   const bar = doc.querySelector('.topbar');
+  bindBottomBar(doc);
   if (!bar || doc.getElementById('more-button')) return;
   const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
   const button = doc.createElement('button');
@@ -45,4 +46,61 @@ export function bindPhoneBar(doc = document) {
   });
   doc.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); close(true); } }, true);
   doc.defaultView?.addEventListener('resize', () => { if (!menu.hidden && !button.offsetParent) close(); });
+}
+
+// R8: the phone's bottom bar, as drawn: Chats · New · Artifacts · More. It shows on the new-chat screen and over a place, never inside a chat (workbench.css decides, from what is on the page).
+// Every button presses the real control, so each place opens exactly as before. "More" lists the places the drawer holds.
+const PBAR = [
+  ['chats', 'Chats', '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4z"/>'],
+  ['new', 'New', '<path d="M12 5v14M5 12h14"/>'],
+  ['artifacts', 'Artifacts', '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><circle cx="16.5" cy="16.5" r="3.5"/>'],
+  ['more', 'More', '<path d="M5 7h14M5 12h14M5 17h14"/>'],
+];
+export const PLACE_ITEMS = [['Projects', '#nav-projects'], ['Schedules', '#nav-schedules'], ['Tools', '#nav-tools'], ['Models', '#nav-models'], ['Settings', '#settings-open']];
+
+export function bindBottomBar(doc = document) {
+  if (!doc.getElementById('new-chat') || doc.getElementById('phone-places')) return;
+  const nav = doc.createElement('nav'); nav.id = 'phone-places'; nav.className = 'pbar'; nav.setAttribute('aria-label', 'Places');
+  const sheet = doc.createElement('div'); sheet.id = 'places-menu'; sheet.className = 'places-menu'; sheet.setAttribute('role', 'menu'); sheet.setAttribute('aria-label', 'Places'); sheet.hidden = true;
+  const press = (selector) => doc.querySelector(selector)?.click();
+  const openDrawer = () => { if (!doc.getElementById('app')?.classList.contains('sidebar-open')) press('#sidebar-toggle'); };
+  const leave = () => { // whatever place is open is closed first
+    if (doc.getElementById('settings-backdrop')?.hidden === false) press('#settings-close');
+    if (doc.getElementById('artifacts')?.hidden === false) press('#artifacts-toggle');
+    doc.getElementById('app')?.classList.remove('sidebar-open');
+  };
+  const closeSheet = () => { sheet.hidden = true; nav.querySelector('[data-place="more"]').setAttribute('aria-expanded', 'false'); };
+  for (const [id, label, path] of PBAR) {
+    const b = doc.createElement('button'); b.type = 'button'; b.dataset.place = id;
+    b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg><span></span>`;
+    b.lastChild.textContent = label;
+    if (id === 'more') { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', 'places-menu'); }
+    nav.append(b);
+  }
+  for (const [label, target] of PLACE_ITEMS) {
+    const item = doc.createElement('button'); item.type = 'button'; item.className = 'menu-item'; item.setAttribute('role', 'menuitem'); item.textContent = label;
+    item.addEventListener('click', (e) => {
+      e.stopPropagation(); closeSheet(); leave();
+      if (target === '#nav-projects') { openDrawer(); if (doc.getElementById('projects')?.hidden !== false) press(target); } // projects open inside the drawer
+      else press(target);
+    });
+    sheet.append(item);
+  }
+  nav.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    e.stopPropagation(); // the page's "a click outside closes the drawer" must not undo this one
+    const id = b.dataset.place;
+    if (id === 'more') { sheet.hidden = !sheet.hidden; b.setAttribute('aria-expanded', String(!sheet.hidden)); if (!sheet.hidden) sheet.firstElementChild.focus(); return; }
+    closeSheet(); leave();
+    if (id === 'chats') openDrawer();
+    else if (id === 'new') press('#new-chat');
+    else press('#artifacts-toggle');
+  });
+  doc.addEventListener('click', (e) => { if (!sheet.hidden && !e.target.closest('#places-menu')) closeSheet(); });
+  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { e.stopPropagation(); closeSheet(); nav.querySelector('[data-place="more"]').focus(); } }, true);
+  doc.body.append(sheet, nav);
+  // A place is a modal dialog, and what is outside a dialog cannot be pressed: the bar goes inside while one is open.
+  const place = doc.getElementById('settings-backdrop');
+  const View = doc.defaultView;
+  if (place && View?.MutationObserver) new View.MutationObserver(() => { closeSheet(); (place.hidden ? doc.body : place).append(sheet, nav); }).observe(place, { attributes: true, attributeFilter: ['hidden'] });
 }

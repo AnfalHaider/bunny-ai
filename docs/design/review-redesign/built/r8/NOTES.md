@@ -13,3 +13,11 @@ The other languages' tables are not updated (English only).
 Not checked: a real phone; the installed Quick ask window.
 
 Pictures: first-start-*, signin-* (invented profile).
+
+## Phone bottom bar (TB10, "phone bar as drawn")
+
+Chats, New, Artifacts, More, at the widths where the sidebar is a drawer (760px and under), on the new-chat screen and over a place; never inside a chat. Each button presses the real control.
+
+Differences from the drawing: there is no separate Chats page, so Chats opens the drawer (the chat list); More opens a short list (Projects, Schedules, Tools, Models, Settings) instead of the same drawer twice. The top bar's ☰ · title · ⋯ is unchanged.
+
+Not checked: a real phone. Pictures: phonebar-* (invented profile).
