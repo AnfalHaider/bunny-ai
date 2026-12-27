@@ -147,9 +147,13 @@ export function chatsPage(doc, openDrawer) {
     settle(); shut();
   };
   View.addEventListener('popstate', (e) => { if (isOpen()) { e.stopImmediatePropagation(); shut(); doc.getElementById('chats-back')?.focus(); } }, true); // the chat underneath has not changed
-  side.addEventListener('click', (e) => { if (isOpen() && e.target.closest('a, #new-chat, #incognito')) settle(); }, true); // before the chat is opened and writes its own address
+  side.addEventListener('click', (e) => {
+    if (!isOpen() || !e.target.closest('a, #new-chat, #incognito')) return;
+    settle(); // before the chat is opened and writes its own address
+    if (e.target.closest('#new-chat, #incognito')) View.setTimeout(shut, 0); // a new chat does not close the drawer by itself
+  }, true);
   new View.MutationObserver(() => { if (isOpen() && !app.classList.contains('sidebar-open')) { settle(); shut(); } }).observe(app, { attributes: true, attributeFilter: ['class'] });
-  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen() && !e.defaultPrevented && !doc.querySelector('.menu:not([hidden])')) { e.stopPropagation(); close(); } }, true);
+  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen() && !e.defaultPrevented && ![...doc.querySelectorAll('.menu')].some((m) => m.getClientRects().length && View.getComputedStyle(m).visibility !== 'hidden')) { e.stopPropagation(); close(); } }, true);
   View.matchMedia?.('(max-width: 760px)').addEventListener?.('change', (q) => { if (!q.matches) close({ back: false }); });
   const bar = doc.querySelector('.topbar');
   if (bar && !doc.getElementById('chats-back')) {
