@@ -28,7 +28,7 @@ export function createGitCommit({ git, filterDrivers, isSecretPath }) {
   async function refuseAlternates(gitDir) {
     let text = '';
     try { text = await readFile(join(gitDir, 'objects', 'info', 'alternates'), 'utf8'); } catch (err) { if (err?.code !== 'ENOENT') throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.'); }
-    if (text.split(/\r?\n/).some((l) => l.trim() && !l.trim().startsWith('#'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+    if (text.length) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
   }
 
   /** The repository this folder is in, found without running git. */
@@ -45,7 +45,7 @@ export function createGitCommit({ git, filterDrivers, isSecretPath }) {
           const target = line.slice(7).trim();
           if (!target || target.startsWith('\\\\') || target.startsWith('//') || !copyRepo) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
           const abs = isAbsolute(target) ? target : resolve(dir, target);
-          if (!startsWithFolder(abs, join(copyRepo, '.git'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
+          if (!sameFolder(resolve(dirname(abs)), resolve(copyRepo, '.git', 'worktrees'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.'); // a copy's own entry, directly under the project's .git/worktrees
           await refuseAlternates(join(copyRepo, '.git'));
         }
         else {

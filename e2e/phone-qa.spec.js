@@ -91,7 +91,8 @@ for (const [w, h] of [[640, 360], [740, 360], [844, 390]]) {
 }
 
 for (const [w, h] of [[640, 360], [740, 360], [844, 390]]) {
-  test(`a new chat at ${w}x${h} (landscape): the greeting, the box and Send are whole on the screen and do not overlap; the starters are reachable by scrolling`, async ({ page }) => {
+  test(`a new chat at ${w}x${h} (landscape): the greeting, the box and Send are whole on the screen and do not overlap; the starters are reachable by scrolling`, async ({ page, request }) => {
+    await request.put('/api/settings', { data: { firstRunDone: true } }); // past the first-run card: the start screen shows the starters
     await load(page, w, h);
     const greeting = await box(page, '#greeting');
     const composer = await box(page, '.composer');
@@ -99,8 +100,10 @@ for (const [w, h] of [[640, 360], [740, 360], [844, 390]]) {
     expect(composer.bottom, 'the box ends on the screen').toBeLessThanOrEqual(h + 0.5);
     expect(greeting.bottom, 'the greeting does not overlap the box').toBeLessThanOrEqual(composer.top + 0.5);
     await expect(page.locator('#send')).toBeInViewport();
-    const starter = page.locator('.starter, .starters button, .prompt-suggestions button').first();
-    if (await starter.count()) { await starter.scrollIntoViewIfNeeded(); await expect(starter).toBeInViewport(); }
+    const starter = page.locator('#starters .starter').first();
+    await expect(starter).toBeAttached({ timeout: 10_000 });
+    await starter.scrollIntoViewIfNeeded();
+    await expect(starter).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), 'no sideways scrolling').toBeLessThanOrEqual(w);
   });
 }
