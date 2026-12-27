@@ -731,7 +731,7 @@
       <div class="row">
         <div class="meta-col">
           <div class="name">Open in your browser</div>
-          <div class="desc">Opens Bunny in your usual browser, on this computer only, next to this window. Things that change what Bunny may do (permissions, connectors, installs, updates) can only be changed in this window. Bunny has to keep running: turn on Keep running in the tray above to close the window and still use the browser.</div>
+          <div class="desc">Opens Bunny in your usual browser, on this computer only, next to this window. Things that change what Bunny may do (permissions, connectors, installs, updates) can only be changed in this window. Bunny has to keep running: turn on Keep running in the tray (in Desktop and Quick ask) to close the window and still use the browser.</div>
           <div class="desc" id="open-browser-pointer" hidden></div>
         </div>
         <div class="right"><button type="button" id="open-browser" class="btn">Open in your browser</button></div>
@@ -1969,7 +1969,6 @@
       quickBox.checked = Boolean(p.quickAskEnabled);
       $('quick-state').textContent = quickBox.checked ? 'on' : 'off';
       $('quick-keys').textContent = p.quickAskShortcut || 'Ctrl+Alt+Space';
-      $('quick-keys').style.opacity = quickBox.checked ? '' : '.5';
       const tray = $('close-to-tray');
       tray.checked = Boolean(p.closeToTray);
       $('tray-state').textContent = tray.checked ? 'on' : 'off';
