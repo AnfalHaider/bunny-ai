@@ -77,3 +77,7 @@ Cloud-only files: Node cannot tell them apart without opening them, so the spec'
 A Google Drive that mounts its own drive letter is not recognised.
 Pictures: projects-files-*, projects-files-ask-*.
 Not checked: the real desktop file window; a real provider or engine; what "What this chat was given" shows; a device by hand.
+
+After Design's first look: the folder's label, path and buttons on their own lines, one label weight; the F6 box as drawn (count line
+always shown, first-add notice on the empty box, limits line, Add off at ten). New pictures: projects-empty-*, projects-inapp-*
+(framed by the test, the app's nav row is not wired yet).

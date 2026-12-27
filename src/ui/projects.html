@@ -38,10 +38,14 @@
   .prj-form-host .project-form input[type="checkbox"] { width: auto; min-height: 0; margin: 0; flex: none; }
   .prj-form-host .pm-tick { display: flex; gap: 8px; align-items: center; min-height: 32px; }
   .prj-dlg label { display: grid; gap: 4px; }
-  .prj-dlg .prj-folder { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .prj-dlg .prj-folder span { overflow-wrap: anywhere; }
+  /* the folder: its label, then the path on its own line, then the two buttons (the edit form is project-form.js's) */
+  .prj-dlg .prj-folder, .prj-form-host .pm-folder-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .prj-dlg .prj-folder b, .prj-form-host .pm-folder-row b { flex: 0 0 100%; font-weight: 400; }
+  .prj-dlg .prj-folder span, .prj-form-host .pm-folder-row .pm-folder { flex: 0 0 100%; overflow-wrap: break-word; }
+  .prj-dlg .prj-folder button, .prj-form-host .pm-folder-row button { border: 1px solid var(--field-line); min-height: 32px; }
   .prj-dlg .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-  @media (max-width: 700px) { .place-head button, .prj-bar button, .prj-dlg button, .prj-form-host button, .prj-files button { min-height: 44px; } }
+  @media (max-width: 700px) { .place-head button, .prj-bar button, .prj-dlg button, .prj-form-host button, .prj-files button { min-height: 44px; }
+    .prj-dlg .prj-folder button, .prj-form-host .pm-folder-row button { min-height: 44px; } }
 </style>
 </head>
 <body>
@@ -63,9 +67,11 @@
     <div class="prj-form-host" id="project-form-host"></div>
     <div class="prj-files" id="project-files">
       <h3>Files Bunny always reads</h3>
-      <p class="hint" id="files-total"></p>
       <ul id="files-list"></ul>
       <button type="button" class="btn btn-ghost btn-sm" id="files-add">Add a file</button>
+      <p class="hint" id="files-first" hidden>Bunny sends this file's text to the model's provider with every message in this project.</p>
+      <p id="files-total"></p>
+      <p class="hint">Up to 10 files, 32 KB each, 64 KB in all. Text files only.</p>
       <p class="hint">The folder's own instruction files (AGENTS.md, CLAUDE.md) are followed from a chat in that folder.</p>
       <span class="err" id="files-err" role="alert"></span>
     </div>
@@ -170,7 +176,9 @@
     const [found, to] = await Promise.all([getJSON(`/api/projects/${project.id}/files`), goesTo().catch(() => '')]);
     if (openId !== project.id) return;
     const sent = found.files.filter((f) => f.ok).length;
-    $('files-total').textContent = found.files.length ? `${sent === 1 ? '1 file' : `${sent} files`}, ${Math.ceil((found.total ?? 0) / 1024)} KB, sent with every message in this project to the provider of the model each chat uses${to ? ` (${to})` : ''}.` : 'None yet. A file added here has its text sent with every message in this project.';
+    $('files-total').textContent = `${sent === 1 ? '1 file' : `${sent} files`}, ${Math.ceil((found.total ?? 0) / 1024)} KB, sent with every message in this project to the provider of the model each chat uses${to ? ` (${to})` : ''}.`;
+    $('files-first').hidden = found.files.length > 0;
+    $('files-add').disabled = found.files.length >= 10;
     $('files-list').replaceChildren(...found.files.map((f, i) => {
       const remove = button('Remove', { className: 'btn btn-ghost btn-sm', 'aria-label': `Remove ${f.name}`, onclick: async () => {
         try { await sendJSON(`/api/projects/${project.id}/files/${i}`, 'DELETE'); await paintFiles(project); $('files-add').focus(); } catch (err) { $('files-err').textContent = err.message; }
