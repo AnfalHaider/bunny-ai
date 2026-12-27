@@ -335,9 +335,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   };
   // Every path that writes a chat's folder goes through this: in the desktop app only a picked folder is accepted, and the
   // normalised real path is what is stored. Returns the value to store, or null when it is refused.
-  const folderToStore = async (value) => {
+  const folderToStore = async (value, req = null) => {
     if (!value) return '';
-    if (!folderPickerOnly) return value;
+    if (!folderPickerOnly && !(req?.bunnyRemote || req?.bunnyDevice)) return value; // plain-browser dev mode only; a device always needs a folder the window chose
     const r = await checkFolder(value);
     return r.ok && chosenFolders.has(r.folder) ? r.folder : null;
   };
@@ -1453,7 +1453,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (isWindowOnlyRoute(method, path, body) && !(req.bunnyRemote && remoteException(method, path, body)) && windowOnly(req, res)) return; // a chat that starts in Auto
       // The desktop app: a chat's folder is one the person picked (see /api/folder/check), never one a script names.
       if (body.folder) {
-        const stored = await folderToStore(body.folder);
+        const stored = await folderToStore(body.folder, req);
         if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
         body.folder = stored;
       }
@@ -1480,7 +1480,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (body?.folder !== undefined && body.folder !== '' && refuseDeviceFolder(req, res, 'project')) return;
         if (isWindowOnlyRoute(method, path, body) && !(req.bunnyRemote && remoteException(method, path, body)) && windowOnly(req, res)) return;
         if (body.folder) {
-          const stored = await folderToStore(body.folder);
+          const stored = await folderToStore(body.folder, req);
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           body.folder = stored;
         }
@@ -1496,7 +1496,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (patch?.folder !== undefined && patch.folder !== '' && refuseDeviceFolder(req, res, 'project')) return;
         if (isWindowOnlyRoute(method, path, patch) && !(req.bunnyRemote && remoteException(method, path, patch)) && windowOnly(req, res)) return;
         if (patch.folder) {
-          const stored = await folderToStore(patch.folder);
+          const stored = await folderToStore(patch.folder, req);
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           patch.folder = stored;
         }
@@ -1801,7 +1801,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         const body = await readBody(req);
         if (body?.folder !== undefined && body.folder !== '' && refuseDeviceFolder(req, res, 'schedule')) return;
         if (body.folder) {
-          const stored = await folderToStore(body.folder);
+          const stored = await folderToStore(body.folder, req);
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           body.folder = stored;
         }
@@ -1816,7 +1816,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         const patch = await readBody(req);
         if (patch?.folder !== undefined && patch.folder !== '' && refuseDeviceFolder(req, res, 'schedule')) return;
         if (patch.folder) {
-          const stored = await folderToStore(patch.folder);
+          const stored = await folderToStore(patch.folder, req);
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           patch.folder = stored;
         }
@@ -2354,7 +2354,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (!result.ok) return sendJson(res, 400, { code: 'folder.invalid', message: result.reason });
       // Plain-browser dev mode: typing a path is choosing it. In the desktop app only the native picker chooses (folderPickerOnly):
       // a script in a page could otherwise "choose" any folder and read the disk through the Files pane.
-      if (!folderPickerOnly) await chooseFolder(result.folder);
+      if (!folderPickerOnly && !(req.bunnyRemote || req.bunnyDevice)) await chooseFolder(result.folder); // a device's check never marks a folder as chosen
       // R4: a folder as wide as a whole drive or the home folder is accepted but warned about (the card and the chip say what it would let Bunny reach)
       return sendJson(res, 200, { folder: result.folder, branch: await gitBranch(result.folder), wide: labelRefusal(result.folder, { protect: [dataDir] }),
         // R4: whether Smart would run in Auto in this folder (the card's Smart line); never true from a device
@@ -2391,7 +2391,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (WINDOW_ONLY_SESSION_SETTINGS.includes(sessionSettingMatch[2]) && !(req.bunnyRemote && remoteException(method, path)) && windowOnly(req, res)) return; // a device may choose the mode of ITS chat
       try {
         if (sessionSettingMatch[2] === 'folder') {
-          const stored = await folderToStore((await readBody(req)).value);
+          const stored = await folderToStore((await readBody(req)).value, req);
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           const done = await writeChatFolder(sessionSettingMatch[1], stored, req.bunnyDevice ? 'device' : 'window');
           if (done.status) return sendJson(res, done.status, done.body);
@@ -2575,7 +2575,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         delete patch.folderRulesRead; delete patch.folderRulesNext; delete patch.folderRulesSent; // FOLDER-RULES: what an engine was last told is written only by the server
         if (isWindowOnlyRoute(method, path, patch) && !(req.bunnyRemote && remoteException(method, path, patch)) && windowOnly(req, res)) return; // a chat switched to Auto
         if (patch.folder !== undefined) {
-          const stored = await folderToStore(patch.folder);
+          const stored = await folderToStore(patch.folder, req);
           if (stored === null) return sendJson(res, 403, { code: 'folder.notChosen', message: 'Choose that folder with the folder picker first.' });
           delete patch.folder;
           const done = await writeChatFolder(sessionMatch[1], stored, req.bunnyDevice ? 'device' : 'window');

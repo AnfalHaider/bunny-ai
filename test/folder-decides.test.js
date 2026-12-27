@@ -330,6 +330,17 @@ test('8c. the folder card from an Everything device: its yes counts only after I
   }
 });
 
+test('8d. in plain-browser dev mode too, a device saves only a folder the window chose: its own folder check does not choose one', async (t) => {
+  const w = await world(t); // folderPickerOnly off
+  const a = await chat(w);
+  const device = await makeDevice(t, w, 'everything');
+  assert.equal((await device('POST', '/api/folder/check', { folder: w.folderDir })).status, 200); // a device may ask, but asking chooses nothing
+  assert.equal((await device('PATCH', `/api/sessions/${a.id}/setting/folder`, { value: w.folderDir })).status, 403);
+  assert.equal((await post(w.base, '/api/folder/check', { folder: w.folderDir })).status, 200); // the window's check is the choosing
+  assert.equal((await device('PATCH', `/api/sessions/${a.id}/setting/folder`, { value: w.folderDir })).status, 200);
+  assert.equal((await w.app.sessions.get(a.id)).workMode, 'code');
+});
+
 test('9. the folder card: a yes grants only from the window, with a folder the window wrote during this card', async (t) => {
   const askFolder = { name: 'request_capability', args: { capability: 'code_mode', reason: 'to edit the files' } };
   // a yes with no window folder write since the card gives nothing
