@@ -30,6 +30,10 @@
   .prj-files li small.is-out { color: var(--warn-text); }
   .prj-files button { border: 1px solid var(--field-line); min-height: 32px; flex: none; }
   .prj-files #files-total { background: var(--warn-soft); color: var(--text); font-weight: 700; font-size: var(--fs-md); border-radius: var(--r-md); padding: 8px 12px; }
+  .prj-files .prj-know ul { list-style: disc; padding-left: 20px; }
+  .prj-files .prj-know li { display: list-item; border: 0; padding: 2px 0; }
+  .prj-files .prj-know summary { min-height: 32px; cursor: pointer; }
+  @media (max-width: 700px) { .prj-files .prj-know summary { min-height: 44px; } }
   .prj-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   #project-detail h2 { margin: 8px 0 !important; overflow-wrap: anywhere; }
   .prj-form-host .project-form { padding-inline: 0; }
@@ -68,16 +72,25 @@
     <h2 id="project-name"></h2>
     <div class="prj-form-host" id="project-form-host"></div>
     <div class="prj-files" id="project-files">
-      <h3>Files Bunny always reads</h3>
-      <p class="hint">Added and removed files take effect at once.</p>
+      <h3 data-i18n="places.prj.files.title">Files Bunny always reads</h3>
+      <p class="hint" data-i18n="places.prj.files.atOnce">Added and removed files take effect at once.</p>
       <ul id="files-list"></ul>
-      <p class="hint">Up to 10 files, 32 KB each, 64 KB in all. Text files only.</p>
-      <button type="button" class="btn btn-ghost btn-sm" id="files-add">Add a file</button>
+      <p class="hint" data-i18n="places.prj.files.limits">Up to 10 files, 32 KB each, 64 KB in all. Text files only.</p>
+      <button type="button" class="btn btn-ghost btn-sm" id="files-add" data-i18n="places.prj.files.add">Add a file</button>
       <span class="err" id="files-err" role="alert"></span>
-      <p class="hint" id="files-full" hidden>A project can have 10 files. Remove one to add another.</p>
-      <p class="hint" id="files-first" hidden>Bunny sends this file's text to the model's provider with every message in this project.</p>
+      <p class="hint" id="files-full" hidden data-i18n="places.prj.files.full">A project can have 10 files. Remove one to add another.</p>
+      <p class="hint" id="files-first" hidden data-i18n="places.prj.files.first">Bunny sends this file's text to the model's provider with every message in this project.</p>
       <p id="files-total"></p>
-      <p class="hint">The folder's own instruction files (AGENTS.md, CLAUDE.md) are followed from a chat in that folder.</p>
+      <p class="hint" data-i18n="places.prj.files.folderOwn">The folder's own instruction files (AGENTS.md, CLAUDE.md) are followed from a chat in that folder.</p>
+      <details class="prj-know">
+        <summary data-i18n="places.prj.files.know">Good to know</summary>
+        <ul class="hint">
+          <li data-i18n="places.prj.files.quoted">A reply the window already got may quote a file, and a phone can read that reply.</li>
+          <li data-i18n="places.prj.files.running">A reply started in the window already has the files, even when a phone set to Chats only answers one of its questions or cards.</li>
+          <li data-i18n="places.prj.files.cloud">Files in OneDrive, Dropbox or Google Drive folders are refused. A cloud drive with its own drive letter is not recognised, so do not add files from one.</li>
+          <li data-i18n="places.prj.files.link">A hard link to a file Bunny would refuse is read like any other file.</li>
+        </ul>
+      </details>
     </div>
   </section>
 

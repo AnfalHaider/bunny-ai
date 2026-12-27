@@ -81,3 +81,11 @@ Not checked: the real desktop file window; a real provider or engine; what "What
 After Design's first look: the folder's label, path and buttons on their own lines, one label weight; the F6 box as drawn (count line
 always shown, first-add notice on the empty box, limits line, Add off at ten). New pictures: projects-empty-*, projects-inapp-*
 (framed by the test, the app's nav row is not wired yet).
+
+## Added: Artifacts page (artifacts.html)
+
+A gallery of every artifact with search; a card opens it beside the chat (the chat page does that, Builder D's receiver). Star, edit,
+versions, export and delete stay in that view, as before.
+Difference from the drawing: a card's picture is the start of the artifact's own text with its kind's mark, not a rendered preview.
+Not checked: inside the app with Builder D's nav row; e2e/artifacts-place.spec.js has not been run.
+Pictures: artifacts-*, artifacts-empty-light-1360.
