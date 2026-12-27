@@ -64,3 +64,16 @@ List with folder and chat count, "New project" (name, folder, instructions, the 
 same edit form the sidebar uses (project-form.js): memory, the two switches, delete.
 Waiting on Builder D: the nav row, the "New chat in this project" and refresh messages in chat.js, the own-pages entry.
 Not built yet: F6 "Files Bunny always reads".
+
+## Added: F6 "Files Bunny always reads" (project page)
+
+Add a file (asks before the first one), Remove, the line "N files, X KB, sent with every message in this project to the provider
+of the model each chat uses". 10 files, 32 KB each, 64 KB in all; read fresh at every reply through one handle; sent as quoted data,
+never in the system text. Refused at add and at every read: links, network and removable drives, cloud-synced folders, Bunny's
+data, secrets, Deny rules, anything not UTF-8 text.
+Differences: the folder's own instruction files are not repeated here (they are followed from a chat); the provider is said as
+"the provider of the model each chat uses" with today's one in brackets when one is chosen.
+Cloud-only files: Node cannot tell them apart without opening them, so the spec's fallback is used (the sync folders are refused).
+A Google Drive that mounts its own drive letter is not recognised.
+Pictures: projects-files-*, projects-files-ask-*.
+Not checked: the real desktop file window; a real provider or engine; what "What this chat was given" shows; a device by hand.

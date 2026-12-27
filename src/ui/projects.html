@@ -22,6 +22,12 @@
   /* app.css hides a row's button on a phone; opening is the only thing these rows do */
   #project-list .tr-primary { display: inline-flex; align-items: center; }
   #project-list .tr-l2 { white-space: normal; overflow-wrap: anywhere; }
+  .prj-files h3 { margin: 20px 0 4px; font-size: var(--fs-lg); }
+  .prj-files ul { list-style: none; margin: 8px 0; padding: 0; }
+  .prj-files li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .prj-files li > div { min-width: 0; overflow-wrap: anywhere; }
+  .prj-files li small { display: block; color: var(--text-dim); }
+  .prj-files li small.is-out { color: var(--warn-text); }
   .prj-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   #project-detail h2 { margin: 8px 0 !important; overflow-wrap: anywhere; }
   .prj-form-host .project-form { padding-inline: 0; }
@@ -35,7 +41,7 @@
   .prj-dlg .prj-folder { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .prj-dlg .prj-folder span { overflow-wrap: anywhere; }
   .prj-dlg .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-  @media (max-width: 700px) { .place-head button, .prj-bar button, .prj-dlg button, .prj-form-host button { min-height: 44px; } }
+  @media (max-width: 700px) { .place-head button, .prj-bar button, .prj-dlg button, .prj-form-host button, .prj-files button { min-height: 44px; } }
 </style>
 </head>
 <body>
@@ -55,6 +61,14 @@
     </div>
     <h2 id="project-name"></h2>
     <div class="prj-form-host" id="project-form-host"></div>
+    <div class="prj-files" id="project-files">
+      <h3>Files Bunny always reads</h3>
+      <p class="hint" id="files-total"></p>
+      <ul id="files-list"></ul>
+      <button type="button" class="btn btn-ghost btn-sm" id="files-add">Add a file</button>
+      <p class="hint">The folder's own instruction files (AGENTS.md, CLAUDE.md) are followed from a chat in that folder.</p>
+      <span class="err" id="files-err" role="alert"></span>
+    </div>
   </section>
 
   <dialog class="prj-dlg" id="project-dialog" aria-labelledby="project-dialog-title">
@@ -142,7 +156,48 @@
       onDeleted: async () => { const gone = current.name; openId = null; await load(); $('projects-said').textContent = `Deleted the project "${gone}"`; tell({ type: 'bunny:projects-changed' }); },
     });
     $('project-form-host').append(form);
+    paintFiles(current).catch((err) => { $('files-err').textContent = err.message; });
   }
+
+  // ---- F6: files Bunny always reads ----
+  async function goesTo() {
+    const [settings, providers] = await Promise.all([getJSON('/api/settings'), getJSON('/api/providers')]);
+    const now = providers.find((p) => p.id === settings.providerId);
+    if (!now) return '';
+    return now.kind === 'local' || now.id === 'bunny-local' ? `now ${now.name}, a model on this PC` : `now ${now.name}`;
+  }
+  async function paintFiles(project) {
+    const [found, to] = await Promise.all([getJSON(`/api/projects/${project.id}/files`), goesTo().catch(() => '')]);
+    if (openId !== project.id) return;
+    const sent = found.files.filter((f) => f.ok).length;
+    $('files-total').textContent = found.files.length ? `${sent === 1 ? '1 file' : `${sent} files`}, ${Math.ceil((found.total ?? 0) / 1024)} KB, sent with every message in this project to the provider of the model each chat uses${to ? ` (${to})` : ''}.` : 'None yet. A file added here has its text sent with every message in this project.';
+    $('files-list').replaceChildren(...found.files.map((f, i) => {
+      const remove = button('Remove', { className: 'btn btn-ghost btn-sm', 'aria-label': `Remove ${f.name}`, onclick: async () => {
+        try { await sendJSON(`/api/projects/${project.id}/files/${i}`, 'DELETE'); await paintFiles(project); $('files-add').focus(); } catch (err) { $('files-err').textContent = err.message; }
+      } });
+      const note = element('small', { textContent: f.why || f.path || '' });
+      if (f.why) note.className = 'is-out';
+      return element('li', {}, element('div', {}, element('b', { textContent: f.name }), note), remove);
+    }));
+  }
+  $('files-add').addEventListener('click', async () => {
+    const id = openId;
+    const project = projects.find((p) => p.id === id);
+    $('files-err').textContent = '';
+    if (!project?.files?.length && !(await askConfirm({ title: 'Add a file to this project?', lines: ["Bunny sends this file's text to the model's provider with every message in this project."], action: 'Choose a file', danger: false })).ok) return;
+    const desk = window.bunnyDesktop;
+    let picked = null;
+    if (desk?.pickProjectFile) {
+      const got = await desk.pickProjectFile();
+      if (got && !got.ok) { $('files-err').textContent = `That file was not added: ${got.why}.`; return; }
+      picked = got?.path ?? null;
+    } else picked = await askPath({ title: 'Add a file', hint: 'Paste the full path of a text file on this computer.', placeholder: 'D:\\Projects\\my-app\\notes.md', action: 'Add', label: 'File path' });
+    if (!picked) return;
+    try {
+      await sendJSON(`/api/projects/${id}/files`, 'POST', { path: picked });
+      await load();
+    } catch (err) { $('files-err').textContent = err.message; }
+  });
 
   function open(id) { openId = id; $('projects-said').textContent = ''; showError(''); paint(); $('all-projects').focus(); }
   function back() { openId = null; paint(); $('add-project').focus(); }
