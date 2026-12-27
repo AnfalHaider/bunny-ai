@@ -2,6 +2,12 @@
 
 Newest entry on top. Only this session writes this file.
 
+## 2026-12-27 - Redesign, Builder F: Settings, Models, Tools (F8), F9 page side
+
+**Branch** `claude/redesign-places-251350`, nothing pushed. R7 Settings; F9 bars (`2c699f74`, server counting not written); Models (`de6788a8`); Tools with F8 (`0a21f7cb`). Unit tests of touched files pass; no end-to-end run yet.
+**Next:** move the local-connector form to Tools (inventory PL13, PL14, PL16), then the Schedules page (PL3, PL4), then Projects and Artifacts with Builder D.
+**Lesson:** check a new class name against `app.css` before using it: my `row-menu` was invisible because the sidebar already styles that name, and only a picture showed it.
+
 ## 2026-12-21 - Live-test fixes: LT-1, E13, LT-2 (Auto fallback), follow-ups, chips, help pictures
 
 **Task from the Chief of Staff:** v0.1.17 integration and its gate flakes, then the live-test items: LT-1 (RemoteTrigger) and E13, LT-2 (credits, Try again, automations, context/404/5xx, the chat's model, engine refusal words) and Security's follow-ups, the model chip for engine chats, and the O7 pictures and README text.
