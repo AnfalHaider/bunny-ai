@@ -53,7 +53,7 @@ test('SB-2: a text artifact is printed as escaped text, never as markup', () => 
 });
 
 test('SB-2: the Print button no longer writes model HTML into a window of Bunny\'s own origin', async () => {
-  const chat = await readSource(new URL('../src/ui/chat.js', import.meta.url), 'utf8');
+  const chat = (await readSource(new URL('../src/ui/chat.js', import.meta.url), 'utf8')) + (await readSource(new URL('../src/ui/workbench.js', import.meta.url), 'utf8'));
   assert.doesNotMatch(chat, /innerHTML = shown\.body/);
   assert.doesNotMatch(chat, /window\.open\(''/);
   assert.match(chat, /setAttribute\('sandbox', PRINT_SANDBOX\)/);

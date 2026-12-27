@@ -153,7 +153,7 @@ test('Q2-16: a transcript written as "User: ..." / "Assistant: ..." on one line 
 
 // ---------------------------------------------------------------- screens that are wired (source checks, same idea as the existing structure tests)
 
-const panes = async () => ({ html: await read('src/ui/index.html'), js: (await Promise.all(['chat.js', 'browser-pane.js', 'pane-layout.js', 'embed.js', 'api.js', 'work-panes.js'].map((f) => read(`src/ui/${f}`)))).join('\n') });
+const panes = async () => ({ html: await read('src/ui/index.html'), js: (await Promise.all(['chat.js', 'workbench.js', 'browser-pane.js', 'pane-layout.js', 'embed.js', 'api.js', 'work-panes.js'].map((f) => read(`src/ui/${f}`)))).join('\n') });
 
 test('the Tasks, Terminal and Browser panes have code that fills them', async () => {
   const { js } = await panes();
@@ -212,7 +212,7 @@ test('Q2-15: the palette\'s Settings and Providers commands open the Settings wi
 });
 
 test('Q2-17: no screen uses window.prompt, which the desktop (Electron) app does not support', async () => {
-  const files = ['chat.js', 'browser-pane.js', 'api.js', 'embed.js', 'pane-layout.js'];
+  const files = ['chat.js', 'workbench.js', 'browser-pane.js', 'api.js', 'embed.js', 'pane-layout.js'];
   for (const f of files) assert.ok(!/window\.prompt\(|[^.\w]prompt\(/.test((await read(`src/ui/${f}`)).replace(/\/\/.*$/gm, '')), `${f} calls prompt()`);
 });
 
