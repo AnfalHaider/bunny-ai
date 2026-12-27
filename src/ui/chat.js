@@ -3994,8 +3994,21 @@ async function pickFolderChecked(target = chatTarget()) {
   try { return { ...(await sendJSON('/api/folder/check', 'POST', { folder: path })), target }; } catch (err) { $('error').textContent = err.message; return null; }
 }
 
+/** A reply is running and the chat already works in a folder: changing or removing it stops the reply, so the person is asked first (a first folder never asks). */
+async function okToStopForFolder(removing, next) {
+  const had = state.sessionId && !state.incognito ? state.session?.folder : null;
+  if (!state.streaming || !had || (!removing && next === had)) return true;
+  const answer = await askConfirm({
+    title: removing ? 'Stop the reply and remove the folder?' : 'Stop the reply and change the folder?',
+    lines: ['Bunny is answering now. Changing the folder stops this reply.', 'What it already did stays: the files it wrote stay where they are, and the chat stays.'],
+    action: removing ? 'Stop and remove' : 'Stop and change', danger: false,
+  });
+  return Boolean(answer?.ok);
+}
+
 /** Save a picked folder on the chat (the window's own write: it is what turns the tools on). True only when it was saved. */
 async function saveFolder(picked) {
+  if (!(await okToStopForFolder(false, picked.folder))) return false;
   if (picked.target !== undefined && picked.target !== chatTarget()) { $('error').textContent = 'You moved to another chat, so the folder was not saved. Choose it again there.'; return false; } // the pick belongs to the chat it was made in
   try {
     const sid = state.sessionId;
@@ -4042,6 +4055,7 @@ async function chooseRecent(ref) {
 /** "No folder": the server takes the folder and the tools away from this chat (and stops what ran in it). Files stay where they are. A chat with its own copy goes through Finish first. */
 async function clearFolder() {
   if (!devicePicks()) return false;
+  if (!(await okToStopForFolder(true, ''))) return false;
   const sid = state.sessionId;
   if (sid && !state.incognito && state.session?.folder) {
     try {
