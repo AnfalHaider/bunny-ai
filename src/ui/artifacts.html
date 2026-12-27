@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script src="./theme-boot.js"></script>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1527" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Bunny">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Artifacts — Bunny AI</title>
+<link rel="stylesheet" href="./app.css" />
+<link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<style>
+  /* R6 Artifacts: page styles stay with the page */
+  .art-search { width: 100%; max-width: 420px; margin: 8px 0 20px; }
+  .art-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 20px 18px; list-style: none; margin: 0; padding: 0; }
+  .art-card { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); text-align: left; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+  .art-card b { display: block; }
+  .art-card small { display: block; color: var(--text-dim); }
+  /* the picture is the start of the artifact's own text with its kind's mark: nothing is drawn that is not in it */
+  .art-thumb { display: block; position: relative; aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--field-line); border-radius: var(--r-md); margin-bottom: 8px; padding: 10px; background: var(--bg-panel, var(--bg)); font: var(--fs-xs) / 1.5 var(--font-mono); color: var(--text-dim); }
+  .art-thumb i { position: absolute; right: 8px; bottom: 6px; padding: 0 6px; border-radius: var(--r-md); background: var(--bg); color: var(--text); font-style: normal; }
+  .art-card:hover .art-thumb { outline: 2px solid var(--field-line); }
+  .art-card:focus-visible { outline: 3px solid var(--focus, currentColor); outline-offset: 4px; }
+</style>
+</head>
+<body>
+<main class="page">
+  <h1 data-i18n="places.art.title">Artifacts</h1>
+  <p class="sub" data-i18n="places.art.sub">Pages, documents, charts and tables Bunny made for you.</p>
+  <input class="input art-search" type="search" id="art-search" placeholder="Search artifacts" aria-label="Search artifacts" hidden />
+  <ul class="art-gal" id="art-list"></ul>
+  <p class="hint" id="art-said" role="status"></p>
+  <span class="err" id="art-error" role="alert"></span>
+  <p class="note page-links"><a href="./index.html">← Back to chat</a> · <a href="./settings.html">Settings</a></p>
+</main>
+
+<script type="module">
+  import { getJSON, applyAppearance } from './api.js';
+  import { applyEmbed } from './embed.js';
+  import { applyLanguage } from './i18n.js';
+  import { PLACES_STRINGS } from './i18n-places.js';
+  getJSON('/api/settings').then((s) => { applyAppearance(s); applyLanguage(s.language ?? 'en'); }).catch(() => {});
+  applyEmbed();
+
+  const $ = (id) => document.getElementById(id);
+  for (const node of document.querySelectorAll('[data-i18n^="places."]')) node.textContent = PLACES_STRINGS.en[node.dataset.i18n] ?? node.textContent;
+
+  const framed = window.parent !== window;
+  const KIND = { html: ['Page', '</>'], code: ['Code', '{ }'], markdown: ['Document', '¶'] };
+  let artifacts = [];
+
+  function timeAgo(iso) {
+    const s = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.round(s / 60)}m ago`;
+    if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+    return new Date(iso).toLocaleDateString();
+  }
+  const el = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
+
+  function card(a) {
+    const [label, mark] = KIND[a.shownKind ?? a.kind] ?? KIND.markdown;
+    const name = a.name ?? a.title;
+    const open = el('button', 'art-card');
+    open.type = 'button';
+    open.setAttribute('aria-label', `Open ${name}`);
+    open.dataset.id = a.id;
+    const thumb = el('span', 'art-thumb', a.preview ?? '');
+    thumb.setAttribute('aria-hidden', 'true');
+    thumb.append(el('i', '', mark));
+    open.append(thumb, el('b', '', name), el('small', '', `${label} · v${a.versionCount} · ${timeAgo(a.updatedAt)}${a.starred ? ' · ★' : ''}`));
+    // in the app the chat page opens it beside the chat; on its own, the artifact opens in a tab
+    open.addEventListener('click', () => {
+      if (framed) window.parent.postMessage({ type: 'bunny:open-artifact', id: a.id }, location.origin);
+      else window.open(`/api/artifacts/${a.id}/raw`, '_blank', 'noopener');
+    });
+    const li = document.createElement('li');
+    li.append(open);
+    return li;
+  }
+
+  function paint() {
+    const q = $('art-search').value.trim().toLowerCase();
+    const shown = artifacts.filter((a) => !q || `${a.name} ${a.title} ${a.preview}`.toLowerCase().includes(q));
+    $('art-list').replaceChildren(...shown.map(card));
+    $('art-search').hidden = !artifacts.length;
+    $('art-said').textContent = !artifacts.length ? 'No artifacts yet. Use “Save as artifact” on a reply to keep it here.' : !shown.length ? 'Nothing matches that search.' : '';
+  }
+  async function load() {
+    try { artifacts = await getJSON('/api/artifacts'); $('art-error').textContent = ''; paint(); } catch (err) { $('art-error').textContent = err.message; }
+  }
+  $('art-search').addEventListener('input', paint);
+  // the app keeps the page loaded while it is hidden, so it reads the list again when it is looked at
+  window.addEventListener('focus', load);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  load();
+</script>
+</body>
+</html>

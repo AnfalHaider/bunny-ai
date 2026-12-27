@@ -39,6 +39,8 @@ export const PLACES_STRINGS = {
     'places.tools.skills': "Instructions Bunny follows when a job needs them.",
     'places.tools.plugins': "Bundles of skills and connectors.",
     'places.usage.byProvider': "By provider",
+    'places.art.title': 'Artifacts',
+    'places.art.sub': 'Pages, documents, charts and tables Bunny made for you.',
     'places.prj.title': 'Projects',
     'places.prj.files.title': 'Files Bunny always reads',
     'places.prj.files.atOnce': 'Added and removed files take effect at once.',
