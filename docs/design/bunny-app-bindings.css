@@ -1884,7 +1884,6 @@ textarea.bad, input.bad { border-color: var(--bad); }
   .main.is-empty .peek-anchor, .main.is-empty .greeting-more { display: none; }
   .main.is-empty .greeting { font-size: 24px; margin: 0 0 var(--sp-3); }
   .main.is-empty .dock { margin-top: var(--sp-3); padding-bottom: var(--sp-3); }
-  .main.is-empty .home-extra { display: none !important; }
 }
 /* the account menu has more rows now (Import, Archived): on a short screen it scrolls inside the window instead of running off the top */
 @media (max-height: 460px) { .account-menu { max-height: calc(100dvh - 64px); overflow-y: auto; } }

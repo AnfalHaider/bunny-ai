@@ -15,7 +15,6 @@ const FILTER_REFUSAL = 'This project runs its own programs on files, so commit f
 const stop = (status, code, message) => Object.assign(new Error(message), { status, code });
 const slash = (p) => p.split(sep).join('/');
 const sameFolder = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
-const startsWithFolder = (child, parent) => { const c = resolve(child); const p = resolve(parent); return sameFolder(c, p) || (process.platform === 'win32' ? c.toLowerCase().startsWith(`${p.toLowerCase()}${sep}`) : c.startsWith(`${p}${sep}`)); };
 const NUL = String.fromCharCode(0);
 
 /**
@@ -44,8 +43,13 @@ export function createGitCommit({ git, filterDrivers, isSecretPath }) {
           const line = (await readFile(join(dir, '.git'), 'utf8').catch(() => '')).split(/\r?\n/).find((l) => l.startsWith('gitdir:')) ?? '';
           const target = line.slice(7).trim();
           if (!target || target.startsWith('\\\\') || target.startsWith('//') || !copyRepo) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
-          const abs = isAbsolute(target) ? target : resolve(dir, target);
+          const abs = resolve(dir, target); // folds any '..' before the parent is looked at
           if (!sameFolder(resolve(dirname(abs)), resolve(copyRepo, '.git', 'worktrees'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.'); // a copy's own entry, directly under the project's .git/worktrees
+          // the entry must belong to THIS copy: its gitdir points back here, its commondir is the project's own .git
+          const norm = (x) => resolve(x).split(sep).join('/').toLowerCase();
+          const back = (await readFile(join(abs, 'gitdir'), 'utf8').catch(() => '')).trim();
+          const common = (await readFile(join(abs, 'commondir'), 'utf8').catch(() => '')).trim();
+          if (!back || !common || norm(back) !== norm(join(dir, '.git')) || norm(resolve(abs, common)) !== norm(join(copyRepo, '.git'))) throw stop(400, 'git.refused', 'This folder is not a git repository Bunny can commit in.');
           await refuseAlternates(join(copyRepo, '.git'));
         }
         else {
