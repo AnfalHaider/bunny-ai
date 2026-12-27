@@ -158,6 +158,12 @@
           <option value="system">System</option><option value="reduced">Reduced</option><option value="full">Full</option>
         </select></div>
       </div>
+      <div class="row">
+        <div class="meta-col"><div class="name" data-i18n="settings.zoom">Page zoom</div><div class="desc" data-i18n="settings.zoomDesc">How big everything is. Ctrl and + or −, or Ctrl+0 to reset.</div></div>
+        <div class="right"><select class="appearance" data-key="uiZoom" aria-label="Page zoom">
+          <option value="0.5">50%</option><option value="0.67">67%</option><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="1.75">175%</option><option value="2">200%</option><option value="2.5">250%</option><option value="3">300%</option>
+        </select></div>
+      </div>
     </div>
 
     <h2 id="code-look">Code blocks</h2>
@@ -979,7 +985,7 @@
   const showAppearance = (s) => {
     current = s;
     for (const el of document.querySelectorAll('.appearance')) {
-      const fallback = { codeThemeLight: 'bunny-light', codeThemeDark: 'bunny-dark', interfaceFont: 'bunny', responseFont: 'match', transcriptSize: 'medium', transcriptWidth: 'narrow', motion: 'system' }[el.dataset.key] ?? '';
+      const fallback = { codeThemeLight: 'bunny-light', codeThemeDark: 'bunny-dark', interfaceFont: 'bunny', responseFont: 'match', transcriptSize: 'medium', transcriptWidth: 'narrow', motion: 'system', uiZoom: '1' }[el.dataset.key] ?? '';
       el.value = s[el.dataset.key] ?? fallback;
     }
     paintPreview($('code-preview-light'), $('code-theme-light').value, false);

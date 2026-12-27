@@ -934,25 +934,21 @@ function renderSidebar() {
 
   // Starred chats live at the top, project chats nest under their project
   // header, the rest fall into date buckets under Recents — on the same rows and hooks as before.
-  const pinned = projectFilter.filter((s) => s.pinned);
-  const rest = projectFilter.filter((s) => !s.pinned);
-
-  if (pinned.length) {
-    host.append(element('div', { className: 'side-group', textContent: say('chat.starred') }));
-    for (const s of pinned) host.append(renderSessionRow(s, depthOf(s, rows)));
-  }
-
-  // Project groups: one header per project that has chats, expandable.
-  const grouped = rest.filter((s) => s.projectId);
-  const loose = rest.filter((s) => !s.projectId);
-  for (const project of state.projects) {
-    const members = grouped.filter((s) => s.projectId === project.id);
-    if (!members.length) continue;
-    const collapsed = state.collapsedProjects.has(project.id);
-    host.append(renderProjectHead(project, members.length, collapsed));
-    // Under its own project's heading a chat does not need the project's name again.
-    if (!collapsed) for (const s of members) { const r = renderSessionRow(s, 0); r.querySelector('.project-tag')?.remove(); host.append(r); }
-  }
+  // R2 (2026-12-27): chats that need the person come first, then the ones working, then Pinned, then the day groups. A project is a small second line on the row, not a heading.
+  const byNeed = state.settings?.statusLabels !== false;
+  const needs = byNeed ? projectFilter.filter((s) => s.replyStatus === 'needs-you' && !(s.id === state.sessionId && state.streaming)) : [];
+  const working = byNeed ? projectFilter.filter((s) => !needs.includes(s) && (s.replyStatus === 'working' || s.agentStatus === 'working') && !s.parentId) : [];
+  const placed = new Set([...needs, ...working]);
+  const pinned = projectFilter.filter((s) => s.pinned && !placed.has(s));
+  const loose = projectFilter.filter((s) => !s.pinned && !placed.has(s));
+  const group = (list, key, extra = '') => {
+    if (!list.length) return;
+    host.append(element('div', { className: `side-group${extra}`, textContent: say(key) }));
+    for (const s of list) host.append(renderSessionRow(s, list.includes(rows.find((r) => r.id === s.parentId)) ? depthOf(s, rows) : 0));
+  };
+  group(needs, 'chat.groupNeeds', ' need');
+  group(working, 'chat.groupWorking');
+  group(pinned, 'chat.starred');
 
   if (loose.length) {
     host.append(element('div', { className: 'side-group', textContent: say('chat.recents') }));
@@ -1071,11 +1067,11 @@ function renderSessionRow(s, depth) {
   if (s.id === state.sessionId) a.setAttribute('aria-current', 'page');
   a.addEventListener('click', (e) => chatLinkClick(e, s.id)); // CHAT-SWITCH: a plain click opens the chat here, without reloading the page
 
-  if (depth) a.append(element('span', { className: 'branch-mark', textContent: '↳', 'aria-hidden': 'true' }));
+  if (depth) { const mark = element('span', { className: 'branch-mark', 'aria-hidden': 'true' }); mark.append(icon('branch')); a.append(mark); }
   if (s.pinned) a.append(element('span', { className: 'pin', textContent: '★', 'aria-label': 'Pinned', role: 'img' }));
   if (s.archived) a.append(element('span', { className: 'tag archived-tag', textContent: say('chat.archived'), title: 'Archived: it stays here until you unarchive it' })); // design-pass2, finding 20
-  if (s.incognito) a.append(element('span', { className: 'tag', textContent: 'incognito' }));
-  if (s.remoteAuto) a.append(element('span', { className: 'tag', textContent: 'Auto from a device', title: 'A device on your network set this chat to Auto. It goes back to Ask when that device signs out.' })); // R6
+  if (s.incognito) a.append(element('span', { className: 'tag', textContent: say('chat.private') }));
+  if (s.remoteAuto) a.append(element('span', { className: 'tag auto-device', textContent: 'Auto from a device', title: 'A device on your network set this chat to Auto. It goes back to Ask when that device signs out.' })); // R6
   if (s.origin === 'quick-ask') a.append(element('span', { className: 'tag', textContent: 'Quick ask' })); // QA-ANSWERS: it began in the Quick ask bar
   if (s.agent) {
     const label = s.agent === 'helper' ? say('agent.helper') : say('agent.background');
@@ -1090,8 +1086,9 @@ function renderSessionRow(s, depth) {
     // A live dot marks a session that is working right now.
     a.append(element('span', { className: 'dot', role: 'img', 'aria-label': 'Working' }));
   }
-  a.append(element('span', { className: 'session-title', textContent: s.title }));
-  if (s.projectId) a.append(element('span', { className: 'tag project-tag', textContent: projectName(s.projectId) }));
+  const col = element('span', { className: 'session-col' }, element('span', { className: 'session-title', textContent: s.title }));
+  if (s.projectId) col.append(element('small', { className: 'project-tag', textContent: projectName(s.projectId) }));
+  a.append(col);
 
   const menuButton = button('⋯', {
     className: 'row-menu', 'aria-label': `Actions for ${s.title}`, 'aria-expanded': 'false',
@@ -1199,6 +1196,8 @@ function renderProjects() {
     edit.append(icon('edit'));
     edit.addEventListener('click', () => { state.projectEdit = state.projectEdit === current.id ? null : current.id; state.projectOpen = false; renderProjects(); });
     host.append(edit);
+    // The headings are gone from the chat list (R2); the way to start a chat in this project is here, until the project page (R6) takes it.
+    host.append(button('＋', { id: 'project-new-chat', className: 'ghost project-new-chat', title: `New chat in ${current.name}`, 'aria-label': `New chat in ${current.name}`, onclick: () => newChatInProject(current.id) }));
   }
   host.append(button('＋', { id: 'new-project', 'aria-label': 'New project', className: 'ghost' }));
 
@@ -4682,6 +4681,7 @@ async function closeSettings() {
     applyAppearanceNow(settings);
     state.language = 'en'; // English only for now
     applyLanguage(state.language);
+    setZoom(Number(settings.uiZoom) || 1, { save: false }); // Settings, Page zoom
     state.providers = await getJSON('/api/providers');
     state.models = visibleModels(await getJSON('/api/models'));
     refreshAutoPreview(); // Auto's pick is read again from the new list (a provider connected in Settings can answer at once); it redraws the picker
@@ -4772,6 +4772,10 @@ const PALETTE_COMMANDS = [
   { name: 'Import a chat', hint: 'Bring in a transcript from another tool', run: () => openImport() },
   { name: 'Settings', hint: 'Open settings', run: () => openSettings('profile') },
   { name: 'Providers', hint: 'Open the providers screen', run: () => openSettings('providers') },
+  { name: 'Schedules', hint: 'Things Bunny does on its own', run: () => openSettings('automation') },
+  { name: 'Tools', hint: 'Connectors, skills and plugins', run: () => openSettings('customize') },
+  { name: 'Models', hint: 'Connected providers and their models', run: () => openSettings('providers') },
+  { name: 'Projects', hint: 'Choose or make a project', run: () => $('project-filter')?.focus() },
   { name: 'Keyboard shortcuts', hint: 'See every key that does something (Ctrl+/)', run: () => openShortcuts(document) },
 ];
 
@@ -5040,6 +5044,8 @@ async function boot() {
     }, 150);
   });
 
+  $('palette-open')?.addEventListener('click', () => openPalette());
+  $('nav-projects')?.addEventListener('click', () => { const f = $('project-filter'); f?.scrollIntoView?.({ block: 'nearest' }); f?.focus(); });
   $('archived-toggle').addEventListener('click', async (e) => {
     state.archivedView = !state.archivedView;
     e.currentTarget.setAttribute('aria-pressed', String(state.archivedView));

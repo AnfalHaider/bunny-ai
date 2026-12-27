@@ -369,10 +369,10 @@ test('a project groups chats and filters the sidebar', async ({ page }) => {
   await page.locator('#send').click();
   await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
 
-  // The chat sits under its project's heading (no repeated tag), and the filter keeps showing it.
-  await expect(page.locator('#sessions .project-head-row .project-name')).toHaveText('Contracts');
+  // R2: the chat list has no project headings; the project's name is the small second line of the row, and the filter keeps showing it.
+  await expect(page.locator('#sessions .project-head-row')).toHaveCount(0);
   await expect(page.locator('#sessions .session-row')).toHaveCount(1);
-  await expect(page.locator('#sessions .session-row .project-tag')).toHaveCount(0);
+  await expect(page.locator('#sessions .session-row .project-tag')).toHaveText('Contracts');
 });
 
 test('long code in a reply starts folded and opens on request', async ({ page }) => {
@@ -439,20 +439,17 @@ test('a project can be renamed, given instructions, and deleted from the sidebar
   await expect(page.locator('#edit-project')).toHaveCount(0);
 });
 
-test('a project heading is tidy, and its + starts a chat saved in that project', async ({ page, request }) => {
+test('a project's name is a second line on its chats, and the + beside the chosen project starts a chat saved in it', async ({ page, request }) => {
   await connectAnthropic(page);
   const project = await (await request.post('/api/projects', { data: { name: 'Demo Website' } })).json();
   await request.post('/api/sessions', { data: { title: 'Older chat', projectId: project.id } });
   await page.goto('/');
-  const head = page.locator('.project-head-row', { hasText: 'Demo Website' });
-  await expect(head.locator('.project-name')).toHaveText('Demo Website');
-  const arrow = await head.locator('svg').boundingBox();
-  expect(arrow.width).toBeLessThanOrEqual(14);
-  // A chat under its own project's heading does not repeat the project's name.
-  await expect(page.locator('.session-row', { hasText: 'Older chat' }).locator('.project-tag')).toHaveCount(0);
+  await expect(page.locator('.project-head-row')).toHaveCount(0);
+  await expect(page.locator('.session-row', { hasText: 'Older chat' }).locator('.project-tag')).toHaveText('Demo Website');
+  await page.locator('#project-filter').selectOption(project.id);
   await page.screenshot({ path: 'test-results/project-sidebar.png' });
 
-  await head.getByRole('button', { name: 'New chat in Demo Website' }).click();
+  await page.getByRole('button', { name: 'New chat in Demo Website' }).click();
   await expect(page.locator('#empty-text')).toContainText('saved in Demo Website');
   await pickFirstModel(page);
   await page.locator('#input').fill('hello project');

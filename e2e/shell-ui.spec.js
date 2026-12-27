@@ -60,18 +60,20 @@ test('the session rail shows environment and connectors', async ({ page }) => {
   await expect(page.locator('#rail-connectors .rail-empty')).toContainText(/No connectors yet/);
 });
 
-test('zoom from the account menu and with Ctrl+plus, Ctrl+minus and Ctrl+0', async ({ page }) => {
+test('zoom with Ctrl+plus, Ctrl+minus and Ctrl+0, and from Settings, Page zoom', async ({ page, request }) => {
   await page.goto('/');
   await expect(page.locator('#greeting')).toBeVisible();
-  await page.locator('#account-button').click();
-  await expect(page.locator('.zoom-row')).toBeVisible();
-  await page.screenshot({ path: 'test-results/zoom-menu.png' });
-  await page.locator('#zoom-in').click();
-  await expect(page.locator('#zoom-reset')).toHaveText('110%');
+  const zoom = () => page.evaluate(() => document.documentElement.style.zoom);
+  await page.keyboard.press('Control+=');
+  expect(await zoom()).toBe('1.1');
   await page.keyboard.press('Control+0');
-  await expect(page.locator('#zoom-reset')).toHaveText('100%');
+  expect(await zoom()).toBe('');
   await page.keyboard.press('Control+-');
-  await expect(page.locator('#zoom-reset')).toHaveText('90%');
-  await page.locator('#zoom-reset').click();
-  await expect(page.locator('#zoom-reset')).toHaveText('100%');
+  expect(await zoom()).toBe('0.9');
+  await page.keyboard.press('Control+0');
+  // The Page zoom row in Settings keeps the same setting.
+  await page.goto('/src/ui/settings.html?embed=1&section=appearance');
+  await page.locator('select[data-key="uiZoom"]').selectOption('1.25');
+  await expect.poll(async () => String((await (await request.get('/api/settings')).json()).uiZoom)).toBe('1.25');
+  await request.put('/api/settings', { data: { uiZoom: 1 } });
 });

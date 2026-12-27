@@ -1843,3 +1843,19 @@ textarea.bad, input.bad { border-color: var(--bad); }
   .palette-item { flex-wrap: wrap; row-gap: 2px; }
   .palette-hint { margin-left: 0; width: 100%; }
 }
+
+/* R2: places, search icon, groups by need, project as a second line, forks with the branch icon */
+.brand .brand-search { margin-left: auto; width: 30px; height: 30px; }
+.brand .brand-search + .mode-switch { margin-left: 6px; }
+.side-group.need { color: var(--warn-text); }
+.session-row .session-link { align-items: center; }
+.session-col { display: grid; min-width: 0; flex: 1; }
+.session-col .session-title { flex: none; }
+.session-col .project-tag { font-size: var(--fs-2xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-row .branch-mark { display: inline-flex; flex: none; margin-right: 4px; color: var(--text-faint); }
+.session-row .branch-mark svg { width: 13px; height: 13px; }
+.session-row .tag.auto-device { color: var(--warn-text); border-color: var(--warn); background: var(--warn-soft); }
+.nav-row[data-settings], #nav-projects { width: 100%; }
+.brand { flex-wrap: nowrap; gap: 6px; }
+.brand span[data-i18n="app.name"] { white-space: nowrap; font-size: var(--fs-base); }
+.brand .mode-switch button { padding: 0 var(--sp-4); }
