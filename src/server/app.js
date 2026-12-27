@@ -1534,7 +1534,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           const asked = String((await readBody(req))?.path ?? '');
           // in the desktop app the path comes only from the file window
           if (folderPickerOnly && !chosenFiles.has(asked.toLowerCase())) return sendJson(res, 403, { code: 'files.notChosen', message: 'Choose the file with "Add a file" first.' });
-          const r = await projectFiles.readOne(asked, project.folder);
+          const r = await projectFiles.readOne(asked);
           if (!r.ok) return sendJson(res, 400, { code: `files.${r.code}`, message: `${r.name || 'That file'} was not added: ${r.why}.` });
           await projects.addFile(pid, { path: r.path, name: r.name });
           return sendJson(res, 200, { ok: true });

@@ -49,8 +49,24 @@ export function createProjectFiles({ dataDir, rules = () => [], driveType = wind
     return type === 'Fixed';
   }
 
+  /** A file goes to the model with no card to ask on, so any Deny that could mean it counts: the rules for all folders against every
+   *  ending of its path, and the rules of each folder that holds it against the path inside that folder. */
+  function denied(full) {
+    const stored = rules() ?? {};
+    const parts = full.split('\\');
+    const endings = [full.replace(/\\/g, '/'), ...parts.map((_, i) => parts.slice(i).join('/'))];
+    const everywhere = rulesFor(stored, null);
+    if (endings.some((n) => readDenied(everywhere, n))) return true;
+    return Object.keys(stored.folders ?? {}).some((key) => {
+      if (!inside(full, key)) return false;
+      const rel = wp.relative(key, full).split('\\');
+      const own = rulesFor(stored, key);
+      return rel.some((_, i) => readDenied(own, rel.slice(i).join('/')));
+    });
+  }
+
   /** One file, checked and read through one handle. `{ ok, path, name, text, size }` or `{ ok: false, why }`. */
-  async function readOne(path, folder = '') {
+  async function readOne(path) {
     const no = (why) => ({ ok: false, why: REFUSALS[why], code: why, path, name: cleanName(basename(path)) });
     if (typeof path !== 'string' || !/^[A-Za-z]:[\\/]/.test(path) || path.includes('\0')) return no('drive'); // no UNC, no \\?\, nothing relative
     const full = wp.resolve(path);
@@ -63,9 +79,7 @@ export function createProjectFiles({ dataDir, rules = () => [], driveType = wind
     if (!before.isFile()) return no('text');
     if (await neverBrowse(full, dataDir)) // asked of the file itself: one beside the data folder is not inside it
       return no('protected');
-    const set = rulesFor(rules(), folder || null);
-    const names = [full, full.replace(/\\/g, '/'), basename(full), ...(folder && inside(full, folder) ? [wp.relative(folder, full).replace(/\\/g, '/')] : [])];
-    if (names.some((n) => readDenied(set, n))) return no('denied');
+    if (denied(full)) return no('denied');
     let handle;
     try {
       handle = await open(full, 'r');
@@ -88,7 +102,7 @@ export function createProjectFiles({ dataDir, rules = () => [], driveType = wind
     const files = [];
     let total = 0;
     for (const f of (project?.files ?? []).slice(0, MAX_PROJECT_FILES)) {
-      const r = await readOne(f.path, project.folder);
+      const r = await readOne(f.path);
       if (r.ok && total + r.size > TOTAL_MAX) files.push({ ...r, ok: false, why: 'left out to fit', text: '' });
       else { files.push(r); if (r.ok) total += r.size; }
     }
