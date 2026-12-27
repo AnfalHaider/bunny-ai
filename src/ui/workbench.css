@@ -53,3 +53,29 @@
 .wb-term-note { margin: 0; padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); color: #f0c674; border-top: 1px solid #ffffff1f; }
 .wb-term-strip .terminal-close { margin-inline-start: calc(-1 * var(--sp-2)); color: inherit; }
 @media (max-width: 760px) { .wb-term-strip .terminal-close { min-width: 44px; min-height: 44px; } }
+/* The rewind card's status line lines up with the rest of the card. */
+.rewind-modal > .modal-sub { padding-inline: var(--sp-10); }
+/* Send never drops to a second line: the folder name shortens first, then the chips lose their words (kept for screen readers). Held upright on a phone the chips have their own row, as before. */
+@media (min-width: 701px) {
+  .composer-row { flex-wrap: nowrap; container-type: inline-size; }
+  .composer-row .row-chips { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; }
+  .composer-row .row-chips > * { min-width: 0; }
+  .composer-row .row-chips .ctx-chip, .composer-row .row-chips .picker-btn { overflow: hidden; white-space: nowrap; }
+  .composer-row #folder-chip { flex: 0 100 auto; min-width: 58px; }
+  .composer-row #folder-text { min-width: 0; }
+  .composer-row .picker { flex: 0 1 auto; min-width: 64px; }
+  .composer-row > .icon-btn, .composer-row > .send-btn, .composer-row > .stop-btn { flex: none; }
+}
+@container (max-width: 560px) {
+  .composer-row #branch-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .composer-row .row-chips .ctx-chip, .composer-row .row-chips .picker-btn { padding-inline: var(--sp-3); gap: var(--sp-2); }
+}
+@container (max-width: 440px) {
+  .composer-row #folder-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .composer-row #folder-chip { min-width: 34px; }
+}
+/* the model chip stays inside its own box, so it can never slide under Send */
+@media (min-width: 701px) {
+  .composer-row .picker .picker-trigger { max-width: 100%; min-width: 0; overflow: hidden; }
+  .composer-row .picker-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
