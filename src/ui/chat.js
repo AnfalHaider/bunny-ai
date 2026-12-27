@@ -2372,6 +2372,39 @@ function stoppedReport(m) {
   return box;
 }
 
+/** CH16: the files a reply changed, from the same answer the Changes tab reads (matched by the checkpoint's id). One fetch per checkpoint; missing, refused or old data leaves the count alone. */
+const changeRowsById = new Map();
+function changeRowsFor(cpId) {
+  if (!changeRowsById.has(cpId)) {
+    changeRowsById.set(cpId, getJSON(`/api/sessions/${state.sessionId}/changes`)
+      .then((r) => r?.checkpoints?.find((c) => c.id === cpId)?.files ?? null).catch(() => null));
+  }
+  return changeRowsById.get(cpId);
+}
+const middleShort = (p, max = 44) => (p.length <= max ? p : `${p.slice(0, 18)}…${p.slice(-(max - 19))}`);
+function openChangeRow(file) {
+  let tab = document.querySelector('#wb-tabs [data-view="diff"]');
+  if (!tab || tab.offsetParent === null) { $('rail-toggle')?.click(); tab = document.querySelector('#wb-tabs [data-view="diff"]'); }
+  tab?.click();
+  if (!file) return;
+  let tries = 0;
+  const find = () => {
+    const row = [...document.querySelectorAll('#diff-content .change-row')].find((r) => r.querySelector('.path')?.textContent === file);
+    if (row) { row.scrollIntoView?.({ block: 'nearest' }); if (row.getAttribute('aria-expanded') !== 'true') row.click(); } else if ((tries += 1) < 20) setTimeout(find, 150);
+  };
+  find();
+}
+function paintChangeRows(list, files) {
+  if (!files?.length || !list.isConnected) return;
+  const shown = files.slice(0, 8);
+  for (const f of shown) {
+    list.append(element('button', { type: 'button', className: 'change-file', title: f.path, onclick: () => openChangeRow(f.path) },
+      element('span', { className: 'change-file-name', textContent: middleShort(f.path) }),
+      f.tooLarge ? element('span', { className: 'change-file-note', textContent: 'too large to count' })
+        : element('span', { className: 'change-file-counts' }, element('span', { className: 'add', textContent: `+${f.added}` }), element('span', { className: 'del', textContent: `\u2212${f.removed}` }))));
+  }
+  if (files.length > shown.length) list.append(element('button', { type: 'button', className: 'change-file change-more', textContent: `and ${files.length - shown.length} more`, onclick: () => openChangeRow(null) }));
+}
 /** "Undo file changes": put back every file this reply wrote or edited. */
 function undoBar(m) {
   const n = m.checkpoint.files;
@@ -2382,7 +2415,7 @@ function undoBar(m) {
   }
   bar.append(
     element('b', { className: 'undo-title', textContent: say('undo.changed', { n }) }),
-    button(say('undo.look'), { className: 'ghost sm', onclick: () => { const tab = document.querySelector('#wb-tabs [data-view="diff"]'); if (!tab || tab.offsetParent === null) $('rail-toggle')?.click(); document.querySelector('#wb-tabs [data-view="diff"]')?.click(); } }),
+    button(say('undo.look'), { className: 'ghost sm', onclick: () => openChangeRow(null) }),
     button(say('rewind.further'), { className: 'ghost sm link-btn', onclick: () => openRewindPanel(rewindCtx()) }),
     button(say('undo.button'), {
       className: 'ghost sm',
@@ -2404,6 +2437,9 @@ function undoBar(m) {
         }
       },
     }));
+  const list = element('div', { className: 'change-files' });
+  bar.append(list);
+  changeRowsFor(m.checkpoint.id).then((files) => paintChangeRows(list, files));
   return bar;
 }
 

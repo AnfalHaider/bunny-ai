@@ -184,6 +184,10 @@ test('Code mode, Manual: a write waits for Allow, Deny stops it, Allow does it, 
   await page.locator('.permission-prompt button', { hasText: 'Allow' }).click();
   await expect(page.locator('#stop')).toBeHidden({ timeout: 15_000 });
   expect(readFileSync(join(dir, 'note.txt'), 'utf8')).toBe('carrots\n');
+  await expect(page.locator('.undo-bar .change-file').first()).toContainText('note.txt'); // CH16: the file's row, with its counts
+  await expect(page.locator('.undo-bar .change-file').first()).toContainText(/\+\d+/);
+  await page.locator('.undo-bar .change-file').first().click();
+  await expect(page.locator('#diff-content .change-row[aria-expanded="true"]')).toBeVisible();
   await page.locator('.undo-bar button', { hasText: 'Undo' }).last().click();
   await page.locator('.confirm-modal .confirm-go').click(); // the app's own confirm dialog (UX-AUDIT 1)
   await expect.poll(() => existsSync(join(dir, 'note.txt'))).toBe(false);

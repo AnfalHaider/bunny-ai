@@ -858,6 +858,17 @@ pre.code:not(.is-folded) .code-foot { border-top: 1px solid var(--line); }
 
 /* undo the files a reply changed */
 .undo-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4); margin-top: var(--sp-4); padding: var(--sp-4) var(--sp-6); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); font-size: var(--fs-sm); }
+.undo-bar .change-files { flex-basis: 100%; display: grid; margin: 0 calc(var(--sp-6) * -1) calc(var(--sp-4) * -1); border-top: 1px solid var(--line); }
+.undo-bar .change-files:empty { display: none; }
+.change-file { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-6); text-align: left; font-size: var(--fs-sm); border-bottom: 1px solid var(--line); }
+.change-file:last-child { border-bottom: 0; }
+.change-file:hover { background: var(--hover); }
+.change-file-name { flex: 1; min-width: 0; font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.change-file-note { color: var(--text-dim); }
+.change-file-counts { display: inline-flex; gap: var(--sp-3); }
+.change-file .add { color: var(--ok-text, var(--ok)); }
+.change-file .del { color: var(--bad-text); }
+.change-more { color: var(--accent); }
 .undo-bar .undo-title { margin-right: auto; font-weight: var(--fw-semibold, 600); }
 
 /* Terminal pane: the shell and the programs the AI started */
