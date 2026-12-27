@@ -39,8 +39,11 @@ export function buildFirstRun(doc, o) {
   const chips = EXAMPLE_PROMPTS.map((key) => { const text = say(key); const b = make(doc, 'button', { type: 'button', class: 'fr-prompt', text }); b.addEventListener('click', () => o.onPrompt(text)); b.disabled = !o.connected; return b; });
   const start = btn(say('firstRun.start'), () => { o.onHide(); doc.getElementById('input')?.focus(); }, true);
   start.disabled = !o.connected;
-  const first = step(3, say('firstRun.step3.title'), say('firstRun.step3.body'), [...chips, start], { later: !o.connected });
-  const hide = make(doc, 'button', { type: 'button', class: 'fr-link', text: say('firstRun.hide') });
+  const first = step(3, say('firstRun.step3.title'), say('firstRun.step3.body'), chips, { later: !o.connected });
+  // the start button has its own line, and says why while it is off
+  first.querySelector('.fr-text').append(make(doc, 'div', { class: 'fr-go' }, start, o.connected ? null : make(doc, 'p', { class: 'fr-body', id: 'fr-why-off', text: say('firstRun.startOff') })));
+  if (!o.connected) start.setAttribute('aria-describedby', 'fr-why-off');
+  const hide = make(doc, 'button', { type: 'button', class: 'btn btn-ghost fr-hide', text: say('firstRun.hide') });
   hide.addEventListener('click', o.onHide);
 
   return make(doc, 'section', { class: 'first-run', id: 'first-run', 'aria-label': say('firstRun.label') },
