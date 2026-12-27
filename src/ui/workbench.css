@@ -79,3 +79,18 @@
   .composer-row .picker .picker-trigger { max-width: 100%; min-width: 0; overflow: hidden; }
   .composer-row .picker-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+/* 1030 to 1100 wide: the Workbench narrows and sits beside the chat instead of over it, so the message box and Send stay in reach. Narrower than that it is a drawer, closed with the × at its top. */
+@media (min-width: 1030px) and (max-width: 1100px) {
+  .app:not(.pane-fill):not(.pane-bottom) > .pane.is-open { position: relative; box-shadow: none; z-index: auto; width: clamp(300px, calc(100vw - var(--sidebar-w) - 480px), var(--pane-w)); }
+  .app:not(.pane-fill):not(.pane-bottom) > .pane.is-open > .pane-view { width: 100%; }
+  .app:not(.pane-fill):not(.pane-bottom) > .pane.is-open .wb-tabs { flex-wrap: wrap; } /* the narrower Workbench keeps every tab in sight */
+}
+/* the folder gives up its width first, down to its icon, before the model's name is cut; the two chips' wrapper steps aside so each competes on its own */
+@media (min-width: 701px) {
+  .composer-row .row-chips { display: contents; }
+  .composer-row #branch-chip, .composer-row #mode-button { flex: none; }
+  .composer-row #folder-chip { flex: 0 1000 auto; min-width: 34px; }
+  .composer-row .picker { flex: 0 1 auto; min-width: 72px; }
+}
+/* a long status message shortens instead of pushing the chat column sideways */
+.topbar #status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
