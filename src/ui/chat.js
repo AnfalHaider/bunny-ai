@@ -123,6 +123,7 @@ function button(label, props = {}) {
 function icon(name) {
   const markup = {
     copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+    more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
     edit: '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 3 21l.5-4.5Z"/>',
     retry: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
     rewind: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>', // an arrow turning back: put the files back (Retry is the circling arrow)
@@ -1787,13 +1788,13 @@ function renderActions(m, stored) {
 
   if (!stored) return bar;
 
-  if (m.role === 'user') {
-    act(say('chat.edit'), 'edit', async () => startEditing(m));
-  }
+  // A15: Edit, Branch and Save as artifact are under the \u22ef More button at the end of the row
+  const more = [];
+  if (m.role === 'user') more.push({ id: 'edit', label: say('chat.edit'), run: async () => startEditing(m) });
 
   if (m.role === 'assistant') {
     act(say('chat.retry'), 'retry', async () => retry(m));
-    if (state.settings?.artifactsEnabled !== false) act(say('chat.saveArtifact'), 'artifact', async () => promote(m));
+    if (state.settings?.artifactsEnabled !== false) more.push({ id: 'artifact', label: say('chat.saveArtifact'), run: async () => promote(m) });
     act(say('chat.readAloud'), 'read', async (node) => {
       const ok = readAloud(m.content);
       flash(node, ok ? say('chat.reading') : say('chat.cannotRead'));
@@ -1804,12 +1805,17 @@ function renderActions(m, stored) {
     act(say('rewind.here'), 'rewind', async () => confirmRewind(rewindCtx(), { to: m.id }, `before the reply after this message`));
   }
 
-  act(say('chat.branch'), 'branch', async () => {
+  more.push({ id: 'branch', label: say('chat.branch'), run: async () => {
     const branch = await sendJSON(`/api/sessions/${state.sessionId}/fork`, 'POST', { at: m.id });
     await loadSessions();
     goToChat(branch.id);
+  } });
+  const moreBtn = act('More', 'more', async (b) => {
+    if (document.getElementById('chat-options-menu')) { document.getElementById('chat-options-menu').remove(); b.setAttribute('aria-expanded', 'false'); return; }
+    b.setAttribute('aria-haspopup', 'menu');
+    openOptionsMenu({ anchor: b, label: 'More', items: more.map(({ id, label }) => ({ id, label })), choose: (id) => { more.find((x) => x.id === id)?.run().catch((err) => { $('error').textContent = err.message ?? 'That did not work.'; }); } });
   });
-
+  moreBtn.setAttribute('aria-label', 'More actions for this message');
   return bar;
 }
 

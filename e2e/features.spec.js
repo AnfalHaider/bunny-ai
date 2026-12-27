@@ -48,7 +48,7 @@ test('retrying a reply asks again and keeps one answer', async ({ page }) => {
 
 test('editing a message replaces it and asks again', async ({ page }) => {
   await connectAndChat(page, 'typo');
-  await page.locator('.msg.user .msg-actions button[data-act="edit"]').last().click();
+  await page.locator('.msg.user .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Edit' }).click();
 
   const editor = page.locator('.edit-box');
   await expect(editor).toBeVisible();
@@ -101,7 +101,7 @@ test('the slash menu lists the commands', async ({ page }) => {
 
 test('branching a message opens a nested chat', async ({ page }) => {
   await connectAndChat(page, 'a question worth branching from');
-  await page.locator('.msg.user .msg-actions button[data-act="branch"]').last().click();
+  await page.locator('.msg.user .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Branch' }).click();
 
   await page.waitForURL(/s=[0-9a-f-]{36}/);
   // The branch is a child of the chat it came from.
@@ -264,7 +264,7 @@ test('a picture can be attached to a message', async ({ page }) => {
 
 test('a reply can be kept as an artifact beside the chat', async ({ page }) => {
   await connectAndChat(page, 'make me something');
-  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  await page.locator('.msg.assistant .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Save as artifact' }).click();
 
   await expect(page.locator('#artifacts')).toBeVisible();
   await expect(page.locator('#artifact-count')).toHaveText('1');
@@ -276,7 +276,7 @@ test('an artifact keeps every version and can restore an older one', async ({ pa
   // WB9: the actions are in the artifact's ⋯ menu
   const menu = async (name) => { await page.locator('#artifact-view').getByRole('button', { name: 'Artifact menu' }).click(); await page.locator('#artifact-view').getByRole('menuitem', { name }).click(); };
   await connectAndChat(page, 'make me something');
-  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  await page.locator('.msg.assistant .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Save as artifact' }).click();
   await expect(page.locator('#artifact-view')).toBeVisible();
 
   // Editing is its own mode, opened from the Edit button.
@@ -297,7 +297,7 @@ test('an artifact keeps every version and can restore an older one', async ({ pa
 
 test('an artifact can be starred and deleted', async ({ page }) => {
   await connectAndChat(page, 'make me something');
-  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  await page.locator('.msg.assistant .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Save as artifact' }).click();
   await expect(page.locator('#artifact-view')).toBeVisible();
 
   await page.locator('#artifact-view').getByRole('button', { name: 'Artifact menu' }).click(); // WB9: the star is in the ⋯ menu
@@ -312,7 +312,7 @@ test('an artifact can be starred and deleted', async ({ page }) => {
 
 test('an HTML artifact is shown in a sandboxed frame', async ({ page }) => {
   await connectAndChat(page, 'make me a page');
-  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  await page.locator('.msg.assistant .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Save as artifact' }).click();
   await expect(page.locator('#artifact-view')).toBeVisible();
 
   // The reply is Markdown, not HTML, so it renders as text. Change the kind to
@@ -335,7 +335,7 @@ test('an HTML artifact is shown in a sandboxed frame', async ({ page }) => {
 
 test('an artifact can be opened on its own', async ({ page, context }) => {
   await connectAndChat(page, 'make me a page');
-  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  await page.locator('.msg.assistant .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Save as artifact' }).click();
   await expect(page.locator('#artifact-view')).toBeVisible();
 
   const popupPromise = context.waitForEvent('page');
@@ -475,7 +475,7 @@ test('the project name is a second line on its chats, and the + beside the chose
 
 test('an artifact can be renamed, and the name is kept through an edit', async ({ page }) => {
   await connectAndChat(page, 'make me something');
-  await page.locator('.msg.assistant .msg-actions button[data-act="artifact"]').last().click();
+  await page.locator('.msg.assistant .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Save as artifact' }).click();
   const menu = async (name) => { await page.locator('#artifact-view').getByRole('button', { name: 'Artifact menu' }).click(); await page.locator('#artifact-view').getByRole('menuitem', { name }).click(); };
   await menu('Rename');
   await page.getByRole('textbox', { name: 'Artifact name' }).fill('Grocery <b>run</b>');

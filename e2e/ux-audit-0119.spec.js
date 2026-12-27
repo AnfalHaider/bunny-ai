@@ -53,7 +53,7 @@ test('5: Settings keeps focus inside, and Esc closes it and gives focus back to 
 
 test('4 + 6: editing a message: Esc cancels, Ctrl+Enter saves and resends, a failed save says so and keeps the text; Retry and Rewind have different icons', async ({ page }) => {
   await connectAndChat(page, 'first question');
-  const edit = () => page.locator('.msg.user .msg-actions button[data-act="edit"]').last().click();
+  const edit = async () => { await page.locator('.msg.user .msg-actions button[data-act="more"]').last().click(); await page.getByRole('menuitem', { name: 'Edit' }).click(); };
   await edit();
   await expect(page.locator('.edit-hint')).toContainText('Esc cancels');
   await page.locator('.edit-box').fill('changed my mind');
