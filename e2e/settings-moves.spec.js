@@ -47,9 +47,12 @@ test('Settings search finds each moved setting, and Enter opens the tab it is in
 
 test('the moved settings save and are still the same after the page is opened again', async ({ page, request }) => {
   await page.goto(PAGE('code'));
+  await page.waitForSelector('html[data-settings-filled="1"]');
   await page.locator('#auto-steps').fill('321'); await page.locator('#auto-steps').blur();
   await page.locator('#auto-minutes').fill('45'); await page.locator('#auto-minutes').blur();
+  await expect.poll(async () => (await (await request.get('/api/settings')).json()).autoContinueMinutes).toBe(45);
   await page.goto(PAGE('code'));
+  await page.waitForSelector('html[data-settings-filled="1"]');
   await page.locator('#wait-select').selectOption('90');
   const fb = page.locator('[data-cap="fallbackWhenBusy"]');
   const wasOn = await fb.isChecked();
@@ -58,9 +61,11 @@ test('the moved settings save and are still the same after the page is opened ag
   const saved = await (await request.get('/api/settings')).json();
   expect([saved.autoContinueSteps, saved.autoContinueMinutes, saved.firstReplyWaitSeconds, saved.fallbackWhenBusy !== false]).toEqual([321, 45, 90, !wasOn]);
   await page.goto(PAGE('code'));
+  await page.waitForSelector('html[data-settings-filled="1"]');
   await expect(page.locator('#auto-steps')).toHaveValue('321');
   await expect(page.locator('#auto-minutes')).toHaveValue('45');
   await page.goto(PAGE('code'));
+  await page.waitForSelector('html[data-settings-filled="1"]');
   await expect(page.locator('#wait-select')).toHaveValue('90');
   await request.put('/api/settings', { data: { autoContinueSteps: 500, autoContinueMinutes: 120, firstReplyWaitSeconds: 30, fallbackWhenBusy: true } }); // back to the defaults (0 means Off, and an Off left behind changed every later chat that runs past its step limit)
 });
