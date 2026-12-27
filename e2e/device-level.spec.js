@@ -242,7 +242,10 @@ for (const scheme of ['light', 'dark']) {
       await expect(page.locator('#device-note')).toHaveCount(0); // BN-9: no notice, only the chip
       await expect(page.locator('#device-chip')).toHaveText('Everything');
       await expect(page.locator('#default-permission')).toBeEnabled();
-      await expect(page.locator('.window-only-note')).toHaveCount(0);
+      // the second-model check, its model and command confinement are refused to every device: shown, locked, each with the line; nothing else is marked
+      for (const sel of ['[data-cap="autoJudgeEnabled"]', '#auto-judge-model', '#confine-commands']) await expect(page.locator(sel)).toBeDisabled();
+      await expect(page.locator('.window-only-note')).toHaveCount(3);
+      for (const row of ['#auto-judge-row', '#auto-judge-model-row', '#confine-row']) await expect(page.locator(`${row} .window-only-note`)).toHaveText("Change this in Bunny's window.");
       const note = page.locator('#device-access-note');
       await expect(note).toBeVisible();
       await expect(note).toContainText('Let other devices open Bunny');
