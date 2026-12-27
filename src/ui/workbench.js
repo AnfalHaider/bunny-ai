@@ -99,7 +99,7 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     if (!host) return;
     const view = state.terminalView ?? 'shell';
     if (view !== 'shell' && !programs.some((p) => p.id === view)) state.terminalView = 'shell';
-    host.hidden = !programs.length;
+    host.hidden = false;
     $('terminal-input')?.closest('.terminal-input-row')?.toggleAttribute('hidden', (state.terminalView ?? 'shell') !== 'shell');
     const key = JSON.stringify([state.terminalView ?? 'shell', programs.map((p) => [p.id, p.running])]);
     if (host.dataset.key === key) return;
@@ -113,7 +113,7 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
       if (running !== undefined) b.prepend(element('span', { className: `dot${running ? '' : ' is-off'}`, 'aria-hidden': 'true' }));
       return b;
     };
-    host.replaceChildren(tab('shell', say('terminal.shell')));
+    host.replaceChildren(tab('shell', 'Terminal 1'));
     for (const p of programs) {
       host.append(tab(p.id, `${say('terminal.ai')}: ${p.command.slice(0, 40)}`, p.running));
       if (p.running && (state.terminalView ?? 'shell') === p.id) {
@@ -176,9 +176,9 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     } else {
       for (const a of sessionArtifacts) {
         const row = element('button', {
-          type: 'button', className: 'rail-row link', 'aria-label': `${say('rail.openOutputs')}: ${a.title}`,
+          type: 'button', className: 'rail-row link', 'aria-label': `${say('rail.openOutputs')}: ${a.givenName ?? a.title}`,
         });
-        row.append(element('span', { className: 'rail-value', textContent: a.title }));
+        row.append(element('span', { className: 'rail-value', textContent: a.givenName ?? a.title }));
         row.append(element('span', { className: 'tag', textContent: a.kind }));
         row.addEventListener('click', () => { if (!state.artifactOpen) toggleArtifacts(); showArtifact(a.id); });
         outputs.append(row);
@@ -227,6 +227,12 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     state.artifacts = await getJSON('/api/artifacts');
     $('artifact-count').textContent = String(state.artifacts.length);
     renderArtifactList();
+    // cards already in the chat take the person's own name, or give it back
+    for (const card of document.querySelectorAll('.artifact-card[data-artifact]')) {
+      const a = state.artifacts.find((x) => x.id === card.dataset.artifact);
+      const title = card.querySelector('.artifact-card-title');
+      if (a && title) { title.textContent = a.givenName ?? card.dataset.title; card.querySelector('button')?.setAttribute('aria-label', `Open ${title.textContent}`); }
+    }
   }
 
   const ARTIFACT_KIND = { html: { label: 'Page', mark: '</>' }, code: { label: 'Code', mark: '{ }' }, markdown: { label: 'Document', mark: '¶' } };
@@ -244,6 +250,43 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
     b.addEventListener('click', onClick);
     return b;
+  }
+  /** A ⋯ button with its menu: arrows move, Escape and a press outside close it. */
+  function actionMenu(label, entries) {
+    const wrap = element('div', { className: 'artifact-actions wb-menu-wrap' });
+    const menu = element('div', { className: 'menu down wb-menu', role: 'menu', hidden: true });
+    const opener = button('⋯', { className: 'icon-btn', 'aria-label': label, title: label, 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
+    const close = (focus) => {
+      menu.hidden = true;
+      opener.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('click', outside, true);
+      if (focus) opener.focus();
+    };
+    function outside(e) { if (!wrap.contains(e.target)) close(); }
+    for (const [text, run, tone] of entries) {
+      const item = button('', { className: `menu-item${tone ? ` ${tone}` : ''}`, role: 'menuitem' });
+      item.append(element('span', { className: 'label', textContent: text }));
+      item.addEventListener('click', () => { close(true); run(); });
+      if (tone === 'danger') menu.append(element('hr'));
+      menu.append(item);
+    }
+    opener.addEventListener('click', () => {
+      if (!menu.hidden) { close(); return; }
+      menu.hidden = false;
+      opener.setAttribute('aria-expanded', 'true');
+      document.addEventListener('click', outside, true);
+      menu.firstElementChild?.focus();
+    });
+    wrap.addEventListener('keydown', (e) => {
+      if (menu.hidden) return;
+      if (e.key === 'Escape') { e.stopPropagation(); close(true); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      items[(items.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    });
+    wrap.append(opener, menu);
+    return wrap;
   }
   function timeAgo(iso) {
     const s = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
@@ -328,8 +371,26 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     const head = element('div', { className: 'artifact-head' },
       iconButton('back', 'All artifacts', closeArtifactView, { className: 'icon-btn artifact-back' }),
       element('div', { className: 'artifact-heading' },
-        element('h3', { id: 'artifact-title', textContent: summary?.name ?? artifact.title, title: artifact.title }),
+        element('h3', { id: 'artifact-title', textContent: summary?.name ?? artifact.title, title: summary?.givenName ?? artifact.title }),
         element('span', { className: 'tag', textContent: `${kind.label} · v${artifact.versions.length}` })));
+
+    const startRename = () => {
+      const input = element('input', { className: 'input sm artifact-rename', value: summary?.name ?? artifact.title, maxLength: 120, 'aria-label': 'Artifact name', 'aria-describedby': 'artifact-rename-hint' });
+      const form = element('form', { className: 'artifact-rename-form' }, input,
+        element('button', { type: 'submit', className: 'btn btn-primary btn-sm', textContent: 'Save' }),
+        button('Cancel', { className: 'btn btn-ghost btn-sm', onclick: () => renderArtifactView(artifact, { mode: view }) }),
+        element('p', { className: 'hint', id: 'artifact-rename-hint', textContent: 'Leave it empty to use the automatic name.' }));
+      form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); renderArtifactView(artifact, { mode: view }); } });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const updated = await sendJSON(`/api/artifacts/${artifact.id}`, 'PATCH', { givenName: input.value });
+        await refresh(updated, view);
+        renderRail();
+      });
+      head.replaceWith(form);
+      input.focus();
+      input.select();
+    };
 
     // ---- toolbar: Preview | Code, version, actions ----
     const bar = element('div', { className: 'artifact-bar' });
@@ -341,7 +402,7 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     }
     bar.append(switcher);
 
-    const versions = element('select', { className: 'select quiet artifact-version', 'aria-label': 'Artifact version' });
+    const versions = element('select', { className: 'select quiet artifact-version', 'aria-label': 'Artifact version', hidden: true });
     artifact.versions.forEach((v, index) => {
       versions.append(element('option', { value: String(index), textContent: `v${index + 1} · ${new Date(v.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}` }));
     });
@@ -355,35 +416,42 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
     if (artifact.versions.length > 1) bar.append(versions, restore);
 
     const stage = element('div', { className: 'artifact-stage' });
-    const actions = element('div', { className: 'artifact-actions' },
-      iconButton('full', 'Full screen', () => {
-        if (document.fullscreenElement) document.exitFullscreen();
-        else stage.requestFullscreen?.().catch(() => {});
-      }),
+    const fullScreen = () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else stage.requestFullscreen?.().catch(() => {});
+    };
+    // SB-2: printed from a sandboxed frame of its own (no same-origin), so a page's scripts and event handlers never run as Bunny.
+    const print = () => {
+      const frame = element('iframe', { title: summary?.name ?? artifact.title });
+      frame.setAttribute('sandbox', PRINT_SANDBOX);
+      frame.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
+      frame.srcdoc = printDocument(shown, summary?.name ?? artifact.title);
+      document.body.append(frame);
+      setTimeout(() => frame.remove(), 120000);
+    };
+    const star = async () => {
+      const updated = await sendJSON(`/api/artifacts/${artifact.id}`, 'PATCH', { starred: !artifact.starred });
+      await refresh(updated, view);
+    };
+    const remove = async () => {
+      if (!(await askConfirm({ title: say('confirm.deleteArtifact.title', { name: summary?.name ?? artifact.title }), lines: [say('confirm.deleteArtifact.body')], action: say('confirm.deleteArtifact.go') })).ok) return;
+      await sendJSON(`/api/artifacts/${artifact.id}`, 'DELETE');
+      state.artifact = null;
+      host.replaceChildren();
+      await loadArtifacts();
+    };
+    // WB9: one menu for what can be done with it
+    const actions = actionMenu('Artifact menu', [
+      ['Full screen', fullScreen],
       // A real URL rather than a blob, so the tab can be shared and reloaded.
-      iconButton('open', 'Open', () => window.open(`/api/artifacts/${artifact.id}/raw`, '_blank', 'noopener')),
-      iconButton('print', 'Print', () => {
-        // SB-2: printed from a sandboxed frame of its own (no same-origin), so a page's scripts and event handlers never run as Bunny.
-        const frame = element('iframe', { title: summary?.name ?? artifact.title });
-        frame.setAttribute('sandbox', PRINT_SANDBOX);
-        frame.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
-        frame.srcdoc = printDocument(shown, summary?.name ?? artifact.title);
-        document.body.append(frame);
-        setTimeout(() => frame.remove(), 120000);
-      }),
-      iconButton('star', artifact.starred ? 'Remove star' : 'Star', async () => {
-        const updated = await sendJSON(`/api/artifacts/${artifact.id}`, 'PATCH', { starred: !artifact.starred });
-        await refresh(updated, view);
-      }, { className: `icon-btn${artifact.starred ? ' is-starred' : ''}` }),
-      iconButton('edit', 'Edit', () => renderArtifactView(artifact, { mode: 'edit' })),
-      iconButton('trash', 'Delete', async () => {
-        if (!(await askConfirm({ title: say('confirm.deleteArtifact.title', { name: summary?.name ?? artifact.title }), lines: [say('confirm.deleteArtifact.body')], action: say('confirm.deleteArtifact.go') })).ok) return;
-        await sendJSON(`/api/artifacts/${artifact.id}`, 'DELETE');
-        state.artifact = null;
-        host.replaceChildren();
-        await loadArtifacts();
-      }, { className: 'icon-btn danger' }),
-    );
+      ['Open in browser', () => window.open(`/api/artifacts/${artifact.id}/raw`, '_blank', 'noopener')],
+      ['Save or print', print],
+      [artifact.starred ? 'Remove from favourites' : 'Add to favourites', star],
+      ['Rename', startRename],
+      ['Edit', () => renderArtifactView(artifact, { mode: 'edit' })],
+      artifact.versions.length > 1 ? ['Versions…', () => { versions.hidden = false; restore.hidden = Number(versions.value) === artifact.versions.length - 1; versions.focus(); }] : null,
+      ['Delete', remove, 'danger'],
+    ].filter(Boolean));
     bar.append(element('span', { className: 'spacer' }), actions);
     host.append(head, bar, stage);
 

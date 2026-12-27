@@ -270,3 +270,13 @@ test('21b. a source that changes before the write is skipped with its reason, an
   assert.deepEqual(written, [], 'nothing was written');
   assert.deepEqual(done.skipped.map((s) => s.reason), [SKIP.changed]);
 });
+
+test('a copied artifact is named by the name the person gave it, made safe for a file', async (t) => {
+  const w = await world(t);
+  const made = await artifact(w, 'Reply lead-in', 'markdown', '', 'x');
+  await w.app.artifacts.update(made.id, { givenName: '..\\Grocery: run?' });
+  await run(w);
+  const files = (await listing(w.folderDir)).filter((x) => x.includes('/'));
+  assert.equal(files.length, 1, files.join(', '));
+  assert.ok(/^My report\/[^/\\]*Grocery[^/\\]*run[^/\\]*\.md$/.test(files[0]) && !files[0].includes('..'), files[0]);
+});

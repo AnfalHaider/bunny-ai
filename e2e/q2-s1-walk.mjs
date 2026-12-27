@@ -112,9 +112,11 @@ const clean = () => { errs.length = 0; bad.length = 0; };
 
 await row('B1', 'every page loads from the server, with no refused call and no console error', async () => {
   clean();
-  for (const p of ['/', '/src/ui/settings.html', '/src/ui/providers.html', '/src/ui/automation.html', '/src/ui/customize.html']) { await page.goto(p); await page.waitForTimeout(900); }
+  for (const p of ['/', '/src/ui/settings.html', '/src/ui/providers.html', '/src/ui/automation.html', '/src/ui/customize.html', '/src/ui/projects.html', '/src/ui/artifacts.html']) { await page.goto(p); await page.waitForTimeout(900); }
   await page.goto('/'); await page.waitForSelector('#greeting');
-  await page.locator('#settings-open').click(); for (const s of ['profile', 'appearance', 'bunny', 'providers', 'models', 'customize', 'automation', 'code', 'about']) { await page.locator(`#settings-nav-list button[data-section="${s}"]`).click(); await page.waitForTimeout(500); }
+  for (const n of ['projects', 'schedules', 'tools', 'models']) { await page.goto('/'); await page.waitForSelector('#greeting'); await page.locator(`#nav-${n}`).click(); await page.waitForTimeout(600); }
+  await page.goto('/'); await page.waitForSelector('#greeting'); await page.locator('#settings-open').click();
+  for (const s of ['profile', 'appearance', 'bunny', 'permissions', 'code', 'capabilities', 'desktop', 'devices', 'usage', 'about']) { await page.locator(`#settings-nav-list button[data-section="${s}"]`).click(); await page.waitForTimeout(500); }
   ok(!bad.length, 'refused or failed calls: ' + bad.join(' ; ')); ok(!errs.length, 'console: ' + errs.join(' ; '));
 });
 await row('B2', 'plain-browser preview on http://localhost:PORT works too', async () => {
@@ -130,28 +132,29 @@ const askFromPage = (providerId, model) => page.evaluate(async ([pid, m]) => {
   const r = await fetch(`/api/sessions/${s.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'hi', providerId: pid, model: m }) });
   return { status: r.status, text: (await r.text()).slice(0, 4000) };
 }, [providerId, model]);
+const openProviders = async () => { await page.waitForTimeout(500); const more = page.locator('#show-all'); if (await more.isVisible()) await more.click(); };
 const textOf = (sse) => sse.split(String.fromCharCode(10)).filter((l) => l.startsWith('data:')).map((l) => { try { return JSON.parse(l.slice(5)).text ?? ''; } catch { return ''; } }).join('');
 await page.goto('/src/ui/providers.html'); await page.waitForTimeout(700);
 for (const [id, label, key] of [['anthropic', 'Anthropic', 'sk-test-000000000000'], ['openai', 'OpenAI', 'sk-test-000000000000'], ['deepseek', 'DeepSeek', 'sk-test-000000000000'], ['openrouter', 'OpenRouter', 'sk-test-000000000000']]) {
   await row(`P-${id}`, `key-based provider ${label}: connect through the page, then answer a chat`, async () => {
-    clean(); await page.goto('/src/ui/providers.html'); await page.getByRole('button', { name: `Connect ${label}` }).click(); await page.locator(`#f-${id}-apiKey`).fill(key); await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    clean(); await page.goto('/src/ui/providers.html'); await openProviders(); await page.getByRole('button', { name: `Connect ${label}` }).click(); await page.locator(`#f-${id}-apiKey`).fill(key); await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await page.waitForTimeout(1500); ok(new RegExp(label).test(await page.locator('#connected').innerText()), 'not connected');
     const models = await page.evaluate(() => fetch('/api/models').then((r) => r.json())); const m = models.find((x) => x.providerId === id); ok(m, 'no models listed for ' + id);
     const r = await askFromPage(id, m.id); eq(r.status, 200, 'chat status'); ok(/test reply|offline/i.test(textOf(r.text)), 'no reply text: ' + textOf(r.text).slice(0, 120)); ok(!bad.length, bad.join(' ; ')); return `model ${m.id}`;
   });
 }
 await row('P-custom', 'custom OpenAI-compatible provider (a company gateway): add through the page, then answer a chat', async () => {
-  clean(); await page.goto('/src/ui/providers.html'); await page.locator('#custom-name').fill('Gateway'); await page.locator('#custom-url').fill(`http://127.0.0.1:${gateway.address().port}/v1`); await page.locator('#custom-add').click(); await page.waitForTimeout(2000);
+  clean(); await page.goto('/src/ui/providers.html'); await page.locator('#custom-details summary').click(); await page.locator('#custom-name').fill('Gateway'); await page.locator('#custom-url').fill(`http://127.0.0.1:${gateway.address().port}/v1`); await page.locator('#custom-add').click(); await page.waitForTimeout(2000);
   const models = await page.evaluate(() => fetch('/api/models').then((r) => r.json())); const m = models.find((x) => x.providerId === 'custom-gateway'); ok(m, 'no models for the custom provider: ' + JSON.stringify(models.map((x) => x.providerId)));
   const r = await askFromPage('custom-gateway', m.id); eq(r.status, 200, 'chat'); ok(/gateway stub/.test(r.text), 'reply: ' + r.text.slice(0, 160)); ok(!bad.length, bad.join(' ; '));
 });
 await row('P-ollama', 'local Ollama-style server: connect with its address, then answer a chat', async () => {
-  clean(); await page.goto('/src/ui/providers.html'); await page.getByRole('button', { name: 'Connect Ollama' }).click(); await page.locator('#f-ollama-baseUrl').fill(`http://127.0.0.1:${ollama.address().port}/v1`); await page.getByRole('button', { name: 'Connect', exact: true }).click(); await page.waitForTimeout(2000);
+  clean(); await page.goto('/src/ui/providers.html'); await openProviders(); await page.getByRole('button', { name: 'Connect Ollama' }).click(); await page.locator('#f-ollama-baseUrl').fill(`http://127.0.0.1:${ollama.address().port}/v1`); await page.getByRole('button', { name: 'Connect', exact: true }).click(); await page.waitForTimeout(2000);
   const models = await page.evaluate(() => fetch('/api/models').then((r) => r.json())); const m = models.find((x) => x.providerId === 'ollama'); ok(m, 'no Ollama models: ' + JSON.stringify(models.map((x) => x.providerId)));
   const r = await askFromPage('ollama', m.id); eq(r.status, 200, 'chat'); ok(/ollama stub|test reply/.test(textOf(r.text)), 'reply: ' + textOf(r.text).slice(0, 160)); return 'built-in Ollama answers with the offline stub in test mode; the real HTTP path is test/guard-providers.test.js'; ok(!bad.length, bad.join(' ; '));
 });
 await row('P-oauth', 'redirect-based provider sign-in (OpenCode Go, GitHub Copilot): the page can start it', async () => {
-  clean(); await page.goto('/src/ui/providers.html'); const out = [];
+  clean(); await page.goto('/src/ui/providers.html'); await openProviders(); const out = [];
   for (const label of ['Sign in with OpenCode Go', 'Sign in with GitHub Copilot']) {
     const [popup] = await Promise.all([ctx.waitForEvent('page', { timeout: 3000 }).catch(() => null), page.getByRole('button', { name: label }).click()]); await page.waitForTimeout(1200);
     out.push(`${label}: popup=${popup ? popup.url().slice(0, 40) : 'none'}`); if (popup) await popup.close();
@@ -182,27 +185,33 @@ await row('B5', 'artifacts: an HTML artifact previews in the panel, in a sandbox
   ok(!bad.some((b) => b.includes('/raw')), 'the preview was refused: ' + bad.join(' ; ')); return `rendered "${shown}"; its call to /api/settings: ${title}`;
 });
 await row('B6', 'export downloads Markdown; popout opens a working window', async () => {
-  clean(); await page.goto('/'); await page.waitForSelector('#greeting'); await page.locator('#picker-button').click(); await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click(); await page.locator('#input').fill('hello export'); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 20000 }).catch(() => {}); await page.waitForTimeout(500); const [d] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.locator('#export').click()]); ok(/\.md$/.test(d.suggestedFilename()), d.suggestedFilename());
+  clean(); await page.goto('/'); await page.waitForSelector('#greeting'); await page.locator('#picker-button').click(); await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click(); await page.locator('#input').fill('hello export'); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 20000 }).catch(() => {}); await page.waitForTimeout(500); const [d] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), (async () => { await page.locator('#export').click(); await page.getByRole('dialog').locator('button[data-format]', { hasText: 'Markdown' }).click(); })()]); ok(/\.md$/.test(d.suggestedFilename()), d.suggestedFilename());
   const [pop] = await Promise.all([ctx.waitForEvent('page', { timeout: 5000 }), page.locator('#popout').click()]); await pop.waitForLoadState(); await pop.waitForTimeout(800); const s = await pop.evaluate(() => fetch('/api/settings').then((r) => r.status)); await pop.close(); eq(s, 200, 'popout settings call'); ok(!bad.length, bad.join(' ; '));
 });
 await row('B7', 'in-app browser: another local server loads; Bunny\'s own API in the frame is refused', async () => {
-  clean(); await bench(page, 'browser'); await page.locator('#browser-url').fill(`http://127.0.0.1:${page404.address().port}/`); await page.locator('#browser-url').press('Enter'); await page.waitForTimeout(1200);
+  await page.goto('/'); await page.waitForSelector('#greeting'); clean(); await bench(page, 'browser'); await page.locator('#browser-url').fill(`http://127.0.0.1:${page404.address().port}/`); await page.locator('#browser-url').press('Enter'); await page.waitForTimeout(1200);
   const f = page.frames().find((x) => x.url().includes(String(page404.address().port))); ok(f, 'frame did not load'); eq(await f.locator('#x').innerText(), 'a page from another local server', 'content');
   await page.locator('#browser-url').fill(`${BASE}/api/settings`); await page.locator('#browser-url').press('Enter'); await page.waitForTimeout(1200);
   const g = page.frames().find((x) => x.url().includes('/api/settings')); const txt = g ? await g.locator('body').innerText().catch(() => '') : ''; ok(/403|out of date|did not come/i.test(txt), 'the API answered inside the browser frame: ' + txt.slice(0, 80)); return 'frame shows: ' + txt.slice(0, 70);
 });
 await row('B8', 'terminal pane works through the guard', async () => {
-  clean(); await bench(page, 'terminal').catch(async (e) => { throw new Error('toolbar click blocked: ' + String(e).split(String.fromCharCode(10)).filter((l) => /intercept|visible|enabled|stable/.test(l)).slice(0, 3).join(' | ')); }); await page.waitForTimeout(800); await page.locator('#terminal-input').fill('echo guard-ok'); await page.locator('#terminal-input').press('Enter');
+  await page.goto('/'); await page.waitForSelector('#greeting'); clean(); await bench(page, 'terminal').catch(async (e) => { throw new Error('toolbar click blocked: ' + String(e).split(String.fromCharCode(10)).filter((l) => /intercept|visible|enabled|stable/.test(l)).slice(0, 3).join(' | ')); }); await page.waitForTimeout(800); await page.locator('#terminal-input').fill('echo guard-ok'); await page.locator('#terminal-input').press('Enter');
   let out = ''; for (let i = 0; i < 12; i++) { await page.waitForTimeout(500); out = await page.locator('#terminal-output').innerText(); if (out.includes('guard-ok')) break; } ok(out.includes('guard-ok'), 'no output'); ok(!bad.length, bad.join(' ; '));
 });
-await row('B9', 'connectors: add a remote server (bad address refused in words), schedules, skills, memory work from the page', async () => {
-  clean(); await page.goto('/src/ui/automation.html'); await page.locator('#mcp-name').fill('Bad'); await page.locator('#mcp-url').fill('nope'); await page.getByRole('button', { name: 'Add server' }).click(); await page.waitForTimeout(700); const err = (await page.locator('.err:visible,[role=alert]:visible').allInnerTexts()).join('|');
-  await page.locator('#skill-name').fill('Guard skill'); await page.locator('#skill-description').fill('d'); await page.locator('#skill-instructions').fill('x'); await page.getByRole('button', { name: 'Add skill' }).click(); await page.waitForTimeout(600); ok(/Guard skill/.test(await page.locator('#skill-list').innerText()), 'skill not added');
-  // the redesigned row keeps Delete in its "···" menu; a confirm may follow (a native dialog, or an in-page one once ux-audit lands): handle both
-  page.once('dialog', (d) => d.accept());
-  await page.locator('#skill-list .tr-mn').first().click(); await page.locator('#skill-list [role="menuitem"]', { hasText: 'Delete' }).first().click();
-  const sure = page.locator('[role="dialog"], [role="alertdialog"], .modal').getByRole('button', { name: /^(delete|remove|yes|confirm)/i }); if (await sure.first().isVisible({ timeout: 800 }).catch(() => false)) await sure.first().click();
-  await page.waitForTimeout(400); ok(!bad.some((b) => b.startsWith('403')), bad.join(' ; ')); return `bad address message: "${err}"`;
+await row('B9', 'Tools: a bad connector address is refused in words; a skill is added and removed from the page', async () => {
+  clean();
+  const add = async (kind) => { await page.goto('/src/ui/customize.html'); await page.locator('#cz-add').click(); await page.locator(`#cz-add-menu [data-add="${kind}"]`).click(); };
+  await add('connector');
+  const form = page.locator('#cz-connector-form');
+  await form.getByLabel('Connector name', { exact: true }).fill('Bad'); await form.getByLabel('Connector address').fill('ftp://nope'); await form.getByRole('button', { name: 'Add connector' }).click(); await page.waitForTimeout(700);
+  const err = await form.locator('[data-err]').innerText(); ok(/http/i.test(err), 'the bad address was not refused in words: ' + err);
+  await add('skill');
+  const skill = page.locator('#cz-skill-form');
+  await skill.getByLabel('Skill name').fill('Guard skill'); await skill.getByLabel('Skill description').fill('d'); await skill.getByLabel('Skill instructions').fill('x'); await skill.getByRole('button', { name: 'Add skill' }).click(); await page.waitForTimeout(600);
+  const added = page.locator('#cz-list .tr-row', { hasText: 'Guard skill' }); ok(await added.isVisible(), 'skill not added');
+  await added.locator('.tr-mn').click(); await added.getByRole('menuitem', { name: 'Remove' }).click();
+  const sure = page.locator('.confirm-modal .confirm-go'); if (await sure.isVisible({ timeout: 800 }).catch(() => false)) await sure.click();
+  await page.waitForTimeout(600); eq(await added.count(), 0, 'the skill is still listed'); ok(!bad.some((b) => b.startsWith('403')), bad.join(' ; ')); return `bad address message: "${err}"`;
 });
 writeFileSync(`${OUT}/s1-walk.json`, JSON.stringify(rows, null, 1));
 const n = (v) => rows.filter((r) => r.verdict === v).length;

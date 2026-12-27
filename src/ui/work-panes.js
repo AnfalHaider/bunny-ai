@@ -176,12 +176,13 @@ export function initWorkPanes({ getSessionId, getPendingFolder = () => null, onC
     if (!host) return;
     const mine = (paintSeq += 1);
     host.replaceChildren();
-    if (!hasSource()) { host.append(el('div', { className: 'pane-empty file-empty' }, el('span', { textContent: 'Open a file to read it.' }))); return; }
+    const noFolder = () => el('div', { className: 'pane-empty file-empty' }, el('span', { textContent: 'No folder yet. Choose one under the message box to see its files.' }));
+    if (!hasSource()) { host.append(noFolder()); return; }
     let top;
     try { top = await loadFolder(''); } catch { top = null; }
     if (mine !== paintSeq) return;
     if (!top || (!top.entries.length && !changes.folder)) {
-      host.append(el('div', { className: 'pane-empty file-empty' }, el('span', { textContent: 'Open a file to read it.' })));
+      host.append(!changes.folder && !getPendingFolder() ? noFolder() : el('div', { className: 'pane-empty file-empty' }, el('span', { textContent: 'Open a file to read it.' })));
       return;
     }
     const tree = el('div', { className: `file-tree${openFilePath ? ' has-file' : ''}`, role: 'tree', 'aria-label': 'Files' });

@@ -44,8 +44,8 @@ const script = (body) => {
     if (tools === 1) return call('update_tasks', { tasks: [{ text: 'Look', done: true }, { text: 'Write' }, { text: 'Check' }] });
     return frame({ content: 'Planned.' });
   }
-  if (/write one/.test(asked)) return tools === 0 ? call('write_file', { path: 'note.txt', content: 'carrots\n' }) : frame({ content: 'Wrote note.txt.' });
-  if (/change tracked/.test(asked)) return tools === 0 ? call('write_file', { path: 'README.md', content: '# changed by Bunny\n' }) : frame({ content: 'Changed README.md.' });
+  if (/write one/.test(asked)) return tools === 0 ? call('read_file', { path: 'note.txt' }) : tools === 1 ? call('write_file', { path: 'note.txt', content: 'carrots\n' }) : frame({ content: 'Wrote note.txt.' });
+  if (/change tracked/.test(asked)) return tools === 0 ? call('read_file', { path: 'README.md' }) : tools === 1 ? call('write_file', { path: 'README.md', content: '# changed by Bunny\n' }) : frame({ content: 'Changed README.md.' });
   if (/run echo/.test(asked)) return tools === 0 ? call('run_command', { command: 'echo hi-from-q2' }) : frame({ content: 'Ran it.' });
   if (/make page/.test(asked)) return tools === 0 ? call('create_artifact', { title: 'Carrot page', kind: 'html', content: '<h1>Carrots</h1>' }) : frame({ content: 'Made the page.' });
   return frame({ content: 'hello' });
@@ -80,7 +80,7 @@ page.on('dialog', (d) => d.accept());
 const shot = (n) => page.screenshot({ path: `${OUT}/q2p-${n}.png` });
 const visible = (s) => page.locator(s).isVisible();
 const fresh = async (mode = 'chat') => { await page.goto('/'); await page.evaluate((m) => { localStorage.setItem('bunny.modelAuto', '0'); localStorage.setItem('bunny.workMode', m); }, mode); await page.goto('/'); await page.waitForSelector('#greeting'); await page.locator('#picker-button').click(); await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click(); };
-const setFolder = async (dir) => { await page.locator('#mode-code').click(); await page.waitForTimeout(400); if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click(); await page.locator('input[aria-label="Folder path"]').fill(dir); await page.getByRole('button', { name: 'Use folder' }).click(); await page.waitForTimeout(500); };
+const setFolder = async (dir) => { if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click(); await page.locator('input[aria-label="Folder path"]').fill(dir); await page.getByRole('button', { name: 'Use folder' }).click(); await page.waitForTimeout(500); };
 const setMode = async (label) => { await page.locator('#mode-button').click(); await page.locator('#mode-menu button', { hasText: label }).first().click(); await page.waitForTimeout(300); };
 const send = async (t, wait = 20000) => { await page.locator('#input').fill(t); await page.locator('#send').click(); await page.locator('#stop').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); await page.locator('#stop').waitFor({ state: 'hidden', timeout: wait }).catch(() => {}); await page.waitForTimeout(500); };
 const lastSession = async () => { const l = await (await fetch(BASE + '/api/sessions')).json(); const x = await (await fetch(`${BASE}/api/sessions/${l[0].id}`)).json(); return `[session mode=${x.permissionMode} work=${x.workMode} folder=${x.folder ? 'set' : 'none'} msgs=${(x.messages ?? []).map((m) => m.kind ?? m.role).join(',')}]`; };
@@ -166,12 +166,12 @@ await row('CM3', '(e) Files pane', 'lists the folder; clicking a file reads it',
 });
 await row('CM4', '(f) Session pane', 'shows environment, folder/branch, model, mode, message and token counts, changed files, tasks, processes', async () => {
   await closePane(); await bench(page, 'overview'); await page.waitForTimeout(500); const t = (await page.locator('#rail').innerText()).replace(/\s+/g, ' ').trim(); await shot('session');
-  const want = ['main', 'bunny-q2-git', 'Auto', 'scripted|Scripted|bunny-code', 'message', 'token|Token'];
+  const want = ['main', 'bunny-q2-git', 'Auto', 'scripted|Scripted|bunny-code', '[Mm]essage', 'token|Token'];
   const missing = want.filter((w) => !new RegExp(w).test(t)); ok(!missing.length, `shows only "${t}"; missing: ${missing.join(', ')}`);
 });
-await page.locator('#rail [data-close]').click().catch(() => {});
+await closePane(); // WB2: the Workbench has one close button
 await row('CM5', 'Undo file changes', 'puts the file back as it was', async () => {
-  await page.locator('.undo-bar button', { hasText: 'Undo' }).last().click(); await page.waitForTimeout(1200);
+  await page.locator('.undo-bar button', { hasText: 'Undo' }).last().click(); await page.locator('.confirm-modal .confirm-go').click(); await page.waitForTimeout(1200);
   ok(readFileSync(join(gitDir, 'README.md'), 'utf8') === '# demo\n', 'file not restored: ' + readFileSync(join(gitDir, 'README.md'), 'utf8')); ok(/undone|restored|put back/i.test(await page.locator('.undo-bar').last().innerText()), 'bar did not say so');
 });
 await row('CM6', 'Permission mode Manual', 'a write waits for Allow; Deny stops it; Allow does it', async () => {
@@ -188,13 +188,12 @@ await row('CM7', 'Permission mode Plan', 'no write tools; the file is never crea
 });
 await row('CM8', 'Permission mode Accept edits', 'edits go through, commands still ask', async () => {
   await fresh('code'); const d = mkdtempSync(join(tmpdir(), 'bunny-q2-acc-')); await setFolder(d); await setMode('Accept edits'); await send('write one'); ok(existsSync(join(d, 'note.txt')), 'edit did not go through');
-  await page.locator('#input').fill('run echo'); await page.locator('#send').click(); await page.locator('.permission-prompt').waitFor({ timeout: 8000 }); await page.locator('.permission-prompt button', { hasText: 'Deny' }).click(); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
+  await page.locator('#input').fill('run echo'); await page.locator('#send').click(); await page.locator('.permission-prompt').waitFor({ timeout: 8000 }); await page.locator('.permission-prompt button', { hasText: /^(Deny|Don't allow)$/ }).click(); await page.locator('#stop').waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {}); // a command's card says "Don't allow"
 });
 
 // ---------- tasks, artifacts ----------
 await row('PN6', 'Tasks pane shows the plan and ticks it off', 'checklist with progress, also under the reply', async () => {
   await fresh('chat'); await send('plan it'); await openPane('overview'); const t = (await page.locator('#tasks-content').innerText()).replace(/\s+/g, ' '); await shot('tasks'); ok(/Look/.test(t) && /Write/.test(t) && /1 of 3|1\/3/.test(t), 'pane says: ' + t.slice(0, 120));
-  const plan = (await page.locator('#pane-plan').evaluate((e) => e.textContent)).replace(/\s+/g, ' ').trim(); return `Plan pane (not reachable from the toolbar) says: "${plan}"`;
 });
 await closePane();
 await row('PN7', 'Artifacts panel', 'a page the model makes opens, lists, previews, can be copied/downloaded/deleted', async () => {

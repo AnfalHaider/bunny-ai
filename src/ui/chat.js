@@ -2453,13 +2453,14 @@ function madeFileCard(f) {
 /** A card in the chat for an artifact the model made: its name, what it is, and Open. */
 function artifactCard(a) {
   const kind = { html: say('card.page'), code: say('card.code'), markdown: say('card.document') }[a.kind] ?? 'Artifact';
-  const card = element('div', { className: 'artifact-card' },
+  const called = state.artifacts.find((x) => x.id === a.id)?.givenName ?? a.title; // the person's own name wins
+  const card = element('div', { className: 'artifact-card', dataset: { artifact: a.id ?? '', title: a.title ?? 'Artifact' } },
     element('span', { className: `artifact-thumb thumb-${a.kind ?? 'markdown'}`, 'aria-hidden': 'true' }, icon('artifact')),
     element('span', { className: 'artifact-card-info' },
-      element('span', { className: 'artifact-card-title', textContent: a.title ?? 'Artifact' }),
+      element('span', { className: 'artifact-card-title', textContent: called ?? 'Artifact' }),
       element('span', { className: 'artifact-card-kind', textContent: kind })));
   card.append(button(say('card.open'), {
-    className: 'ghost sm', 'aria-label': `Open ${a.title ?? 'artifact'}`,
+    className: 'ghost sm', 'aria-label': `Open ${called ?? 'artifact'}`,
     onclick: () => showArtifact(a.id).catch((err) => { $('error').textContent = err.message.includes('404') ? 'That artifact was deleted.' : err.message; }),
   }));
   return card;

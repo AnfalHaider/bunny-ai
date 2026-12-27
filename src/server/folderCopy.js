@@ -106,9 +106,10 @@ export async function planCopy({ dataDir, chatId, artifacts, copied = {} }) {
     const content = String(latest.content ?? '');
     const bytes = Buffer.from(content, 'utf8');
     const { ext, page } = artifactExtension(full.kind, full.language);
-    const nm = addName(full.title, ext);
+    const called = full.givenName || full.title; // the person's own name wins
+    const nm = addName(called, ext);
     if (bytes.length > COPY_LIMITS.artifact) { skipped.push({ name: nm.name, reason: SKIP.large }); continue; }
-    items.push({ key: `artifact:${a.id}:${sha256(bytes).slice(0, 16)}`, kind: 'artifact', title: full.title, name: nm.name, note: nm.note, size: bytes.length, page: Boolean(page), source: { artifactId: a.id, sha: sha256(bytes) } });
+    items.push({ key: `artifact:${a.id}:${sha256(bytes).slice(0, 16)}`, kind: 'artifact', title: called, name: nm.name, note: nm.note, size: bytes.length, page: Boolean(page), source: { artifactId: a.id, sha: sha256(bytes) } });
   }
   const left = items.filter((i) => !copied[i.key]); // a version already copied is never copied twice
   return { items: left, skipped };

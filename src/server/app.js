@@ -3483,7 +3483,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       if (artifactsOn) {
         const mine = await artifacts.list({ sessionId: id }).catch(() => []);
         if (mine.length) {
-          history.unshift({ role: 'system', content: `Artifacts in this chat (update_artifact changes one):\n${mine.slice(0, 20).map((a) => `- ${a.id}: ${a.title}`).join('\n')}` });
+          history.unshift({ role: 'system', content: `Artifacts in this chat (update_artifact changes one):\n${mine.slice(0, 20).map((a) => `- ${a.id}: ${a.givenName ?? a.title}`).join('\n')}` });
         }
       }
       // The browser panel, when the window can drive it (the desktop app says so).

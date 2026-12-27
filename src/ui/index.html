@@ -314,10 +314,12 @@
       </div>
 
       <div class="side-pane-panel" id="pane-terminal" hidden>
-        <div class="pane-head"><b data-i18n="pane.terminal">Terminal</b><span class="end"><button id="terminal-new" class="icon-btn" title="New terminal" aria-label="New terminal">＋</button></span></div>
-        <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="Terminals and programs" hidden></div>
         <div class="terminal-content" id="terminal-content">
           <div class="terminal terminal-output" id="terminal-output"></div>
+          <div class="wb-term-strip">
+            <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="Terminals and programs" hidden></div>
+            <button id="terminal-new" class="icon-btn" title="New terminal" aria-label="New terminal">＋</button>
+          </div>
           <div class="terminal-input-row">
             <input id="terminal-input" class="terminal-input" type="text" data-i18n-placeholder="pane.terminalPlaceholder" placeholder="Type a command…" aria-label="Terminal input" />
           </div>
@@ -355,8 +357,9 @@
               <p class="text-dim">Dev server detected in your folder.</p>
               <div class="devserver-card">
                 <div><div class="devserver-port" id="devserver-port"></div><code id="devserver-command"></code></div>
-                <button class="btn btn-sm" id="devserver-use">Run and open</button>
+                <button class="btn btn-sm" id="devserver-use" aria-describedby="devserver-warn">Run and open</button>
               </div>
+              <p class="text-dim" id="devserver-warn">Run and open runs this command in your folder, in the Terminal tab.</p>
             </div>
           </div>
           <div class="browser-blocked" id="browser-blocked" hidden>
