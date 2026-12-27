@@ -57,3 +57,10 @@ until it passes the old one stays in use; one the provider cannot check needs "R
 follows a redirect. Both routes are window only and refused to every device.
 Pictures: models-menu-*, models-tested-*, models-list-*, models-key-*, models-key-unchecked-*.
 Not checked: no end-to-end run; a real provider; the real desktop window; the local and sign-in kinds by hand.
+
+## Added: Projects (`src/ui/projects.html`)
+
+List with folder and chat count, "New project" (name, folder, instructions, the provider sentence), and one project opened with the
+same edit form the sidebar uses (project-form.js): memory, the two switches, delete.
+Waiting on Builder D: the nav row, the "New chat in this project" and refresh messages in chat.js, the own-pages entry.
+Not built yet: F6 "Files Bunny always reads".

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script src="./theme-boot.js"></script>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1527" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Bunny">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Projects — Bunny AI</title>
+<link rel="stylesheet" href="./app.css" />
+<link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<style>
+  /* R6 Projects: page styles stay with the page */
+  .place-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; margin-bottom: 16px; }
+  /* app.css hides a row's button on a phone; opening is the only thing these rows do */
+  #project-list .tr-primary { display: inline-flex; align-items: center; }
+  #project-list .tr-l2 { white-space: normal; overflow-wrap: anywhere; }
+  .prj-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  #project-detail h2 { margin: 8px 0 !important; overflow-wrap: anywhere; }
+  .prj-form-host .project-form { padding-inline: 0; }
+  dialog.prj-dlg { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-panel, var(--bg)); color: var(--text); padding: 20px; margin: auto; }
+  dialog.prj-dlg::backdrop { background: var(--scrim); }
+  .prj-dlg form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  #project-dialog h2 { margin: 0 !important; } /* app.css spaces page headings with !important */
+  .prj-form-host .project-form input[type="checkbox"] { width: auto; min-height: 0; margin: 0; flex: none; }
+  .prj-form-host .pm-tick { display: flex; gap: 8px; align-items: center; min-height: 32px; }
+  .prj-dlg label { display: grid; gap: 4px; }
+  .prj-dlg .prj-folder { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .prj-dlg .prj-folder span { overflow-wrap: anywhere; }
+  .prj-dlg .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  @media (max-width: 700px) { .place-head button, .prj-bar button, .prj-dlg button, .prj-form-host button { min-height: 44px; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <section id="project-places">
+    <div class="place-head">
+      <div><h1 data-i18n="places.prj.title">Projects</h1><p class="sub" data-i18n="places.prj.sub">A folder and standing instructions that several chats share.</p></div>
+      <button type="button" class="btn btn-primary btn-sm" id="add-project" data-i18n="places.prj.new">New project</button>
+    </div>
+    <div class="group"><div id="project-list"></div></div>
+  </section>
+
+  <section id="project-detail" hidden>
+    <div class="prj-bar">
+      <button type="button" class="btn btn-ghost btn-sm" id="all-projects" data-i18n="places.prj.all">← All projects</button>
+      <button type="button" class="btn btn-primary btn-sm" id="project-chat" data-i18n="places.prj.chat" hidden>New chat in this project</button>
+    </div>
+    <h2 id="project-name"></h2>
+    <div class="prj-form-host" id="project-form-host"></div>
+  </section>
+
+  <dialog class="prj-dlg" id="project-dialog" aria-labelledby="project-dialog-title">
+    <form id="project-new-form">
+      <h2 id="project-dialog-title" data-i18n="places.prj.new">New project</h2>
+      <label><span data-i18n="places.prj.name">Name</span><input class="input" id="new-name" aria-label="Project name" /></label>
+      <div class="prj-folder"><b data-i18n="places.prj.folder">Folder (optional)</b><span id="new-folder"></span>
+        <button type="button" class="btn btn-ghost btn-sm" id="new-folder-pick" data-i18n="places.prj.choose">Choose</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="new-folder-none" data-i18n="places.prj.remove" hidden>Remove</button></div>
+      <label><span data-i18n="places.prj.instructions">Standing instructions (optional)</span><textarea class="input" id="new-instructions" rows="3" aria-label="Project instructions"></textarea></label>
+      <p class="hint" id="new-sentence"></p>
+      <span class="err" id="new-err" role="alert"></span>
+      <div class="actions"><button type="button" class="btn btn-ghost btn-sm" id="new-cancel">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Create</button></div>
+    </form>
+  </dialog>
+
+  <p class="hint" id="projects-said" role="status"></p>
+  <span class="err" id="projects-error" role="alert"></span>
+  <p class="note page-links"><a href="./index.html">← Back to chat</a> · <a href="./settings.html">Settings</a></p>
+</main>
+
+<script type="module">
+  import { getJSON, sendJSON, applyAppearance, desktopBridge } from './api.js';
+  import { applyEmbed } from './embed.js';
+  import { tightRow } from './tight-rows.js';
+  import { applyLanguage } from './i18n.js';
+  import { askConfirm, askPath } from './confirm.js';
+  import { ux } from './ux-words.js';
+  import { memoryPanel, PROVIDER_SENTENCE } from './project-context.js';
+  import { projectEditForm } from './project-form.js';
+  import { PLACES_STRINGS } from './i18n-places.js';
+  getJSON('/api/settings').then((s) => { applyAppearance(s); applyLanguage(s.language ?? 'en'); }).catch(() => {});
+  applyEmbed();
+
+  const $ = (id) => document.getElementById(id);
+  for (const node of document.querySelectorAll('[data-i18n^="places."]')) node.textContent = PLACES_STRINGS.en[node.dataset.i18n] ?? node.textContent;
+  window.bunnyDesktop ??= desktopBridge() ?? undefined; // the page runs in a frame of the app: the folder picker is the window's
+
+  const framed = window.parent !== window;
+  const tell = (message) => { if (framed) window.parent.postMessage(message, location.origin); };
+  const showError = (err) => { $('projects-error').textContent = err?.message ?? String(err ?? ''); };
+  const element = (tag, props = {}, ...children) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) { if (v === undefined || v === null) continue; if (k in node && k !== 'list') node[k] = v; else node.setAttribute(k, v); }
+    node.append(...children.filter((c) => c !== null && c !== undefined));
+    return node;
+  };
+  const button = (text, props = {}) => element('button', { type: 'button', textContent: text, ...props });
+  const askForPath = (current) => askPath({ title: 'Choose a folder to work in', hint: 'Paste the full path of a folder on this computer.', placeholder: current || 'D:\\Projects\\my-app', action: 'Use folder', label: 'Folder path' });
+
+  let projects = [];
+  let chats = [];
+  let openId = null;
+  const chatsOf = (id) => chats.filter((c) => c.projectId === id).length;
+
+  async function load() {
+    [projects, chats] = await Promise.all([getJSON('/api/projects'), getJSON('/api/sessions').catch(() => [])]);
+    paint();
+  }
+
+  function paint() {
+    const current = projects.find((p) => p.id === openId) ?? null;
+    openId = current?.id ?? null;
+    $('project-places').hidden = Boolean(current);
+    $('project-detail').hidden = !current;
+    const host = $('project-list');
+    host.replaceChildren();
+    if (!projects.length) host.append(element('p', { className: 'hint', textContent: 'No projects yet.' }));
+    for (const p of projects) {
+      const n = chatsOf(p.id);
+      host.append(tightRow(document, {
+        name: p.name, boxSpace: false, dim: `${p.folder || 'No folder'} · ${n === 1 ? '1 chat' : `${n} chats`}`,
+        primary: { label: 'Open', run: () => open(p.id) },
+      }));
+      host.lastElementChild.querySelector('.tr-primary').setAttribute('aria-label', `Open ${p.name}`);
+    }
+    $('project-form-host').replaceChildren();
+    if (!current) return;
+    $('project-name').textContent = current.name;
+    $('project-chat').hidden = !framed;
+    const { form } = projectEditForm(current, {
+      element, button, say: (key, values) => ux(key, values), sendJSON, askForPath, askConfirm, memoryPanel, providerSentence: PROVIDER_SENTENCE, chatCount: chatsOf(current.id),
+      onClose: () => back(),
+      onSaved: async () => { await load(); $('projects-said').textContent = 'Project saved'; tell({ type: 'bunny:projects-changed' }); },
+      onDeleted: async () => { const gone = current.name; openId = null; await load(); $('projects-said').textContent = `Deleted the project "${gone}"`; tell({ type: 'bunny:projects-changed' }); },
+    });
+    $('project-form-host').append(form);
+  }
+
+  function open(id) { openId = id; $('projects-said').textContent = ''; showError(''); paint(); $('all-projects').focus(); }
+  function back() { openId = null; paint(); $('add-project').focus(); }
+  $('all-projects').addEventListener('click', back);
+  $('project-chat').addEventListener('click', () => tell({ type: 'bunny:new-chat-in-project', projectId: openId }));
+
+  let folder = '';
+  const paintFolder = () => { $('new-folder').textContent = folder || 'No folder: new chats here start with no folder'; $('new-folder-none').hidden = !folder; };
+  const dialog = $('project-dialog');
+  $('new-sentence').textContent = PROVIDER_SENTENCE;
+  $('add-project').addEventListener('click', () => { $('project-new-form').reset(); folder = ''; paintFolder(); $('new-err').textContent = ''; dialog.showModal(); });
+  $('new-cancel').addEventListener('click', () => dialog.close());
+  $('new-folder-none').addEventListener('click', () => { folder = ''; paintFolder(); });
+  $('new-folder-pick').addEventListener('click', async () => {
+    dialog.close(); // the path question is a dialog of its own, under a modal one it could not be typed into
+    const picked = window.bunnyDesktop?.pickFolder ? await window.bunnyDesktop.pickFolder() : await askForPath(folder);
+    dialog.showModal();
+    if (!picked) return;
+    try { folder = (await sendJSON('/api/folder/check', 'POST', { folder: picked })).folder; paintFolder(); } catch (err) { $('new-err').textContent = err.message; }
+  });
+  $('project-new-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('new-name').value.trim();
+    if (!name) { $('new-name').focus(); return; }
+    const instructions = $('new-instructions').value.trim();
+    try {
+      const made = await sendJSON('/api/projects', 'POST', { name, ...(instructions ? { instructions } : {}), ...(folder ? { folder } : {}) });
+      dialog.close();
+      openId = made.id;
+      await load();
+      tell({ type: 'bunny:projects-changed' });
+    } catch (err) { $('new-err').textContent = err.message; }
+  });
+
+  load().catch(showError);
+</script>
+</body>
+</html>
