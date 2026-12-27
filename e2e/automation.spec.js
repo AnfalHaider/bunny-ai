@@ -9,7 +9,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test('a memory can be written and switched off', async ({ page }) => {
-  await page.goto('/src/ui/automation.html');
+  await page.goto('/src/ui/settings.html?embed=1&section=bunny'); // R7: the memory list is in Settings, Memory
 
   await page.locator('#memory-text').fill('I prefer short answers');
   await page.getByRole('button', { name: 'Add a memory' }).click();
@@ -79,5 +79,5 @@ test('the automation screen is reachable from the chat screen', async ({ page })
   await page.locator('#settings-open').click();
   await page.locator('#settings-nav-list [data-section="automation"]').click();
   const frame = page.frameLocator('#settings-frame');
-  await expect(frame.locator('#memory-form')).toBeVisible();
+  await expect(frame.locator('#mcp-name')).toBeVisible();
 });

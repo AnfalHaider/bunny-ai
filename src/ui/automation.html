@@ -20,20 +20,7 @@
 <body>
 <main class="page automation-page">
   <h1>Automation</h1>
-  <p class="sub">Memory, tools, schedules, hooks and skills. Everything here is stored on this machine.</p>
-
-  <section class="auto-section" id="memory">
-    <h2>Memory</h2>
-    <p class="sub">What Bunny knows about you in every chat. Switch one off without losing it.</p>
-    <div class="group auto-card">
-      <div id="memory-suggestions" hidden></div>
-      <div id="memory-list"></div>
-      <form class="add-row cols-memory" id="memory-form">
-        <input id="memory-text" placeholder="Remember that I prefer…" aria-label="New memory" />
-        <button type="submit" class="primary">Add a memory</button>
-      </form>
-    </div>
-  </section>
+  <p class="sub">Tools, schedules, hooks and skills. Everything here is stored on this machine.</p>
 
   <section class="auto-section" id="servers">
     <h2 data-i18n="automation.toolsTitle">Connected tools</h2>
@@ -109,17 +96,8 @@
 </main>
 
 <script>
-  // opened from Settings > Memory and instructions > Manage: the page is the Memory page (the other parts are one click away)
-  if (location.hash === '#memory') {
-    document.title = 'Memory \u2014 Bunny AI';
-    document.addEventListener('DOMContentLoaded', () => {
-      document.querySelector('h1').textContent = 'Memory';
-      document.querySelector('p.sub').textContent = 'What Bunny knows about you. Everything here is stored on this machine.';
-      document.querySelectorAll('.auto-section:not(#memory)').forEach((s) => { s.hidden = true; });
-      const more = document.createElement('p'); more.className = 'sub';
-      const a = document.createElement('a'); a.href = './automation.html'; a.textContent = 'Tools, schedules, hooks and skills'; more.append(a); document.querySelector('main').append(more);
-    });
-  }
+  // Memory moved into Settings (R7): an old link to it goes there
+  if (location.hash === '#memory') location.replace(`./settings.html${location.search || '?embed=1'}&section=bunny`);
 </script>
 <script type="module">
   import { getJSON, sendJSON, applyAppearance } from './api.js';
@@ -175,84 +153,6 @@
   async function showError(err) {
     $('automation-error').textContent = err.message ?? 'That did not work.';
   }
-
-  // ---- memory ----
-  async function renderSuggestions() {
-    const host = $('memory-suggestions');
-    // Suggestions come from the chat that is open, if there is one.
-    const chatId = new URLSearchParams(location.search).get('s');
-    if (!chatId) { host.hidden = true; return; }
-    const suggestions = await sendJSON('/api/memory/suggestions', 'POST', { sessionId: chatId });
-    host.replaceChildren();
-    if (!suggestions.length) { host.hidden = true; return; }
-
-    const head = document.createElement('div');
-    head.className = 'row';
-    const title = document.createElement('div');
-    title.className = 'name';
-    title.textContent = 'Suggestions from this chat';
-    const hint = document.createElement('div');
-    hint.className = 'desc';
-    hint.textContent = 'Nothing is remembered until you accept it.';
-    head.append(title, hint);
-    host.append(head);
-
-    for (const suggestion of suggestions) {
-      const line = document.createElement('div');
-      line.className = 'kv';
-      const left = document.createElement('span');
-      left.className = 'k';
-      left.textContent = suggestion.text;
-      const small = document.createElement('div');
-      small.className = 'desc';
-      small.textContent = suggestion.reason;
-      left.append(small);
-      const right = document.createElement('span');
-      right.className = 'v';
-      const accept = document.createElement('button');
-      accept.type = 'button';
-      accept.className = 'primary small';
-      accept.textContent = 'Remember';
-      accept.addEventListener('click', async () => {
-        await sendJSON('/api/memory', 'POST', { text: suggestion.text, source: 'chat' });
-        await renderSuggestions();
-        await renderMemory();
-      });
-      right.append(accept);
-      line.append(left, right);
-      host.append(line);
-    }
-    host.hidden = false;
-  }
-
-  async function renderMemory() {
-    const host = $('memory-list');
-    const rows = await getJSON('/api/memory');
-    host.replaceChildren();
-    if (!rows.length) {
-      host.append(emptyState(ux('automation.empty.memory')));
-      return;
-    }
-    for (const m of rows) {
-      const from = { chat: 'from a chat', auto: 'learned from a chat', import: 'imported from another assistant' }[m.source] ?? null;
-      host.append(row(m.text, from, m.enabled, async (on) => {
-        await sendJSON(`/api/memory/${m.id}`, 'PATCH', { enabled: on });
-        await renderMemory();
-      }, async () => {
-        await sendJSON(`/api/memory/${m.id}`, 'DELETE');
-        await renderMemory();
-      }, 'Remembered'));
-    }
-  }
-
-  $('memory-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      await sendJSON('/api/memory', 'POST', { text: $('memory-text').value });
-      $('memory-text').value = '';
-      await renderMemory();
-    } catch (err) { showError(err); }
-  });
 
   // ---- MCP ----
   async function renderMcp() {
@@ -464,8 +364,6 @@
   });
 
   async function boot() {
-    await renderMemory();
-    await renderSuggestions();
     await renderMcp();
     await renderSchedules();
     await renderHooks();

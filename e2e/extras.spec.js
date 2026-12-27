@@ -125,7 +125,7 @@ test('a chat can suggest a memory, and it is kept only when accepted', async ({ 
 
   const sessionId = new URL(page.url()).searchParams.get('s');
   expect(sessionId).toBeTruthy();
-  await page.goto(`/src/ui/automation.html?s=${sessionId}`);
+  await page.goto(`/src/ui/settings.html?embed=1&section=bunny&s=${sessionId}`); // R7: the memory list is in Settings, Memory
 
   const suggestions = page.locator('#memory-suggestions');
   await expect(suggestions).toContainText('I work in Lisbon');

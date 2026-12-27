@@ -241,10 +241,6 @@
         <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="memorySensitive" data-default="false" aria-label="Sensitive topics" /><span class="pref-state"></span></label></div>
       </div>
       <div class="row">
-        <div class="meta-col"><div class="name" data-i18n="places.n.memories">Your memories</div><div class="desc">See, add to, edit or delete what Bunny remembers.</div></div>
-        <div class="right"><button type="button" class="btn" id="manage-memory">Manage</button></div>
-      </div>
-      <div class="row">
         <div class="meta-col"><div class="name" data-i18n="places.n.import">Bring memory from another assistant</div><div class="desc">Bring what another assistant (ChatGPT, Gemini, Claude) knows about you. Copy the prompt, paste its answer back here.</div></div>
         <div class="right"><button type="button" class="btn" id="start-import">Start import</button></div>
       </div>
@@ -256,6 +252,16 @@
         <textarea id="import-answer" rows="6" aria-label="The other assistant's answer"></textarea>
         <div class="memory-import-actions"><span id="import-result" aria-live="polite"></span><button type="button" class="btn btn-primary" id="run-memory-import">Add to memory</button></div>
       </div>
+    </div>
+      <h3 class="grp-head" data-i18n="places.n.memories">Your memories</h3>
+    <div class="group auto-card">
+      <div id="memory-suggestions" hidden></div>
+      <div id="memory-list"></div>
+      <form class="add-row cols-memory row" id="memory-form">
+        <input id="memory-text" placeholder="Remember that I prefer…" aria-label="New memory" />
+        <button type="submit" class="primary">Add a memory</button>
+      </form>
+      <p class="error" id="memory-error" role="alert"></p>
     </div>
   </section>
 
@@ -867,6 +873,7 @@
   import { applyEmbed } from './embed.js';
   import { askConfirm } from './confirm.js';
   import { filterSettings } from './settings-search.js';
+  import { mountMemory } from './memory-list.js';
   import { PLACES_STRINGS } from './i18n-places.js';
   import { ux } from './ux-words.js';
 
@@ -1091,6 +1098,7 @@
   // ---- privacy ----
   // ---- My Dear Bunny: instructions, memory ----
   let instructionsTimer = null;
+  let refreshMemory = null;
   const saveInstructions = async () => {
     clearTimeout(instructionsTimer);
     await save({ instructions: $('instructions').value });
@@ -1103,10 +1111,6 @@
     instructionsTimer = setTimeout(saveInstructions, 800);
   });
   $('instructions').addEventListener('blur', saveInstructions);
-  $('manage-memory').addEventListener('click', () => {
-    if (window.parent !== window) window.parent.postMessage({ type: 'bunny:open-section', section: 'automation', view: 'memory' }, location.origin);
-    else location.href = './automation.html#memory';
-  });
   $('start-import').addEventListener('click', () => { $('memory-import').hidden = !$('memory-import').hidden; });
   $('copy-import-prompt').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('import-prompt').textContent); $('copy-import-prompt').textContent = 'Copied'; } catch { /* select it by hand */ }
@@ -1130,6 +1134,7 @@
       delete run.dataset.confirm;
       const r = await sendJSON('/api/memory/import', 'POST', { text });
       $('import-result').textContent = r.added ? `Added ${r.added} ${r.added === 1 ? 'memory' : 'memories'}.` : 'Nothing new to add.';
+      if (r.added) await refreshMemory?.();
       if (r.added) $('import-answer').value = '';
     } catch (err) { $('import-result').textContent = err.message ?? 'That could not be imported.'; }
   });
@@ -2093,6 +2098,8 @@
     ]) storage.append(kvRow(k, v));
 
     await bootDesktop();
+    refreshMemory = mountMemory({ getJSON, sendJSON });
+    await refreshMemory();
     runSearch(); // the rows that are filled from the server are there now
   };
 
