@@ -167,14 +167,8 @@ test('23: on a phone choosing a chat closes the drawer; the chat "..." menu clos
 
 test('24: Settings → Providers reads Connected, Bunny local, Popular providers, and the custom provider form last', async ({ page }) => {
   await page.goto('/src/ui/providers.html?embed=1');
-  // R6: the headings as drawn, and "Use another server" (the custom provider form) after them all
-  const names = await page.evaluate(() => [...document.querySelectorAll('main h2, #custom-details > summary')].map((h) => h.textContent.trim()));
-  const at = (re) => names.findIndex((n) => re.test(n));
-  expect(at(/^Connected/)).toBeGreaterThanOrEqual(0);
-  expect(at(/^On this PC/)).toBeGreaterThan(at(/^Connected/));
-  expect(at(/^More providers/)).toBeGreaterThan(at(/^On this PC/));
-  expect(at(/^Use another server/)).toBeGreaterThan(at(/^More providers/));
-  expect(at(/^Use another server/)).toBe(names.length - 1);
+  // R6: the headings as drawn, in this order and no others, and "Use another server" (the custom provider form) last
+  await expect(page.locator('main h2:not(dialog h2), #custom-details > summary')).toHaveText(['Connected', 'On this PC', 'What Best pick uses right now', 'More providers', 'Use another server']);
 });
 
 test('26 + 28 + 22: on a phone the delete dialog is centred and its buttons are at least 44 px high', async ({ page, request }) => {

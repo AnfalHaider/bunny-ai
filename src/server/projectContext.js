@@ -102,7 +102,7 @@ export async function recentWorkPart({ chats, selfId, filesOf = async () => [] }
  * @param {boolean} o.memoryOn  the global "Use memory" switch
  * @param {boolean} o.incognito
  */
-export function assemble({ standing = '', project = null, recent = '', folderText = '', filesText = '', chatOn = true, memoryOn = true, incognito = false, now = Date.now() }) {
+export function assemble({ standing = '', project = null, recent = '', folderText = '', filesText = '', filesHeld = false, chatOn = true, memoryOn = true, incognito = false, now = Date.now() }) {
   const parts = [];
   const system = [];
   const notes = [];
@@ -133,9 +133,10 @@ export function assemble({ standing = '', project = null, recent = '', folderTex
   if (parts[3].text) notes.push(parts[3].text);
   if (parts[4].text) notes.push(parts[4].text);
   // F6: the files the person chose, as data in the notes, never in the system text; counted apart from the 40 KB. No files: no part, so nothing changes.
-  if (project && filesText) {
-    add(6, 'Files the person chose for this project', chatOn ? String(filesText) : '', chatOn ? '' : 'off (this chat)');
-    if (chatOn) notes.push(String(filesText));
+  if (project && (filesText || filesHeld)) {
+    const give = chatOn && !filesHeld;
+    add(6, 'Files the person chose for this project', give ? String(filesText) : '', !chatOn ? 'off (this chat)' : filesHeld ? 'not sent to a phone set to Chats only' : '');
+    if (give) notes.push(String(filesText));
   }
   return { system, notes, parts, cut, size: parts.reduce((s, p) => s + p.size, 0) };
 }
