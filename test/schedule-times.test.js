@@ -153,3 +153,12 @@ test('the form says the same next time the server would', async () => {
     assert.equal(nextTime(when.type, when.time, when.day, new Date(now)).toISOString(), nextRun({ enabled: true, when }, now));
   }
 });
+
+test('Run now over plain HTTP in the desktop app is refused, and nothing runs', async (t) => {
+  const w = await startApp(t, { folderPickerOnly: true });
+  const made = await w.app.schedules.add({ name: 'n', prompt: 'p', when: daily() });
+  const res = await post(w.base, `/api/schedules/${made.id}/run`, {});
+  assert.equal(res.status, 403);
+  assert.equal(res.body.code, 'request.windowOnly');
+  assert.equal((await w.app.schedules.get(made.id)).lastRun, null);
+});
