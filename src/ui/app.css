@@ -1503,6 +1503,11 @@ html.embedded .group { border-radius: var(--r-lg); }
   .app.sidebar-open .sidebar-close { display: inline-grid; place-items: center; position: fixed; top: var(--sp-4); left: calc(min(var(--sidebar-w), 86vw) + var(--sp-2)); z-index: var(--z-modal); width: 44px; height: 44px; border: 0; border-radius: var(--r-md, 8px); background: transparent; color: #fff; cursor: pointer; }
   .app.sidebar-open .sidebar-close:hover { background: rgba(255, 255, 255, .16); }
   .app.sidebar-open .sidebar-close svg { width: 20px; height: 20px; }
+  /* Design, 360 px: in the drawer the brand row and New chat stay at the top and the profile row stays at the bottom; only the chats scroll between them */
+  .app.sidebar-open .sidebar { padding-top: 0; padding-bottom: 0; }
+  .sidebar .brand { position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); padding-top: 14px; box-sizing: content-box; }
+  .sidebar .newrow { position: sticky; top: var(--drawer-brand-h, 60px); z-index: 2; background: var(--bg-sidebar); margin-bottom: 0; padding-bottom: var(--sp-4); }
+  .sidebar .sidebar-foot { position: sticky; bottom: 0; z-index: 2; margin-top: auto; background: var(--bg-sidebar); border-top: 1px solid var(--line); padding-bottom: calc(var(--sp-2) + env(safe-area-inset-bottom, 0px)); }
 }
 /* design-pass2: a disabled button in a Settings row (the greyed Install on Desktop app, at 375 too) keeps its words at 3:1 or better: no half-see-through text, a dim token colour instead */
 .row button:disabled, .row .btn:disabled, .row .right button:disabled { opacity: 1; color: var(--text-dim); background: transparent; border-color: var(--line); cursor: not-allowed; }
@@ -2279,6 +2284,9 @@ details.thinking[open] summary::before { transform: rotate(90deg); }
     max-height: 80vh; max-height: 80dvh; border-radius: var(--r-xl) var(--r-xl) 0 0;
     padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
   }
+  /* Design, 360 px: where the phone's bottom bar is shown the sheet ends above it, so its last rows (Job, Effort) can be reached */
+  body:not(:has(#messages .msg)) .picker-panel { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); max-height: calc(80dvh - 62px); }
+  body:not(:has(#messages .msg)) .picker-scrim { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
   .picker-handle { display: block; flex: none; width: 40px; height: 5px; margin: 2px auto var(--sp-4); border: 0; border-radius: 999px; background: var(--line-strong, var(--line)); padding: 0; cursor: pointer; }
 }
 
@@ -2984,3 +2992,9 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .find-folder { color: var(--text-dim); font-size: var(--fs-xs); }
 .find-off { margin-top: var(--sp-4, 16px); display: grid; gap: var(--sp-3, 12px); justify-items: start; }
 @media (max-width: 700px) { .find-row .btn, .plus-menu .menu-item { min-height: 44px; } }
+
+/* Design, 360 px: the mascot sits at the right of the new-chat heading; the heading keeps clear of it so no word is lost behind it */
+@media (max-width: 600px) { .main.is-empty .greeting { max-width: calc(100% - 100px); } }
+
+/* Design, 1400 px with the Workbench open: the folder chip keeps its icon and the start of its name; the model chip is the one that gives way (a narrow box hides the name: the rule in workbench.css) */
+.composer-row #folder-chip { min-width: 96px; flex: 0 1 auto; }
