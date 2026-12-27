@@ -24,6 +24,13 @@ test('what a person must know before Auto shows at the choice, not only under "M
   assert.match(html, /id="auto-warning"[^>]*hidden>In Auto, commands run without asking, and a command can read anything your Windows account can, Bunny's saved keys included\.</);
 });
 
+test('switching off a protection says what is lost, in a status line, on first load and on change', () => {
+  for (const id of ['judge-off-warning', 'confine-off-warning']) assert.match(html, new RegExp(`id="${id}" role="status"[^>]* hidden>Off: `));
+  assert.match(html, /\$\('judge-off-warning'\)\.hidden = document\.querySelector\('\[data-cap="autoJudgeEnabled"\]'\)\.checked;/);
+  assert.match(html, /\$\('confine-off-warning'\)\.hidden = \$\('confine-commands'\)\.value !== 'off';/);
+  assert.match(html, /bindCapabilities\(settings\);\s+paintOffWarnings\(\);/);
+});
+
 test('search matches every word, in any order, and nothing else', () => {
   assert.equal(matches('Wait for a first reply', 'reply WAIT'), true);
   assert.equal(matches('Wait for a first reply', 'wait theme'), false);

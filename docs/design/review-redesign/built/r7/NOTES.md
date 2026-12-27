@@ -34,3 +34,13 @@ Pictures: invented profile, test mode, a stand-in for the desktop bridge. The ne
 - No end-to-end run: the changed specs were only syntax-checked.
 - The other devices flow turned on (passcode step, device list, levels) was not opened.
 - Not looked at: keyboard-only walk, contrast measurement, Arabic (the app is English only today).
+
+## After review (2026-12-27)
+
+- Words: "A Never rule wins over Ask, and Ask wins over Allow." "Code mode" is now "a chat with a folder" (lands with R4).
+- A line appears, on load and on change, when the second-model check is off or commands are not kept inside the folder.
+- Long notes in Abilities and Quick ask are under "More about this", whole. Excluded folders, Activity and Save key are buttons.
+- Phone and browser has two groups. The pictures `devices-*` walk the flow with a made-up server (no port opened, invented devices and addresses). The Everything warning was cut off at 360 px in the Settings page; fixed there.
+- Accepted or not drawn: code colours are two lists with a preview (the drawing has one). "Where it is / Open folder" and "Try it / Open the bar" are not built: the app has no such action. "Left over from Claude Code and Codex" shows only when there is something left over, and "Browser sign-ins and cookies" only in Bunny's own window.
+
+Old mode names still on screen, all outside my files (for Builder D with R4): `index.html`, `chat.js` ("Code mode", "Chat mode", "Working folder" card).

@@ -20,6 +20,9 @@
   /* R7 settings: page styles stay with the page (existing tokens only) */
   .desc.warn { color: var(--warn, #b45309); }
   .q-miss { display: none !important; }
+  .row .how-rules { margin: 0; }
+  /* the level choice with its warning must fit a phone: without this its grid column grows to the dialog's 460px and cuts it */
+  #level-dialog { grid-template-columns: minmax(0, 1fr); }
   /* F9: the week chart */
   .week { display: block; }
   .week-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
@@ -301,6 +304,7 @@
         <div class="meta-col">
           <div class="name" data-i18n="places.n.judge">Check risky actions with a second model</div>
           <div class="desc" data-i18n="places.d.judge">In Auto. It can stop an action, never allow more.</div>
+          <div class="desc warn" id="judge-off-warning" role="status" data-i18n="places.d.judgeOff" hidden>Off: in Auto, risky actions (commands, connector changes, computer and browser clicks, downloads and installs) run with no second check. Broad Allow rules such as node*, powershell* or curl* count again in Auto.</div>
           <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">In Auto, a second model checks each risky action before it runs: commands, connector changes, computer and browser clicks, downloads and installs. It sees only your own typed words and the action, never file or page text, and it can only let through what Auto would already run, or stop it. If it stops too many actions, does not answer, or cannot be reached, Bunny asks you instead. While this is on, broad Allow rules (such as node*, powershell* or curl*) are not used in Auto.</div></details>
         </div>
         <div class="right"><label class="switch"><input type="checkbox" data-cap="autoJudgeEnabled" aria-label="Check risky actions with a second model" /><span>off</span></label></div>
@@ -308,7 +312,7 @@
       <div class="row" id="auto-judge-model-row">
         <div class="meta-col">
           <div class="name" data-i18n="places.n.judgeModel">Model that does the check</div>
-          <div class="desc">By default the model of the chat's own provider. Another provider can be chosen below. Each checked action is sent to that provider. With a local model as the chat's model that means Smart asks you: a small local model is a weaker check. <span id="auto-judge-note" role="status"></span></div>
+          <div class="desc">By default the model of the chat's own provider. You can choose another provider. Each checked action is sent to that provider. With a local model as the chat's model that means Smart asks you: a small local model is a weaker check. <span id="auto-judge-note" role="status"></span></div>
         </div>
         <div class="right"><select id="auto-judge-model" aria-label="Model that does the check"><option value="">This chat's own model</option></select></div>
       </div>
@@ -316,7 +320,8 @@
         <div class="meta-col">
           <div class="name" data-i18n="places.n.confine">Keep commands inside the project folder</div>
           <div class="desc" data-i18n="places.d.confine">Limits where commands can write, not what they can read, and not the network. It does not cover connectors, the browser or tools the AI built.</div>
-          <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">Windows only. Commands Bunny runs in Code mode run in a low-rights mode that can only write inside the project folder: no admin, nothing installed. Bunny asks once per folder before it changes the folder's security label, and "Remove the label" on the Working folder card puts it back as it was. On in Auto is recommended.<ul class="desc" id="confine-notcovered" aria-label="Not covered"></ul></div></details>
+          <div class="desc warn" id="confine-off-warning" role="status" data-i18n="places.d.confineOff" hidden>Off: commands Bunny runs in a chat with a folder can change anything your Windows account can change, not only the project folder.</div>
+          <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">Windows only. Commands Bunny runs in a chat with a folder run in a low-rights mode that can only write inside the project folder: no admin, nothing installed. Bunny asks once per folder before it changes the folder's security label, and "Remove the label" on the Working folder card puts it back as it was. On in Auto is recommended.<ul class="desc" id="confine-notcovered" aria-label="Not covered"></ul></div></details>
         </div>
         <div class="right">
           <select id="confine-commands" aria-label="Keep commands inside the project folder">
@@ -331,7 +336,6 @@
     <div class="group">
       <div class="row" id="trusted-folders-row">
         <div class="meta-col">
-          <div class="name">Trusted folders</div>
           <div class="desc" data-i18n="places.d.trusted">Smart runs in Auto only in these folders.</div>
           <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">Smart runs in Auto only in these folders. A folder is added when you say yes on its card; remove one to be asked again. A folder that was moved or renamed is new to Bunny and is asked about again. Only this window can change the list.</div></details>
           <ul id="trusted-folders" class="plain-list" aria-label="Trusted folders"></ul>
@@ -342,7 +346,7 @@
     <div class="group">
       <div class="rules" id="perm-rules">
         <h3>Permission rules</h3>
-        <p class="lead">Rules are checked before the permission mode. Never always wins, then Ask, then Allow. Plan mode still refuses edits whatever the rules say. A command pattern like <code>npm test*</code> matches what Bunny is about to run; a path pattern like <code>secrets/**</code> matches the files Bunny's own tools read or edit (not what a command does). Simple wildcards only: <code>*</code> and <code>**</code>.</p>
+        <p class="lead">Rules are checked before the permission mode. A Never rule wins over Ask, and Ask wins over Allow. Plan mode still refuses edits whatever the rules say. A command pattern like <code>npm test*</code> matches what Bunny is about to run; a path pattern like <code>secrets/**</code> matches the files Bunny's own tools read or edit (not what a command does). Simple wildcards only: <code>*</code> and <code>**</code>.</p>
         <p class="lead"><b>A guard rail, not a sandbox.</b> Command rules read the command Bunny is about to run; they do not cover custom tools, MCP or local connectors, computer-use typing, the browser tools or schedules, and a wrapper such as <code>cmd /c</code> or <code>powershell -Command</code> can hide what it runs (Bunny asks about those when you have a Never or Ask rule).</p>
         <details class="how-rules" id="how-rules"><summary>How rules work</summary>
         <p class="lead"><b>Only from Bunny's window.</b> In the desktop app, the rules, the permission mode, connectors, schedules, hooks, skills, sign-ins, providers, automatic updates, "use another model when busy" and the other settings that decide what Bunny may do change only from this window. Anything else on this computer that tries gets "Change this in Bunny's window.", which means the request was refused and nothing was changed.</p>
@@ -379,7 +383,7 @@
           <li id="rules-help-folder"><b>Folder</b> Where the rule applies: every folder, or just one.</li>
           <li id="rules-help-kind"><b>What it matches</b> A command, a file path, a website, a tool, or helpers and other chats.</li>
           <li id="rules-help-pattern"><b>Pattern</b> Use * as a wildcard, for example npm test*.</li>
-          <li id="rules-help-effect"><b>What happens</b> Allow runs with no question. Ask shows a card. Never always stops it.</li>
+          <li id="rules-help-effect"><b>What happens</b> Allow runs with no question. Ask shows a card. A Never rule always stops it.</li>
         </ul>
         <div class="rules-line" id="rules-line" role="status" aria-live="polite"></div>
         <details class="rules-notes" id="rules-notes">
@@ -406,14 +410,14 @@
       <div class="row">
         <div class="meta-col">
           <div class="name" data-i18n="places.n.steps">Keep going up to</div>
-          <div class="desc">In Code mode, Bunny keeps working past its step limit until the job is done, up to this many steps or the time below, whichever comes first. 0 turns it off.</div>
+          <div class="desc">In a chat with a folder, Bunny keeps working past its step limit until the job is done, up to this many steps or the time below, whichever comes first. 0 turns it off.</div>
         </div>
         <div class="right"><input id="auto-steps" type="number" min="0" step="50" aria-label="Most steps in one reply" /></div>
       </div>
       <div class="row">
         <div class="meta-col">
           <div class="name" data-i18n="places.n.longest">Longest job</div>
-          <div class="desc">The most minutes one reply may keep working in Code mode. The default is 120 (2 hours). 0 turns it off.</div>
+          <div class="desc">The most minutes one reply may keep working in a chat with a folder. The default is 120 (2 hours). 0 turns it off.</div>
         </div>
         <div class="right"><input id="auto-minutes" type="number" min="0" step="10" aria-label="Most minutes in one reply" /></div>
       </div>
@@ -598,9 +602,9 @@
       <div class="row" id="brave-row">
         <div class="meta-col">
           <div class="name">Brave Search key</div>
-          <div class="desc">Web search tries Brave first when you add a key, then DuckDuckGo, Bing and Wikipedia, so it works with no key. Brave needs a card to sign up (about 1,000 free searches a month). Bunny sends your searches to Brave when a key is set. The key is kept encrypted on this computer, is sent only to Brave, and is never shown again. <span id="brave-state" role="status"></span></div>
-          <details class="how-rules"><summary>Where do my searches go?</summary><div class="desc">Your search words are sent to these sites one after another until one answers, so a site that refused (or answered nothing useful) has still seen them: Brave only when you added a key, then DuckDuckGo, Bing and Wikipedia. A page that shows a check page is rested for a few minutes. Every answer says which site gave it.</div></details>
-          <div class="desc brave-field"><input type="password" id="brave-key" autocomplete="off" spellcheck="false" maxlength="200" placeholder="Paste your Brave Search key" aria-label="Brave Search key" /> <button type="button" id="brave-save" class="ghost small">Save key</button> <button type="button" id="brave-remove" class="ghost small" hidden>Remove key</button> <span class="err" id="brave-err" role="alert"></span></div>
+          <div class="desc">Web search works with no key. When a key is set, Bunny sends your searches to Brave. <span id="brave-state" role="status"></span></div>
+          <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">Web search tries Brave first when you add a key, then DuckDuckGo, Bing and Wikipedia, so it works with no key. Brave needs a card to sign up (about 1,000 free searches a month). Bunny sends your searches to Brave when a key is set. The key is kept encrypted on this computer, is sent only to Brave, and is never shown again. <br><b>Where do my searches go?</b> Your search words are sent to these sites one after another until one answers, so a site that refused (or answered nothing useful) has still seen them: Brave only when you added a key, then DuckDuckGo, Bing and Wikipedia. A page that shows a check page is rested for a few minutes. Every answer says which site gave it.</div></details>
+          <div class="desc brave-field"><input type="password" id="brave-key" autocomplete="off" spellcheck="false" maxlength="200" placeholder="Paste your Brave Search key" aria-label="Brave Search key" /> <button type="button" id="brave-save" class="btn">Save key</button> <button type="button" id="brave-remove" class="btn" hidden>Remove key</button> <span class="err" id="brave-err" role="alert"></span></div>
         </div>
       </div>
       <div class="row">
@@ -616,20 +620,22 @@
       <div class="row">
         <div class="meta-col">
           <div class="name" data-i18n="places.n.pc">Find files on this PC</div>
-          <div class="desc">Let Bunny find files on this computer through Windows Search, the index behind the Start menu and File Explorer, and tell you about them. It only reads: it never changes, moves or deletes a file. It sees only what Windows has indexed, and never the folders listed under Excluded folders. It is on for finding files only: Bunny shows what it found (names, folders, dates) and does not open the files unless you choose that below. Turn it off here at any time.</div>
+          <div class="desc">Let Bunny find files on this computer and tell you about them. It only reads: it never changes, moves or deletes a file.</div>
+          <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">Let Bunny find files on this computer through Windows Search, the index behind the Start menu and File Explorer, and tell you about them. It only reads: it never changes, moves or deletes a file. It sees only what Windows has indexed, and never the folders listed under Excluded folders. It is on for finding files only: Bunny shows what it found (names, folders, dates) and does not open the files unless you choose that below. Turn it off here at any time.</div></details>
         </div>
         <div class="right"><label class="switch"><input type="checkbox" id="pc-on" aria-label="Find files on this PC" /><span id="pc-on-state">off</span></label></div>
       </div>
       <div class="row" id="pc-after-row">
         <div class="meta-col">
           <div class="name">After a search</div>
-          <div class="desc" id="pc-after-desc">Read the files, then answer: Bunny opens the best matches (up to 3 files: one or two are read to 20,000 characters each, three to about 14,600 each, because they share one reply), answers from them and names the files it used. Show what was found: a list, and Bunny reads a file only when you press Ask about this file.</div>
+          <div class="desc">Read the files, then answer: Bunny opens up to 3 of the best matches. Show what was found: it reads a file only when you ask.</div>
+          <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc" id="pc-after-desc">Read the files, then answer: Bunny opens the best matches (up to 3 files: one or two are read to 20,000 characters each, three to about 14,600 each, because they share one reply), answers from them and names the files it used. Show what was found: a list, and Bunny reads a file only when you press Ask about this file.</div></details>
         </div>
         <div class="right"><select id="pc-after" aria-label="After a search"><option value="read">Read the files, then answer</option><option value="show">Show what was found</option></select></div>
       </div>
       <div class="row" id="pc-excl-row">
         <div class="meta-col">
-          <div class="name"><button type="button" class="linklike" id="pc-excl-open" aria-expanded="false">Excluded folders (<span id="pc-excl-count">0</span>)</button></div>
+          <div class="name"><button type="button" class="btn" id="pc-excl-open" aria-expanded="false"><span>Excluded folders (<span id="pc-excl-count">0</span>)</span></button></div>
           <div class="desc">Bunny always skips its own data, AppData (browser profiles and password managers), key folders such as .ssh, Windows and Program Files, the recycle bin and other people's folders. You add your own here. A folder is skipped even when a link points into it.</div>
           <div id="pc-excl-panel" hidden>
             <div class="desc"><b>Always skipped</b> (you cannot change these):</div>
@@ -643,7 +649,7 @@
       </div>
       <div class="row" id="pc-act-row">
         <div class="meta-col">
-          <div class="name"><button type="button" class="linklike" id="pc-act-open" aria-expanded="false">Activity</button></div>
+          <div class="name"><button type="button" class="btn" id="pc-act-open" aria-expanded="false">Activity</button></div>
           <div class="desc">What Bunny looked at: each search and each file it read, by name. Never what the files said.</div>
           <div id="pc-act-panel" hidden><ul id="pc-act" class="licence-list"></ul></div>
         </div>
@@ -683,7 +689,8 @@
       <div class="row">
         <div class="meta-col">
           <div class="name" data-i18n="places.n.quick">Quick ask bar</div>
-          <div class="desc">Press <span id="quick-keys">Ctrl+Alt+Space</span> anywhere to ask Bunny in a small bar. It answers right there, as plain text. It uses no tools except reading the web (a search and reading a page); it never looks at your files and never asks for permissions in the bar. To find a file, ask in a Bunny chat: Find files on this PC works there (set it in Abilities). Press Open in Bunny to carry the chat over to the main window; the chat is kept in your list, tagged Quick ask. Needs Bunny to keep running in the tray.</div>
+          <div class="desc">Press <span id="quick-keys">Ctrl+Alt+Space</span> anywhere to ask Bunny in a small bar. It uses no tools except reading the web; it never looks at your files.</div>
+            <details class="how-rules"><summary data-i18n="places.more">More about this</summary><div class="desc">Press the shortcut anywhere to ask Bunny in a small bar. It answers right there, as plain text. It uses no tools except reading the web (a search and reading a page); it never looks at your files and never asks for permissions in the bar. To find a file, ask in a Bunny chat: Find files on this PC works there (set it in Abilities). Press Open in Bunny to carry the chat over to the main window; the chat is kept in your list, tagged Quick ask. Needs Bunny to keep running in the tray.</div></details>
           <div class="desc" id="quick-note" role="status" style="color:var(--warn,#b45309)" hidden></div>
         </div>
         <div class="right">
@@ -737,7 +744,7 @@
   <section data-section="devices">
     <h2 data-i18n="places.set.devices">Phone and browser</h2>
     <div id="browser-section" hidden>
-    <h3 class="grp-head" data-i18n="places.set.thisPc">On this computer and other devices</h3>
+    <h3 class="grp-head" data-i18n="places.set.thisPc">On this computer</h3>
     <div class="group">
       <div class="row">
         <div class="meta-col">
@@ -765,6 +772,9 @@
           <label class="switch"><input type="checkbox" id="keep-address" aria-label="Keep the same address" /><span id="address-state">off</span></label>
         </div>
       </div>
+    </div>
+    <h3 class="grp-head" data-i18n="places.set.otherDevices">Other devices</h3>
+    <div class="group">
       <div class="row">
         <div class="meta-col">
           <div class="name" data-i18n="places.n.devices">Let other devices open Bunny</div>
@@ -893,7 +903,7 @@
   const OLD_SECTIONS = { models: 'code', quickask: 'desktop' };
   const asked = new URLSearchParams(location.search);
   if (asked.get('section') === 'desktop' && asked.has('activity')) asked.set('section', 'devices'); // a device's Activity is in Phone and browser
-  else if (OLD_SECTIONS[asked.get('section')]) asked.set('section', OLD_SECTIONS[asked.get('section')]);
+  else if (Object.hasOwn(OLD_SECTIONS, asked.get('section'))) asked.set('section', OLD_SECTIONS[asked.get('section')]);
   if (location.search && `?${asked}` !== location.search) history.replaceState(null, '', `?${asked}`);
   applyEmbed();
 
@@ -1576,6 +1586,12 @@
   $('default-permission').addEventListener('change', (e) => save({ defaultPermissionMode: e.target.value }));
   const paintAutoWarning = () => { $('auto-warning').hidden = $('default-permission').value !== 'auto'; };
   $('default-permission').addEventListener('change', paintAutoWarning);
+  // the same for the two protections that can be switched off
+  const paintOffWarnings = () => {
+    $('judge-off-warning').hidden = document.querySelector('[data-cap="autoJudgeEnabled"]').checked;
+    $('confine-off-warning').hidden = $('confine-commands').value !== 'off';
+  };
+  for (const id of ['auto-judge-row', 'confine-row']) $(id).addEventListener('change', paintOffWarnings);
   // F12: the folders trusted for Auto (window-only), with a Remove for each
   async function bindTrustedFolders() {
     const list = $('trusted-folders');
@@ -2082,6 +2098,7 @@
     rulesUi.load().catch(() => {});
     $('default-effort').value = settings.defaultEffort ?? 'medium';
     bindCapabilities(settings);
+    paintOffWarnings();
     bindPcSearch(settings).catch(() => {});
     bindWait(settings);
     renderCustomTools();
