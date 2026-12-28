@@ -2999,9 +2999,9 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       const lastUserMessage = [...session.messages].reverse().find((m) => m.role === 'user');
       const pictureMessage = holdsPicture(lastUserMessage) ? lastUserMessage : [...session.messages].reverse().find((m) => m.role === 'user' && holdsPicture(m)); // the message whose picture goes out (the newest one that holds one): a failure is marked from it, not from the last words-only message
       const { history, interrupted, pictures } = buildHistory(session.messages, (m) => toModelMessage(m, { vision: body.vision !== false, blocked: blockMode(pictureBlock, session.messages.indexOf(m)) }));
-      const pictureHeldBack = pictureBlocked && body.vision !== false && holdsPicture(lastUserMessage) && session.messages.indexOf(lastUserMessage) >= pictureBlock.from; // this message's picture is left out: the person is told, every time
+      const pictureHeldBack = pictureBlocked && body.vision !== false && holdsPicture(lastUserMessage) && blockMode(pictureBlock, session.messages.indexOf(lastUserMessage)) === 'marked'; // this message's picture is left out: the person is told, every time
       // W6-18: the latest pictures of work that was cut off (screenshots the model took) go back in, if this model can see.
-      if (pictures.length && body.vision !== false && !pictureBlocked) {
+      if (pictures.length && body.vision !== false && !pictureBlock?.all && !pictureHeldBack) {
         const urls = [];
         for (const pic of pictures) {
           const m = /^\/api\/screens\/([a-f0-9-]{36})\.png$/.exec(String(pic.data ?? ''));
@@ -5234,6 +5234,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             onRetry: ({ attempt, of, waitMs }) => send('tool', { tool: 'Provider busy, trying again…', status: 'done', result: `The provider was busy or did not answer. Trying again in ${Math.max(1, Math.round(waitMs / 1000))} s (${attempt} of ${of}).` }),
             // picture fallback: a picture request that got no answer is sent again without it; the person is told once, and later messages leave the picture out for a while
             pictureBlocked: pictureHeldBack, pictureWords: pictureWordsOf(pictureMessage), // a blocked picture of this very message: the reply ends with the line too
+            onPictureAnswered: () => pictureBlocks.ok(id, provider.baseUrl, model),
             onPictureFailed: () => {
               pictureBlocks.set(id, provider.baseUrl, model, session.messages.indexOf(pictureMessage ?? lastUserMessage));
               harnessCtx.state.pictureFailed = true;

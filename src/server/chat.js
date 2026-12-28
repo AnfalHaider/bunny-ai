@@ -83,7 +83,7 @@ export async function* streamChat({
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
   onReplyEnd = null, onFinish = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
-  onShrink = null, onRetry = null, onOutOfRoom = null, onPictureFailed = null, scale = undefined, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
+  onShrink = null, onRetry = null, onOutOfRoom = null, onPictureFailed = null, onPictureAnswered = null, scale = undefined, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
 }) {
   if (fake) {
     // PV-3: with tools offered and a [[call tool {json}]] line in the person's message, the stand-in calls those tools through the real loop
@@ -113,7 +113,7 @@ export async function* streamChat({
   // The block and the notice are set only when the request WITHOUT the picture got an answer: until then a failure may be the provider's, not the picture's (strip = the picture was cut out of a request; settle = that request was answered).
   let pictureStripped = null; // (the conversation loses its pictures at once, so an outer retry that rebuilds the request from it sends none)
   const pictureSettle = () => { if (!pictureStripped) return; const info = pictureStripped; pictureStripped = null; pictureFailed = true; dropPictures(); try { onPictureFailed(info); } catch { /* a notice only */ } };
-  const pictureHook = typeof onPictureFailed === 'function' ? { onPictureStrip: (info) => { pictureStripped = info; dropPictures(); }, onPictureFail: pictureSettle } : null;
+  const pictureHook = typeof onPictureFailed === 'function' ? { onPictureStrip: (info) => { pictureStripped = info; dropPictures(); }, onPictureFail: pictureSettle, onPictureAnswered } : null;
   let offerTools = Array.isArray(tools) && tools.length > 0 && typeof runTool === 'function';
   let activeTools = tools; // WEB-ACCESS: narrowed to coreTools when the provider refuses the full list
   // E1: in a small window (a local server's) a long tool list is most of the room: the core tools are offered from the start, not after a refusal
@@ -597,10 +597,11 @@ async function* streamRound(args, retry = null) {
   if (!retry) return yield* streamRoundOnceGen(args);
   let shownAny = false; let pictureFails = 0;
   const answered = () => { if (typeof retry.onPictureFail === 'function') { try { retry.onPictureFail(); } catch { /* a notice only */ } } }; // the request without the picture got an answer: now the block and the notice
+  const reportPictures = () => { if (!args.pictures?.carried || args.signal?.aborted) return; args.pictures.carried = false; try { retry.onPictureAnswered?.(); } catch { /* a count only */ } };
   for (let attempt = 0; ; attempt += 1) {
     try {
       const gen = streamRoundOnceGen(args);
-      for (;;) { const r = await gen.next(); answered(); if (r.done) return r.value; shownAny = true; yield r.value; }
+      for (;;) { const r = await gen.next(); answered(); reportPictures(); if (r.done) return r.value; shownAny = true; yield r.value; }
     } catch (err) {
       // a request that holds a picture: no answer or a 5xx goes once more WITH it (the usual short wait); a second failure, or a refusal (400/422) that names the picture, sends it at once without it
       if (typeof retry.onPictureFail === 'function' && !shownAny && !args.signal?.aborted && isPictureFailure(err) && stripAll(args.body.messages)) {
@@ -639,7 +640,8 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
   // The same watchdog covers the wait for the first answer: without it a provider
   // that takes the request and never replies holds the chat for five minutes.
   const sent = pictures && Array.isArray(body.messages) ? { ...body, messages: await pictures.fit(body.messages) } : body;
-  const firstTimer = setTimeout(() => { stalled = true; stallController.abort(); }, pictures && holdsPictures(sent.messages) ? Math.max(firstByteMs, pictures.firstByteMs) : firstByteMs);
+  if (pictures) pictures.carried = holdsPictures(sent.messages);
+  const firstTimer = setTimeout(() => { stalled = true; stallController.abort(); }, pictures?.carried ? Math.max(firstByteMs, pictures.firstByteMs) : firstByteMs);
   try {
     res = await fetchImpl(`${baseUrl}/chat/completions`, {
       method: 'POST',
