@@ -178,3 +178,11 @@ test('a call cut off by a closed stream is never run: written out or as half an 
     assert.match(r.bodies[1].messages.at(-1).content, /cut off in the middle of a tool call, so that call was NOT run/);
   }
 });
+
+test('without a folder: a stream that just closes says the reply was cut off; [DONE] with no finish reason does not', async (t) => {
+  const closed = await app(t, [open('Half')], { folder: false });
+  assert.equal(closed.seen.length, 1);
+  assert.match(closed.last.content, /^Half\s+This reply was cut off\. You can ask Bunny to try again\.$/);
+  const ended = await app(t, [bare('Half')], { folder: false });
+  assert.equal(ended.last.content.trim(), 'Half');
+});

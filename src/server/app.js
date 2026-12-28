@@ -5281,10 +5281,9 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             onCutOff: ({ finish, unended, tools }) => {
               noteFinish(finish, unended);
               if (workspace && tools) { send('notice', { text: 'The answer was cut off before a step was taken, so Bunny asked the model to go on.' }); return { again: true }; }
-              if (finish !== 'length') return null;
-              ranShort = true;
+              if (finish === 'length') ranShort = true;
               if (lowRoom) return null; // low credit: the reply is already marked as a short answer
-              return { line: 'This answer was cut off at the length limit.' };
+              return { line: finish === 'length' ? 'This answer was cut off at the length limit.' : 'This reply was cut off. You can ask Bunny to try again.' };
             },
             maxToolRounds: () => maxToolRounds,
             // W6-2: out of steps in Code mode is not the end: keep going, up to the cap set in Settings, and say so.
