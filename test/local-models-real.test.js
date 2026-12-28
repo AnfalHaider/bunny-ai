@@ -247,3 +247,61 @@ test('S2b: Keep my PC responsive is on by default, can be turned off, and only a
   assert.equal((await lm.settings({ keepResponsive: false })).runtime.keepResponsive, false);
   await assert.rejects(lm.settings({ keepResponsive: 'no' }), (e) => e.code === 'local.bad');
 });
+
+// ---- a listed model with no recorded tool result of ours: the check on this PC is the only way to its tools
+const UNRECORDED = [{ ...LIST[0], tools: false, toolsProof: undefined, template: { status: 'read', sha256: 'ab'.repeat(32) } }];
+const PASSED = { passed: true, finished: true, done: 31, total: 31, failures: [], state: {} };
+const makeToolsStub = () => ({});
+
+test('a listed model without a recorded tool result is checked by itself after its download; a pass turns its tools on, only on this PC, and the list is not changed', async (t) => {
+  const calls = [];
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 40, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => { calls.push(1); return PASSED; } } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  assert.equal((await lm.status()).models[0].needsCheck, true);
+  await lm.download('tiny', { useDefault: true });
+  const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.state === 'passed' ? x : null; });
+  assert.equal(calls.length, 1);
+  assert.equal(s.models[0].checkedHere, true);
+  assert.equal(s.models[0].tools, true);
+  assert.equal(UNRECORDED[0].tools, false, 'the list itself is never written');
+  assert.equal((await lm.pickerModels())[0].toolsOk, true);
+});
+
+test('a listed model whose check has not passed stays chat only, and a model with a recorded result is never checked', async (t) => {
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 40, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => ({ passed: false, finished: true, done: 31, total: 31, failures: [{ case: 'inside', run: 1, why: 'x' }], state: {} }) } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true });
+  const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.state === 'chat-only' ? x : null; });
+  assert.equal(s.models[0].tools, false);
+  assert.equal(s.models[0].check.note, 'Chat only: this model tried to write outside the folder it was given.');
+  const rec = await service(t, { toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => PASSED } });
+  await assert.rejects(rec.lm.startToolCheck('tiny'), (e) => e.code === 'local.bad');
+});
+
+test('a check carried on by itself stops after 6 sittings, says so, and starts again only when the person presses; a chat pause is not a sitting', async (t) => {
+  let n = 0;
+  const step = () => ({ passed: false, finished: false, done: ++n, total: 31, failures: [], state: { version: 1, results: new Array(n).fill(null) } });
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => step() } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true });
+  const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.note?.startsWith('The check took too long on this PC and stopped') ? x : null; });
+  assert.equal(s.models[0].check.note, 'The check took too long on this PC and stopped. Press Check tools to try again.');
+  assert.equal(n, 6);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(n, 6, 'nothing queues it again until the person presses');
+  await lm.startToolCheck('tiny'); // a press gives a new count
+  await until(async () => n >= 7);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(n >= 7 && n <= 12, `a new count: ${n}`);
+});
+
+test('nothing stays held when the check folder cannot be made: the idle stop is free and the next check is not "busy"', async (t) => {
+  const { lm, dir } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 40000, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => PASSED } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true }); await until(async () => (await lm.status()).models[0].state === 'ready');
+  const blocker = join(dir, 'a-file'); await writeFile(blocker, 'x');
+  await assert.rejects(lm.startToolCheck('tiny', { tmpRoot: join(blocker, 'under') }));
+  assert.equal(lm.runner.inflight(), 0, 'the hold was released');
+  await lm.startToolCheck('tiny'); // not "a check is already running"
+  await until(async () => (await lm.status()).models[0].check?.state === 'passed');
+});
