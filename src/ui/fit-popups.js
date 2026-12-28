@@ -56,6 +56,32 @@ export function initFitPopups(doc = document) {
   }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
   win.addEventListener('resize', queue);
   initDrawerFade(doc);
+  initCardScroll(doc);
+}
+
+const CARDS = '.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission';
+
+/** A card above the box that has to scroll: marked data-scrolls while there is more below its last visible line (a fade above its buttons), and reachable by keyboard (focusable, so arrows and PageUp/PageDown scroll its text). */
+function initCardScroll(doc) {
+  const win = doc.defaultView;
+  let queued = false;
+  const mark = (el) => {
+    const o = win.getComputedStyle(el).overflowY;
+    const scrolls = (o === 'auto' || o === 'scroll') && el.scrollHeight - el.clientHeight > 4;
+    if (scrolls) {
+      if (!el.hasAttribute('tabindex')) { el.tabIndex = 0; el.dataset.cardScroll = '1'; if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', el.querySelector('h4, b, .capability-eyebrow')?.textContent?.trim() || 'Card'); }
+      if (el.scrollTop + el.clientHeight < el.scrollHeight - 4) el.dataset.scrolls = '1'; else delete el.dataset.scrolls;
+    } else {
+      delete el.dataset.scrolls;
+      if (el.dataset.cardScroll) { el.removeAttribute('tabindex'); delete el.dataset.cardScroll; }
+    }
+  };
+  const run = () => { queued = false; for (const el of doc.querySelectorAll(CARDS)) mark(el); };
+  const queue = () => { if (!queued) { queued = true; win.requestAnimationFrame(run); } };
+  doc.addEventListener('scroll', (e) => { if (e.target?.matches?.(CARDS)) queue(); }, true);
+  win.addEventListener('resize', queue);
+  new win.MutationObserver(queue).observe(doc.body, { childList: true, subtree: true });
+  queue();
 }
 
 /** The sidebar's list says there is more below: data-scrolls on the sidebar while its scrolling part is not at the end (CSS draws a soft fade above the profile row, not catching taps). */

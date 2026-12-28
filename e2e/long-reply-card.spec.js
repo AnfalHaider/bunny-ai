@@ -29,8 +29,12 @@ const clear = (page) => page.evaluate(() => {
   const p = last?.querySelector('.body')?.lastElementChild ?? last;
   const b = p.getBoundingClientRect();
   const dock = document.querySelector('.dock').getBoundingClientRect();
-  const hit = document.elementFromPoint(Math.min(b.left + 20, window.innerWidth - 4), Math.max(b.top, b.bottom - 4));
-  return { lastBottom: b.bottom, dockTop: dock.top, hitsReply: Boolean(hit && last.contains(hit)), atEnd: thread.scrollHeight - thread.scrollTop - thread.clientHeight, gap: dock.top - b.bottom };
+  const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight;
+  const tb = thread.getBoundingClientRect();
+  if (b.bottom > tb.bottom || b.top < tb.top) p.scrollIntoView({ block: 'nearest' }); // the chat area can be only a few lines high: a person scrolls the last paragraph into it
+  const b2 = p.getBoundingClientRect();
+  const hit = document.elementFromPoint(Math.min(b2.left + 20, window.innerWidth - 4), Math.max(b2.top + 2, Math.min(b2.bottom - 4, tb.bottom - 4)));
+  return { lastBottom: b.bottom, dockTop: dock.top, hitsReply: Boolean(hit && last.contains(hit)), atEnd, gap: dock.top - b.bottom, paraInView: b2.top >= tb.top - 1 && b2.bottom <= tb.bottom + 1 };
 });
 const settle = (page, ms = 1200) => page.waitForTimeout(ms);
 

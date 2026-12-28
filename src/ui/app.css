@@ -3052,13 +3052,26 @@ textarea.bad, input.bad { border-color: var(--bad); }
   .sidebar .brand, .sidebar .newrow { position: static; box-shadow: none; }
 }
 
-/* A card above the message box (the trust card, a folder or capability card) and a box grown by long text never take the whole screen: the chat keeps room to show its last line, and a tall card scrolls inside itself */
-.dock > #fr-trust-card, .dock > .fr-card, .dock > .folder-card, .dock > .permission-prompt, .dock > .next-step { max-height: 30vh; max-height: 30dvh; overflow-y: auto; flex: 0 1 auto; min-height: 0; }
+/* A card above the message box (trust, folder, permission, question): its text scrolls inside it, its buttons stay on screen at its bottom, a soft fade shows while there is more; a card that fits is not cut.
+   The chat keeps room for its last line (about 60 px): the limit is the smaller of 45% of the screen (40% on a short one) and what is left after the box. */
+.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission:not(.is-answered) {
+  max-height: min(45vh, calc(100vh - 300px)); max-height: min(45dvh, calc(100dvh - 300px));
+  overflow-y: auto; overscroll-behavior: contain; flex: 0 1 auto; min-height: 0; position: relative;
+}
+:is(.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission:not(.is-answered)) :is(.permission-actions, .fr-acts) {
+  position: sticky; bottom: 0; z-index: 2; background: var(--surface); padding-block: var(--sp-3);
+}
+:is(.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission:not(.is-answered))[data-scrolls] :is(.permission-actions, .fr-acts)::before {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 24px; background: linear-gradient(to top, var(--surface), transparent); pointer-events: none;
+}
+:is(.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission:not(.is-answered))[data-scrolls]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (max-height: 500px) {
-  .dock > #fr-trust-card, .dock > .fr-card, .dock > .folder-card, .dock > .permission-prompt, .dock > .next-step { max-height: 16dvh; }
+  .dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission:not(.is-answered) { max-height: min(40vh, calc(100vh - 255px)); max-height: min(40dvh, calc(100dvh - 255px)); }
   .composer-input { max-height: 12dvh; }
 }
-@media (max-width: 700px) and (min-height: 501px) { .composer-input { max-height: 26dvh; } }
+@media (max-width: 700px) and (min-height: 501px) { .composer-input { max-height: 22dvh; } }
 
 /* Design: a fade of about 24 px above the profile row while the sidebar's list has more below; gone at the end; it never catches a tap */
 .sidebar[data-scrolls] .sidebar-foot::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 24px; background: linear-gradient(to top, var(--bg-sidebar), transparent); pointer-events: none; }
+/* the trust card's question block is only a wrapper: its buttons belong to the card's own scrolling area, so they can stay at the card's bottom */
+#fr-trust-card .fr-q { display: contents; }
