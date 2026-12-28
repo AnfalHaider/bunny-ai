@@ -270,7 +270,7 @@ export function createRealLocalModels({
     const began = Date.now();
     try {
       // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
-      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', chatTemplate });
+      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', deviceNone: state.backend === 'vulkan' && !state.useGpu, chatTemplate }); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
       if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
       return started;
     } catch (err) {

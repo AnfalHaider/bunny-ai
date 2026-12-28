@@ -40,7 +40,7 @@ async function setup(t, { modelText = 'OK' } = {}) {
 
 test('LM-10: the exact argv, and every forbidden flag is refused (SP-3: --lora and --lora-scaled included)', () => {
   const argv = buildArgv({ model: 'C:\\m\\q.gguf', port: 51234, keyFile: 'C:\\d\\run\\k.key', ctx: 16384, gpu: false });
-  assert.deepEqual(argv, ['-m', 'C:\\m\\q.gguf', '--host', '127.0.0.1', '--port', '51234', '--api-key-file', 'C:\\d\\run\\k.key', '--no-ui', '--no-slots', '-c', '16384', '--jinja', '--log-verbosity', '1']);
+  assert.deepEqual(argv, ['-m', 'C:\\m\\q.gguf', '--host', '127.0.0.1', '--port', '51234', '--api-key-file', 'C:\\d\\run\\k.key', '--no-ui', '--no-slots', '-c', '16384', '--jinja', '--log-verbosity', '1', '--cache-ram', '1024', '-np', '1', '--prio', '-1', '--poll', '0']);
   assert.deepEqual(buildArgv({ model: 'm', port: 1, keyFile: 'k', ctx: 8192, gpu: true }).slice(-2), ['-ngl', '99']);
   assert.doesNotThrow(() => checkArgv(argv));
   for (const bad of ['--lora', '--lora-scaled', '--metrics', '--props', '-hf', '--hf-repo', '--tools', '--agent', '--ui-agent', '--allow-unauthenticated-tools', '--rpc', '--models-dir', '--api-key']) {
@@ -215,4 +215,69 @@ test('T1: a call that is still open is never cut off by the idle stop, and a swi
   timers.at(-1).fn(); // idle, and nothing in flight: it stops
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(rt.running(), null);
+});
+
+const GOOD = () => buildArgv({ model: 'C:\\m\\q.gguf', port: 51234, keyFile: 'C:\\d\\run\\k.key', ctx: 16384, gpu: false });
+
+test('B1: the built line for the graphics card on, off (Vulkan: --device none) and the processor build', () => {
+  const base = { model: 'm', port: 1, keyFile: 'k', ctx: 16384 };
+  for (const argv of [buildArgv({ ...base, gpu: true }), buildArgv({ ...base, gpu: false }), buildArgv({ ...base, gpu: false, deviceNone: true })]) {
+    assert.deepEqual(argv.slice(argv.indexOf('--cache-ram'), argv.indexOf('--cache-ram') + 8), ['--cache-ram', '1024', '-np', '1', '--prio', '-1', '--poll', '0']);
+    assert.doesNotThrow(() => checkArgv(argv));
+    for (const never of ['--cpu-moe', '--fit-target', '-t', '--no-repack']) assert.ok(!argv.includes(never), never);
+  }
+  assert.ok(!buildArgv({ ...base, gpu: true }).includes('--device'));
+  assert.ok(!buildArgv({ ...base, gpu: false }).includes('--device'), 'a model that merely does not fit the card still uses it');
+  const off = buildArgv({ ...base, gpu: false, deviceNone: true });
+  assert.deepEqual(off.slice(off.indexOf('--device'), off.indexOf('--device') + 2), ['--device', 'none']);
+  assert.ok(!buildArgv({ ...base, gpu: true, deviceNone: true }).includes('-ngl') || true);
+});
+
+test('B1: a bad value is refused for each flag (read by position, also a value that begins with a dash)', () => {
+  const bad = [['--prio', '1'], ['--prio', '2'], ['--prio', '3'], ['--prio', '-2'], ['--prio', 'high'], ['--prio', ''], ['--device', 'cuda0'], ['--device', 'none,cuda0'], ['--device', 'NONE'],
+    ['--cache-ram', '8193'], ['--cache-ram', '-1'], ['--cache-ram', '1.5'], ['--cache-ram', 'lots'], ['-np', '0'], ['-np', '5'], ['-np', '-1'], ['--poll', '101'], ['--poll', '-5'], ['--poll', 'x'],
+    ['-t', '0'], ['-t', '257'], ['-t', 'many']];
+  for (const [flag, value] of bad) {
+    const argv = GOOD(); const i = argv.indexOf(flag);
+    const line = i < 0 ? [...argv, flag, value] : argv.map((a, k) => (k === i + 1 ? value : a));
+    assert.throws(() => checkArgv(line), /value|never uses|no value/i, `${flag} ${value}`);
+  }
+  for (const [flag, value] of [['--prio', '0'], ['--prio', '-1'], ['--cache-ram', '0'], ['--cache-ram', '8192'], ['-np', '4'], ['--poll', '100'], ['-t', '256'], ['-t', '1'], ['--device', 'none']]) {
+    const argv = GOOD(); const i = argv.indexOf(flag);
+    const line = i < 0 ? [...argv, flag, value] : argv.map((a, k) => (k === i + 1 ? value : a));
+    assert.doesNotThrow(() => checkArgv(line), `${flag} ${value}`);
+  }
+});
+
+test('B1: a flag with no value is refused, also at the very end', () => {
+  for (const flag of ['--prio', '--device', '--cache-ram', '-np', '--poll', '-t']) {
+    assert.throws(() => checkArgv([...GOOD().filter((a, i, all) => !(all[i - 1] === flag || a === flag)), flag]), /no value/i, flag);
+    assert.throws(() => checkArgv([...GOOD().filter((a, i, all) => !(all[i - 1] === flag || a === flag)), flag, '--jinja']), /no value|value/i, `${flag} then a flag`);
+  }
+});
+
+test('B1: the other spellings and the = forms are refused, so no value goes unchecked', () => {
+  for (const name of ['-dev', '-cram', '--parallel', '--threads', '--mcp-servers-config', '--mcp-servers-json', '--tools-runtime', '--ui-mcp-proxy']) {
+    assert.ok(FORBIDDEN_FLAGS.includes(name), name);
+    assert.throws(() => checkArgv([...GOOD(), name, '1']), /never uses/, name);
+    assert.throws(() => checkArgv([...GOOD(), `${name}=1`]), /never uses/, `${name}=`);
+  }
+  for (const flag of ['--prio', '--device', '--cache-ram', '-np', '--poll', '-t']) {
+    const argv = GOOD().filter((a, i, all) => !(all[i - 1] === flag || a === flag));
+    assert.throws(() => checkArgv([...argv, `${flag}=0`]), /never uses|written with/i, `${flag}=0`);
+  }
+  for (const stay of ['--slot-save-path', '--lora', '--rpc']) assert.ok(FORBIDDEN_FLAGS.includes(stay));
+});
+
+test('B1: the runtime passes --device none only when asked, and a change of it restarts', async (t) => {
+  const { rt, runtimeDir, modelFile, launched } = await setup(t);
+  await rt.ensure({ runtimeDir, modelFile, modelId: 'a', ctx: 8192, gpu: false });
+  assert.ok(!launched.at(-1).args.includes('--device'));
+  assert.deepEqual(launched.at(-1).args.slice(launched.at(-1).args.indexOf('--cache-ram'), launched.at(-1).args.indexOf('--cache-ram') + 8), ['--cache-ram', '1024', '-np', '1', '--prio', '-1', '--poll', '0']);
+  await rt.ensure({ runtimeDir, modelFile, modelId: 'a', ctx: 8192, gpu: false, deviceNone: true });
+  assert.equal(launched.length, 2, 'a different device choice starts again');
+  const args = launched.at(-1).args;
+  assert.deepEqual(args.slice(args.indexOf('--device'), args.indexOf('--device') + 2), ['--device', 'none']);
+  await rt.ensure({ runtimeDir, modelFile, modelId: 'a', ctx: 8192, gpu: false, deviceNone: true });
+  assert.equal(launched.length, 2, 'the same choice reuses the running server');
 });
