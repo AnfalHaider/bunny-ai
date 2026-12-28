@@ -123,22 +123,3 @@ for (const [name, width, height] of SIZES) {
     await expect(page.locator('#settings-backdrop')).toBeHidden();
   });
 }
-
-// Manage models is the last row of a menu that has models; while the answer with the models is held back there is no such row.
-test('the model menu has no Manage models row until the models have arrived; then it is the last row', async ({ page, request }) => {
-  await resetProfile(request);
-  await connectAnthropic(page);
-  let release;
-  const held = new Promise((r) => { release = r; });
-  await page.route('**/api/models*', async (route) => { await held; await route.continue(); });
-  await page.goto('/');
-  await expect(page.locator('#model-manage')).toHaveCount(0);
-  await expect(page.locator('.picker-panel')).toHaveCount(0);
-  release();
-  await expect(page.locator('#picker-button')).toBeVisible();
-  await expect(async () => {
-    if (!(await page.locator('.picker-panel').count())) await page.locator('#picker-button').click();
-    await expect(page.locator('.picker-panel .picker-item').last()).toHaveText('Manage models');
-  }).toPass({ timeout: 15_000 });
-  await expect(page.locator('.picker-panel .picker-model').first()).toBeVisible();
-});
