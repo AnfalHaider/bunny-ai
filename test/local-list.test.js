@@ -108,3 +108,11 @@ test('S9: both Inkling entries carry the third-party warning (the uncensored one
   assert.match(by['inkling-2-mini-gsq-rco-iq3s'].title, /ISTA-DASLab, not by Thinking Machines/);
   assert.match(by['inkling-2-mini-uncensored-ad-iq3s'].title, /not made by Thinking Machines/);
 });
+
+test('S9: the listed uncensored row names what it was made from and who removed the limits; it sits right after its base model', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const ui = await readFile(new URL('../src/ui/local-models.js', import.meta.url), 'utf8');
+  assert.match(ui, /`Made from \$\{m\.madeFrom\.name\} by \$\{m\.madeFrom\.maker\}\. Safety limits removed by \$\{m\.publisher\}\.`/);
+  const ids = loadLocalList().map((m) => m.id);
+  assert.equal(ids.indexOf('inkling-2-mini-uncensored-ad-iq3s'), ids.indexOf('inkling-2-mini-gsq-rco-iq3s') + 1);
+});

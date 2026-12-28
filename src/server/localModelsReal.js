@@ -40,7 +40,7 @@ export const chooseBackend = ({ vendor = null, useGpu = true, vulkanRecorded = V
 
 export function createRealLocalModels({
   dataDir, list = loadLocalList(), pins = loadRuntimePins(), fetchImpl = fetchHop, launch = null, helper = null, runtime = null,
-  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, search = null, toolCheck = null, autoCheckDelayMs = 3000, allowIncompletePins = false, clock = Date.now,
+  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, search = null, toolCheck = null, readCommit = readFreeCommit, autoCheckDelayMs = 3000, allowIncompletePins = false, clock = Date.now,
 } = {}) {
   const file = join(dataDir, 'local-models.json');
   const pin = pins['llama-server'];
@@ -70,7 +70,7 @@ export function createRealLocalModels({
   const modelFile = (e) => (rootNow ? join(entryDir(rootNow, e), e.file) : null);
   // Windows' free commit, asked at most every 2 s (a question to the system costs a moment); null when it cannot be read
   let commitAt = 0; let commitNow = null;
-  const freeCommitNow = async () => { if (clock() - commitAt > 2000) { commitAt = clock(); commitNow = await readFreeCommit().catch(() => null); } return commitNow; };
+  const freeCommitNow = async () => { if (clock() - commitAt > 2000) { commitAt = clock(); commitNow = await readCommit().catch(() => null); } return commitNow; };
   const hardware = pc ?? (async () => {
     // B2: the free space is that of the drive downloads go to (the chosen folder), not the data drive; unreadable is null, and a download is then refused
     let freeDisk = null; try { freeDisk = await freeOf(rootNow ?? defaultRoot); } catch { /* unknown */ }
@@ -131,7 +131,7 @@ export function createRealLocalModels({
     const status = manifest ? 'ready' : dl ? (dl.paused ? 'paused' : 'downloading') : part > 0 ? 'paused' : 'none';
     const avail = hw.freeRam + (hw.gpu && state.useGpu ? (hw.freeVram ?? 0) : 0);
     return {
-      id: e.id, name: e.name, publisher: e.publisher, licence: e.licence, size: e.size, uncensored: e.uncensored === true, warning: downloadWarning(e),
+      id: e.id, name: e.name, publisher: e.publisher, licence: e.licence, size: e.size, uncensored: e.uncensored === true, madeFrom: e.baseModel ? { name: e.baseModel.name, maker: e.baseModel.maker } : null, warning: downloadWarning(e),
       // Windows' free commit changes from minute to minute: when only it is short the model can still be downloaded, and the card says why it would not start now
       fit: fit.fit.reason === 'commit' ? 'tight' : fit.fit.result, fitText: fit.fit.text, canDownload: (fit.fit.canDownload || fit.fit.reason === 'commit') && Boolean(program), ctx: fit.ctx, tools: fit.tools, toolsNote: fit.toolsNote,
       notFound, state: status, done: status === 'paused' && !dl ? part : done, error: dl?.error ?? null, changedOnHub: false,
