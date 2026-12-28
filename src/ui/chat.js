@@ -2255,8 +2255,7 @@ function showLiveQuestion(bodyEl, info) {
   };
   syncSendStop();
   msg.before(card);
-  cardArrived(card);
-  (info.choices?.length && !info.multiple ? card.querySelector('.question-choice') : text)?.focus({ preventScroll: true });
+  cardArrived(card, () => (info.choices?.length && !info.multiple ? card.querySelector('.question-choice') : text)?.focus({ preventScroll: true }));
 }
 
 /** A question asked earlier in the chat, with its choices and the answer given. */
@@ -2268,8 +2267,8 @@ function personMovedUp() { const t = document.getElementById('thread'); if (stic
 function ownScroll(el) { const th = document.getElementById('thread'); el.scrollIntoView({ block: th && el.offsetHeight > th.clientHeight - 8 && el.matches('.question-card, .live-permission') ? 'start' : 'end' }); /* a card taller than the chat area shows its title first */ ownTop = document.getElementById('thread')?.scrollTop ?? 0; stickEnd = true; requestAnimationFrame(() => requestAnimationFrame(() => { stickEnd = true; })); }
 function followEnd(el) { if (!personMovedUp()) ownScroll(el); }
 /** A question or permission card has arrived: shown (title and buttons) while the chat is at its end; otherwise a button above the box says Bunny is waiting for an answer and takes the person there. */
-function cardArrived(card) {
-  const show = () => ownScroll(card);
+function cardArrived(card, focusIt = null) {
+  const show = () => { ownScroll(card); focusIt?.(); }; // focus goes to a card only once it is on screen: a hidden card never holds the keyboard
   if (!personMovedUp()) { show(); requestAnimationFrame(() => { if (card.isConnected && stickEnd) ownScroll(card); }); return; }
   document.getElementById('waiting-jump')?.remove();
   const dock = document.querySelector('.dock');
