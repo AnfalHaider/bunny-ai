@@ -25,7 +25,7 @@
   <img src="docs/images/artifact.png" alt="Bunny made a carrot-themed to-do app and opened it beside the chat" width="900" />
 </p>
 
-> **A note on what's shipped.** This describes v0.1.19, the current build.
+> **A note on what's shipped.** This describes v0.1.24, the current build.
 
 ---
 
@@ -145,7 +145,7 @@ Search this PC is for chats only. The Quick ask bar does not search your files: 
 
 ### 10. "Run the dev server and check the page"
 **You say:** *Start the dev server, open the page and tell me if the header looks broken.*
-**I do:** Start the program, read its output, open the page in my browser, and stop it when I'm done. It gets its own tab under **Terminal** in the **Workbench**, with live output and a Stop button. When I close, the programs I started close with me.
+**I do:** Start the program, read its output, open the page in my browser, and stop it when I'm done. It gets its own tab under **Terminal** in the **Workbench**, with live output and a Stop button. You can have several terminals, each in its own tab: up to 5 in a chat, 20 in all. When I close, the programs I started close with me.
 **You see:** the terminal tab, the page, and my verdict.
 
 <p align="center"><img src="docs/images/terminal.png" alt="A preview server started by Bunny, with its own tab and live output in the Workbench" width="900" /></p>
@@ -160,7 +160,7 @@ If your PC has more than one network connection (Wi-Fi, Ethernet, a VPN, the vir
 <p align="center"><img src="docs/images/phone-adapter.png" alt="Settings, Phone and browser: the row naming the network adapter Bunny opens on, with a list to choose another" width="560" /> <img src="docs/images/phone-adapter-390.png" alt="The adapter row at phone width" width="240" /></p>
 
 ### 12. "Do this one in Claude Code" (removed in 0.1.19)
-Claude Code and Codex CLI are no longer part of Bunny. Code chats run on my own engine, the one every Code chat already used by default.
+Claude Code and Codex CLI are no longer part of Bunny. Chats that work in a folder run on my own engine, the one they already used by default.
 **You do:** nothing. A chat that was on Claude Code or Codex carries on here, with a line in the chat saying so, and everything it did is still in the transcript.
 **You see:** the same chat on my engine. If you downloaded either program, **Settings → Usage and data** has a group, **Left over from Claude Code and Codex**, that says what is still on your PC and has one button, which signs out of Claude Code first and then deletes the downloaded programs. Nothing is deleted until you press it and confirm.
 
@@ -201,10 +201,13 @@ While I work, one little line at the bottom of my reply shows me hopping along (
 <p align="center"><img src="docs/images/working-line.png" alt="The working line: the hopping bunny, &quot;Binkying… thinking · 1s&quot;, opened to show the thinking" width="900" /></p>
 
 ### I build apps you can use straight away
-Apps, games and landing pages open as **artifacts** beside the chat, each in its own sandbox, and every change is kept as a new version. **Artifacts** in the sidebar shows them all in one place, with search.
+Apps, games and landing pages open as **artifacts** beside the chat, each in its own sandbox, and every change is kept as a new version. **Artifacts** in the sidebar shows them all in one place, with search, and you can rename them.
+
+### No folder needed, until there is
+A chat needs no folder. When the work needs files or commands, I ask for one, and only your choice gives that chat its tools. The folder menu in the message box lists up to five folders you used before (on this PC only) and has **No folder**.
 
 ### Real coding, with a plan and an undo button
-With a folder chosen I read your project, search it (regular expressions, file patterns, context lines), edit files (one change, every match, or several at once), run your tests and show my plan as a checklist. Every reply that changed files gets an **Undo file changes** button that puts them back exactly as they were. Changes made by commands I ran are not undone, and I say so.
+With a folder chosen I read your project, search it (regular expressions, file patterns, context lines), edit files (one change, every match, or several at once), run your tests and show my plan as a checklist. Every reply that changed files gets an **Undo file changes** button that puts them back exactly as they were. Changes made by commands I ran are not undone, and I say so. In the **Workbench**'s **Changes** tab, **Commit** takes a message and the files you tick and makes a local commit (I never push), and **Undo all** takes back every change I made to files in the chat, after telling you how much that is.
 
 ### I ask for what I need. Nicely.
 When a job needs something I don't have yet (a folder to work in, controlling the desktop, building a new tool, finding a plugin) I say so with one card. One click and I carry on in the same reply.
@@ -260,7 +263,7 @@ Link your GitHub or Google account if you want. There's still no cloud account: 
 <p align="center"><img src="docs/images/sign-in.png" alt="GitHub and Google sign-in in Settings" width="720" /></p>
 
 ### Claude Code and Codex CLI were removed (0.1.19)
-Bunny no longer runs Code chats on Claude Code or Codex CLI, and nothing downloads them. Chats that used them continue on my own engine; the chat says so in one line and its messages, steps and checkpoints stay.
+Bunny no longer runs chats on Claude Code or Codex CLI, and nothing downloads them. Chats that used them continue on my own engine; the chat says so in one line and its messages, steps and checkpoints stay.
 
 - **Settings → Usage and data → Left over from Claude Code and Codex** appears only while their downloaded programs or your Claude sign-in are still on this PC (a small dot on **Usage and data** says so). It lists exactly what is there, and its button asks you to confirm, signs out of Claude Code first, then deletes the downloaded programs and the saved login. If the sign-out fails nothing is deleted, and you can try again or delete anyway. It cannot be undone, and only Bunny's window can press it, not a phone.
 - **The engine chip, the switch and the engine settings** are gone from the chat box and from Settings.
@@ -282,13 +285,19 @@ Plugins, skills and downloads from other apps are shown in my words: a `SKILL.md
 - **I build my own tools** when nothing else fits: small scripts you read and approve before I save them.
 - **I remember** lasting facts you share (read, change or remove them in **Settings → Memory**), and **I run tasks on a schedule** (**Schedules** in the sidebar).
 - **Auto picks the model** for each message, moves on when one doesn't answer, and tells you who answered.
-- **Branches, search, incognito chats, voice input, read-aloud, import and export.**
+- **Branches, search, incognito chats, voice input, read-aloud, import and export.** A chat exports as Markdown, JSON or **PDF**.
+- **Search everything** (**Ctrl+K**) finds chats, places, actions and settings.
+- **Schedules at fixed times:** every day, weekdays or one weekday, and every schedule has **Run now** (in Bunny's window).
+- **Usage:** **Settings → Usage and data** shows the last seven days as a chart.
+- **Settings** is ten sections, with a search.
+- **In the Windows app:** **Ctrl+N** starts a chat, **Ctrl+J** opens the **Workbench** and **Ctrl+B** hides the sidebar.
 - **Projects** (in the sidebar): a folder and standing instructions that several chats share. You can also choose **Files Bunny always reads**: up to 10 text files, 32 KB each and 64 KB in all, sent to the model’s provider with every message in that project. A phone set to **Chats** only does not get them, and files in OneDrive, Dropbox or Google Drive folders are refused.
 - **Connectors (MCP), skills and plugins** for even more of me, including local connectors that run as a program on your PC (you confirm the exact command). They are on the **Tools** page, in the sidebar.
 - **Gmail, Calendar and Drive** when you allow them at Google sign-in: I search and read mail, write drafts (sending always asks), see and add events, and read Docs and Sheets.
 - **Your phone or another computer:** with **Allow other devices to open Bunny** on, a signed-in device reaches me on your network. You give each device a level from my window only: **Chats** (the default) or **Everything**. A device at Everything is signed out after 30 minutes idle (Chats: 2 hours). A chip in my top bar shows the devices signed in; there's no banner. The setting stays on after a restart, and on a different network, such as a café's Wi-Fi, I don't open myself again on my own.
-- **Phones fit:** on a phone the chat top bar becomes a menu, the title, the devices chip and a more button; Settings is a list that opens each section.
-- **Attach (the + button)** opens the file chooser in my window. If it says **A file chooser is already open.** finish or close that one first; if it says **The file chooser didn't open; try again.** press + again. A file over 30 MB, or one that isn't a plain file, is skipped, and the message names it.
+- **What a phone may do:** a phone or other device set to **Everything** can give a chat tools, but only in a folder that was chosen in Bunny's window on this PC since Bunny was started. It can also use my terminal. Devices set to **Chats** have no tools and no switch for them.
+- **Phones fit:** on a phone the chat top bar becomes a menu, the title, the devices chip and a more button; a bar at the bottom has **Chats**, **New**, **Artifacts** and **More**; Settings is a list that opens each section.
+- **The + button** in my window offers **Files or pictures**, **Find a file on this PC** and **Take a screenshot**; you see what you picked before you send it. If it says **A file chooser is already open.** finish or close that one first; if it says **The file chooser didn't open; try again.** press + again. A file over 30 MB, or one that isn't a plain file, is skipped, and the message names it.
 - **My browser, and your accounts:** before I click or type on a page I look at it first, and I look again after each step because the page changes. I stop at a CAPTCHA or a sign-in page and tell you, and I never solve a bot check or type a password. Actions that act for you on a site (posting, sending, liking, following, buying, deleting) always ask you first, in every mode. Signing in is yours: I stop at the sign-in page and you sign in yourself.
 - **Try another way before asking, and always save what I can:** when a step fails (a command errors, a file or page will not open, a search finds nothing), I say what failed and try a different approach: another tool, another source, another method. For a web page that means my page-reading tool, then the browser panel, then the page's other public forms (a mobile or basic address, an embed address, the post's own address), then search results and news. I am told to try up to 4 different ways at one problem, and after 12 failed steps in a reply to stop, save what I have and tell you what I tried. If a site showed a CAPTCHA, a bot check or a sign-in page, I do not try that site's other addresses (mobile, basic, embed) for the same content, because that would be getting past it: I use other sources (search results, other sites) or tell you. Other addresses stay fine after an error, an empty page or a page that won't load. I say a site wants a sign-in only if a page I opened showed one, and I name it. What you asked me to make is always saved: if part is missing I save the rest and the raw data in the folder you named, with a section called "What is missing and why". The stop rules above do not change: I never get past a CAPTCHA or sign-in page, type a password, or post, send, like, follow, buy or delete without asking.
 - **Tighter rows:** connectors, skills, plugins and the other lists take one row per item, with the switch on the same line.
