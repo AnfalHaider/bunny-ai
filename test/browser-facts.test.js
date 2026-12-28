@@ -16,10 +16,10 @@ const HEADINGS = 'h1,h2,h3,h4,h5,h6';
 const TAPPABLE = 'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link]';
 
 /** One fake element. rect is [left, top, width, height] in page pixels; font is its computed font size; text is its own text. */
-function el(tag, { rect = [0, 0, 200, 40], font = 16, text = '', attrs = {}, className = '', id = '', broken = false, hidden = false } = {}) {
+function el(tag, { rect = [0, 0, 200, 40], font = 16, text = '', attrs = {}, className = '', id = '', broken = false, hidden = false, display = 'block' } = {}) {
   const [left, top, width, height] = rect;
   return {
-    tagName: tag.toUpperCase(), className, id, hidden, font,
+    tagName: tag.toUpperCase(), className, id, hidden, font, display,
     getAttribute: (k) => attrs[k] ?? null,
     getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }),
     childNodes: text ? [{ nodeType: 3, textContent: text }] : [],
@@ -28,7 +28,7 @@ function el(tag, { rect = [0, 0, 200, 40], font = 16, text = '', attrs = {}, cla
   };
 }
 
-function onPage(list, { width = 390, scrollWidth = width, overrides = {} } = {}, fn) {
+function onPage(list, { width = 390, scrollWidth = width, innerWidth = width, overrides = {} } = {}, fn) {
   const by = {
     [ALL]: list,
     [IMAGES]: list.filter((e) => e.tagName === 'IMG'),
@@ -37,8 +37,8 @@ function onPage(list, { width = 390, scrollWidth = width, overrides = {} } = {},
   };
   const fake = {
     document: { querySelectorAll: (sel) => by[sel] ?? [], documentElement: { scrollWidth, clientWidth: width }, body: { scrollWidth, innerText: '' }, title: 'T' },
-    getComputedStyle: (e) => ({ fontSize: `${e.font ?? 16}px`, display: e.hidden ? 'none' : 'block', visibility: 'visible', opacity: '1' }),
-    innerWidth: width, innerHeight: 800, location: { href: 'https://x.test/' }, scrollY: 0,
+    getComputedStyle: (e) => ({ fontSize: `${e.font ?? 16}px`, display: e.hidden ? 'none' : (e.display ?? 'block'), visibility: 'visible', opacity: '1' }),
+    innerWidth, innerHeight: 800, location: { href: 'https://x.test/' }, scrollY: 0,
     ...overrides,
   };
   const saved = {};
@@ -185,4 +185,19 @@ test('G4: the whole-page picture and the width picture carry the facts too (meas
   assert.deepEqual(narrow.facts, ['wide']);
   const whole = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 390, full: true, facts: true });
   assert.deepEqual(whole.facts, ['wide']);
+});
+
+test('G4: the screen is the layout width, not innerWidth (a phone\'s emulation can grow innerWidth to the content)', () => {
+  const page = [el('div', { className: 'hero', rect: [0, 0, 620, 100] })];
+  const got = facts(page, { width: 390, scrollWidth: 620, innerWidth: 620 }).facts;
+  assert.equal(got.length, 1);
+  assert.match(got[0], /620 px of content in 390 px/);
+});
+
+test('G4: a link inside a line of text is not a tap target to count; a block or button that is small is', () => {
+  const page = [el('a', { text: 'inline link', attrs: { href: '/a' }, rect: [0, 0, 60, 18], display: 'inline' }), el('button', { text: 'ok', rect: [0, 40, 30, 20] })];
+  const got = facts(page).facts;
+  assert.equal(got.length, 1);
+  assert.match(got[0], /1 tap target under 40 px.*"ok"/);
+  assert.doesNotMatch(got[0], /inline link/);
 });

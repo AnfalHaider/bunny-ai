@@ -15,7 +15,7 @@ import { controlView } from './browserAgent.js';
 import { pixelDifference, fitBitmap, sideBySide, describeScore } from './pageCompare.js';
 import { isBunnyOwn, isRuntimeAddress, isReservedAddressResolved } from '../src/server/ownAddress.js';
 import { isLocalHost } from '../src/server/capture.js';
-import { scrubPageLine } from '../src/server/browserTools.js';
+import { scrubPageLine, screenshotFull } from '../src/server/browserTools.js';
 import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isPrivateAddress } from '../src/server/download.js';
@@ -87,7 +87,7 @@ const MAX_VIEWS = 12;
 const MAX_PROBLEMS = 20; // G1: what a page reports about itself, kept since its last load: at most this many lines of this many characters
 const PROBLEM_CHARS = 200;
 const FULL_PAGE_CAP = 6000; // G2: the tallest whole-page picture, in page pixels
-const FULL_PICTURE_BYTES = 9 * 1024 * 1024; // a picture bigger than this (as base64) is taken again at half size: the answer to the server may not pass 12 MB
+const FULL_PICTURE_BYTES = 4.5 * 1024 * 1024; // a picture bigger than this (as base64, about 3.4 MB of picture) is taken again at half size: some providers allow about 5 MB an image, and the answer to the server may not pass 12 MB
 const ISOLATED_WORLD = 1999; // the page cannot redefine the functions the model's actions use
 
 /** Only http and https may be loaded or navigated to: never file:, javascript:, data:, blob:, chrome:, devtools:, view-source: ... */
@@ -136,7 +136,7 @@ export function senderAllowed(event, isOwn, windowOf) {
  * @param {(sender: object) => object | null} o.getWindow  the Bunny window of a page (has contentView, getContentBounds)
  * @param {() => string | number | null} o.getOwnPort  the port of Bunny's own server
  */
-export function createBrowserViews({ WebContentsView, session, getWindow, getOwnPort = () => null, siteAllows = () => true, BrowserWindow = null, nativeImage = null, resolveName = (host) => lookup(host, { all: true }) }) {
+export function createBrowserViews({ WebContentsView, session, getWindow, getOwnPort = () => null, siteAllows = () => true, BrowserWindow = null, nativeImage = null, resolveName = (host) => lookup(host, { all: true }), debuggerTimeoutMs = 15_000 }) {
   const views = new Map(); // tab name -> { view, owner, window, visible }
   const watched = new WeakSet(); // pages already watched for leaving
   let partitionReady = false;
@@ -158,6 +158,17 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     ses.webRequest?.onBeforeRequest(async (details, callback) => {
       if (!requestAllowed(details, ownPort()) || !siteAllows(details)) { callback({ cancel: true }); return; }
       callback({ cancel: await isReservedAddressResolved(details.url) }); // LM-17: a name that resolves to this PC's loopback, at Bunny's or the runtime's port, is refused too
+    });
+    // G1: a script, picture or style sheet that did not load (a refused connection, a name that does not resolve) or that answered with an error status never reaches the page's console, so the panel's own
+    // session reports it. Matched to the view by its web contents; an aborted request (the page moved on) is not a failure.
+    const viewOf = (id) => [...views.values()].find((e) => e.view.webContents?.id === id);
+    ses.webRequest?.onErrorOccurred?.((details) => {
+      if (!details || details.error === 'net::ERR_ABORTED') return;
+      viewOf(details.webContentsId)?.note?.(`Could not load ${String(details.url ?? '')}: ${String(details.error ?? 'failed').replace(/^net::/, '')}`);
+    });
+    ses.webRequest?.onCompleted?.((details) => {
+      if (!details || !(details.statusCode >= 400)) return;
+      viewOf(details.webContentsId)?.note?.(`${String(details.url ?? '')} answered ${Number(details.statusCode)}${details.resourceType && details.resourceType !== 'mainFrame' ? ` (${String(details.resourceType).slice(0, 20)})` : ''}`);
     });
     // No silent downloads: stopped, and the panel says so (the model can use download_file).
     ses.on?.('will-download', (event, item, contents) => {
@@ -199,6 +210,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       const line = scrubPageLine(text, PROBLEM_CHARS); // no query or fragment of an address, nothing secret-shaped
       if (line && entry.problems.length < MAX_PROBLEMS && !entry.problems.includes(line)) entry.problems.push(line);
     };
+    entry.note = note;
     // Electron gives one event object (level 'error', message, lineNumber, sourceId); older builds gave (event, level 3, message, line, sourceId)
     contents.on('console-message', (event, level, message, lineNumber, sourceId) => {
       const modern = typeof event?.message === 'string';
@@ -339,6 +351,10 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
    * G2: the whole page as one picture. The page is laid out at the width asked for (its own size, not the panel's), photographed from the top to the bottom (at most FULL_PAGE_CAP pixels), and put back.
    * The commands are fixed; the model sends only true or false. When the debugger cannot be attached (developer tools are open) the ordinary screenshot is taken and the answer says so.
    */
+  const within = (promise, what) => {
+    let timer;
+    return Promise.race([Promise.resolve(promise), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} took more than ${Math.round(debuggerTimeoutMs / 1000)} seconds`)), debuggerTimeoutMs); })]).finally(() => clearTimeout(timer));
+  };
   async function fullPage(entry, tab, args) {
     const contents = entry.view.webContents;
     const wanted = Number(args?.width);
@@ -356,15 +372,16 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       return plain?.note ? { ...plain, note: `${plain.note} (the whole page could not be taken: developer tools are using the page)` } : plain;
     }
     try {
-      await dbg.sendCommand('Emulation.setDeviceMetricsOverride', { width, height: viewHeight, deviceScaleFactor: 1, mobile: width < 700 });
+      // mobile: false on purpose: the page is laid out exactly `width` wide (a page with no viewport tag would otherwise be laid out at 980 and scaled)
+      await within(dbg.sendCommand('Emulation.setDeviceMetricsOverride', { width, height: viewHeight, deviceScaleFactor: 1, mobile: false }), 'Setting the page width');
       await new Promise((r) => setTimeout(r, 400)); // the page lays out again
-      const metrics = await dbg.sendCommand('Page.getLayoutMetrics');
+      const metrics = await within(dbg.sendCommand('Page.getLayoutMetrics'), 'Measuring the page');
       const total = Math.max(1, Math.ceil(Number(metrics?.cssContentSize?.height ?? metrics?.contentSize?.height) || viewHeight));
       // G4: the facts are measured at this width, as for the width pictures
       let facts = [];
-      if (args?.facts === true) { try { facts = (await controlView(contents, tab, 'facts', {}, ISOLATED_WORLD))?.facts ?? []; } catch { facts = []; } }
+      if (args?.facts === true) { try { facts = (await within(controlView(contents, tab, 'facts', {}, ISOLATED_WORLD), 'Measuring the facts'))?.facts ?? []; } catch { facts = []; } }
       const height = Math.min(total, FULL_PAGE_CAP);
-      const take = async (scale) => (await dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip: { x: 0, y: 0, width, height, scale } })).data;
+      const take = async (scale) => (await within(dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip: { x: 0, y: 0, width, height, scale } }), 'Taking the picture')).data;
       let data = String(await take(1));
       let half = false;
       if (data.length > FULL_PICTURE_BYTES) { data = String(await take(0.5)); half = true; }
@@ -373,7 +390,8 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     } catch (err) {
       return { error: `The whole page could not be taken: ${String(err?.message ?? err).slice(0, 160)}` };
     } finally {
-      try { await dbg.sendCommand('Emulation.clearDeviceMetricsOverride'); } catch { /* the view is gone */ }
+      // the size is put back without waiting for the page to answer (a page that hangs must not hold the debugger), and detaching drops the override in any case
+      try { Promise.resolve(dbg.sendCommand('Emulation.clearDeviceMetricsOverride')).catch(() => {}); } catch { /* the view is gone */ }
       if (attached) { try { dbg.detach(); } catch { /* already detached */ } }
     }
   }
@@ -382,9 +400,17 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
   async function control(sender, tab, action, args) {
     const entry = own(sender, tab);
     if (!entry) return null; // not a view: the caller falls back to the frame
+    if (action !== 'screenshot') return controlNow(entry, tab, action, args);
+    // one picture at a time per view: a width picture or a whole-page picture changes the page's size while it is taken, so a second one (another chat sharing the panel) waits its turn
+    const turn = (entry.queue ?? Promise.resolve()).catch(() => {}).then(() => controlNow(entry, tab, action, args));
+    entry.queue = turn.catch(() => {});
+    return turn;
+  }
+
+  async function controlNow(entry, tab, action, args) {
     // G1: a read or a screenshot also carries what the page reported about itself (nothing is added when it reported nothing)
     const withProblems = (out) => (out && !out.error && entry.problems?.length && (action === 'read' || action === 'screenshot') ? { ...out, problems: [...entry.problems] } : out);
-    if (action === 'screenshot' && args?.full === true) return withProblems(await fullPage(entry, tab, args));
+    if (action === 'screenshot' && screenshotFull(args)) return withProblems(await fullPage(entry, tab, args));
     const width = action === 'screenshot' ? Number(args?.width) : 0;
     if (!width) return withProblems(await controlView(entry.view.webContents, tab, action, args, ISOLATED_WORLD));
     // v0.1.20 piece E: the page at a phone, tablet or desktop width: the view's own size is emulated, photographed and put back (never left emulated, even on an error)

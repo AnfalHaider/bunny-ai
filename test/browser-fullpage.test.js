@@ -27,12 +27,15 @@ function setup() {
       c.sent = [];
       c.attached = 0;
       c.detached = 0;
-      c.page = { height: 2300, bytes: 1000, failCapture: false, failAttach: false };
+      c.page = { height: 2300, bytes: 1000, failCapture: false, failAttach: false, hang: null };
+      c.live = 0;
+      c.maxLive = 0;
       c.debugger = {
-        attach() { if (c.page.failAttach) throw new Error('Another debugger is already attached'); c.attached += 1; },
-        detach() { c.detached += 1; },
+        attach() { if (c.page.failAttach || c.live > 0) throw new Error('Another debugger is already attached'); c.attached += 1; c.live += 1; c.maxLive = Math.max(c.maxLive, c.live); },
+        detach() { c.detached += 1; c.live -= 1; },
         async sendCommand(method, params = {}) {
           c.sent.push([method, params]);
+          if (c.page.hang === method) return new Promise(() => {});
           if (method === 'Page.getLayoutMetrics') return { cssContentSize: { width: 390, height: c.page.height } };
           if (method === 'Page.captureScreenshot') {
             if (c.page.failCapture) throw new Error('capture failed');
@@ -55,7 +58,7 @@ function setup() {
     },
   };
   const win = { contentView: { addChildView() {}, removeChildView() {} }, getContentBounds: () => ({ x: 0, y: 0, width: 1000, height: 700 }) };
-  const views = createBrowserViews({ WebContentsView: FakeView, session, getWindow: () => win, getOwnPort: () => '45678' });
+  const views = createBrowserViews({ WebContentsView: FakeView, session, getWindow: () => win, getOwnPort: () => '45678', debuggerTimeoutMs: 300 });
   const page = Object.assign(new EventEmitter(), { send() {}, getZoomFactor: () => 1, isDestroyed: () => false });
   views.handle(page, { op: 'open', tab: 'bunny-tab-1' });
   return { views, page, contents: made[0].webContents };
@@ -71,7 +74,7 @@ test('G2: a tall page: the picture runs from the top to the bottom of the page, 
   const out = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 390, full: true });
   assert.match(out.image, /^data:image\/png;base64,A+$/);
   assert.equal(overrideOf(contents).width, 390);
-  assert.equal(overrideOf(contents).mobile, true);
+  assert.equal(overrideOf(contents).mobile, false, 'laid out exactly 390 wide, whether or not the page has a viewport tag');
   const clip = shotOf(contents).clip;
   assert.deepEqual([clip.x, clip.y, clip.width, clip.height], [0, 0, 390, 2300], 'the whole height, from the top');
   assert.equal(shotOf(contents).captureBeyondViewport, true);
@@ -83,7 +86,6 @@ test('G2: widths 390 and 1280; no width means the width the panel has now', asyn
   const { views, page, contents } = setup();
   await views.control(page, 'bunny-tab-1', 'screenshot', { width: 1280, full: true });
   assert.equal(overrideOf(contents).width, 1280);
-  assert.equal(overrideOf(contents).mobile, false);
   assert.equal(shotOf(contents).clip.width, 1280);
   contents.sent.length = 0;
   await views.control(page, 'bunny-tab-1', 'screenshot', { full: true });
@@ -165,4 +167,41 @@ test('G2 (Security): the debugger gets exactly five kinds of command, and nothin
   const bad = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 99999, full: true });
   assert.match(bad.error, /width must be/);
   assert.equal(contents.attached, 1, 'a width that is not allowed never reaches the debugger');
+});
+
+test('G2: a step that never answers is given up on: the answer is an error, the debugger is let go, the size is put back (without waiting)', async () => {
+  for (const hang of ['Page.getLayoutMetrics', 'Page.captureScreenshot', 'Emulation.setDeviceMetricsOverride']) {
+    const { views, page, contents } = setup();
+    contents.page.hang = hang;
+    const started = Date.now();
+    const out = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 390, full: true });
+    assert.match(out.error, /took more than/);
+    assert.ok(Date.now() - started < 3000, hang);
+    assert.equal(contents.detached, 1, `${hang}: detached`);
+    assert.ok(contents.sent.some(([m]) => m === 'Emulation.clearDeviceMetricsOverride'), `${hang}: the size is asked to go back`);
+  }
+  // a clear that itself never answers does not hold the detach
+  const { views, page, contents } = setup();
+  contents.page.hang = 'Emulation.clearDeviceMetricsOverride';
+  const done = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 390, full: true });
+  assert.match(done.image, /^data:image/);
+  assert.equal(contents.detached, 1);
+});
+
+test('G2: two pictures of one view at once are taken one after the other; the second is a real whole-page picture, not a plain one', async () => {
+  const { views, page, contents } = setup();
+  const [a, b, c] = await Promise.all([
+    views.control(page, 'bunny-tab-1', 'screenshot', { width: 390, full: true }),
+    views.control(page, 'bunny-tab-1', 'screenshot', { width: 1280, full: true }),
+    views.control(page, 'bunny-tab-1', 'screenshot', { width: 390 }),
+  ]);
+  assert.equal(contents.maxLive, 1, 'never two debuggers on the page');
+  assert.equal(contents.attached, 2);
+  for (const out of [a, b]) assert.match(out.note, /Full page: \d+ x \d+ px/);
+  assert.match(a.note, /390 x/);
+  assert.match(b.note, /1280 x/);
+  assert.match(c.image, /^data:image/);
+  // the order they were asked in is the order they ran in
+  const overrides = contents.sent.filter(([m]) => m === 'Emulation.setDeviceMetricsOverride').map(([, p]) => p.width);
+  assert.deepEqual(overrides, [390, 1280]);
 });

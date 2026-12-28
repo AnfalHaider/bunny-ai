@@ -14,6 +14,7 @@ function setup() {
   class FakeView {
     constructor() {
       const c = new EventEmitter();
+      c.id = 7;
       c.setWindowOpenHandler = () => {};
       c.loadURL = async () => {};
       c.getTitle = () => 'A title';
@@ -33,7 +34,11 @@ function setup() {
   const sessions = new Map();
   const session = {
     fromPartition: (name) => {
-      if (!sessions.has(name)) sessions.set(name, Object.assign(new EventEmitter(), { setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, webRequest: { onBeforeRequest() {} }, cookies: Object.assign(new EventEmitter(), { set: async () => {} }) }));
+      if (!sessions.has(name)) {
+        const ses = Object.assign(new EventEmitter(), { setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, cookies: Object.assign(new EventEmitter(), { set: async () => {} }) });
+        ses.webRequest = { onBeforeRequest() {}, onErrorOccurred: (fn) => { ses.errorOccurred = fn; }, onCompleted: (fn) => { ses.completed = fn; } };
+        sessions.set(name, ses);
+      }
       return sessions.get(name);
     },
   };
@@ -41,17 +46,18 @@ function setup() {
   const views = createBrowserViews({ WebContentsView: FakeView, session, getWindow: () => win, getOwnPort: () => '45678' });
   const page = Object.assign(new EventEmitter(), { send() {}, getZoomFactor: () => 1, isDestroyed: () => false });
   views.handle(page, { op: 'open', tab: 'bunny-tab-1' });
-  return { views, page, contents: made[0].webContents };
+  return { views, page, contents: made[0].webContents, ses: sessions.get('persist:bunny-browser') };
 }
 
 const consoleError = (contents, message, sourceId = 'https://example.test/app.js', lineNumber = 3) => contents.emit('console-message', { level: 'error', message, lineNumber, sourceId });
 const startLoad = (contents) => contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://example.test/next' });
 
 test('G1: a thrown error, a missing script and a missing picture are three lines with the page\'s answers to read, open (a read) and screenshot', async () => {
-  const { views, page, contents } = setup();
+  const { views, page, contents, ses } = setup();
   consoleError(contents, 'Uncaught ReferenceError: Chart is not defined');
-  consoleError(contents, 'Failed to load resource: the server responded with a status of 404 (Not Found)', 'https://example.test/js/chart.min.js', 0);
-  consoleError(contents, 'Failed to load resource: the server responded with a status of 404 (Not Found)', 'https://example.test/img/hero.webp', 0);
+  // a missing script or picture never reaches the page's console: the panel's own session reports it (an error status, or a request that failed)
+  ses.completed({ webContentsId: contents.id, url: 'https://example.test/js/chart.min.js', statusCode: 404, resourceType: 'script' });
+  ses.errorOccurred({ webContentsId: contents.id, url: 'https://example.test/img/hero.webp', error: 'net::ERR_CONNECTION_REFUSED' });
   const read = await views.control(page, 'bunny-tab-1', 'read', {});
   assert.equal(read.problems.length, 3);
   const text = browserResultText(read);
@@ -166,4 +172,17 @@ test('G1 (Security): no query string, fragment, token or JWT of a page reaches t
   for (const secret of ['abcSECRETtoken123', 'frag-secret', JWT, 'hunter2hunter2', 'PICSIG123456']) assert.ok(!text.includes(secret), `the server text held ${secret}`);
   assert.match(text, /items/);
   assert.doesNotMatch(text, /The provider answered/, 'a hidden line says what happened in this context\'s words');
+});
+
+test('G1: the session reports only the view\'s own requests, only real failures: not aborted ones, not another tab, not a status under 400', async () => {
+  const { views, page, contents, ses } = setup();
+  ses.errorOccurred({ webContentsId: contents.id, url: 'https://example.test/a.js', error: 'net::ERR_ABORTED' });
+  ses.errorOccurred({ webContentsId: 999, url: 'https://elsewhere.test/b.js', error: 'net::ERR_FAILED' });
+  ses.completed({ webContentsId: contents.id, url: 'https://example.test/ok.png', statusCode: 200, resourceType: 'image' });
+  ses.completed({ webContentsId: contents.id, url: 'https://example.test/moved', statusCode: 304, resourceType: 'image' });
+  assert.equal('problems' in (await views.control(page, 'bunny-tab-1', 'read', {})), false);
+  ses.errorOccurred({ webContentsId: contents.id, url: 'https://example.test/lib.js?key=KEYSECRET123456', error: 'net::ERR_NAME_NOT_RESOLVED' });
+  ses.completed({ webContentsId: contents.id, url: 'https://example.test/page', statusCode: 500, resourceType: 'mainFrame' });
+  const read = await views.control(page, 'bunny-tab-1', 'read', {});
+  assert.deepEqual(read.problems, ['Could not load https://example.test/lib.js: ERR_NAME_NOT_RESOLVED', 'https://example.test/page answered 500']);
 });

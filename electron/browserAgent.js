@@ -96,7 +96,7 @@ export function pageScript(action, args) {
     };
     const some = (sel, cap) => { try { return Array.from(document.querySelectorAll(sel)).slice(0, cap); } catch { return []; } };
     const put = (line) => { if (out.length < 12) out.push(flat(line, 160)); };
-    const screenWidth = Number(innerWidth) || 0;
+    const screenWidth = Number(document.documentElement?.clientWidth) || Number(innerWidth) || 0; // the layout width (innerWidth can grow to the content under a phone's emulation)
     // wider than the screen
     const content = Math.max(Number(document.documentElement?.scrollWidth) || 0, Number(document.body?.scrollWidth) || 0);
     if (screenWidth && content > screenWidth + 1) {
@@ -129,7 +129,7 @@ export function pageScript(action, args) {
     const tiny = [];
     for (const e of some('a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link]', 400)) {
       const r = rectOf(e);
-      if (r && shown(e) && (r.width < 40 || r.height < 40)) tiny.push(`"${flat(e.innerText || e.getAttribute?.('aria-label') || e.getAttribute?.('title') || nameOf(e), 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
+      if (r && shown(e) && styleOf(e)?.display !== 'inline' && (r.width < 40 || r.height < 40)) tiny.push(`"${flat(e.innerText || e.getAttribute?.('aria-label') || e.getAttribute?.('title') || nameOf(e), 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
     }
     if (tiny.length) put(`${tiny.length} tap ${tiny.length === 1 ? 'target' : 'targets'} under 40 px: ${tiny.slice(0, 3).join(', ')}${tiny.length > 3 ? ' and more' : ''}.`);
     // headings in order
