@@ -44,8 +44,18 @@ export const VALUE_RULES = Object.freeze({
 });
 
 /** The exact argv for one start (LM-10). */
-export function buildArgv({ model, port, keyFile, ctx, gpu = false, deviceNone = false, verbosity = LOG_VERBOSITY, chatTemplate = null }) {
-  return ['-m', model, '--host', '127.0.0.1', '--port', String(port), '--api-key-file', keyFile, '--no-ui', '--no-slots', '-c', String(ctx), '--jinja', '--log-verbosity', String(verbosity), '--cache-ram', '1024', '-np', '1', '--prio', '-1', '--poll', '0', ...(deviceNone ? ['--device', 'none'] : []), ...(gpu ? ['-ngl', '99'] : []), ...(chatTemplate === 'chatml' ? ['--chat-template', 'chatml'] : [])]; // LF-4: only the runner's own plain format, and only for a file with no chat format
+/** Streaming from the SSD comes in the next update: nothing in this build turns it on, whatever a file or a request says. */
+export const SSD_AVAILABLE = false;
+
+/** Every memory flag of a start, in one place (section 4). In this build `ssdStreaming` changes nothing. */
+export function memoryArgs({ deviceNone = false, ssdStreaming = false } = {}) { // eslint-disable-line no-unused-vars
+  return ['--cache-ram', '1024', ...(deviceNone ? ['--device', 'none'] : [])];
+}
+/** "Keep my PC responsive": below-normal priority and no polling. */
+export const responsiveArgs = (on = true) => (on === false ? [] : ['--prio', '-1', '--poll', '0']);
+
+export function buildArgv({ model, port, keyFile, ctx, gpu = false, deviceNone = false, ssdStreaming = false, responsive = true, verbosity = LOG_VERBOSITY, chatTemplate = null }) {
+  return ['-m', model, '--host', '127.0.0.1', '--port', String(port), '--api-key-file', keyFile, '--no-ui', '--no-slots', '-c', String(ctx), '--jinja', '--log-verbosity', String(verbosity), ...memoryArgs({ deviceNone, ssdStreaming }), '-np', '1', ...responsiveArgs(responsive), ...(gpu ? ['-ngl', '99'] : []), ...(chatTemplate === 'chatml' ? ['--chat-template', 'chatml'] : [])]; // LF-4: only the runner's own plain format, and only for a file with no chat format
 }
 
 /** Throws unless the argv is exactly what LM-10 allows. */
@@ -169,7 +179,7 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
     idleTimer.unref?.();
   }
 
-  async function startOne({ runtimeDir, modelFile, modelId, ctx, gpu, deviceNone = false, cacheDir = null, chatTemplate = null }) {
+  async function startOne({ runtimeDir, modelFile, modelId, ctx, gpu, deviceNone = false, ssdStreaming = false, responsive = true, cacheDir = null, chatTemplate = null }) {
     const ok = await verifyRuntime(runtimeDir);
     if (!ok.ok) throw new RuntimeStartError(ok.missing ? 'local.missing' : 'local.changed', ok.missing ? "Bunny local isn't set up on this PC." : "Bunny local's program changed on disk.");
     await mkdir(runDir, { recursive: true });
@@ -183,7 +193,7 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
     let lastErr = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const p = await port();
-      const argv = checkArgv(buildArgv({ model: modelFile, port: p, keyFile: file, ctx, gpu, deviceNone, chatTemplate }));
+      const argv = checkArgv(buildArgv({ model: modelFile, port: p, keyFile: file, ctx, gpu, deviceNone, ssdStreaming, responsive, chatTemplate }));
       registerRuntimePort(p); // from here on nothing a model, a page or a device names may reach this port
       let proc;
       // LF-7: the working folder is Bunny's runtime folder, never a model's folder
@@ -200,7 +210,7 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
       if (status === 200) {
         await dropKey(file); // SP-5: the server read the key once, at start: the file has done its job
         if (await lan(p)) { await kill(proc.pid); unregisterRuntimePort(p); throw new RuntimeStartError('local.lan', 'The model runtime answered on the network, so Bunny stopped it.'); }
-        current = { pid: proc.pid, port: p, key, modelId, ctx, gpu, deviceNone, chatTemplate, startedAt: clock(), lastUsed: clock(), exited: proc.exited };
+        current = { pid: proc.pid, port: p, key, modelId, ctx, gpu, deviceNone, responsive, chatTemplate, startedAt: clock(), lastUsed: clock(), exited: proc.exited };
         proc.exited.then(() => { if (current?.pid === proc.pid) { const gone = current; unregisterRuntimePort(p); current = null; idle.clear(idleTimer); try { onEvent({ kind: 'exited', model: gone.modelId, ctx: gone.ctx, gpu: gone.gpu }); } catch { /* a note only */ } } }); // it stopped by itself (a stop by Bunny clears `current` first)
         armIdle();
         return current;
@@ -218,7 +228,7 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
 
   /** Single flight: two callers asking at once share one start. A different model stops the running one first. */
   async function ensure(opts) {
-    if (current && current.modelId === opts.modelId && current.ctx === opts.ctx && current.gpu === opts.gpu && Boolean(current.deviceNone) === Boolean(opts.deviceNone) && (current.chatTemplate ?? null) === (opts.chatTemplate ?? null)) { current.lastUsed = clock(); armIdle(); return current; }
+    if (current && current.modelId === opts.modelId && current.ctx === opts.ctx && current.gpu === opts.gpu && Boolean(current.deviceNone) === Boolean(opts.deviceNone) && (current.responsive !== false) === (opts.responsive !== false) && (current.chatTemplate ?? null) === (opts.chatTemplate ?? null)) { current.lastUsed = clock(); armIdle(); return current; }
     if (starting) { await starting.catch(() => {}); if (current?.modelId === opts.modelId) return current; }
     starting = (async () => { if (current) { await waitForCalls(); await stop(); } return startOne(opts); })(); // a switch waits for the reply that is streaming (LM-9)
     try { return await starting; } finally { starting = null; }

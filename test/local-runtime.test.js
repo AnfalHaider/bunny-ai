@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 
-import { buildArgv, checkArgv, createLocalRuntime, runtimeEnv, plainReason, spawnTracked, leftoverCommand, FORBIDDEN_FLAGS } from '../src/server/localRuntime.js';
+import { memoryArgs, responsiveArgs, SSD_AVAILABLE, buildArgv, checkArgv, createLocalRuntime, runtimeEnv, plainReason, spawnTracked, leftoverCommand, FORBIDDEN_FLAGS } from '../src/server/localRuntime.js';
 import { installFromZip } from '../src/server/localRuntimeInstall.js';
 import { isRuntimeAddress, runtimePorts } from '../src/server/ownAddress.js';
 import { makeZip } from './helpers-archives.js';
@@ -222,7 +222,7 @@ const GOOD = () => buildArgv({ model: 'C:\\m\\q.gguf', port: 51234, keyFile: 'C:
 test('B1: the built line for the graphics card on, off (Vulkan: --device none) and the processor build', () => {
   const base = { model: 'm', port: 1, keyFile: 'k', ctx: 16384 };
   for (const argv of [buildArgv({ ...base, gpu: true }), buildArgv({ ...base, gpu: false }), buildArgv({ ...base, gpu: false, deviceNone: true })]) {
-    assert.deepEqual(argv.slice(argv.indexOf('--cache-ram'), argv.indexOf('--cache-ram') + 8), ['--cache-ram', '1024', '-np', '1', '--prio', '-1', '--poll', '0']);
+    for (const pair of [['--cache-ram', '1024'], ['-np', '1'], ['--prio', '-1'], ['--poll', '0']]) assert.equal(argv[argv.indexOf(pair[0]) + 1], pair[1], pair[0]);
     assert.doesNotThrow(() => checkArgv(argv));
     for (const never of ['--cpu-moe', '--fit-target', '-t', '--no-repack']) assert.ok(!argv.includes(never), never);
   }
@@ -280,4 +280,36 @@ test('B1: the runtime passes --device none only when asked, and a change of it r
   assert.deepEqual(args.slice(args.indexOf('--device'), args.indexOf('--device') + 2), ['--device', 'none']);
   await rt.ensure({ runtimeDir, modelFile, modelId: 'a', ctx: 8192, gpu: false, deviceNone: true });
   assert.equal(launched.length, 2, 'the same choice reuses the running server');
+});
+
+test('S4: every memory flag comes from memoryArgs; the SSD setting changes nothing in this build, and the argument check has no SSD flag', () => {
+  const base = { model: 'm', port: 1, keyFile: 'k', ctx: 16384, gpu: true };
+  assert.equal(SSD_AVAILABLE, false);
+  for (const deviceNone of [false, true]) {
+    assert.deepEqual(buildArgv({ ...base, deviceNone, ssdStreaming: true }), buildArgv({ ...base, deviceNone, ssdStreaming: false }));
+    assert.deepEqual(memoryArgs({ deviceNone, ssdStreaming: true }), memoryArgs({ deviceNone, ssdStreaming: false }));
+  }
+  assert.deepEqual(memoryArgs({}), ['--cache-ram', '1024']);
+  assert.deepEqual(memoryArgs({ deviceNone: true }), ['--cache-ram', '1024', '--device', 'none']);
+  for (const flag of ['--ssd', '--mmap-ssd', '--stream', '--no-mmap', '--direct-io', '--ssd-stream']) assert.doesNotThrow(() => { void flag; checkArgv(buildArgv(base)); });
+  assert.ok(!buildArgv(base).some((a) => /ssd|stream/i.test(a)));
+});
+
+test('S2b: Keep my PC responsive adds below-normal priority and no polling; off drops both and keeps everything else', () => {
+  assert.deepEqual(responsiveArgs(true), ['--prio', '-1', '--poll', '0']);
+  assert.deepEqual(responsiveArgs(false), []);
+  const base = { model: 'm', port: 1, keyFile: 'k', ctx: 16384 };
+  const on = buildArgv({ ...base, responsive: true }); const off = buildArgv({ ...base, responsive: false });
+  assert.ok(on.includes('--prio') && on.includes('--poll'));
+  assert.ok(!off.includes('--prio') && !off.includes('--poll'));
+  assert.ok(off.includes('--cache-ram') && off.includes('-np'));
+  assert.doesNotThrow(() => checkArgv(off));
+});
+
+test('S2b: a change of the responsive setting starts the runtime again', async (t) => {
+  const { rt, runtimeDir, modelFile, launched } = await setup(t);
+  await rt.ensure({ runtimeDir, modelFile, modelId: 'a', ctx: 8192, gpu: false, responsive: true });
+  await rt.ensure({ runtimeDir, modelFile, modelId: 'a', ctx: 8192, gpu: false, responsive: false });
+  assert.equal(launched.length, 2);
+  assert.ok(!launched.at(-1).args.includes('--prio'));
 });

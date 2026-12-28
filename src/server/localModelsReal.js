@@ -19,7 +19,7 @@ import { createPlaces, PlaceError } from './localPlaces.js';
 import { createStore, entryDir } from './localStore.js';
 import { GgufError } from './ggufHeader.js';
 import { checkRuntimePins, downloadRuntimeZip, installFromZip, loadRuntimePins, verifyRuntime, RuntimeError } from './localRuntimeInstall.js';
-import { createLocalRuntime, helperLaunch, RuntimeStartError } from './localRuntime.js';
+import { createLocalRuntime, helperLaunch, RuntimeStartError, SSD_AVAILABLE } from './localRuntime.js';
 import { createTrial, detectGpu, smallestCard } from './localHardware.js';
 import { killTree } from './process.js';
 import { createRunnerHelper } from './localRunnerHelper.js';
@@ -41,7 +41,7 @@ export function createRealLocalModels({
   const file = join(dataDir, 'local-models.json');
   const pin = pins['llama-server'];
   const hubHosts = MODEL_HOSTS;
-  let state = { installed: false, backend: 'cpu', useGpu: true, idleMinutes: 10 };
+  let state = { installed: false, backend: 'cpu', useGpu: true, idleMinutes: 10, keepResponsive: true, ssdStreaming: false };
   let loaded = false;
   let setup = null; // { step, ctl }
   let lastError = null;
@@ -87,6 +87,8 @@ export function createRealLocalModels({
     if (loaded) return;
     loaded = true;
     try { state = { ...state, ...JSON.parse(await readFile(file, 'utf8')) }; } catch { /* the first run has no file */ }
+    state.ssdStreaming = SSD_AVAILABLE && state.ssdStreaming === true; // an older or hand-edited "true" reads as off, and is saved as off
+    state.keepResponsive = state.keepResponsive !== false;
     runner.setIdleMinutes(state.idleMinutes);
     await runner.sweepKeys(); // a crash may have left a key file: it is useless, and goes
   }
@@ -147,7 +149,7 @@ export function createRealLocalModels({
       fake: false,
       program: { ...PROGRAM, sizeMB: Math.round(pin.files[chooseBackend({ vendor: null })].size / 1e6), licence: pin.licence, signed: pin.signed === true, tag: pin.tag, available: program },
       installed: state.installed, setup: setup ? { step: setup.step } : null,
-      runtime: state.installed ? { backend: state.backend, useGpu: state.useGpu, idleMinutes: state.idleMinutes, idleChoices: IDLE_CHOICES } : null,
+      runtime: state.installed ? { backend: state.backend, useGpu: state.useGpu, keepResponsive: state.keepResponsive !== false, ssd: { on: false, available: SSD_AVAILABLE }, idleMinutes: state.idleMinutes, idleChoices: IDLE_CHOICES } : null,
       running: running ? { id: running.modelId, name: entry(running.modelId)?.name, usedBytes: Math.round((entry(running.modelId)?.size ?? 0) * 1.25), lastUsed: running.lastUsed } : null,
       pc: { totalRam: hw.totalRam, freeRam: hw.freeRam, vram: hw.vram, freeVram: hw.freeVram, freeDisk: hw.freeDisk ?? null, gpuName: hw.gpuName },
       models,
@@ -237,6 +239,8 @@ export function createRealLocalModels({
   async function settings(patch = {}) {
     await load();
     if (Object.hasOwn(patch, 'useGpu')) { if (typeof patch.useGpu !== 'boolean') throw new LocalError('local.bad', 'Use graphics card is on or off.'); const changed = state.useGpu !== patch.useGpu; state.useGpu = patch.useGpu; if (changed) await runner.stop(); } // a changed card setting stops the runtime: the next message starts it with the new setting
+    if (Object.hasOwn(patch, 'keepResponsive')) { if (typeof patch.keepResponsive !== 'boolean') throw new LocalError('local.bad', 'Keep my PC responsive is on or off.'); const changed = state.keepResponsive !== patch.keepResponsive; state.keepResponsive = patch.keepResponsive; if (changed) await runner.stop(); }
+    if (Object.hasOwn(patch, 'ssdStreaming')) { if (patch.ssdStreaming === true && !SSD_AVAILABLE) throw new LocalError('local.ssdLater', 'SSD streaming comes in the next update.', 409); if (typeof patch.ssdStreaming !== 'boolean') throw new LocalError('local.bad', 'SSD streaming is on or off.'); state.ssdStreaming = SSD_AVAILABLE && patch.ssdStreaming; }
     if (Object.hasOwn(patch, 'idleMinutes')) { if (!IDLE_CHOICES.includes(patch.idleMinutes)) throw new LocalError('local.bad', 'Choose 5, 10, 30 or 60 minutes, or only when Bunny closes.'); state.idleMinutes = patch.idleMinutes; runner.setIdleMinutes(patch.idleMinutes); }
     await save();
     return status();
@@ -273,7 +277,7 @@ export function createRealLocalModels({
     const began = Date.now();
     try {
       // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
-      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', deviceNone: state.backend === 'vulkan' && (!state.useGpu || (state.gpu && !state.gpu.vram)), chatTemplate }); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
+      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', deviceNone: state.backend === 'vulkan' && (!state.useGpu || (state.gpu && !state.gpu.vram)), responsive: state.keepResponsive !== false, ssdStreaming: state.ssdStreaming, chatTemplate }); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
       if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
       return started;
     } catch (err) {

@@ -223,3 +223,26 @@ test('S14: a laptop with an integrated chip and a 4 GB card counts the card only
   const at = missing.args.indexOf('--device');
   assert.ok(at >= 0 && missing.args[at + 1] === 'none', 'the model does not land on the integrated chip unannounced');
 });
+
+test('S4: SSD streaming is off in this build: a request for it is refused, and a state file saying true loads as off and is saved as off', async (t) => {
+  const { dir, lm } = await service(t);
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await assert.rejects(lm.settings({ ssdStreaming: true }), (e) => e.code === 'local.ssdLater' && /next update/.test(e.message));
+  const s = await lm.settings({ ssdStreaming: false });
+  assert.deepEqual(s.runtime.ssd, { on: false, available: false });
+  const saved = JSON.parse(await readFile(join(dir, 'local-models.json'), 'utf8'));
+  saved.ssdStreaming = true; await writeFile(join(dir, 'local-models.json'), JSON.stringify(saved));
+  await lm.stopAll();
+  const again = createRealLocalModels({ dataDir: dir, list: LIST, pins: PINS, fetchImpl: hub, trial: async () => true, gpuInfo: async () => null, pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }) });
+  await again.load(); await again.settings({});
+  assert.equal(JSON.parse(await readFile(join(dir, 'local-models.json'), 'utf8')).ssdStreaming, false);
+  await again.stopAll();
+});
+
+test('S2b: Keep my PC responsive is on by default, can be turned off, and only a true or false is accepted', async (t) => {
+  const { lm } = await service(t);
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  assert.equal((await lm.status()).runtime.keepResponsive, true);
+  assert.equal((await lm.settings({ keepResponsive: false })).runtime.keepResponsive, false);
+  await assert.rejects(lm.settings({ keepResponsive: 'no' }), (e) => e.code === 'local.bad');
+});

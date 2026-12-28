@@ -144,13 +144,26 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     }
 
     const p = s.pc;
-    host.append(el('div', { class: 'desc lm-pc', textContent: `This PC: ${gb(p.totalRam)} memory (${gb(p.freeRam)} free)${p.vram ? ` · graphics card, ${gb(p.vram)} (${gb(p.freeVram)} free)` : ''} · ${p.freeDisk == null ? 'free space on the download drive unknown' : `${gb(p.freeDisk)} free on the download drive`}` }));
+    host.append(el('div', { class: 'desc lm-pc', textContent: `This PC: ${gb(p.totalRam)} memory (${gb(p.freeRam)} free)${p.vram ? ` · graphics card, ${gb(p.vram)} (${gb(p.freeVram)} free)` : ''}` }));
     const sw = el('input', { type: 'checkbox', checked: s.runtime.useGpu, 'aria-label': 'Use graphics card', onchange: (e) => act('/settings', 'POST', { useGpu: e.target.checked }) });
     const idle = el('select', { 'aria-label': 'Stop after idle', onchange: (e) => act('/settings', 'POST', { idleMinutes: Number(e.target.value) }) });
     for (const m of s.runtime.idleChoices) idle.append(el('option', { value: String(m), textContent: IDLE_LABEL[m], selected: m === s.runtime.idleMinutes }));
-    host.append(el('div', { class: 'group lm-group' },
-      row('Use graphics card', s.runtime.backend === 'vulkan' ? 'Runs on: graphics card (Vulkan). Off uses only the processor: slower, but works on every PC' : 'Runs on: CPU', el('label', { class: 'switch' }, sw)),
-      row('Stop after idle', 'Frees memory when you stop chatting', idle)));
+    // Memory and performance: the order Bunny uses, graphics card then memory then the SSD (the SSD step is shown, off, and cannot be pressed in this version)
+    const usable = s.runtime.backend === 'vulkan' && p.vram > 0;
+    const seg = (n, title, desc, ...right) => el('div', { class: 'row lm-row lm-seg' }, el('span', { class: 'lm-n', textContent: String(n) }), el('div', { class: 'meta-col' }, el('div', { class: 'name', textContent: title }), el('div', { class: 'desc', textContent: desc })), el('div', { class: 'right' }, ...right));
+    const dead = (label) => el('label', { class: 'switch' }, el('input', { type: 'checkbox', checked: false, disabled: true, 'aria-label': label }));
+    const cardOn = usable && s.runtime.useGpu;
+    host.append(el('div', { class: 'lm-sub', textContent: 'Memory and performance' }),
+      el('div', { class: 'desc', textContent: 'Bunny fills your graphics card first, then memory. The SSD step comes in the next update.' }),
+      el('div', { class: 'group lm-group', 'data-group': 'memory' },
+        usable ? seg(1, `Graphics card: ${p.gpuName ?? 'Graphics card'}, ${Math.round(p.vram / GB)} GB`, s.runtime.useGpu ? 'Fastest.' : 'Off. Models start in memory.', el('label', { class: 'switch' }, sw))
+          : seg(1, 'Graphics card', 'No separate graphics card. Models run in memory.', dead('Use graphics card, not available')),
+        seg(2, 'Memory', cardOn ? "What doesn't fit on the card goes here." : 'Models run here.'),
+        seg(3, 'SSD', "Coming in the next update. Slower: for models that don't fit in memory.", dead('SSD, not available'))),
+      el('div', { class: 'desc', textContent: 'A model that fits on the card or in memory never uses the SSD.' }),
+      el('div', { class: 'group lm-group' },
+        row('Keep my PC responsive', 'Bunny runs the model politely so your other apps stay quick. Turn off only if answers are too slow.', el('label', { class: 'switch' }, el('input', { type: 'checkbox', checked: s.runtime.keepResponsive !== false, 'aria-label': 'Keep my PC responsive', onchange: (e) => act('/settings', 'POST', { keepResponsive: e.target.checked }) }))),
+        row('Stop after idle', 'Frees memory when you stop chatting', idle)));
     if (s.running) host.append(el('div', { class: 'lm-running-line' }, el('small', { class: 'desc', textContent: `Stops by itself after ${IDLE_LABEL[s.runtime.idleMinutes].toLowerCase()} idle` }), button('Stop now', () => act('/stop'), 'btn')));
     host.append(el('div', { class: 'lm-sub', textContent: 'Models' }));
     host.append(el('div', { class: 'group lm-group lm-models' }, ...s.models.map(modelRow)));
