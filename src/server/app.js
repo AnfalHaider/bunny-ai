@@ -124,6 +124,7 @@ import { screenIdsOf, removeScreens, pruneScreens } from './screensCleanup.js'; 
 import { declinedText, toolErrorText } from './chat.js'; // RT4 (items 4, 10)
 import { workRecord } from './workRecord.js'; // RT4 (item 5)
 import { namedOutputs, missingOutputs } from './namedOutputs.js';
+import { pageRefs } from './pageRefs.js';
 import { dropRepeatedParagraphs } from './repeatedText.js';
 import { checkWorthAsking } from './checkNeeded.js';
 import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
@@ -3208,6 +3209,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       let planRepeatPassed = false; // v0.1.23 B2: the same plan sent three times in a row goes on once per reply without asking the person
       let autoGo = 0; // RT4 (item 6): times a limit card was waived because task steps were open (capped at 3 per reply)
       let failedSteps = 0; // RT3: failed tool steps in this reply
+      let refsNudged = false; // a saved page names a file that is not there: said once
       const writtenPaths = []; let editSeq = 0; let checkSeq = 0; let stepNo = 0; let lastCheckFailed = false; let checkNudged = false; // RT4 (item 1): when a file last changed, when a check last ran
       let reportNudged = false; // RT3: the ask-for-data nudge fires at most once per reply
       let taskNudged = false; // W6-12: the open-steps nudge fires at most once per reply
@@ -5331,6 +5333,11 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                     + 'If you truly cannot, say so plainly in your summary under "Left:" with what is missing; do not write "Nothing".';
                 }
               }
+              // A saved page or style sheet names a file that is not in the folder (or above it): once, naming each
+              if (workspace && !refsNudged && !askedThisReply && permissionNudges < 3) {
+                const refs = pageRefs(workspace.root, writtenPaths, workspace.canRead);
+                if (refs.length) { refsNudged = true; permissionNudges += 1; return `${refs.join(' ')} Add each file or correct the name in the page; if one must stay as it is, say so plainly.`; }
+              }
               // v0.1.21 L4: the reply says a file cannot be read (or asks the person to type it out) and read_file was never tried on it: once, naming the file
               if (workspace && !unreadNudged && !askedThisReply && permissionMode !== 'plan' && toolDefinitions.some((d) => d.function?.name === 'read_file')) {
                 const claim = unreadClaim({ text, typed: harnessCtx.typed, root: workspace.root, tried: [...(harnessCtx.state.b?.tried ?? []), ...(harnessCtx.state.b?.readFiles ?? [])] });
@@ -5413,6 +5420,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // A fallback model has answered: the failed attempts' "could not finish" notes are not left behind.
             if (body.retry === true) await sessions.dropTrailingErrors(id).catch(() => {});
             closeThinking();
+            { const refs = workspace ? pageRefs(workspace.root, writtenPaths, workspace.canRead) : []; if (refs.length) assembled += `${assembled ? '\n\n' : ''}Bunny's check: ${refs.join(' ')}`; } // still missing at the end: said in the reply, so it is kept
             { const hardLeft = [...(harnessCtx.state?.limitHardLeft ?? [])].slice(0, 12); const left = [...(harnessCtx.state?.limitLeftAlone ?? [])].filter((f) => !hardLeft.includes(f)).slice(0, 12); const note = leftAloneNote(writeRule?.quote, left, hardLeft); if (note) assembled += `${assembled ? '\n\n' : ''}${note}`; } // L6: written by Bunny's own code at the end of the reply and kept in the chat (a notice vanishes when the reply ends), so a blocked file is never silent; names and quote shown as code
             const savedSession = await sessions.append(id, { role: 'assistant', content: assembled, ...(lowRoom && ranShort ? { shortAnswer: String(provider?.name ?? providerId).slice(0, 60) } : {}), ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) });
             session = await sessions.get(id);
