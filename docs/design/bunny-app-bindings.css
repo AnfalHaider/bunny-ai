@@ -532,11 +532,7 @@ html.embedded .group { border-radius: var(--r-lg); }
   .app.sidebar-open .sidebar-close { display: inline-grid; place-items: center; position: fixed; top: var(--sp-4); left: calc(min(var(--sidebar-w), 86vw) + var(--sp-2)); z-index: var(--z-modal); width: 44px; height: 44px; border: 0; border-radius: var(--r-md, 8px); background: transparent; color: #fff; cursor: pointer; }
   .app.sidebar-open .sidebar-close:hover { background: rgba(255, 255, 255, .16); }
   .app.sidebar-open .sidebar-close svg { width: 20px; height: 20px; }
-  /* Design, 360 px: in the drawer the brand row and New chat stay at the top and the profile row stays at the bottom; only the chats scroll between them */
-  .app.sidebar-open .sidebar { padding-top: 0; padding-bottom: 0; }
-  .sidebar .brand { position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); padding-top: 14px; box-sizing: content-box; }
-  .sidebar .newrow { position: sticky; top: var(--drawer-brand-h, 60px); z-index: 2; background: var(--bg-sidebar); margin-bottom: 0; padding-bottom: var(--sp-4); }
-  .sidebar .sidebar-foot { position: sticky; bottom: 0; z-index: 2; margin-top: auto; background: var(--bg-sidebar); border-top: 1px solid var(--line); padding-bottom: calc(var(--sp-2) + env(safe-area-inset-bottom, 0px)); }
+
 }
 /* design-pass2: a disabled button in a Settings row (the greyed Install on Desktop app, at 375 too) keeps its words at 3:1 or better: no half-see-through text, a dim token colour instead */
 .row button:disabled, .row .btn:disabled, .row .right button:disabled { opacity: 1; color: var(--text-dim); background: transparent; border-color: var(--line); cursor: not-allowed; }
@@ -2023,7 +2019,26 @@ textarea.bad, input.bad { border-color: var(--bad); }
 @media (max-width: 700px) { .find-row .btn, .plus-menu .menu-item { min-height: 44px; } }
 
 /* Design, 360 px: the mascot sits at the right of the new-chat heading; the heading keeps clear of it so no word is lost behind it */
-@media (max-width: 600px) { .main.is-empty .greeting { max-width: calc(100% - 100px); } }
+@media (max-width: 700px) { .main.is-empty .empty-state:not(:has(.first-run)) .greeting { max-width: calc(100% - 120px); } }
 
-/* Design, 1400 px with the Workbench open: the folder chip keeps its icon and the start of its name; the model chip is the one that gives way (a narrow box hides the name: the rule in workbench.css) */
-.composer-row #folder-chip { min-width: 96px; flex: 0 1 auto; }
+/* Design, every width: New chat and the profile row stay fixed; only the chats scroll between them */
+.app .sidebar:not(.is-collapsed) { padding-top: 0; padding-bottom: 0; }
+.sidebar .brand { position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); padding-top: 14px; box-sizing: content-box; }
+.sidebar .newrow { position: sticky; top: 58px; z-index: 2; background: var(--bg-sidebar); margin-bottom: 0; padding-bottom: var(--sp-4); box-shadow: 0 -2px 0 var(--bg-sidebar); }
+.sidebar .sidebar-foot { position: sticky; bottom: 0; z-index: 2; margin-top: auto; background: var(--bg-sidebar); border-top: 1px solid var(--line); padding-bottom: calc(var(--sp-2) + env(safe-area-inset-bottom, 0px)); }
+.app.sidebar-collapsed .sidebar .brand, .app.sidebar-collapsed .sidebar .newrow, .app.sidebar-collapsed .sidebar .sidebar-foot { position: static; }
+
+/* Design, a short screen: the mascot goes away (it would sit over the top bar), as the greeting's helper line already does */
+@media (max-height: 560px) { .main.is-empty:not(:has(.first-run)) .peek-anchor { display: none; } }
+
+/* Design, a phone held sideways: the model list is a bottom sheet too, never taller than the screen above the bar */
+@media (max-height: 500px) and (max-width: 900px) {
+  .picker-scrim { display: block; position: fixed; inset: 0; z-index: calc(var(--z-menu) - 1); background: rgba(0, 0, 0, .4); }
+  .main .composer .picker-panel, .main.is-empty .composer .picker-panel { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-width: none; max-height: calc(100dvh - 12px); border-radius: var(--r-xl) var(--r-xl) 0 0; }
+  body:not(:has(#messages .msg)) .main .composer .picker-panel, body:not(:has(#messages .msg)) .main.is-empty .composer .picker-panel { bottom: 46px; max-height: calc(100dvh - 58px); }
+  /* the composer's small menus (mode, +, folder, slash) are sheets too: there is no room above or below the box */
+  .main .composer .menu.up, .main.is-empty .composer .menu.up, .main .composer-under .menu.up, .main.is-empty .composer-under .menu.up, .main .composer .slash.menu, .main.is-empty .composer .slash.menu { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; min-width: 0; max-width: none; max-height: calc(100dvh - 16px); overflow-y: auto; }
+  body:not(:has(#messages .msg)) .main .composer .menu.up, body:not(:has(#messages .msg)) .main.is-empty .composer .menu.up, body:not(:has(#messages .msg)) .main .composer-under .menu.up, body:not(:has(#messages .msg)) .main.is-empty .composer-under .menu.up, body:not(:has(#messages .msg)) .main .composer .slash.menu { bottom: 54px; max-height: calc(100dvh - 62px); }
+  body:not(:has(#messages .msg)) .picker-scrim { bottom: 46px; }
+  .picker-handle { display: block; flex: none; width: 40px; height: 5px; margin: 2px auto var(--sp-4); border: 0; border-radius: 999px; background: var(--line-strong, var(--line)); padding: 0; cursor: pointer; }
+}

@@ -49,6 +49,7 @@ import { buildFolderCard, confirmPick } from './folder-card.js';
 import { openFolderMenu } from './folder-menu.js';
 import { openOptionsMenu } from './options-menu.js';
 import { hopTrail } from './hop-trail.js';
+import { initFitPopups } from './fit-popups.js';
 import { buildFirstRun } from './first-run.js';
 import { JOBS, detectJob, rankModels, jobAvailability, modelAbilities, whyPicked, noEyesWarning, preferLastAnswered, codeReadyOnly } from './model-abilities.js';
 
@@ -3958,6 +3959,7 @@ function bindErrorToast() {
 
 function bindAutoPickers() {
   bindErrorToast();
+  initFitPopups(); // every menu and sheet ends inside the free space and scrolls inside itself
   state.jobChoice = localStorage.getItem('bunny.job') ?? 'auto';
   state.modelAuto = localStorage.getItem('bunny.modelAuto') !== '0';
   const buttonEl = $('job-button');
