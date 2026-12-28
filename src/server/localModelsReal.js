@@ -20,7 +20,7 @@ import { createStore, entryDir } from './localStore.js';
 import { GgufError } from './ggufHeader.js';
 import { checkRuntimePins, downloadRuntimeZip, installFromZip, loadRuntimePins, verifyRuntime, RuntimeError } from './localRuntimeInstall.js';
 import { createLocalRuntime, helperLaunch, RuntimeStartError } from './localRuntime.js';
-import { createTrial, detectGpu } from './localHardware.js';
+import { createTrial, detectGpu, smallestCard } from './localHardware.js';
 import { killTree } from './process.js';
 import { createRunnerHelper } from './localRunnerHelper.js';
 import { loadLocalList } from '../providers/localList.js';
@@ -31,8 +31,7 @@ const PROVIDER_ID = 'bunny-local';
 export const VULKAN_PROVEN = ['nvidia']; // the one card actually run (2026-11-26); Intel stays on the CPU build until an Intel run is recorded
 /** Security B3: the Vulkan build without ggml-rpc.dll was run on one PC (Low helper, LM-2 argv, one chat, the Vulkan device); with this false every PC gets the CPU build. */
 export const VULKAN_RECORDED = true; // run 2026-11-26: docs/spikes/local-models/vulkan-run-2026-11-26.md
-/** The smallest graphics card in a --list-devices answer (it runs out of room first), or null. */
-export const smallestCard = (devices) => [...devices].filter((d) => d.totalBytes > 0).sort((a, b) => a.totalBytes - b.totalBytes)[0] ?? null;
+export { smallestCard }; // the smallest separate graphics card of a --list-devices answer; an integrated chip is never counted (section 14)
 export const chooseBackend = ({ vendor = null, useGpu = true, vulkanRecorded = VULKAN_RECORDED } = {}) => (vulkanRecorded && useGpu && VULKAN_PROVEN.includes(String(vendor ?? '').toLowerCase()) ? 'vulkan' : 'cpu');
 
 export function createRealLocalModels({
@@ -274,7 +273,7 @@ export function createRealLocalModels({
     const began = Date.now();
     try {
       // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
-      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', deviceNone: state.backend === 'vulkan' && !state.useGpu, chatTemplate }); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
+      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', deviceNone: state.backend === 'vulkan' && (!state.useGpu || (state.gpu && !state.gpu.vram)), chatTemplate }); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
       if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
       return started;
     } catch (err) {

@@ -200,3 +200,26 @@ test('F2: a model that is running keeps running when the next message finds less
   mem.free = 0.2 * GB;
   await assert.rejects(lm.ensure('tiny', { who: 'window' }), (e) => e.code === 'local.memory');
 });
+
+test('S14: a laptop with an integrated chip and a 4 GB card counts the card only; a card Windows saw but the list lacks starts with --device none; a chip alone counts no card memory', async (t) => {
+  const MiB = 1024 * 1024;
+  const run = async (devices, gpuInfo) => {
+    const launched = [];
+    const trial = async () => ({ ok: true, devices });
+    const { lm } = await service(t, { gpuInfo, vulkanRecorded: true, trial, pc: null, launch: async ({ args, cwd, env }) => { launched.push(args); return spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }); } });
+    await lm.setUp();
+    const s = await until(async () => { const x = await lm.status(); return x.installed ? x : null; });
+    await lm.download('tiny', { useDefault: true });
+    await until(async () => (await lm.status()).models[0].state === 'ready');
+    await lm.ensure('tiny', { who: 'window' });
+    return { s, args: launched.at(-1) };
+  };
+  const nv = async () => ({ vendor: 'NVIDIA', name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU' });
+  const both = await run([{ name: 'Intel(R) UHD Graphics', totalBytes: 8192 * MiB, freeBytes: 8000 * MiB }, { name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU', totalBytes: 4096 * MiB, freeBytes: 3500 * MiB }], nv);
+  assert.equal(both.s.pc.vram, 4096 * MiB, 'the card, not the chip');
+  assert.ok(!both.args.includes('--device'));
+  const missing = await run([{ name: 'Intel(R) UHD Graphics', totalBytes: 8192 * MiB, freeBytes: null }], nv);
+  assert.equal(missing.s.pc.vram ?? null, null, 'no card memory counts');
+  const at = missing.args.indexOf('--device');
+  assert.ok(at >= 0 && missing.args[at + 1] === 'none', 'the model does not land on the integrated chip unannounced');
+});
