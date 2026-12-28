@@ -8,6 +8,7 @@ import { open } from 'node:fs/promises';
 
 export const BLOCK_BYTES = 1024 * 1024;
 export const ZERO_RUN_LIMIT = 32 * 1024 * 1024;
+export const PADDING_LIMIT = 1024 * 1024;
 
 /** First and last non-zero byte of a block, or null when it is all zeros. */
 function nonZeroEnds(buf) {
@@ -52,13 +53,12 @@ export async function scanFile(file, { spans = [], signal = null, onProgress = n
       if (pos % (64 * blockBytes) === 0) await new Promise((r) => setImmediate(r)); // other work gets its turn
     }
     closeRun(pos);
-    // what remains of each run once the tensors that are zero from end to end are taken out
+    // a run of 32 MiB or more is excused only when it is exactly ONE tensor's span with under 1 MiB of zeros around it (padding); two or more tensors in a run, or more zeros than that, are damage, by the size of the whole run
     const pieces = [];
     for (const [a, b] of runs) {
-      let cursor = a;
-      const inside = spans.filter(([s, e]) => s >= a && e <= b && e > s).sort((x, y) => x[0] - y[0]);
-      for (const [s, e] of inside) { if (s > cursor && s - cursor >= ZERO_RUN_LIMIT) pieces.push([cursor, s]); cursor = Math.max(cursor, e); }
-      if (b - cursor >= ZERO_RUN_LIMIT) pieces.push([cursor, b]);
+      const inside = spans.filter(([s0, e0]) => s0 >= a && e0 <= b && e0 > s0);
+      const one = inside.length === 1 && (b - a) - (inside[0][1] - inside[0][0]) < PADDING_LIMIT;
+      if (!one) pieces.push([a, b]);
     }
     const zeroBytes = pieces.reduce((n, [a, b]) => n + (b - a), 0);
     return { sha256: hash.digest('hex'), size, zeroBytes, damaged: pieces.length > 0, pieces };
