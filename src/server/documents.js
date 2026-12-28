@@ -452,21 +452,37 @@ const SCALE_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $src = [System.Drawing.Image]::FromFile($args[0])
-$k = [double]$args[2] / [Math]::Max($src.Width, $src.Height)
+$k = [Math]::Min(1.0, [double]$args[2] / [Math]::Max($src.Width, $src.Height))
 $w = [int][Math]::Max(1, [Math]::Round($src.Width * $k)); $h = [int][Math]::Max(1, [Math]::Round($src.Height * $k))
 $bmp = New-Object System.Drawing.Bitmap $w, $h
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+if ($args[3]) { $g.Clear([System.Drawing.Color]::White) }
 $g.DrawImage($src, 0, 0, $w, $h)
-$bmp.Save($args[1], [System.Drawing.Imaging.ImageFormat]::Png)
+if ($args[3]) {
+  $jpeg = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+  $p = New-Object System.Drawing.Imaging.EncoderParameters 1
+  $p.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), ([long]$args[3])
+  $bmp.Save($args[1], $jpeg, $p)
+} else { $bmp.Save($args[1], [System.Drawing.Imaging.ImageFormat]::Png) }
 $g.Dispose(); $bmp.Dispose(); $src.Dispose()
 `;
 
+/** Raw pixels (BGRA, colours already weighted by their alpha, as Electron gives them) laid on white: a JPEG has no transparency, and clear would come out black. */
+export function onWhite(pixels) {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const clear = 255 - pixels[i + 3];
+    if (!clear) continue;
+    pixels[i] += clear; pixels[i + 1] += clear; pixels[i + 2] += clear; pixels[i + 3] = 255;
+  }
+  return pixels;
+}
+
 /**
- * A copy of the picture whose long side is at most `maxSide`: { data: Buffer (PNG), width, height }, or null when this computer cannot do it (the caller then decides).
+ * A copy of the picture whose long side is at most `maxSide`: { data: Buffer (PNG, or JPEG when a `quality` from 0 to 1 is given), width, height }, or null when this computer cannot do it (the caller then decides).
  * Inside Bunny's window it uses Electron's own image code; on Windows otherwise the .NET drawing code. No picture leaves the computer here.
  */
-export async function scalePicture(bytes, { maxSide = PICTURE_MAX_SIDE } = {}) {
+export async function scalePicture(bytes, { maxSide = PICTURE_MAX_SIDE, quality = 0 } = {}) {
   const buf = Buffer.from(bytes);
   if (process.versions?.electron) {
     try {
@@ -477,7 +493,8 @@ export async function scalePicture(bytes, { maxSide = PICTURE_MAX_SIDE } = {}) {
         const k = Math.min(1, maxSide / Math.max(width, height));
         const out = img.resize({ width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)), quality: 'good' });
         const size = out.getSize();
-        return { data: out.toPNG(), width: size.width, height: size.height };
+        const data = quality ? nativeImage.createFromBitmap(onWhite(out.toBitmap()), size).toJPEG(Math.round(quality * 100)) : out.toPNG();
+        return { data, width: size.width, height: size.height };
       }
     } catch { /* fall through to the other way */ }
   }
@@ -488,7 +505,7 @@ export async function scalePicture(bytes, { maxSide = PICTURE_MAX_SIDE } = {}) {
     const input = join(dir, 'in'); const output = join(dir, 'out.png'); const script = join(dir, 'scale.ps1');
     await writeFile(input, buf); await writeFile(script, `﻿${SCALE_SCRIPT}`, 'utf8');
     await new Promise((resolve, reject) => {
-      execFile(powershellPath() ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, input, output, String(maxSide)],
+      execFile(powershellPath() ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, input, output, String(maxSide), ...(quality ? [String(Math.round(quality * 100))] : [])],
         { timeout: 60_000, windowsHide: true, maxBuffer: 1 << 20 }, (err) => (err ? reject(err) : resolve()));
     });
     const data = await readFile(output);

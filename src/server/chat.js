@@ -9,6 +9,8 @@
  * inside the same stream, so the person sees one continuous reply.
  */
 
+import { createPictureSender } from './pictureFit.js';
+import { createHash } from 'node:crypto';
 import { ConnectError } from '../providers/errors.js';
 import { clip } from './clip.js';
 import { waitLimits } from './waitLimits.js';
@@ -59,7 +61,7 @@ export const SLOW_FIRST_BYTE_MS = 60_000;
 export const DEFAULT_GAP_MS = 60_000;
 // Reasoning models (o-series, gpt-5, r1, anything named reason or think) and image or video jobs wait longer for a first byte.
 const SLOW_MODEL = /reason|think|r1\b|image|video|dall-e|imagen|veo|sora|gpt-5|(^|[/:-])o[1-9](-|$)/i;
-export const firstByteLimit = (model, setting) => { const l = waitLimits(setting); return SLOW_MODEL.test(String(model ?? '')) ? l.slowFirstMs : l.firstMs; }; // W4-9: setting = the person's wait, in seconds
+export const firstByteLimit = (model, setting, messages = null) => { const l = waitLimits(setting); return SLOW_MODEL.test(String(model ?? '')) || holdsPictures(messages) ? l.slowFirstMs : l.firstMs; }; // a request with pictures gets the longer wait, for any model // W4-9: setting = the person's wait, in seconds
 
 /**
  * @param {{
@@ -81,7 +83,7 @@ export async function* streamChat({
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
   onReplyEnd = null, onFinish = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
-  onShrink = null, onRetry = null, onPictureFailed = null, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
+  onShrink = null, onRetry = null, onOutOfRoom = null, onPictureFailed = null, onPictureAnswered = null, scale = undefined, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
 }) {
   if (fake) {
     // PV-3: with tools offered and a [[call tool {json}]] line in the person's message, the stand-in calls those tools through the real loop
@@ -99,6 +101,8 @@ export async function* streamChat({
     if (auth?.extra) Object.assign(headers, auth.extra);
   }
 
+  const sender = createPictureSender({ baseUrl, scale }); // large pictures are made smaller on the way out, where the address asks for it
+  sender.waitFor = (sentMessages) => stallMs ?? firstByteLimit(model, waitSetting, sentMessages); // judged on what is really sent
   // The conversation grows as tools are used, so it is copied rather than
   // mutated in place.
   const conversation = messages.map((m) => ({ ...m }));
@@ -109,7 +113,7 @@ export async function* streamChat({
   // The block and the notice are set only when the request WITHOUT the picture got an answer: until then a failure may be the provider's, not the picture's (strip = the picture was cut out of a request; settle = that request was answered).
   let pictureStripped = null; // (the conversation loses its pictures at once, so an outer retry that rebuilds the request from it sends none)
   const pictureSettle = () => { if (!pictureStripped) return; const info = pictureStripped; pictureStripped = null; pictureFailed = true; dropPictures(); try { onPictureFailed(info); } catch { /* a notice only */ } };
-  const pictureHook = typeof onPictureFailed === 'function' ? { onPictureStrip: (info) => { pictureStripped = info; dropPictures(); }, onPictureFail: pictureSettle } : null;
+  const pictureHook = typeof onPictureFailed === 'function' ? { onPictureStrip: (info) => { pictureStripped = info; dropPictures(); }, onPictureFail: pictureSettle, onPictureAnswered } : null;
   let offerTools = Array.isArray(tools) && tools.length > 0 && typeof runTool === 'function';
   let activeTools = tools; // WEB-ACCESS: narrowed to coreTools when the provider refuses the full list
   // E1: in a small window (a local server's) a long tool list is most of the room: the core tools are offered from the start, not after a refusal
@@ -119,7 +123,8 @@ export async function* streamChat({
   const roundLimit = () => (typeof maxToolRounds === 'function' ? maxToolRounds() : maxToolRounds);
   let cutOffCalls = 0;
   const failedCalls = new Set(); // RT4 (item 4): calls that already failed in this reply
-  let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
+  let outOfRoomUsed = false;
+  let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let lastSeen = ''; let looks = 0; let lastLook = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
   const seenCalls = new Set();
   const recentSteps = []; // the last 10 calls with their answers
   for (let round = 0; ; round += 1) {
@@ -147,7 +152,7 @@ export async function* streamChat({
         if (!go) break;
         if (said) conversation.push({ role: 'user', content: said });
         if (kind === 'tokens') inputTokens = 0;
-        repeats = 0; sinceNew = 0; lastSig = '';
+        repeats = 0; sinceNew = 0; lastSig = ''; lastSeen = ''; looks = 0; lastLook = '';
       }
     }
     inputTokens += Math.ceil(conversation.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content ?? '').length) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0) / 4);
@@ -162,7 +167,7 @@ export async function* streamChat({
     let first;
     try {
       first = yield* streamRound({
-        baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
+        baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
       }, round > 0 || typeof onRetry === 'function' || pictureHook ? { onRetry, retryWaits, sleep, ...pictureHook } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
     } catch (err) {
       // Two kinds of refusal can come back on the first request, each answered once: PV-1 (the tools) and W4-13b (the thinking field). Either, or both in turn.
@@ -193,7 +198,7 @@ export async function* streamChat({
         } else throw refused;
         try {
           first = yield* streamRound({
-            baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
+            baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
           });
           refused = null;
         } catch (next) { refused = next; }
@@ -208,9 +213,29 @@ export async function* streamChat({
     // nothing to show. Once, ask again with more room before giving up.
     if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length' && !signal?.aborted) {
       const roomier = { ...body, max_tokens: Math.min(32_000, (body.max_tokens || 4096) * 4) };
-      ({ text, toolCalls, finish, shown } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }));
+      ({ text, toolCalls, finish, shown } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }));
       if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length') {
-        throw new ConnectError('chat.tooLong', 'The model used up its whole reply limit before answering. Raise the effort or Max tokens in Settings, or pick another model.');
+        // After steps were taken, the person gets words, not only an error: one more try, told to take one step, with less thinking where the provider's field is documented.
+        const room = toolRound > 0 && !outOfRoomUsed && typeof onOutOfRoom === 'function' ? onOutOfRoom() : null;
+        if (!room) throw new ConnectError('chat.tooLong', 'The model used up its whole reply limit before answering. Raise the effort or Max tokens in Settings, or pick another model.');
+        outOfRoomUsed = true;
+        const files = room.files.slice(0, 20).join(', ') || 'none';
+        const less = { ...roomier, messages: mergeSameRole([...conversation, { role: 'user', content: `Your last answer ran out of room while thinking. Do not plan again: take the next single step, or say what is done and what is left. Files saved so far: ${files}.` }]) };
+        if (room.lessBody) { for (const key of THINKING_KEYS) delete less[key]; Object.assign(less, room.lessBody); }
+        const ask = () => streamRound({ baseUrl, headers, body: less, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }, { onRetry, retryWaits, sleep, ...pictureHook });
+        let again;
+        try { again = yield* ask(); } catch (err) {
+          const sent = THINKING_KEYS.some((key) => key in less);
+          if (signal?.aborted || !(refusesThinking(err, less) || (sent && err?.status === 400))) throw err; // for this one try any 400 drops the thinking fields: its words may not name them
+          for (const key of THINKING_KEYS) delete less[key];
+          again = yield* ask();
+        }
+        ({ text, toolCalls, finish, shown } = again);
+        if (again.aborted) return;
+        if (!String(text ?? '').trim() && !toolCalls.length) {
+          yield `\n\nThe model ran out of room while thinking and could not finish this reply. ${room.files.length ? `Files saved so far: ${files}.` : 'No files were saved.'} Send "continue" to carry on, or raise Max tokens or pick another model.`;
+          return;
+        }
       }
     }
 
@@ -243,7 +268,7 @@ export async function* streamChat({
         if (cutOffCalls > 3) throw new ConnectError('chat.tooLong', 'The model kept running out of room in the middle of a tool call. Raise Max tokens in Settings, or pick another model.');
         conversation.push({ role: 'assistant', content: stripToolMarkup(text) || '(cut off)' },
           { role: 'user', content: 'Your last reply hit the length limit in the middle of a tool call, so that call was NOT run. Send it again in smaller pieces: '
-            + 'for a big file, write it in several steps (create it with the first part, then add the rest with append_file, edit_file or run_command), and keep each call short.' });
+            + 'for a big file, write it in several steps (create it with the first part, then add the rest with append_file or edit_file), and keep each call short.' });
         continue;
       }
     }
@@ -275,15 +300,9 @@ export async function* streamChat({
     // Run what the model asked for and put the answers back into the
     // conversation, so the model can finish its answer.
     toolRound += 1;
+    cutOffCalls = 0; // only cut-off calls in a row end the reply
     conversation.push({ role: 'assistant', content: text || null, tool_calls: toolCalls.map(({ unoffered, ...c }) => c) });
     let fresh = false;
-    for (const c of toolCalls) {
-      const sig = `${c.function.name}|${c.function.arguments}`;
-      repeats = sig === lastSig ? repeats + 1 : 1;
-      lastSig = sig;
-      if (!seenCalls.has(sig)) { seenCalls.add(sig); fresh = true; }
-    }
-    sinceNew = fresh ? 0 : sinceNew + 1;
     // A tool may answer with pictures too (a screenshot): tool messages carry text
     // only, so the pictures follow the answers as one message the model can see.
     const pictures = [];
@@ -302,24 +321,37 @@ export async function* streamChat({
     const results = together ? await Promise.all(toolCalls.map(runOne)) : [];
     for (const [i, call] of toolCalls.entries()) {
       let result = together ? results[i] : await runOne(call);
+      const shownBefore = pictures.length;
       if (result && typeof result === 'object') {
         for (const url of result.images ?? []) pictures.push({ name: call.function.name, url });
         result = result.content ?? '';
       }
       // RT4 (item 4): the second identical failing call gets a plain push to change course, before the third-repeat card is ever shown
       const callSig = `${call.function.name}|${call.function.arguments}`;
+      // A look (screenshot, scroll) is the same step only when what it saw is the same too: the words (they give the scroll position) and the picture.
+      const look = /(?:^|_)(?:screenshot|scroll)$/.test(call.function.name);
+      const seen = look
+        ? `${callSig}|${createHash('sha1').update(`${result}\n${pictures.slice(shownBefore).map((p) => p.url).join('\n')}`).digest('hex')}` : callSig;
+      repeats = seen === lastSeen ? repeats + 1 : 1;
+      lastSeen = seen; lastSig = callSig;
+      // A page that animates looks new every time: the same look six times in a row counts as going round, whatever it showed.
+      looks = !look ? 0 : callSig === lastLook ? looks + 1 : 1;
+      lastLook = callSig;
+      if (looks >= 6) repeats = Math.max(repeats, 3);
+      if (!seenCalls.has(seen)) { seenCalls.add(seen); fresh = true; }
       if (isToolFailure(result)) {
         if (failedCalls.has(callSig)) result = `${result}\n\nThe same call has failed twice. Do something different, or say plainly why you cannot.`;
         failedCalls.add(callSig);
       }
       if (!/^(read_process|list_processes|process_input)$|wait/.test(call.function.name)) {
-        const step = `${callSig}\n${result}`;
+        const step = `${seen}\n${result}`;
         if (recentSteps.filter((k) => k === step).length >= 2) result = `${result}\n\nYou already did this call and got the same answer. Try something else, or finish.`;
         recentSteps.push(step);
         if (recentSteps.length > 10) recentSteps.shift();
       }
       conversation.push({ role: 'tool', tool_call_id: call.id, content: call.function.name === 'read_file' && /^\d+: /.test(result) ? fitNumbered(result) : clip(result, RESULT_LIMIT) });
     }
+    sinceNew = fresh ? 0 : sinceNew + 1;
     if (pictures.length && pictureFailed) {
       conversation.push({ role: 'user', content: `The picture${pictures.length > 1 ? 's' : ''} from ${pictures.map((p) => p.name).join(', ')} could not be sent (an earlier request with a picture got no answer). ${PICTURE_NOTE}` });
     } else if (pictures.length) {
@@ -348,7 +380,7 @@ export async function* streamChat({
     };
     if (maxTokens) body.max_tokens = maxTokens;
     if (extraBody) Object.assign(body, extraBody);
-    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, ...pictureHook }); // N1: a busy provider does not lose the closing report
+    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, ...pictureHook }); // N1: a busy provider does not lose the closing report
   }
 }
 
@@ -522,9 +554,10 @@ function stripPictures(m) {
   const text = m.content.filter((p) => p?.type !== 'image_url').map((p) => p?.text ?? '').filter(Boolean).join('\n');
   return `${text}${text ? '\n\n' : ''}${PICTURE_NOTE}`;
 }
+const holdsPictures = (messages) => Array.isArray(messages) && messages.some((m) => Array.isArray(m?.content) && m.content.some((p) => p?.type === 'image_url'));
 /** A copy of the messages with every picture cut out, or null when there is none. */
 function stripAll(messages) {
-  if (!Array.isArray(messages) || !messages.some((m) => Array.isArray(m?.content) && m.content.some((p) => p?.type === 'image_url'))) return null;
+  if (!holdsPictures(messages)) return null;
   return messages.map((m) => { const c = stripPictures(m); return c === m.content ? m : { ...m, content: c }; });
 }
 /** What a picture request that did not work looks like: no answer, a server error, or a refusal that names the picture. Never a rate limit (429), a bad key or a missing model. */
@@ -564,17 +597,22 @@ async function* streamRound(args, retry = null) {
   if (!retry) return yield* streamRoundOnceGen(args);
   let shownAny = false; let pictureFails = 0;
   const answered = () => { if (typeof retry.onPictureFail === 'function') { try { retry.onPictureFail(); } catch { /* a notice only */ } } }; // the request without the picture got an answer: now the block and the notice
+  const reportPictures = () => { if (!args.pictures?.carried || args.signal?.aborted) return; args.pictures.carried = false; try { retry.onPictureAnswered?.(); } catch { /* a count only */ } };
   for (let attempt = 0; ; attempt += 1) {
     try {
       const gen = streamRoundOnceGen(args);
-      for (;;) { const r = await gen.next(); answered(); if (r.done) return r.value; shownAny = true; yield r.value; }
+      for (;;) { const r = await gen.next(); answered(); reportPictures(); if (r.done) return r.value; shownAny = true; yield r.value; }
     } catch (err) {
       // a request that holds a picture: no answer or a 5xx goes once more WITH it (the usual short wait); a second failure, or a refusal (400/422) that names the picture, sends it at once without it
       if (typeof retry.onPictureFail === 'function' && !shownAny && !args.signal?.aborted && isPictureFailure(err) && stripAll(args.body.messages)) {
         pictureFails += 1;
-        if (err.status === 400 || err.status === 422 || pictureFails >= 2) {
+        const refused = err.status === 400 || err.status === 422;
+        // the second try is smaller; a refusal that nothing here would change is not asked again
+        const changed = pictureFails === 1 && Boolean(await args.pictures?.smaller(err, args.body.messages));
+        if (refused && changed) { attempt -= 1; continue; }
+        if (refused || pictureFails >= 2) {
           args.body.messages = stripAll(args.body.messages); // in place: an outer retry of this round (tools, thinking) sends it without the picture too
-          if (typeof retry.onPictureStrip === 'function') { try { retry.onPictureStrip({ code: err.code, status: err.status }); } catch { /* a notice only */ } }
+          if (typeof retry.onPictureStrip === 'function') { try { retry.onPictureStrip({ code: err.code, status: err.status, cause: err.status ? `HTTP ${err.status}` : 'no answer', ...args.pictures?.last }); } catch { /* a notice only */ } }
           attempt -= 1; continue;
         }
       }
@@ -587,7 +625,7 @@ async function* streamRound(args, retry = null) {
   }
 }
 
-async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, firstByteMs = DEFAULT_STALL_MS, gapMs = DEFAULT_GAP_MS, onThinking = null, hideMarkup = false, bareNames = null }) {
+async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, firstByteMs = DEFAULT_STALL_MS, gapMs = DEFAULT_GAP_MS, onThinking = null, hideMarkup = false, bareNames = null, pictures = null }) {
   // The provider can accept the request and then never send a byte. Without a
   // watchdog the chat spins forever, so silence longer than stallMs is an
   // error, not a wait. The person's own stop signal still cuts in first.
@@ -601,13 +639,21 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
   let res;
   // The same watchdog covers the wait for the first answer: without it a provider
   // that takes the request and never replies holds the chat for five minutes.
-  const firstTimer = setTimeout(() => { stalled = true; stallController.abort(); }, firstByteMs);
+  const sent = pictures && Array.isArray(body.messages) ? { ...body, messages: await pictures.fit(body.messages) } : body;
+  if (pictures) {
+    pictures.carried = holdsPictures(sent.messages);
+    if (pictures.carried) { // only the count and the size are kept, for the cause of a failure
+      const urls = sent.messages.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p) => p?.type === 'image_url').map((p) => String(p.image_url?.url ?? '')) : []));
+      pictures.last = { pictures: urls.length, kb: Math.round(urls.reduce((n, u) => n + u.length, 0) / 1000) };
+    }
+  }
+  const firstTimer = setTimeout(() => { stalled = true; stallController.abort(); }, pictures ? pictures.waitFor(sent.messages) : firstByteMs);
   try {
     res = await fetchImpl(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers,
       signal: stallController.signal,
-      body: JSON.stringify(body),
+      body: JSON.stringify(sent),
     });
   } catch (err) {
     if (stalled) throw new ConnectError('chat.stalled', 'The provider did not answer in time');

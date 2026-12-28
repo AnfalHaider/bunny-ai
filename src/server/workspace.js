@@ -11,8 +11,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { gitPath, powershellPath, safeEnv, taskkillPath } from './safeExec.js';
 import { promptAtEnd, WAITING_COMMAND_ERROR } from './processes.js';
+import { looksSecret } from './secretLike.js';
+import { isSecretPath } from './harness/limits.js';
 import { clip } from './clip.js';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -169,7 +171,7 @@ export function workspaceToolDefinitions(risks = ['read', 'edit', 'run']) {
         limit: { type: 'integer', description: 'Most files to return, up to 1000. Default 100' } }, ['pattern']),
     fn('check_environment', 'Check which of node, npm, git and python (and their versions) are installed, compare them with what the project asks for (package.json engines, .nvmrc, .python-version, pyproject.toml, runtime.txt, .tool-versions) and get plain advice. Read-only; installs nothing. Call it once before installing a project\'s packages.',
       { path: { type: 'string', description: 'Folder inside the workspace to inspect. Default "."' } }, []),
-    fn('write_file', 'Create or overwrite a whole text file in the workspace.',
+    fn('write_file', 'Create or overwrite a whole text file in the workspace. Send a long file in parts: write the first part here, then add the rest with append_file.',
       { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']),
     fn('download_file', 'Download a file from an http or https address into the workspace (up to 50 MB, public addresses only). Returns the saved path, size and content type.',
       { url: { type: 'string', description: 'http or https address' }, path: { type: 'string', description: 'Where to save it, relative to the workspace root' } }, ['url', 'path']),
@@ -227,8 +229,23 @@ function missHint(text, old, neu) {
   }
   if (best.at < 0 || best.score * 2 < want.length) return ' Read the file again and copy the exact text.';
   const shown = lines.slice(best.at, best.at + Math.min(12, want.length + 2)).map((l, i) => `${best.at + i + 1}: ${l.length > 200 ? `${l.slice(0, 200)}...` : l}`);
-  return ` The closest lines in the file are:\n${shown.join('\n')}\nCopy the text exactly as it is there, without the line numbers.`;
+  return ` The closest lines in the file are:\n${shown.join('\n')}\nCopy the text exactly as it is there, without the line numbers.${firstDifference(old, lines, like, best.at, want.length)}`;
 }
+/** The first line of old_text that is not the file's line at the same place, both shown. The two are lined up on old_text's first line with words. */
+function firstDifference(old, lines, like, from, count) {
+  const mine = old.split(/\r?\n/);
+  const first = Math.max(0, mine.findIndex((l) => /[\p{L}\p{N}_]/u.test(l)));
+  let at = from;
+  for (let k = from; k < Math.min(lines.length, from + count + 2); k += 1) if (like[k].includes(0)) { at = k; break; }
+  const cut = (l) => (l.length > 200 ? `${l.slice(0, 200)}...` : l);
+  for (let i = 0; i < mine.length; i += 1) {
+    const line = lines[at - first + i];
+    if (line !== undefined && mine[i].trimEnd() !== line.trimEnd()) return `\nThe first line that differs: your line: ${cut(mine[i])}; the file's line ${at - first + i + 1}: ${cut(line)}`;
+  }
+  return '';
+}
+/** A file that looks like it holds a key or password anywhere in it (looked at in pieces, so a big ordinary file is not counted as one). */
+const holdsSecret = (text) => { for (let i = 0; i < text.length; i += 100_000) if (looksSecret(text.slice(i, i + 101_000))) return true; return false; };
 function findNear(text, old) {
   const flat = (s) => s.replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D\u201F]/g, '"').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u00A0\u2007\u202F\u2009\u200A]/g, ' ');
   const a = flat(text); const b = flat(old);
@@ -304,7 +321,7 @@ export function gitChangedCount(folder) {
 const PICTURES_PER_REPLY = 8; // v0.1.20 piece A: pictures one reply may look at
 
 /** beforeWrite(absolutePath) runs before a file is written or edited (for undo). */
-export function createWorkspace(rootFolder, { protect = [], allow = [], envRunner = undefined, beforeWrite = null, writeLimit = null, readLog = null, onCommand = null, signal = null, hidden = null, clock = Date.now, allowLoopback = process.env.BUNNY_ALLOW_LOOPBACK_DOWNLOAD === '1' } = {}) {
+export function createWorkspace(rootFolder, { protect = [], allow = [], envRunner = undefined, beforeWrite = null, writeLimit = null, readLog = null, onCommand = null, signal = null, hidden = null, askFirst = null, clock = Date.now, allowLoopback = process.env.BUNNY_ALLOW_LOOPBACK_DOWNLOAD === '1' } = {}) {
   const root = resolve(rootFolder);
 
   // S-3 (Security baseline 0.1.4): Bunny's own secrets (the provider keys and sign-in tokens, the account file) are never reachable by the agent's tools, whatever folder the chat works in:
@@ -855,7 +872,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     if (count === 0) {
       const near = findNear(text, old);
       if (near.length) return { text: text.slice(0, near[0].start) + withEndsOf(neu, text.slice(near[0].start, near[0].end)) + text.slice(near[0].end), count: 1, stripped };
-      const hint = missHint(text, old, neu);
+      const hint = mayQuote(path, text) ? missHint(text, old, neu) : ' Read the file again and copy the exact text.';
       throw Object.assign(new Error(`${label} was not found in ${path}${label === 'old_text' && hint ? `.${hint}` : ''}`), { hint });
     }
     if (count > 1 && !replace_all) throw new Error(`${label} appears ${count} times in ${path}; include more surrounding lines, or set replace_all`);
@@ -1037,6 +1054,53 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     return { args };
   }
 
+  /**
+   * May Bunny's tools read this path (relative to the folder)? The same checks read, list and search make, on the written path AND the real one (as inside() does): not a protected path, not one the person's read rules hide,
+   * not outside the folder, and not a link or junction that leads out or into a protected path. A path that cannot be resolved counts as not readable. The harness's folder walks ask this one.
+   */
+  function canRead(rel) {
+    try {
+      const target = resolve(root, String(rel || '.'));
+      if (isProtected(target)) return false;
+      const r = relative(root, target);
+      if (r.startsWith('..') || isAbsolute(r)) return false;
+      if (hidden?.(show(target))) return false;
+      const real = realpathSync(target); const realRoot = realpathSync(root);
+      if (isProtected(real)) return false;
+      if (real !== realRoot && !real.startsWith(realRoot + sep)) return false;
+      return !hidden?.(relative(realRoot, real).split(sep).join('/') || '.');
+    } catch { return false; }
+  }
+
+  /**
+   * May an error message show lines of this file? Never for one Bunny may not read or must ask before reading, nor a secrets file (by its name or what is in it). Judged on the name as written AND the name
+   * the file system itself gives (native: it turns a short 8.3 name or other letters into the file's own).
+   */
+  function mayQuote(path, text) {
+    if (!canRead(path) || holdsSecret(text)) return false;
+    try {
+      const target = resolve(root, path);
+      const own = relative(realpathSync.native(root), realpathSync.native(target)).split(sep).join('/');
+      return [show(target), own].every((rel) => !hidden?.(rel) && !askFirst?.(rel) && !isSecretPath(rel));
+    } catch { return false; }
+  }
+
+  /**
+   * May anything be learned about this path, even whether it is there? Not when a read rule refuses or asks about it, and not when the part of it that exists leads out of the folder or into a protected one.
+   */
+  function mayName(rel) {
+    try {
+      const target = resolve(root, String(rel || '.'));
+      if (isProtected(target) || hidden?.(show(target)) || askFirst?.(show(target))) return false;
+      let there = target;
+      while (!existsSync(there) && there !== root && dirname(there) !== there) there = dirname(there);
+      const real = realpathSync.native(there); const realRoot = realpathSync.native(root);
+      if (isProtected(real) || (real !== realRoot && !real.startsWith(realRoot + sep))) return false;
+      const own = relative(realRoot, real).split(sep).join('/') || '.';
+      return !hidden?.(own) && !askFirst?.(own);
+    } catch { return false; }
+  }
+
   const tools = { list_files, read_file, search_files, find_files, check_environment, write_file, append_file, make_word, make_excel, make_powerpoint, download_file, edit_file, multi_edit, run_command };
   return {
     root,
@@ -1048,23 +1112,9 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     writeNew,
     fileUrlPath,
     canon,
-    /**
-     * May Bunny's tools read this path (relative to the folder)? The same checks read, list and search make, on the written path AND the real one (as inside() does): not a protected path, not one the person's read rules hide,
-     * not outside the folder, and not a link or junction that leads out or into a protected path. A path that cannot be resolved counts as not readable. The harness's folder walks ask this one.
-     */
-    canRead: (rel) => {
-      try {
-        const target = resolve(root, String(rel || '.'));
-        if (isProtected(target)) return false;
-        const r = relative(root, target);
-        if (r.startsWith('..') || isAbsolute(r)) return false;
-        if (hidden?.(show(target))) return false;
-        const real = realpathSync(target); const realRoot = realpathSync(root);
-        if (isProtected(real)) return false;
-        if (real !== realRoot && !real.startsWith(realRoot + sep)) return false;
-        return !hidden?.(relative(realRoot, real).split(sep).join('/') || '.');
-      } catch { return false; }
-    },
+    canRead,
+    mayQuote,
+    mayName,
     run: (name, args, ctx) => tools[name](args ?? {}, ctx ?? {}),
     tidy,
   };

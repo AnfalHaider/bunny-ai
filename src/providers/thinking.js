@@ -55,5 +55,18 @@ export function modelThinkingBody(baseUrl, model, caps) {
   if (!validCapValue(v)) return null;
   return { reasoning_budget: v };
 }
+/**
+ * The fields for ONE retry that thinks less, after thinking used up a whole reply: the lowest level of a provider whose field is known, or a small budget for a documented model.
+ * null where nothing is documented. It changes no setting, and never asks for more than the person's own cap.
+ */
+const RETRY_BUDGET = 1024;
+export function lessThinkingBody(providerId, baseUrl, model, caps) {
+  const control = CONTROLS.get(String(providerId));
+  if (control) return control.body(control.levels[0]);
+  let host; try { host = new URL(String(baseUrl)).hostname.toLowerCase(); } catch { return null; }
+  if (!MODEL_CAPS.some((c) => c.host === host && c.model.test(String(model ?? '')))) return null;
+  const set = caps?.[`${host}|${model}`];
+  return { reasoning_budget: validCapValue(set) ? Math.min(set, RETRY_BUDGET) : RETRY_BUDGET };
+}
 /** The (host|model) pairs a person can set a cap for. */
 export const capTargets = () => MODEL_CAPS.map((c) => ({ host: c.host, model: c.model.source }));
