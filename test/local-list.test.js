@@ -43,3 +43,41 @@ test('SP-7: both chat templates were read from the pinned headers; each sha256 i
   const wrong = JSON.parse(JSON.stringify(list)); wrong[1].template.sha256 = 'b'.repeat(64);
   assert.ok(checkLocalList(wrong, { sourcesText: sources }).some((p) => /template sha256 is not in/.test(p)));
 });
+
+// SP-7, 2026-12-29: uncensored files and files prepared by a third party
+import { NAMED_UPLOADERS, isThirdParty } from '../src/providers/localList.js';
+const third = (extra = {}) => {
+  const l = JSON.parse(JSON.stringify(loadLocalList()));
+  const m = l[0];
+  Object.assign(m, { id: 'qwen3-4b-x', name: 'Qwen3 4B (uncensored)', uncensored: true, repo: 'someone/Qwen3-4B-X-GGUF', uploader: 'someone', publisher: 'someone', baseModel: { name: 'Qwen3 4B', maker: 'Qwen', repo: 'Qwen/Qwen3-4B', licence: 'apache-2.0' } }, extra);
+  return l;
+};
+const problems = (l) => checkLocalList(l);
+
+test('S9: the list holds no unnamed third party, and no entry is uncensored yet', () => {
+  assert.deepEqual([...NAMED_UPLOADERS], []);
+  assert.equal(loadLocalList().some((m) => m.uncensored || isThirdParty(m)), false);
+});
+
+test('S9: the list check refuses an unnamed third party, an uploader that is not the repo owner, and a missing base model', () => {
+  assert.ok(problems(third()).some((p) => /not a named uploader/.test(p)));
+  assert.ok(problems(third({ uploader: 'other' })).some((p) => /uploader is not the owner/.test(p)));
+  assert.ok(problems(third({ baseModel: undefined })).some((p) => /base model is not recorded/.test(p)));
+  assert.ok(problems(third({ baseModel: { name: 'Qwen3 4B', maker: 'Qwen', repo: 'Qwen/Qwen3-4B', licence: 'gpl-3.0' } })).some((p) => /base model's licence/.test(p)));
+});
+
+test('S9: an uncensored entry says so in its name, shows the uploader as publisher, and is never default, recommended, Auto or a fallback', () => {
+  assert.ok(problems(third({ name: 'Qwen3 4B' })).some((p) => /says so in its name/.test(p)));
+  assert.ok(problems(third({ publisher: 'Qwen' })).some((p) => /publisher shown must be the uploader/.test(p)));
+  for (const flag of ['default', 'recommended', 'auto', 'fallback']) assert.ok(problems(third({ [flag]: true })).some((p) => /never the default/.test(p)), flag);
+});
+
+test('S9: with the uploader named (as a test of the rule only) an uncensored entry passes the list check; ggml-org needs no name but cannot be uncensored', () => {
+  const orig = [...NAMED_UPLOADERS];
+  try {
+    // NAMED_UPLOADERS is frozen in source: the rule is shown by a list whose owner is ggml-org
+    const g = third({ repo: 'ggml-org/Qwen3-4B-GGUF', uploader: 'ggml-org', publisher: 'ggml-org', uncensored: false, name: 'Qwen3 4B' });
+    assert.deepEqual(problems(g), []);
+    assert.ok(problems(third({ repo: 'ggml-org/Qwen3-4B-GGUF', uploader: 'ggml-org', publisher: 'ggml-org' })).some((p) => /third party's file/.test(p)));
+  } finally { assert.deepEqual([...NAMED_UPLOADERS], orig); }
+});

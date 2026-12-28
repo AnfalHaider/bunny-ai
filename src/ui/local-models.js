@@ -43,17 +43,24 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
   };
   // B2: with no download folder chosen, the first download asks where; it never goes to Bunny's own folder (drive C:) without a yes
   let chooseFor = null;
+  let warnFor = null; // SP-7: a file not made by the model's maker is warned about once, when Download is pressed
+  const confirmed = new Set();
   const startDownload = async (id) => {
-    try { status = await sendJSON('/api/local-models/download', 'POST', { id }); notice = ''; chooseFor = null; }
-    catch (err) { if (err.code === 'place.chooseFolder') { chooseFor = id; notice = ''; } else notice = err.message ?? 'That did not work.'; }
+    try { status = await sendJSON('/api/local-models/download', 'POST', { id, ...(confirmed.has(id) ? { confirmed: true } : {}) }); notice = ''; chooseFor = null; warnFor = null; confirmed.delete(id); }
+    catch (err) { if (err.code === 'local.confirm') { warnFor = id; chooseFor = null; notice = ''; } else if (err.code === 'place.chooseFolder') { chooseFor = id; notice = ''; } else notice = err.message ?? 'That did not work.'; }
     paint(); schedule(); places.refresh();
   };
+  const warnCard = (m) => el('div', { class: 'lm-card warn', 'data-card': 'file-warning', role: 'alertdialog', 'aria-label': m.warning.title },
+    el('b', { textContent: m.warning.title }),
+    el('ul', { class: 'lm-warn-list' }, ...m.warning.bullets.map((t) => el('li', { textContent: t }))),
+    el('div', { class: 'desc', textContent: m.warning.line }),
+    el('div', { class: 'lm-acts' }, button('Download', () => { confirmed.add(m.id); startDownload(m.id); }, 'btn btn-primary'), button('Cancel', () => { warnFor = null; paint(); }, 'btn')));
   const chooseCard = () => el('div', { class: 'lm-card', 'data-card': 'choose-folder' },
     el('b', { textContent: 'Where should this model be saved?' }),
     el('div', { class: 'desc', textContent: "Models are large. Choose a folder on the drive you want them on, or keep them in Bunny's own folder on drive C:." }),
     el('div', { class: 'lm-acts' },
       bridge ? button('Choose a folder', async () => { const id = chooseFor; try { await bridge.chooseDownloadFolder(); } catch { /* the person closed the dialog */ } await startDownload(id); }, 'btn btn-primary') : el('small', { class: 'desc', textContent: "Choose a folder: Bunny's window only" }),
-      button("Keep in Bunny's folder (drive C:)", async () => { const id = chooseFor; chooseFor = null; await act('/download', 'POST', { id, useDefault: true }); }, 'btn'),
+      button("Keep in Bunny's folder (drive C:)", async () => { const id = chooseFor; chooseFor = null; const ok = confirmed.has(id); confirmed.delete(id); await act('/download', 'POST', { id, useDefault: true, ...(ok ? { confirmed: true } : {}) }); }, 'btn'),
       button('Not now', () => { chooseFor = null; paint(); }, 'btn')));
   const button = (text, onclick, cls = 'ghost small', extra = {}) => el('button', { type: 'button', class: cls, textContent: text, onclick, ...extra });
 
@@ -76,7 +83,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
   function modelRow(m) {
     const meta = el('div', { class: 'lm-meta' },
       el('span', { class: `lm-fit ${BADGE[m.fit]}`, textContent: SHORT[m.fit] }),
-      el('span', { class: 'tag', textContent: gb(m.size) }), el('span', { class: 'tag', textContent: m.licence }), el('span', { class: 'tag', textContent: m.publisher }),
+      el('span', { class: 'tag', textContent: gb(m.size) }), el('span', { class: 'tag', textContent: m.licence }), el('span', { class: 'tag', textContent: m.publisher }), m.uncensored ? el('span', { class: 'tag lm-unc', textContent: 'Uncensored' }) : null,
       el('span', { class: 'tag', textContent: m.tools ? 'Uses tools' : 'Chat only' }));
     const acts = el('div', { class: 'lm-acts' });
     const id = { id: m.id };
@@ -95,7 +102,8 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     else if (m.fit === 'too-big') lines.push(el('small', { class: 'desc', textContent: `Too big for this PC: needs about ${gb(m.needBytes)} free, ${gb(m.availBytes)} is available` }));
     else if (m.fit === 'slow' || m.fit === 'tight' || m.fit === 'fits-gpu') lines.push(el('small', { class: 'desc', textContent: m.fitText }));
     if (m.toolsNote) lines.push(el('small', { class: 'desc', textContent: m.toolsNote }));
-    if (chooseFor === m.id) lines.push(chooseCard());
+    if (warnFor === m.id && m.warning) lines.push(warnCard(m));
+    else if (chooseFor === m.id) lines.push(chooseCard());
     return el('div', { class: `lm-model${m.fit === 'too-big' ? ' dis' : ''}`, 'data-model': m.id }, el('div', { class: 'lm-head' }, el('div', { class: 'lm-l' }, el('b', { textContent: m.name }), meta), acts), ...lines);
   }
 

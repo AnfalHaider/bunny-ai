@@ -12,6 +12,7 @@ import { join } from 'node:path';
 
 import { GB, chooseContext } from './localFit.js';
 import { createLocalLog } from './localLog.js';
+import { downloadWarning } from './localWarning.js';
 import { fetchHop } from './download.js';
 import { downloadModel, modelDir, MODEL_HOSTS, DownloadError } from './localDownload.js';
 import { createFolderRules, FolderError } from './localFolderRules.js';
@@ -120,7 +121,7 @@ export function createRealLocalModels({
     const status = manifest ? 'ready' : dl ? (dl.paused ? 'paused' : 'downloading') : part > 0 ? 'paused' : 'none';
     const avail = hw.freeRam + (hw.gpu && state.useGpu ? (hw.freeVram ?? 0) : 0);
     return {
-      id: e.id, name: e.name, publisher: e.publisher, licence: e.licence, size: e.size,
+      id: e.id, name: e.name, publisher: e.publisher, licence: e.licence, size: e.size, uncensored: e.uncensored === true, warning: downloadWarning(e),
       fit: fit.fit.result, fitText: fit.fit.text, canDownload: fit.fit.canDownload && Boolean(program), ctx: fit.ctx, tools: fit.tools, toolsNote: fit.toolsNote,
       notFound, state: status, done: status === 'paused' && !dl ? part : done, error: dl?.error ?? null, changedOnHub: false,
       needFreeDisk: e.size + 2 * GB, needBytes: fit.fit.result === 'too-big' ? Math.max(fit.fit.need, avail + 0.1 * GB) : fit.fit.need, availBytes: avail,
@@ -194,12 +195,14 @@ export function createRealLocalModels({
   }
   async function cancelSetup() { setup?.ctl.abort(); setup = null; return status(); }
 
-  async function download(id, { useDefault = false } = {}) {
+  async function download(id, { useDefault = false, confirmed = false } = {}) {
     await load();
     const e = need(id);
     if (!state.installed) throw new LocalError('local.notSetUp', 'Set up Bunny local first.');
     if (moving) throw new LocalError('place.busy', 'Wait for the move to finish or cancel it.', 409);
     if (!(await refreshRoot())) throw new LocalError('place.unavailable', "The download folder isn't available. Plug in the drive or choose another folder.", 409);
+    // SP-7: a file that was not made by the model's maker is warned about once, when Download is pressed; the answer is the person's own Download on the card (Resume asks nothing)
+    if (downloadWarning(e) && confirmed !== true) throw new LocalError('local.confirm', 'Read the warning, then press Download.', 409);
     // B2: with no folder chosen, a download never goes to Bunny's own folder (drive C:) unless the person said so
     if (!storeImpl.custom() && useDefault !== true) throw new LocalError('place.chooseFolder', "Choose where to save this model. Bunny's own folder is on drive C:.", 409);
     const hw = await hardware();
@@ -222,7 +225,7 @@ export function createRealLocalModels({
     return status();
   }
   async function pause(id) { await load(); need(id); const d = downloads.get(id); if (d && !d.paused) { d.paused = true; d.ctl.abort(); } return status(); }
-  async function resume(id) { await load(); need(id); downloads.delete(id); return download(id, { useDefault: true }); } // a paused download goes on where it was started
+  async function resume(id) { await load(); need(id); downloads.delete(id); return download(id, { useDefault: true, confirmed: true }); } // a paused download goes on where it was started
   async function cancel(id) {
     await load(); const e = need(id); await refreshRoot();
     const d = downloads.get(id); d?.ctl.abort(); downloads.delete(id);
@@ -343,7 +346,7 @@ export function createRealLocalModels({
     for (const e of list) {
       if (!(await onDisk(e))) continue;
       const v = await view(e, hw, true);
-      out.push({ id: e.id, displayName: e.name, ownedBy: e.publisher, contextLength: v.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: e.size, toolsOk: v.tools, fit: v.fit, fitText: v.fitText, note: v.tools ? 'uses tools' : 'chat only' });
+      out.push({ id: e.id, displayName: e.name, ownedBy: e.publisher, contextLength: v.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: e.size, toolsOk: v.tools, fit: v.fit, fitText: v.fitText, note: v.tools ? 'uses tools' : 'chat only', ...(e.uncensored === true ? { uncensored: true } : {}) });
     }
     for (const o of await placesImpl.ownList()) { // the person's own files: tagged so they are never mistaken for ones Bunny checked
       const f = chooseContext({ id: 'own:' + o.id, name: o.name, size: o.size, kvBytesPerToken: o.kvBytesPerToken, nativeCtx: o.contextLength ?? 8192, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
