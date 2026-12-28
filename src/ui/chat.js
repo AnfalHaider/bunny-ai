@@ -4611,13 +4611,13 @@ function bindSettingsWindow() {
   const backdrop = $('settings-backdrop');
   if (!backdrop) return;
   $('settings-close')?.addEventListener('click', closeSettings);
-  // the sidebar stays usable beside a page: a chat, New chat or Artifacts closes it
+  // the sidebar stays usable beside a page: a chat or New chat closes it
   const side = $('app')?.querySelector('.sidebar');
   side?.addEventListener('click', (e) => {
-    const row = e.target.closest('a.session-link, #new-chat, #incognito, #artifacts-toggle');
+    const row = e.target.closest('a.session-link, #new-chat, #incognito');
     if (!row || backdrop.hidden) return;
-    // what is already under the page is only uncovered: following the open chat's link would reload the page and stop its reply; the toggle would shut a panel that is open
-    if (row.matches('a.session-link[aria-current="page"]') || (row.id === 'artifacts-toggle' && state.artifactOpen)) { e.preventDefault(); e.stopPropagation(); $('app').classList.remove('sidebar-open'); }
+    // what is already under the page is only uncovered: following the open chat's link would reload the page and stop its reply
+    if (row.matches('a.session-link[aria-current="page"]')) { e.preventDefault(); e.stopPropagation(); $('app').classList.remove('sidebar-open'); }
     closeSettings();
   }, true);
   if (side && window.ResizeObserver) new ResizeObserver(placeEdge).observe(side);
