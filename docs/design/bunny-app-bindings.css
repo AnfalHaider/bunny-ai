@@ -1027,7 +1027,7 @@ details.thinking[open] summary::before { transform: rotate(90deg); }
 .custom-provider-form > .err:empty { display: none; }
 .custom-provider-form input { height: 36px; flex: none; box-sizing: border-box; width: 100%; }
 
-/* Sidebar status labels (Settings → Code → Label chats by status). */
+/* Sidebar status labels (Settings → Code → Sort chats by status). */
 .status-tag { font-size: var(--fs-2xs); padding: 0 6px; border-radius: var(--r-pill); }
 .status-tag.is-working { color: var(--accent); background: var(--accent-soft); }
 .status-tag.is-needs-you { color: var(--warn-text); background: color-mix(in srgb, var(--warn) 20%, transparent); }

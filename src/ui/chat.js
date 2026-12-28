@@ -1074,7 +1074,7 @@ function renderSessionRow(s, depth) {
     const label = s.agent === 'helper' ? say('agent.helper') : say('agent.background');
     a.append(element('span', { className: `tag agent-tag${s.agentStatus === 'working' ? ' is-working' : ''}`, textContent: s.agentStatus === 'working' ? `${label} · ${say('agent.working')}` : label }));
   }
-  // Settings → Code → Label chats by status.
+  // Settings → Code → Sort chats by status.
   const STATUS = { working: 'Working', 'needs-you': 'Needs you', ready: 'Ready', failed: 'Failed' };
   if (state.settings?.statusLabels !== false && s.replyStatus === 'needs-you' && !state.query.trim()) {
     // under the "Needs you" heading the drawn orange mark says it; the words stay for screen readers
@@ -4437,7 +4437,7 @@ window.addEventListener('message', async (e) => {
     state.settings = settings;
     applyProfile(settings);
     applyAppearanceNow(settings);
-    renderSidebar(); // "Label chats by status" is read when the list is drawn
+    renderSidebar(); // "Sort chats by status" is read when the list is drawn
   } catch { /* the next open of the window updates it */ }
 });
 
@@ -4613,7 +4613,7 @@ async function closeSettings() {
     renderComposerHeader();
     if (!state.streaming) paintMessages(); // a reply that is running keeps its page: the redraw at its end (refreshSession) brings the changed settings in
     paintFirstRun(); // a provider may have been connected in Settings: the card moves to its next step
-    renderSidebar(); // "Label chats by status" and the like are read when the list is drawn
+    renderSidebar(); // "Sort chats by status" and the like are read when the list is drawn
   } catch { /* the chat keeps working with what it had */ }
 }
 

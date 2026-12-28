@@ -10,7 +10,7 @@ const MOVED = [
   { tab: 'code', from: 'capabilities', name: 'Keep going up to', control: '#auto-steps', search: 'long jobs' },
   { tab: 'code', from: 'capabilities', name: 'Longest job', control: '#auto-minutes', search: 'minutes' },
   { tab: 'appearance', from: 'code', name: 'Detail in replies', control: '[data-key="transcriptView"]', search: 'transcript' },
-  { tab: 'appearance', from: 'code', name: 'Label chats by status', control: '[data-key="statusLabels"]', search: 'status' },
+  { tab: 'appearance', from: 'code', name: 'Sort chats by status', control: '[data-key="statusLabels"]', search: 'status' },
 ];
 const PAGE = (tab) => `/src/ui/settings.html?embed=1&section=${tab}`;
 
@@ -28,7 +28,7 @@ test('each moved setting is in its new tab, no longer in its old one, and still 
   const names = await page.locator('section[data-section="appearance"] .row .name').allTextContents();
   const at = (n) => names.findIndex((x) => x.trim() === n);
   expect(at('Chat width')).toBeGreaterThan(-1);
-  expect(at('Label chats by status')).toBe(at('Detail in replies') + 1);
+  expect(at('Sort chats by status')).toBe(at('Detail in replies') + 1);
 });
 
 test('Settings search finds each moved setting, and Enter opens the tab it is in now', async ({ page }) => {
@@ -146,7 +146,7 @@ test.describe('what the chat shows', () => {
     await expect.poll(open, { message: 'Verbose' }).toBe(true);
   });
 
-  test('Label chats by status: the sidebar marks a chat as Ready (or Working, Needs you, Failed) when on, and says nothing when off', async ({ page }) => {
+  test('Sort chats by status: the sidebar marks a chat as Ready (or Working, Needs you, Failed) when on, and says nothing when off', async ({ page }) => {
     await ask(page, 'which option');
     // a chat that finished while it was not open is "Ready" until it is opened (the server keeps that); here the list says so for the first chat
     await page.route('**/api/sessions?archived=1', async (route) => {

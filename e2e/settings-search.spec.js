@@ -24,7 +24,7 @@ test('PC: typing shows the matching settings from all sections; Enter keeps them
   await search.press('Enter');
   await expect(row(page, zoom)).toBeVisible();
 
-  await search.fill('Label chats by status'); // a setting changed from the results is saved as usual
+  await search.fill('Sort chats by status'); // a setting changed from the results is saved as usual
   await expect(inFrame(page, 'html')).toHaveAttribute('data-settings-filled', '1');
   await expect(row(page, '[data-key="statusLabels"]')).toBeVisible();
   await inFrame(page, '[data-key="statusLabels"]').evaluate((el) => el.click());
