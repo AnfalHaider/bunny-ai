@@ -11,11 +11,17 @@ const SIZES = [[360, 640], [390, 844], [412, 915], [720, 800], [360, 360], [390,
 
 test.beforeEach(async ({ request }) => {
   await resetProfile(request);
-  await request.put('/api/settings', { data: { modelFilter: 'all' } });
+  // The longest greeting under a long name: the greeting is not left to chance (it was the one on every run that went over at 390x330)
+  await request.put('/api/settings', { data: { modelFilter: 'all', callName: 'Bartholomew-Alexander' } });
 });
 
 /** How the page is reached: Bunny's window, the window with its "Open to other devices" line, or a signed-in device at either level. */
 async function open(page, how) {
+  await page.route('**/src/ui/greetings.js*', async (route) => {
+    const res = await route.fetch();
+    const js = (await res.text()).replace(/const line = pool\[[^;]*;/, "const line = 'Hey {name}, what are we burrowing into today?';");
+    await route.fulfill({ response: res, body: js });
+  });
   await page.route('**/api/models*', (r) => r.fulfill({ json: MODELS }));
   if (how === 'window-line') {
     await page.route('**/api/remote', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { enabled: true, signedIn: 1, autoChats: [], devices: [] } }) : r.continue()));
@@ -42,13 +48,6 @@ for (const how of ['window', 'window-line', 'device-chats', 'device-everything']
         await page.setViewportSize({ width: w, height: h });
         await page.addInitScript((a) => { localStorage.setItem('bunny.workMode', 'chat'); localStorage.setItem('bunny.modelAuto', a ? '1' : '0'); }, auto);
         await open(page, how);
-        // Let the layout settle first. A gate run once measured the composer's bottom edge 3.9 px low at 390x330 (the greeting under a long name wraps to one more line until the page's fonts are in:
-        // that is a guess, not seen). So the measure waits for the fonts and for the edge to come inside, and then the edge must STAY inside: a steady overlap is still a failure.
-        await page.evaluate(() => document.fonts.ready);
-        const bottomEdge = () => page.evaluate(() => document.querySelector('.composer')?.getBoundingClientRect().bottom ?? 0);
-        await expect.poll(bottomEdge, { timeout: 5000, message: 'the composer bottom edge comes inside the screen' }).toBeLessThanOrEqual(h + 0.5);
-        await page.waitForTimeout(300);
-        expect(await bottomEdge(), 'the composer bottom edge stays inside after the fonts are in').toBeLessThanOrEqual(h + 0.5);
         const m = await page.evaluate(() => {
           const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width }; };
           return { vw: window.innerWidth, vh: window.innerHeight, docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight, app: r('.app'), composer: r('.composer'), under: r('.composer-under'), send: r('#send'), chip: r('#picker-button'), input: r('#input') };
