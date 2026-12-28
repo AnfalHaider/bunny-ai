@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pageRefs } from '../src/server/pageRefs.js';
+import { createWorkspace } from '../src/server/workspace.js';
 
 function folder(t, files) {
   const outer = mkdtempSync(join(tmpdir(), 'bunny-refs-'));
@@ -77,6 +78,16 @@ test('other capital letters than the file has are named', (t) => {
   // where the disk tells capitals apart, the two are simply not there
   assert.deepEqual(found.slice(0, 2), process.platform === 'linux' ? [missing('index.html', 'Pictures/a.png'), missing('index.html', 'pictures/b.PNG')] : [capitals('Pictures/a.png'), capitals('pictures/b.PNG')]);
   assert.equal(found.length, 3);
+});
+
+// each name is written with other capitals than the disk has, so anything that looked along the way would say so
+test('a name that climbs out, or goes through a hidden folder, gets no sentence', (t) => {
+  const root = folder(t, { 'index.html': '<img src="hidden/../a.png"><img src="../Outside/../work/a.png"><img src="hidden/b.png"><img src="Hidden/none.png"><img src="Secret.png">', 'a.png': '', 'Hidden/B.png': '', 'secret.png': '' });
+  mkdirSync(join(root, '..', 'outside'));
+  const ws = createWorkspace(root, { hidden: (rel) => /^(?:hidden(?:\/|$)|secret\.png$)/i.test(rel) });
+  assert.deepEqual(pageRefs(root, ['index.html'], ws.mayQuote, ws.mayName), []);
+  const asked = createWorkspace(root, { askFirst: (rel) => /^hidden(?:\/|$)/i.test(rel) });
+  assert.deepEqual(pageRefs(root, ['index.html'], asked.mayQuote, asked.mayName).filter((line) => /none|b\.png/.test(line)), []);
 });
 
 test('a very long list of names does not stop the check', (t) => {

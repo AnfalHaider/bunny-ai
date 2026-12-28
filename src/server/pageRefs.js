@@ -100,12 +100,17 @@ const under = (base, target) => { const r = relative(base, target); return !isAb
 /** The folders from this one up to the work folder, nearest first. */
 function upTo(root, dir) { const out = [dir]; while (out.at(-1) !== root && under(root, dirname(out.at(-1)))) out.push(dirname(out.at(-1))); return out; }
 
-/** Is a file or folder on the way to this one named with other capital letters on the disk? Windows opens it anyway; most web servers do not. */
-function otherCapitals(from, ref, listing) {
-  let dir = from;
-  for (const part of ref.split(/[\\/]/)) {
-    if (!part || part === '.') continue;
-    if (part === '..') { dir = dirname(dir); continue; }
+/**
+ * Is a file or folder on the way to this one named with other capital letters on the disk? Windows opens it anyway; most web servers do not.
+ * Judged on the resolved target, never on the written path: a ".." in a name must not get another folder listed. The part shared with the page's own folder is not looked at.
+ */
+function otherCapitals(base, from, target, listing) {
+  const own = relative(base, from).split(sep);
+  const parts = relative(base, target).split(sep);
+  let shared = 0;
+  while (shared < parts.length && own[shared] === parts[shared]) shared += 1;
+  let dir = join(base, ...parts.slice(0, shared));
+  for (const part of parts.slice(shared)) {
     if (!listing.has(dir)) { try { listing.set(dir, readdirSync(dir)); } catch { return false; } }
     const names = listing.get(dir);
     if (!names.includes(part) && names.some((n) => n.toLowerCase() === part.toLowerCase())) return true;
@@ -118,9 +123,10 @@ function otherCapitals(from, ref, listing) {
  * @param {string} root the work folder
  * @param {string[]} written the paths the reply saved
  * @param {(rel: string, text: string) => boolean} [maySay] may this file's words be repeated? (the workspace's mayQuote: not denied, not asked about, no secrets)
+ * @param {(rel: string) => boolean} [mayName] may anything be learned about this path? (the workspace's mayName: inside by its real path, and no read rule on it)
  * @returns {string[]} one sentence for each missing or climbing name, at most 10
  */
-export function pageRefs(root, written, maySay = () => true) {
+export function pageRefs(root, written, maySay = () => true, mayName = () => true) {
   const base = resolve(root);
   const out = [];
   const listing = new Map();
@@ -139,9 +145,10 @@ export function pageRefs(root, written, maySay = () => true) {
     const site = folders.filter((d) => existsSync(join(d, 'index.html'))).at(-1); // the topmost one: a page in a subfolder may link upward inside the site
     for (const ref of refs) {
       const target = resolve(dirname(file), ref);
+      if (under(base, target) && !mayName(relative(base, target).split(sep).join('/'))) continue; // not even whether it is there
       if (site && !under(site, target)) out.push(`${shown} names \`${ref}\`, which is above the folder that holds index.html: it works here and breaks when that folder is published alone.`);
       else if (!under(base, target) || !existsSync(target)) out.push(`${shown} names \`${ref}\`, which is not in the folder.`);
-      else if (otherCapitals(dirname(file), ref, listing)) out.push(`${shown} names \`${ref}\` with capital letters that differ from the file; most web servers will not find it.`);
+      else if (otherCapitals(base, dirname(file), target, listing)) out.push(`${shown} names \`${ref}\` with capital letters that differ from the file; most web servers will not find it.`);
       if (out.length >= MAX_NAMES) return out;
     }
   }

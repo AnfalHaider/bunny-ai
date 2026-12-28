@@ -14,7 +14,7 @@ import { promptAtEnd, WAITING_COMMAND_ERROR } from './processes.js';
 import { looksSecret } from './secretLike.js';
 import { isSecretPath } from './harness/limits.js';
 import { clip } from './clip.js';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -1085,6 +1085,22 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     } catch { return false; }
   }
 
+  /**
+   * May anything be learned about this path, even whether it is there? Not when a read rule refuses or asks about it, and not when the part of it that exists leads out of the folder or into a protected one.
+   */
+  function mayName(rel) {
+    try {
+      const target = resolve(root, String(rel || '.'));
+      if (isProtected(target) || hidden?.(show(target)) || askFirst?.(show(target))) return false;
+      let there = target;
+      while (!existsSync(there) && there !== root && dirname(there) !== there) there = dirname(there);
+      const real = realpathSync.native(there); const realRoot = realpathSync.native(root);
+      if (isProtected(real) || (real !== realRoot && !real.startsWith(realRoot + sep))) return false;
+      const own = relative(realRoot, real).split(sep).join('/') || '.';
+      return !hidden?.(own) && !askFirst?.(own);
+    } catch { return false; }
+  }
+
   const tools = { list_files, read_file, search_files, find_files, check_environment, write_file, append_file, make_word, make_excel, make_powerpoint, download_file, edit_file, multi_edit, run_command };
   return {
     root,
@@ -1098,6 +1114,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     canon,
     canRead,
     mayQuote,
+    mayName,
     run: (name, args, ctx) => tools[name](args ?? {}, ctx ?? {}),
     tidy,
   };
