@@ -12,13 +12,13 @@ const CSS = `
   .places-menu:not([hidden]) { display: flex; flex-direction: column; position: fixed; right: var(--sp-4); bottom: calc(66px + env(safe-area-inset-bottom, 0px)); min-width: 180px; padding: var(--sp-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-lg, 0 8px 24px rgba(0,0,0,.2)); z-index: calc(var(--z-menu) + 1); }
   .places-menu a { display: flex; align-items: center; min-height: 44px; padding: 0 var(--sp-5); color: var(--text); text-decoration: none; }
   .places-menu a[aria-current="page"] { color: var(--accent); font-weight: 700; }
-  html:not(.embedded) body { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
+  html:not(.embedded) main.page { padding-bottom: calc(62px + var(--sp-16) + env(safe-area-inset-bottom, 0px)); } /* on main, not body: the body is one window tall, so its padding adds nothing to the scroll */
 }
 @media (max-width: 760px) and (max-height: 500px) {
   .pbar { height: 46px; flex-direction: row; }
   .pbar a, .pbar button { flex-direction: row; gap: var(--sp-3); }
   .places-menu:not([hidden]) { bottom: 50px; max-height: calc(100dvh - 60px); overflow-y: auto; }
-  html:not(.embedded) body { padding-bottom: 46px; }
+  html:not(.embedded) main.page { padding-bottom: calc(46px + var(--sp-16)); }
 }`;
 
 export function bindPlaceBar(doc = document, page = doc.location.pathname.split('/').pop()) {

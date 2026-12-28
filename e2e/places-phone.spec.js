@@ -19,9 +19,8 @@ for (const [name, width, height] of [['360', 360, 780], ['landscape', 740, 360]]
       const back = await page.getByRole('link', { name: /Back to chat/ }).boundingBox();
       expect(back.height, `${file}: way back`).toBeGreaterThanOrEqual(44);
       expect(back.y, `${file}: at the top`).toBeLessThan(height / 3);
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      const covered = await page.evaluate(() => Math.max(...[...document.querySelector('main').children].map((el) => el.getBoundingClientRect().bottom)) - document.getElementById('phone-places').getBoundingClientRect().top);
-      expect(covered, `${file}: last row above the bar`).toBeLessThanOrEqual(1);
+      await page.waitForLoadState('networkidle'); // lists that arrive later make the page longer
+      await expect.poll(() => page.evaluate(() => { window.scrollTo(0, document.body.scrollHeight); return Math.max(...[...document.querySelector('main').children].map((el) => el.getBoundingClientRect().bottom)) - document.getElementById('phone-places').getBoundingClientRect().top; }), { message: `${file}: last row above the bar` }).toBeLessThanOrEqual(1);
       await shot(page, `place-${file}-${name}`);
     }
     await page.locator('#phone-places [data-place="more"]').click();
