@@ -5192,14 +5192,16 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         send('notice', { text: `Search this PC is on, for finding files only. File names and folders it finds go to the model${cloud ? ` (to ${String(provider?.name ?? providerId ?? 'the provider').replace(/[^\w .-]/g, ' ').slice(0, 40)}, a cloud model)` : ''}. Turn it off in Settings › Capabilities.` });
         await saveSettings({ pcSearchNoticeShown: true });
       };
-      if (noToolsAsked) toolDefinitions.splice(0, toolDefinitions.length); // v0.1.21: asked for an answer with no tools: nothing is sent, however many places added tools above
+      // F3: a local model that Bunny marks chat only (the screen says so: its context is under 16384, or an own file whose tools box is not ticked) is sent no tools
+      const chatOnly = providerId === 'bunny-local' && (await registry.models(providerId).catch(() => [])).find((m) => m.id === model)?.toolsOk === false;
+      if (noToolsAsked || chatOnly) toolDefinitions.splice(0, toolDefinitions.length); // v0.1.21: asked for an answer with no tools: nothing is sent, however many places added tools above
       const fullTools = req.bunnyRemote ? toolDefinitions.filter((d) => !remoteToolBlocked(d.function.name)) : toolDefinitions; // the live list: a tool added mid-reply (Code mode granted) is offered in the next round
       const coreOnly = fullTools.filter((d) => !toolIndex.has(d.function.name) && d.function.name !== 'find_tools');
       const quickTools = [...appToolDefinitions(['read']).filter((d) => QUICK_ASK_TOOLS.includes(d.function.name))]; // Quick ask: look-ups only
       const refusedLevel = textOnly ? undefined : toolsRefused.get(refusalKey);
       if (refusedLevel) history.splice(Math.max(0, history.findIndex((m) => m.role === 'system' && String(m.content).includes('You are Bunny AI')) + 1), 0, { role: 'system', content: refusedLevel === 'all' ? 'Your tools were turned off for this model, so answer without them and say what you could not do.' : "This model refused the connectors' tools, so only Bunny's own tools are on; say so if the task needs a connector." });
       const NO_TOOLS_NOTE = 'No tools are available in this reply (this model does not accept them), so you cannot search the web, read pages or use connectors, whatever was said before. If asked, say so plainly; never claim you did.';
-      if (refusedLevel === 'all') history.unshift({ role: 'system', content: NO_TOOLS_NOTE });
+      if (refusedLevel === 'all' || chatOnly) history.unshift({ role: 'system', content: NO_TOOLS_NOTE });
       if (pictureHeldBack) send('notice', { text: 'The picture could not be sent, so Bunny went on without it.' }); // a later message inside the block: told again, never a silent loss
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         try {
@@ -5213,8 +5215,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // The stand-in upstream (tests) answers for built-in providers; a custom one is reached for real.
             fake: fake && !provider.custom,
             signal: controller.signal,
-            tools: textOnly ? quickTools : refusedLevel === 'all' ? null : refusedLevel === 'connectors' ? coreOnly : fullTools,
-            coreTools: textOnly || refusedLevel || coreOnly.length === fullTools.length ? null : coreOnly,
+            tools: chatOnly ? null : textOnly ? quickTools : refusedLevel === 'all' ? null : refusedLevel === 'connectors' ? coreOnly : fullTools,
+            coreTools: chatOnly || textOnly || refusedLevel || coreOnly.length === fullTools.length ? null : coreOnly,
             noToolsNote: NO_TOOLS_NOTE,
             runTool,
             maxTokens,
