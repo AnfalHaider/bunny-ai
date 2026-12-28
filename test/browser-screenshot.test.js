@@ -109,3 +109,15 @@ test('a model that can see gets the picture and no facts request', async (t) => 
   assert.equal(asks[0].args.facts, undefined);
   assert.doesNotMatch(seen[1].messages.find((m) => m.role === 'tool').content, /measured on the page/);
 });
+
+test('what stays invisible on the screen is asked for from every model and reaches the model as marked page data; the other facts only for a model that cannot see', async (t) => {
+  for (const vision of [true, false]) {
+    const asks = [];
+    const seen = await screenshotChat(t, { vision, asks, extra: { unseen: ['2 pieces of text, pictures or fields in 2 boxes stay invisible although on the screen (opacity near 0, nothing animating them): section.reveal.'] } });
+    assert.equal(asks[0].args.unseen, true, `vision ${vision}`);
+    assert.equal(asks[0].args.facts, vision ? undefined : true);
+    const tool = seen[1].messages.find((m) => m.role === 'tool').content;
+    assert.match(tool, /page data/i);
+    assert.match(tool, /\| 2 pieces of text, pictures or fields in 2 boxes stay invisible/);
+  }
+});

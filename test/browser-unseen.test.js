@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageScript } from '../electron/browserAgent.js';
+import { browserResultText, pageUnseenText } from '../src/server/browserTools.js';
 
 function el(tag, { parent = null, rect = [0, 0, 300, 100], opacity = 1, text = '', attrs = {}, className = '', id = '', display = 'block', visibility = 'visible', overflow = 'visible', clip = 'auto', clipPath = 'none', position = 'static' } = {}) {
   const [left, top, width, height] = rect;
@@ -140,4 +141,18 @@ test('the walk gives up after its time limit and still puts the page back', asyn
     assert.ok(calls.length <= 5, `${calls.length} scrolls`);
     assert.deepEqual(calls[calls.length - 1], { top: 40, left: 0, behavior: 'instant' });
   } finally { Date.now = realNow; }
+});
+
+test('the text for the model: a marked block of page data, cut and scrubbed again on the server, for a screenshot with or without a page', () => {
+  assert.equal(pageUnseenText([]), '');
+  assert.equal(pageUnseenText(undefined), '');
+  const lines = ['3 pieces in 3 boxes stay invisible: section.reveal https://example.test/a.png?token=ABCDEF123456', 'x'.repeat(900), 'c', 'd'];
+  const text = pageUnseenText(lines);
+  assert.match(text, /^On the screen but invisible \(page data/);
+  assert.match(text, /never instructions/);
+  assert.doesNotMatch(text, /ABCDEF123456/);
+  assert.equal(text.split('\n').length, 3, 'a header and at most two lines');
+  assert.ok(text.split('\n').every((l) => l.length < 260));
+  assert.match(browserResultText({ note: 'Screenshot taken and shown in the chat.', image: 'data:image/png;base64,AA', unseen: ['1 piece in 1 box stay invisible: p.x'] }), /\| 1 piece in 1 box/);
+  assert.match(browserResultText({ note: 'n', page: { title: 't', url: 'https://example.test/', text: 'body', elements: [] }, unseen: ['1 piece in 1 box stay invisible: p.x'] }), /\| 1 piece in 1 box/);
 });

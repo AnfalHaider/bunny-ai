@@ -380,6 +380,14 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       // mobile: false on purpose: the page is laid out exactly `width` wide (a page with no viewport tag would otherwise be laid out at 980 and scaled)
       await within(dbg.sendCommand('Emulation.setDeviceMetricsOverride', { width, height: viewHeight, deviceScaleFactor: 1, mobile: false }), 'Setting the page width');
       await new Promise((r) => setTimeout(r, 400)); // the page lays out again
+      // what only appears when scrolled to has its chance: the page is walked once (a time limit of its own, then the old place is back) before it is looked at and photographed
+      let walked = false;
+      let unseen = [];
+      if (args?.unseen === true) {
+        try { walked = (await within(controlView(contents, tab, 'walk', {}, ISOLATED_WORLD), 'Scrolling through the page'))?.walked === true; } catch { walked = false; }
+        try { unseen = (await within(controlView(contents, tab, 'unseen', { whole: true }, ISOLATED_WORLD), 'Looking at the page'))?.unseen ?? []; } catch { unseen = []; }
+      }
+      // measured after the walk: what was revealed may have changed the page's height
       const metrics = await within(dbg.sendCommand('Page.getLayoutMetrics'), 'Measuring the page');
       const total = Math.max(1, Math.ceil(Number(metrics?.cssContentSize?.height ?? metrics?.contentSize?.height) || viewHeight));
       // G4: the facts are measured at this width, as for the width pictures
@@ -391,7 +399,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       let half = false;
       if (data.length > FULL_PICTURE_BYTES) { data = String(await take(0.5)); half = true; }
       const cut = total > FULL_PAGE_CAP ? `, cut at ${FULL_PAGE_CAP} of ${total} px (scroll down and take another picture for the rest)` : '';
-      return { image: `data:image/png;base64,${data}`, note: `Screenshot taken and shown in the chat. Full page: ${width} x ${height} px${cut}${half ? ', shown at half size because the picture was very large' : ''}.`, ...(facts.length ? { facts } : {}) };
+      return { image: `data:image/png;base64,${data}`, note: `Screenshot taken and shown in the chat. Full page: ${width} x ${height} px${cut}${half ? ', shown at half size because the picture was very large' : ''}${walked ? '. The page was scrolled through once before the picture, so that what appears on scrolling could show' : ''}.`, ...(facts.length ? { facts } : {}), ...(unseen.length ? { unseen } : {}) };
     } catch (err) {
       return { error: `The whole page could not be taken: ${String(err?.message ?? err).slice(0, 160)}` };
     } finally {

@@ -21,7 +21,15 @@ function setup() {
       c.canGoBack = () => false;
       c.canGoForward = () => false;
       c.close = () => {};
-      c.executeJavaScriptInIsolatedWorld = async () => ({ url: 'https://example.test/', title: 't', text: 'hello', elements: [] });
+      c.pageCalls = [];
+      c.executeJavaScriptInIsolatedWorld = async (_world, [{ code }]) => {
+        const asked = /^\(.*\)\("(\w+)", (\{.*\})\)$/s.exec(code);
+        const action = asked?.[1];
+        c.pageCalls.push([action, c.sent.length]);
+        if (action === 'walk') return c.hangWalk ? new Promise(() => {}) : { walked: true, steps: 3, complete: true };
+        if (action === 'unseen') return { unseen: c.unseen ?? [] };
+        return { url: 'https://example.test/', title: 't', text: 'hello', elements: [] };
+      };
       c.executeJavaScript = async () => ({ url: 'https://example.test/', title: 't', text: 'hello', elements: [] });
       c.capturePage = async () => { if (c.hangPlain) return new Promise(() => {}); return ({ getSize: () => ({ width: 800, height: 600 }), resize: () => ({ toDataURL: () => 'data:image/png;base64,small' }), toDataURL: () => 'data:image/png;base64,AAAA' }); };
       c.sent = [];
@@ -216,4 +224,34 @@ test('G2: a plain or width picture that never comes is given up on, the width is
   contents.hangPlain = false;
   const next = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 390, full: true });
   assert.match(next.image, /^data:image/);
+});
+
+test('G2: before the whole-page picture the page is walked once, then what is invisible is measured on the whole page; the note says the walk was done', async () => {
+  const { views, page, contents } = setup();
+  contents.unseen = ['3 pieces of text, pictures or fields in 3 boxes stay invisible although on the screen (opacity near 0, nothing animating them): section.reveal.'];
+  const out = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 390, full: true, unseen: true });
+  assert.match(out.image, /^data:image/);
+  assert.match(out.note, /scrolled through once/i);
+  assert.deepEqual(out.unseen, contents.unseen);
+  const order = contents.pageCalls.map(([a]) => a);
+  assert.deepEqual(order, ['walk', 'unseen']);
+  const [, walkAt] = contents.pageCalls[0];
+  const shotAt = contents.sent.findIndex(([m]) => m === 'Page.captureScreenshot');
+  assert.ok(walkAt <= shotAt, 'the walk comes before the picture');
+  assert.ok(walkAt > contents.sent.findIndex(([m]) => m === 'Emulation.setDeviceMetricsOverride'), 'and after the width is set');
+});
+
+test('G2: a page that cannot be walked in time still gets its picture, and the note does not claim a walk', async () => {
+  const { views, page, contents } = setup();
+  contents.hangWalk = true;
+  const out = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 390, full: true, unseen: true });
+  assert.match(out.image, /^data:image/);
+  assert.doesNotMatch(out.note, /scrolled through/i);
+  assert.equal(contents.detached, 1);
+});
+
+test('G2: a whole-page picture asked for without the unseen check is not walked (nothing extra happens)', async () => {
+  const { views, page, contents } = setup();
+  await views.control(page, 'bunny-tab-1', 'screenshot', { width: 390, full: true });
+  assert.deepEqual(contents.pageCalls.map(([a]) => a), []);
 });
