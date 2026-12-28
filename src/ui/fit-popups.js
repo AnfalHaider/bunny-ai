@@ -59,7 +59,7 @@ export function initFitPopups(doc = document) {
   initCardScroll(doc);
 }
 
-const CARDS = '.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission';
+const CARDS = '.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission:not(.question-card), #messages .live-permission:not(.question-card)';
 
 /** A card above the box that has to scroll: marked data-scrolls while there is more below its last visible line (a fade above its buttons), and reachable by keyboard (focusable, so arrows and PageUp/PageDown scroll its text). */
 function initCardScroll(doc) {

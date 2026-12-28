@@ -3054,19 +3054,19 @@ textarea.bad, input.bad { border-color: var(--bad); }
 
 /* A card above the message box (trust, folder, permission, question): its text scrolls inside it, its buttons stay on screen at its bottom, a soft fade shows while there is more; a card that fits is not cut.
    The chat keeps room for its last line (about 60 px): the limit is the smaller of 45% of the screen (40% on a short one) and what is left after the box. */
-.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission:not(.is-answered) {
+.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission:not(.question-card), #messages .live-permission:not(.question-card):not(.is-answered) {
   max-height: min(45vh, calc(100vh - 300px)); max-height: min(45dvh, calc(100dvh - 300px));
   overflow-y: auto; overscroll-behavior: contain; flex: 0 1 auto; min-height: 0; position: relative;
 }
-:is(.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission:not(.is-answered)) :is(.permission-actions, .fr-acts) {
+:is(.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission:not(.question-card), #messages .live-permission:not(.question-card):not(.is-answered)) :is(.permission-actions, .fr-acts) {
   position: sticky; bottom: 0; z-index: 2; background: var(--surface); padding-block: var(--sp-3);
 }
-:is(.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission:not(.is-answered))[data-scrolls] :is(.permission-actions, .fr-acts)::before {
+:is(.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission:not(.question-card), #messages .live-permission:not(.question-card):not(.is-answered))[data-scrolls] :is(.permission-actions, .fr-acts)::before {
   content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 24px; background: linear-gradient(to top, var(--surface), transparent); pointer-events: none;
 }
-:is(.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission:not(.is-answered))[data-scrolls]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+:is(.dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission:not(.question-card), #messages .live-permission:not(.question-card):not(.is-answered))[data-scrolls]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (max-height: 500px) {
-  .dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission, #messages .live-permission:not(.is-answered) { max-height: min(40vh, calc(100vh - 255px)); max-height: min(40dvh, calc(100dvh - 255px)); }
+  .dock > #fr-trust-card, .dock > .folder-card, .dock > .live-permission:not(.question-card), #messages .live-permission:not(.question-card):not(.is-answered) { max-height: min(40vh, calc(100vh - 255px)); max-height: min(40dvh, calc(100dvh - 255px)); }
   .composer-input { max-height: 12dvh; }
 }
 @media (max-width: 700px) and (min-height: 501px) { .composer-input { max-height: 22dvh; } }
@@ -3075,3 +3075,6 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .sidebar[data-scrolls] .sidebar-foot::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 24px; background: linear-gradient(to top, var(--bg-sidebar), transparent); pointer-events: none; }
 /* the trust card's question block is only a wrapper: its buttons belong to the card's own scrolling area, so they can stay at the card's bottom */
 #fr-trust-card .fr-q { display: contents; }
+
+/* A question or permission card arrived while the person was reading higher up: a plain button above the box takes them to it */
+.dock > .waiting-jump { align-self: center; margin: 0 0 var(--sp-2); min-height: 44px; padding: 0 var(--sp-4); border-radius: 999px; border: 1px solid var(--accent); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-sm, 0 2px 8px rgba(0,0,0,.18)); }
