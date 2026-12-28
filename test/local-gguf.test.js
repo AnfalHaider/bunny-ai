@@ -84,3 +84,14 @@ test('names and labels taken from files are cleaned: control characters and bidi
   assert.equal(cleanLabel('x'.repeat(500)).length, 200);
   assert.equal(cleanLabel(null), '');
 });
+
+test('tensor types 40 to 43 (NVFP4, Q1_0, Q2_0, F8_E4M3 of the pinned runner) are sized from their blocks; 44 and the removed 36 to 38 are still refused', async (t) => {
+  const TYPES = { 40: [64, 36], 41: [128, 18], 42: [64, 18], 43: [1, 1] };
+  for (const [type, [blk, bytes]] of Object.entries(TYPES)) {
+    const g = await readGguf(await put(t, makeGguf({ tensors: [{ name: 'w', dims: [blk * 2], type: Number(type) }] })));
+    const [a, b] = g.tensorSpans[0];
+    assert.equal(b - a, bytes * 2, `type ${type}: two blocks`);
+    if (blk > 1) await refused(t, makeGguf({ tensors: [{ name: 'w', dims: [blk * 2 + 1], type: Number(type) }] }), 'tensor-shape'); // a row that is not whole blocks
+  }
+  for (const type of [36, 37, 38, 44, 45]) await refused(t, makeGguf({ tensors: [{ name: 'w', dims: [64], type }] }), 'tensor-type');
+});
