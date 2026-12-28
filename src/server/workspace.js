@@ -321,7 +321,7 @@ export function gitChangedCount(folder) {
 const PICTURES_PER_REPLY = 8; // v0.1.20 piece A: pictures one reply may look at
 
 /** beforeWrite(absolutePath) runs before a file is written or edited (for undo). */
-export function createWorkspace(rootFolder, { protect = [], allow = [], envRunner = undefined, beforeWrite = null, writeLimit = null, readLog = null, onCommand = null, signal = null, hidden = null, clock = Date.now, allowLoopback = process.env.BUNNY_ALLOW_LOOPBACK_DOWNLOAD === '1' } = {}) {
+export function createWorkspace(rootFolder, { protect = [], allow = [], envRunner = undefined, beforeWrite = null, writeLimit = null, readLog = null, onCommand = null, signal = null, hidden = null, askFirst = null, clock = Date.now, allowLoopback = process.env.BUNNY_ALLOW_LOOPBACK_DOWNLOAD === '1' } = {}) {
   const root = resolve(rootFolder);
 
   // S-3 (Security baseline 0.1.4): Bunny's own secrets (the provider keys and sign-in tokens, the account file) are never reachable by the agent's tools, whatever folder the chat works in:
@@ -1072,10 +1072,17 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     } catch { return false; }
   }
 
-  /** May an error message show lines of this file? Never for one Bunny may not read, nor a secrets file (by its name, its real name, or what is in it). */
+  /**
+   * May an error message show lines of this file? Never for one Bunny may not read or must ask before reading, nor a secrets file (by its name or what is in it). Judged on the name as written AND the name
+   * the file system itself gives (native: it turns a short 8.3 name or other letters into the file's own).
+   */
   function mayQuote(path, text) {
     if (!canRead(path) || holdsSecret(text)) return false;
-    try { return !isSecretPath(path) && !isSecretPath(relative(realpathSync(root), realpathSync(resolve(root, path)))); } catch { return false; }
+    try {
+      const target = resolve(root, path);
+      const own = relative(realpathSync.native(root), realpathSync.native(target)).split(sep).join('/');
+      return [show(target), own].every((rel) => !hidden?.(rel) && !askFirst?.(rel) && !isSecretPath(rel));
+    } catch { return false; }
   }
 
   const tools = { list_files, read_file, search_files, find_files, check_environment, write_file, append_file, make_word, make_excel, make_powerpoint, download_file, edit_file, multi_edit, run_command };

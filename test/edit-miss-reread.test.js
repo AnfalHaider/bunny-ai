@@ -46,6 +46,24 @@ test('a file the read rules refuse shows no line', async (t) => {
   assert.doesNotMatch(e, /price \*/);
 });
 
+test('a file the read rules ask about first shows no line', async (t) => {
+  const e = await miss(t, 'private.txt', page, { askFirst: (rel) => rel === 'private.txt' });
+  assert.match(e, /^old_text was not found in private\.txt/);
+  assert.doesNotMatch(e, /price \*/);
+});
+
+test('another spelling of a refused file shows no line either', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'bunny-alias-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'private-notes.txt'), page);
+  const ws = createWorkspace(root, { hidden: (rel) => rel.toLowerCase() === 'private-notes.txt' });
+  // the short name Windows may give the file, and the name in other letters; a spelling that opens nothing gives no line either way
+  for (const path of ['PRIVAT~1.TXT', 'Private-Notes.txt', 'private-notes.txt::$DATA']) {
+    const e = await ws.run('edit_file', { path, old_text: 'const total = price + amount;', new_text: 'x' }, {}).then(() => '', (err) => err.message);
+    assert.doesNotMatch(e, /price \*/, path);
+  }
+});
+
 test('a secrets file, by name or by what is in it, shows no line', async (t) => {
   assert.doesNotMatch(await miss(t, '.env', page), /price \*/);
   const e = await miss(t, 'f.txt', `${page}\napi_key = "abcdefgh12345678"`);

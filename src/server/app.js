@@ -3167,7 +3167,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       let writeRule = null; // v0.1.20: a "do not change ..." in the person's own typed words, for this chat (writeLimit.js)
       const writeLimit = (real, spelled) => writeRefusal(harnessCtx.state.limits, real, spelled); // the second net, in insideEdit; the real-path check is limitGate's
       const undoInfo = () => (checkpoint?.count() ? { checkpoint: { id: checkpoint.id, files: checkpoint.count() } } : {});
-      let workspace = workMode !== 'chat' && folder?.ok ? createWorkspace(folder.folder, { protect: [dataDir, ...(localModels.protectedPaths?.() ?? [])], allow: folder.copy ? [folder.folder] : [], beforeWrite, writeLimit, readLog: readLogFor(id), onCommand: markCommand, signal: () => controller?.signal, hidden: (rel) => readDenied(activeRules(), rel) }) : null;
+      let workspace = workMode !== 'chat' && folder?.ok ? createWorkspace(folder.folder, { protect: [dataDir, ...(localModels.protectedPaths?.() ?? [])], allow: folder.copy ? [folder.folder] : [], beforeWrite, writeLimit, readLog: readLogFor(id), onCommand: markCommand, signal: () => controller?.signal, hidden: (rel) => readDenied(activeRules(), rel), askFirst: (rel) => checkPath(activeRules(), rel, 'reads')?.effect === 'ask' }) : null;
 
       // W6-12: a Code chat carries its task list from one message to the next. The newest saved list that still has an open step
       // is the starting list of this reply (and is told to the model); a finished list is not carried. Not in Chat mode (no workspace).
@@ -3973,7 +3973,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           if (!(fresh?.folder || fresh?.worktree) || fresh.workMode !== 'code') return 'No folder was chosen, so Code mode is not on yet.';
           const checked = await effectiveRoot(fresh);
           if (!checked?.ok) return checked?.gone ? checked.reason : 'No folder was chosen, so Code mode is not on yet.';
-          workspace = createWorkspace(checked.folder, { protect: [dataDir, ...(localModels.protectedPaths?.() ?? [])], allow: checked.copy ? [checked.folder] : [], beforeWrite, writeLimit, readLog: readLogFor(id), onCommand: markCommand, signal: () => controller?.signal, hidden: (rel) => readDenied(activeRules(), rel) });
+          workspace = createWorkspace(checked.folder, { protect: [dataDir, ...(localModels.protectedPaths?.() ?? [])], allow: checked.copy ? [checked.folder] : [], beforeWrite, writeLimit, readLog: readLogFor(id), onCommand: markCommand, signal: () => controller?.signal, hidden: (rel) => readDenied(activeRules(), rel), askFirst: (rel) => checkPath(activeRules(), rel, 'reads')?.effect === 'ask' });
           toolDefinitions.push(...workspaceToolDefinitions(risks), ...processToolDefinitions(risks));
           // The reply goes on in Code mode: its rules and its longer step limit apply from here.
           maxToolRounds = Math.max(maxToolRounds, EFFORT.code);
