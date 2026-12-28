@@ -30,7 +30,8 @@ test.beforeAll(async () => {
     req.on('end', () => {
       if (req.method !== 'POST' && !req.url.endsWith('/models')) { res.writeHead(200); res.end('ok'); return; } // a reachability probe (only a POST carries a request to parse: an empty POST still fails the test)
       if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"scripted"}]}'); return; }
-      const body = JSON.parse(raw);
+      let body;
+      try { body = JSON.parse(raw); } catch { throw new Error(`the stand-in provider got a request it cannot read: ${req.method} ${req.url.split('?')[0]} (${raw.length} bytes)`); }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       if (/slow/.test(JSON.stringify(body.messages.at(-1)))) { res.write(frame({ content: 'Starting… ' })); setTimeout(() => res.end(frame({ content: 'late' }) + 'data: [DONE]\n\n'), 6000); return; }
       res.end(`${script(body)}data: [DONE]\n\n`);

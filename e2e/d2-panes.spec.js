@@ -56,7 +56,8 @@ async function open(page) {
   await page.goto('/');
   await expect(page.locator('#greeting')).toBeVisible();
   await page.locator('#picker-button').click();
-  await page.locator('.picker-panel .picker-item:not(.picker-auto)').first().click();
+  // by name, not by position: the menu's order can still change right after it opens (the likely cause of a gate failure where the first row was another model; not proven)
+  await page.locator('.picker-panel .picker-model', { hasText: 'Bunny Code' }).first().click();
 }
 async function useFolder(page, dir) {
   if (!(await page.getByRole('dialog', { name: 'Choose a folder' }).count())) await page.locator('#folder-chip').click();
