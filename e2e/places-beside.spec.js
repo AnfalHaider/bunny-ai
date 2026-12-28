@@ -35,6 +35,18 @@ test('a place is a page beside the sidebar: no list, no dimming, the row marked,
   await page.keyboard.press('Escape');
   await expect(backdrop(page)).toBeHidden();
 
+  await page.locator('#settings-open').click(); // the X says what it closes, and focus goes back to what opened the page
+  await expect(page.locator('#settings-close')).toHaveAttribute('aria-label', 'Close Settings');
+  await page.locator('#settings-close').click();
+  await expect(page.locator('#settings-open')).toBeFocused();
+
+  await page.locator('#nav-tools').click(); // the column: at most 940 px, in the middle of the page
+  const inFrame = page.frameLocator('#settings-frame').locator('main.page');
+  await expect(inFrame).toBeVisible();
+  const column = await box(inFrame);
+  expect(column.width).toBeLessThanOrEqual(990);
+  await page.keyboard.press('Escape');
+
   await page.locator('#settings-open').click(); // Settings keeps its search and sections
   await expect(page.locator('#settings-search')).toBeVisible();
   await expect(page.locator('#settings-nav-list')).toBeVisible();

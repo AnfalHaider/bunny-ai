@@ -2935,6 +2935,7 @@ function chatLinkClick(event, id) {
 
 /** Go to a chat from code (a notification, a card, the palette, a branch, an import): in this page, or the old way while a reply is streaming. */
 function goToChat(id) {
+  if (id === state.sessionId && uncover()) return; // the chat under the page: nothing to load
   if (state.streaming) { location.assign(`./index.html?s=${id}`); return; }
   openChatInPlace(id);
 }
@@ -4407,7 +4408,7 @@ window.addEventListener('message', async (e) => {
   if (e.data?.type === 'bunny:shortcuts') { openShortcuts(document); return; }
   if (e.data?.type === 'bunny:new-chat-in-project' && typeof e.data.projectId === 'string') { await closeSettings(); await loadProjects(); newChatInProject(e.data.projectId); return; }
   if (e.source === $('settings-frame')?.contentWindow && e.data?.type === 'bunny:open-artifact' && typeof e.data.id === 'string') { await closeSettings(); await showArtifact(e.data.id); return; } // the Artifacts page only names the artifact: this page opens it
-  if (e.source === $('settings-frame')?.contentWindow && e.data?.type === 'bunny:open-chat' && typeof e.data.sessionId === 'string') { await closeSettings(); await openChatInPlace(e.data.sessionId, { push: true }); return; }
+  if (e.source === $('settings-frame')?.contentWindow && e.data?.type === 'bunny:open-chat' && typeof e.data.sessionId === 'string') { await closeSettings(); if (e.data.sessionId !== state.sessionId) goToChat(e.data.sessionId); return; }
   if (e.source === $('settings-frame')?.contentWindow && e.data?.type === 'bunny:artifacts-changed') { await loadArtifacts(); return; }
   if (e.data?.type === 'bunny:projects-changed') { await loadProjects(); await loadSessions(); return; }
   if (e.data?.type === 'bunny:escape') { if (e.source === $('settings-frame')?.contentWindow) closeSettings(); return; } // Esc pressed inside the Settings frame
@@ -4519,11 +4520,23 @@ function focusPage(backdrop) {
   frame.addEventListener('load', () => { if (!backdrop.hidden && document.activeElement === win) frame.focus(); }, { once: true });
 }
 
+/** Closes a page that lies over the chat, and says whether there was one. */
+function uncover() {
+  if ($('settings-backdrop')?.hidden !== false) return false;
+  closeSettings();
+  return true;
+}
+function pendingSaves() {
+  try { return [...($('settings-frame')?.contentWindow?.bunnyPendingSaves ?? [])]; } catch { return []; } // a frame from another page has nothing to wait for
+}
+
 function openSettings(section = 'profile', extra = {}) {
   closeAccountMenu();
   document.getElementById('app')?.classList.remove('sidebar-open'); // on a phone the drawer that held the row does not wait behind the page
   const backdrop = $('settings-backdrop');
   if (!backdrop) return;
+  const saving = backdrop.hidden || extra.waited ? [] : pendingSaves();
+  if (saving.length) { Promise.race([Promise.allSettled(saving), new Promise((done) => setTimeout(done, 4000))]).then(() => openSettings(section, { ...extra, waited: true })); return; }
   if (backdrop.hidden) setPlaceMode(backdrop);
   placeEdge();
   backdrop.hidden = false;
@@ -4547,6 +4560,9 @@ function showSettingsSection(section, extra = {}) {
   const place = Boolean(SETTINGS_PAGES[section]) && !view;
   if (win) { win.dataset.kind = place ? 'page' : 'settings'; win.setAttribute('aria-labelledby', place ? 'settings-section-name' : 'settings-title'); }
   $('settings-back')?.setAttribute('aria-label', place ? 'Back' : 'Back to Settings');
+  const close = `Close ${place ? $('settings-section-name')?.textContent || 'page' : 'Settings'}`;
+  $('settings-close')?.setAttribute('aria-label', close);
+  $('settings-close')?.setAttribute('title', close);
   markPlace(PLACE_ROWS[section] ?? 'settings-open');
   document.querySelectorAll('#settings-nav-list [data-section]').forEach((b) => {
     const on = b.dataset.section === section;
@@ -4597,7 +4613,13 @@ function bindSettingsWindow() {
   $('settings-close')?.addEventListener('click', closeSettings);
   // the sidebar stays usable beside a page: a chat, New chat or Artifacts closes it
   const side = $('app')?.querySelector('.sidebar');
-  side?.addEventListener('click', (e) => { if (e.target.closest('a.session-link, #new-chat, #incognito, #artifacts-toggle')) closeSettings(); }, true);
+  side?.addEventListener('click', (e) => {
+    const row = e.target.closest('a.session-link, #new-chat, #incognito, #artifacts-toggle');
+    if (!row || backdrop.hidden) return;
+    // what is already under the page is only uncovered: following the open chat's link would reload the page and stop its reply; the toggle would shut a panel that is open
+    if (row.matches('a.session-link[aria-current="page"]') || (row.id === 'artifacts-toggle' && state.artifactOpen)) { e.preventDefault(); e.stopPropagation(); $('app').classList.remove('sidebar-open'); }
+    closeSettings();
+  }, true);
   if (side && window.ResizeObserver) new ResizeObserver(placeEdge).observe(side);
   $('settings-back')?.addEventListener('click', () => { if ($('settings-window')?.dataset.kind === 'page') { closeSettings(); return; } setSettingsPage('list'); $('settings-nav-list')?.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest' }); });
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeSettings(); });
@@ -4704,7 +4726,7 @@ const PALETTE_COMMANDS = [
   { name: 'Incognito chat', hint: 'Start a chat that is never saved', run: () => startNewChat({ incognito: true }) },
   { name: 'Compact this chat', hint: 'Summarise the thread to free context', run: () => compactChat() },
   { name: 'Export this chat', hint: 'Save the transcript as Markdown, JSON or PDF', run: () => exportChooser() },
-  { name: 'Toggle artifacts', hint: 'Show or hide the artifact panel', run: () => toggleArtifacts() },
+  { name: 'Toggle artifacts', hint: 'Show or hide the artifact panel', run: () => { if (!uncover()) toggleArtifacts(); else if (!state.artifactOpen) openView('artifacts'); } },
   { name: 'Import a chat', hint: 'Bring in a transcript from another tool', run: () => openImport() },
   { name: 'Archived chats', hint: 'Show the chats you archived', run: () => { if (!state.archivedView) $('archived-toggle')?.click(); } },
   { name: 'Settings', hint: 'Open settings', run: () => openSettings('profile') },
@@ -5059,8 +5081,16 @@ async function boot() {
     if (action !== 'new-chat' && action !== 'workbench') return;
     if (document.querySelector('.modal-backdrop:not([hidden]), .palette-backdrop:not([hidden])')) return;
     e.preventDefault();
-    if (action === 'new-chat') startNewChat(); else toggleSidePane();
+    if (action === 'new-chat') startNewChat(); else if (!uncover()) toggleSidePane(); else if (!state.sidePaneOpen) openView(state.activePane);
   });
+
+  // What Esc is for is read before anything has closed: with a dialog, a menu or Search everything open it closes that, and the page waits for the next one.
+  let escTaken = false;
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    escTaken = [...document.querySelectorAll('.modal-backdrop:not(#settings-backdrop), .menu, .popover, .session-menu')].some((n) => n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden');
+    if (state.menuFor) { state.menuFor = null; renderSidebar(); } // a chat's "..." menu had no Esc of its own
+  }, true);
 
   // The command palette: Ctrl+K, or Ctrl+/ on some keyboards.
   document.addEventListener('keydown', (e) => {
@@ -5073,7 +5103,7 @@ async function boot() {
       e.preventDefault();
       if ($('settings-backdrop').hidden) openSettings('appearance'); else closeSettings(); // as the gear does
     }
-    if (e.key === 'Escape' && !e.defaultPrevented && !$('settings-backdrop').hidden) closeSettings(); // not the Esc that closed a dialog or a menu on top
+    if (e.key === 'Escape' && !e.defaultPrevented && !escTaken && !$('settings-backdrop').hidden) closeSettings(); // not the Esc that closed a dialog or a menu on top
     if (e.key === 'Escape' && !$('palette-backdrop').hidden) closePalette();
     if (e.key === 'Escape' && !$('import-backdrop').hidden) closeImport();
   });

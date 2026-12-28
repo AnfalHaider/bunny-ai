@@ -31,6 +31,7 @@
   .art-card:hover .art-thumb, .art-card:focus-visible .art-thumb { border-color: var(--accent); }
   @media (max-width: 700px) { .art-thumb { height: 120px; } .art-words { -webkit-line-clamp: 4; } }
   .art-card:focus-visible { outline: 3px solid var(--focus, currentColor); outline-offset: 4px; }
+  html.embedded main.page { max-width: calc(940px + 2 * var(--sp-12)); margin-inline: auto; }
   /* beside the sidebar there is no window title over this page, so it shows its own */
   @media (min-width: 500px) { html.embedded main.page > h1, html.embedded main.page > h1 + .sub { display: block; } }
 </style>

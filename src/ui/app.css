@@ -2497,6 +2497,13 @@ html.no-dvh .app { height: var(--vv-h, 100vh); }
 body:has(.settings-backdrop.is-place:not([hidden])) .pane { visibility: hidden; } /* a narrow window floats the workbench above; it comes back when the page closes */
 .settings-backdrop.is-place[hidden] { display: none; }
 .is-place .settings-window:focus { outline: none; }
+html.embedded main.page:has(.place-head) { max-width: calc(940px + 2 * var(--sp-12)); margin-inline: auto; }
+@media (min-width: 1000px) { /* Settings: the list and its section make the 940 px together; the head keeps the whole width, so the X stays in the page's corner */
+  .is-place .settings-window[data-kind="settings"] { grid-template-columns: minmax(0, 1fr) 240px minmax(0, 700px) minmax(0, 1fr); }
+  .is-place .settings-window[data-kind="settings"] .settings-head { grid-column: 1 / -1; }
+  .is-place .settings-window[data-kind="settings"] .settings-nav { grid-column: 2; }
+  .is-place .settings-window[data-kind="settings"] .settings-body { grid-column: 3; }
+}
 .is-place .settings-window { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; animation: none; }
 .is-place .settings-window[data-kind="page"] .settings-head { justify-content: flex-end; padding: var(--sp-3) var(--sp-6) 0; border: 0; }
 .is-place .settings-window[data-kind="page"] .settings-head .settings-section-name { visibility: hidden; } /* the page's own title is the only heading */
