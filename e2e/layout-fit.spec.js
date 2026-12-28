@@ -132,3 +132,63 @@ test('a card that appears above the box does not cover the last of the reply', a
   expect(dock, 'the card and the box are whole on the screen').toBeLessThanOrEqual(780 + 1);
   expect(gap, 'the last line of the reply ends above the card').toBeGreaterThanOrEqual(-1);
 });
+
+// Design P: on the phone's Chats page the search field and New chat are both whole, not covered, and take a tap; the list scrolls under them.
+for (const [name, width, height] of [['360', 360, 780], ['412', 412, 860], ['land740', 740, 360]]) {
+  test(`${name}: the Chats page shows New chat and the search field whole, and the list scrolls under them`, async ({ page, request }) => {
+    await resetProfile(request);
+    for (let i = 0; i < 24; i += 1) await request.post('/api/sessions', { data: { title: `A chat with a longer name number ${i}` } });
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await page.locator('#phone-places [data-place="chats"]').click();
+    await expect(page.locator('#app')).toHaveClass(/chats-page/);
+    await page.waitForTimeout(500);
+    const covered = (sel) => page.evaluate((s) => {
+      const e = document.querySelector(s); const b = e.getBoundingClientRect();
+      const pts = [[b.left + 8, b.top + b.height / 2], [b.left + b.width / 2, b.top + b.height / 2], [b.right - 8, b.top + b.height / 2], [b.left + b.width / 2, b.top + 3], [b.left + b.width / 2, b.bottom - 3]];
+      return pts.filter(([x, y]) => { const t = document.elementFromPoint(x, y); return !(t && (t === e || e.contains(t) || t.contains(e) && t.tagName === 'SEARCH')); }).length;
+    }, sel);
+    for (const top of [0, 400, 100000]) {
+      await page.evaluate((t) => { document.querySelectorAll('.sidebar, .sessions').forEach((e) => { e.scrollTop = t; }); window.scrollTo(0, t); }, top);
+      for (const sel of ['#new-chat', '#search']) {
+        const r = await rectOf(page, sel);
+        expect(r, `${sel} is shown at scroll ${top}`).not.toBe(null);
+        expect(r.t, `${sel} top at scroll ${top}`).toBeGreaterThanOrEqual(0);
+        expect(r.b, `${sel} bottom at scroll ${top}`).toBeLessThanOrEqual(height);
+        expect(await covered(sel), `${sel} is covered at scroll ${top}`).toBe(0);
+      }
+      const a = await rectOf(page, '#new-chat'); const s = await rectOf(page, '#search');
+      expect(overlap(a, s), 'New chat and the search field do not overlap').toBe(false);
+    }
+    await page.locator('#search').click();
+    await expect(page.locator('#search')).toBeFocused();
+  });
+}
+
+// QA's pictures: the Workbench's open state was remembered across loads, so a phone came up with it over the whole chat. Where it covers the chat it opens only when asked; a wide window keeps remembering.
+test('360: a remembered open Workbench does not cover a new page; opening it, then New chat, closes it; a wide window keeps its memory', async ({ page, request }) => {
+  await resetProfile(request);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto('/');
+  await expect(page.locator('#input')).toBeVisible();
+  await page.evaluate(() => localStorage.setItem('bunny.rail', '1'));
+  await page.reload();
+  await expect(page.locator('#rail')).toBeVisible(); // 1400: still remembered
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.reload();
+  await expect(page.locator('#input')).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(await rectOf(page, '#pane.is-open'), 'the Workbench is closed on a phone page load').toBe(null);
+  const taps = await page.evaluate(() => { const b = document.getElementById('input').getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return t === document.getElementById('input'); });
+  expect(taps, 'the message box takes a tap').toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem('bunny.rail')), 'the phone does not overwrite the wide window\'s memory').toBe('1');
+  // open it on the phone, then start a new chat: closed again, and still nothing written
+  await page.locator('#rail-toggle').evaluate((b) => b.click()); // the button's place on a phone is not what is checked here
+  await expect(page.locator('#pane.is-open')).toBeVisible();
+  await page.locator('#new-chat').evaluate((b) => b.click());
+  await expect(page.locator('#pane.is-open')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('bunny.rail'))).toBe('1');
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.reload();
+  await expect(page.locator('#rail')).toBeVisible();
+});

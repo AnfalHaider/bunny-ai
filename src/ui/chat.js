@@ -78,7 +78,7 @@ const state = {
   menuFor: null,
   pendingFiles: [],       // files picked, not sent yet
   language: 'en',
-  railOpen: localStorage.getItem('bunny.rail') === '1',
+  railOpen: localStorage.getItem('bunny.rail') === '1' && !workbenchCoversChat(), // where the Workbench covers the chat it opens only when the person opens it
   collapsedProjects: new Set(JSON.parse(localStorage.getItem('bunny.projects') ?? '[]')),
   mcpServers: [],
   // Side pane state
@@ -169,12 +169,17 @@ function currentView() {
   return null;
 }
 
+/** Phone widths and short screens: the Workbench is drawn over the whole chat there, so it starts closed and the state of a wide window is left alone. */
+function workbenchCoversChat() {
+  return window.matchMedia?.('(max-width: 760px), (max-height: 500px)').matches ?? false;
+}
+
 function openView(name) {
   const next = name && name === currentView() ? null : name;
   state.railOpen = next === 'overview';
   state.artifactOpen = next === 'artifacts';
   state.sidePaneOpen = TOOL_VIEWS.includes(next);
-  localStorage.setItem('bunny.rail', state.railOpen ? '1' : '0');
+  if (!workbenchCoversChat()) localStorage.setItem('bunny.rail', state.railOpen ? '1' : '0'); // a phone's open or close never overwrites what a wide window remembers
 
   const side = $('side-pane');
   if (side) side.hidden = !state.sidePaneOpen;
@@ -2974,6 +2979,7 @@ function goToChat(id) {
 
 async function openSession(id) {
   state.workPanes?.reset();
+  if (workbenchCoversChat() && currentView()) openView(null); // switching chats on a phone starts with the Workbench closed
   cancelQueued({ silent: true, keepDraft: true }); // a message waiting for the network belongs to the chat it was typed in
   clearPromptSuggestions(); // another chat's suggested questions do not follow the person here
   state.sessionId = id;
@@ -3030,6 +3036,7 @@ async function openSession(id) {
 // sending
 
 function startNewChat({ incognito = false } = {}) {
+  if (workbenchCoversChat() && currentView()) openView(null); // a new chat on a phone starts with the Workbench closed
   cancelQueued({ silent: true, keepDraft: true });
   clearPromptSuggestions(); // the last chat's suggested questions are about THAT chat
   state.sessionId = null;

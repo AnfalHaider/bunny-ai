@@ -3026,3 +3026,11 @@ textarea.bad, input.bad { border-color: var(--bad); }
   .undo-bar { gap: var(--sp-3); }
   .undo-bar .undo-title { flex-basis: 100%; }
 }
+
+/* Design P: the phone's Chats page keeps its title, New chat and the search field in place; only the list scrolls under them (the drawer's sticky rows would sit on top of the search field here, where the brand row is not drawn) */
+@media (max-width: 760px) {
+  body .app.chats-page.sidebar-open > .sidebar { display: flex; flex-direction: column; overflow: hidden; padding-top: var(--sp-6); }
+  body .app.chats-page.sidebar-open > .sidebar .newrow { position: static; top: auto; box-shadow: none; flex: none; }
+  body .app.chats-page.sidebar-open > .sidebar search { flex: none; }
+  body .app.chats-page.sidebar-open > .sidebar .sessions { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+}
