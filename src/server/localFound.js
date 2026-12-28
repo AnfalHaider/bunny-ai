@@ -12,7 +12,7 @@ export const GUESS_KV_BYTES = 131072;
 
 /** The key a saved check result is good for: the file, its chat templates, the runtime program and the version of the check. Any change means the check must run again. */
 export const CHECK_VERSION = 1;
-export const checkKeyOf = (rec, tag) => JSON.stringify([rec.sha256, Object.values(rec.templates ?? {}).join(','), tag, CHECK_VERSION]);
+export const checkKeyOf = (rec, tag) => JSON.stringify([rec.sha256, Object.values(rec.templates ?? {}).join(','), tag]);
 
 export const foundKey = (r) => createHash('sha256').update(`${r.repo}@${r.revision}/${r.file}`).digest('hex').slice(0, 16);
 export const foundId = (key) => `found-${key}`;

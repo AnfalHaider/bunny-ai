@@ -40,7 +40,7 @@ export const chooseBackend = ({ vendor = null, useGpu = true, vulkanRecorded = V
 
 export function createRealLocalModels({
   dataDir, list = loadLocalList(), pins = loadRuntimePins(), fetchImpl = fetchHop, launch = null, helper = null, runtime = null,
-  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, search = null, allowIncompletePins = false, clock = Date.now,
+  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, search = null, checkVersion = null, allowIncompletePins = false, clock = Date.now,
 } = {}) {
   const file = join(dataDir, 'local-models.json');
   const pin = pins['llama-server'];
@@ -300,9 +300,14 @@ export function createRealLocalModels({
   }
   // ---- the tool check at first use (spec section 16): runs in the model program, in the background, in a folder Bunny makes and deletes; the tools and the cases are localToolCheck.js
   const checks = new Map(); // own id -> { ctl }
+  // the version of the check (its cases and its tool definitions): from the app when it gives one, else the one a check was last started with
+  let callVersion = null; // after a restart nothing is known until the app gives it (checkVersion) or a check is started: then only the file, template and runtime are compared
+  const versionKnown = () => checkVersion != null || callVersion != null;
+  const versionNow = () => String((typeof checkVersion === 'function' ? checkVersion() : checkVersion) ?? callVersion ?? 1);
   const CAP_MS = 5 * 60_000;
-  async function startToolCheck(id, { makeTools, runToolCheck, tmpRoot = join(dataDir, 'tmp-check'), signal = null } = {}) {
+  async function startToolCheck(id, { makeTools, runToolCheck, version = null, tmpRoot = join(dataDir, 'tmp-check'), signal = null } = {}) {
     await load();
+    if (version != null && checkVersion == null) callVersion = String(version);
     await staleChecks();
     const rec = await placesImpl.ownRecord(id);
     if (!rec) throw new LocalError('place.unknownEntry', 'That model is not in the list.', 404);
@@ -321,23 +326,23 @@ export function createRealLocalModels({
     (async () => {
       let out = null;
       try {
-        await placesImpl.setCheck(id, { state: 'running', done: keep?.results?.length ?? 0, total: 31, key: keyOf, resume: keep });
+        await placesImpl.setCheck(id, { state: 'running', done: keep?.results?.length ?? 0, total: 31, key: keyOf, version: versionNow(), resume: keep });
         await ensure('own:' + id, { who: 'window' });
         if (ctl.signal.aborted) throw new LocalError('local.cancelled', 'The check was cancelled.', 409);
         const ep = runner.endpoint();
         if (!ep) throw new LocalError('local.notRunning', 'The model did not start.', 409);
         out = await runToolCheck({
           endpoint: { url: ep.baseUrl, key: ep.apiKey }, makeTools, tmpRoot, state: keep, signal: ctl.signal, capMs: CAP_MS,
-          onProgress: (p) => { const done = typeof p === 'number' ? p : p?.done; if (Number.isFinite(done)) void placesImpl.setCheck(id, { state: 'running', done, total: 31, key: keyOf, resume: keep }); },
+          onProgress: (p) => { const done = typeof p === 'number' ? p : p?.done; if (Number.isFinite(done)) void placesImpl.setCheck(id, { state: 'running', done, total: 31, key: keyOf, version: versionNow(), resume: keep }); },
         });
         checks.delete(id); // the slot is free before the result can be seen
-        if (out.passed) await placesImpl.setCheck(id, { state: 'passed', done: out.done, total: out.total, key: keyOf }, { toolsOn: true });
-        else if (out.finished) await placesImpl.setCheck(id, { state: 'chat-only', done: out.done, total: out.total, key: keyOf, note: 'Chat only: this model did not pass a tool check.' }, { toolsOn: false });
-        else await placesImpl.setCheck(id, { state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, note: 'The check did not finish. It carries on next time.' });
+        if (out.passed) await placesImpl.setCheck(id, { state: 'passed', done: out.done, total: out.total, key: keyOf, version: versionNow() }, { toolsOn: true });
+        else if (out.finished) await placesImpl.setCheck(id, { state: 'chat-only', done: out.done, total: out.total, key: keyOf, version: versionNow(), note: 'Chat only: this model did not pass a tool check.' }, { toolsOn: false });
+        else await placesImpl.setCheck(id, { state: 'unfinished', done: out.done, total: out.total, key: keyOf, version: versionNow(), resume: out.state, note: 'The check did not finish. It carries on next time.' });
       } catch (err) {
         const cancelled = ctl.signal.aborted;
         checks.delete(id);
-        await placesImpl.setCheck(id, { state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, note: cancelled ? 'The check was cancelled. It carries on next time.' : 'The check could not run.' }).catch(() => {});
+        await placesImpl.setCheck(id, { state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, version: versionNow(), resume: out?.state ?? keep, note: cancelled ? 'The check was cancelled. It carries on next time.' : 'The check could not run.' }).catch(() => {});
       } finally { checks.delete(id); signal?.removeEventListener('abort', stopOnOuter); await refreshReady().catch(() => {}); }
     })();
     return { started: true };
@@ -350,7 +355,7 @@ export function createRealLocalModels({
     for (const o of await placesImpl.ownList()) {
       if (!o.found || (!o.toolsOn && !o.check)) continue;
       const rec = await placesImpl.ownRecord(o.id);
-      if (rec?.check && rec.check.state !== 'running' && rec.check.key !== checkKeyOf(rec, pin.tag)) {
+      if (rec?.check && rec.check.state !== 'running' && (rec.check.key !== checkKeyOf(rec, pin.tag) || (versionKnown() && String(rec.check.version) !== versionNow()))) {
         await placesImpl.setCheck(o.id, { state: 'unfinished', done: 0, total: 31, key: null, note: 'Bunny local was updated, so tools are off. Check again.' }, { toolsOn: false });
       }
     }
