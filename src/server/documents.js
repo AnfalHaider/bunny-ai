@@ -468,6 +468,16 @@ if ($args[3]) {
 $g.Dispose(); $bmp.Dispose(); $src.Dispose()
 `;
 
+/** Raw pixels (BGRA, colours already weighted by their alpha, as Electron gives them) laid on white: a JPEG has no transparency, and clear would come out black. */
+export function onWhite(pixels) {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const clear = 255 - pixels[i + 3];
+    if (!clear) continue;
+    pixels[i] += clear; pixels[i + 1] += clear; pixels[i + 2] += clear; pixels[i + 3] = 255;
+  }
+  return pixels;
+}
+
 /**
  * A copy of the picture whose long side is at most `maxSide`: { data: Buffer (PNG, or JPEG when a `quality` from 0 to 1 is given), width, height }, or null when this computer cannot do it (the caller then decides).
  * Inside Bunny's window it uses Electron's own image code; on Windows otherwise the .NET drawing code. No picture leaves the computer here.
@@ -483,7 +493,8 @@ export async function scalePicture(bytes, { maxSide = PICTURE_MAX_SIDE, quality 
         const k = Math.min(1, maxSide / Math.max(width, height));
         const out = img.resize({ width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)), quality: 'good' });
         const size = out.getSize();
-        return { data: quality ? out.toJPEG(Math.round(quality * 100)) : out.toPNG(), width: size.width, height: size.height };
+        const data = quality ? nativeImage.createFromBitmap(onWhite(out.toBitmap()), size).toJPEG(Math.round(quality * 100)) : out.toPNG();
+        return { data, width: size.width, height: size.height };
       }
     } catch { /* fall through to the other way */ }
   }
