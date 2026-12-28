@@ -4,7 +4,6 @@
 //   { say: 'text' }              some words, then the stream is HELD open
 //   { tool: [name, args] }       a tool call, then the stream ends: the app runs the tool (or asks a card) and asks again with the answer
 //   { tool: [...], hold: true }  a tool call, then the stream is held
-//   { lead: 'text', tool: [...] } the words arrive paragraph by paragraph (a streamed reply), then the tool call, then the stream ends
 //   { final: 'text' }            the last words, the stream ends
 // A held stream ends only when the scene is over (close()). It is a real HTTP server on 127.0.0.1, connected to the app as a custom provider, so the app does exactly what it does for a person.
 import { createServer } from 'node:http';
@@ -23,17 +22,6 @@ export async function heldProvider(steps) {
       const step = steps[requests.length - 1] ?? { final: 'Done.' };
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       const frame = (delta, finish = null) => res.write(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`);
-      if (step.lead) {
-        const parts = step.lead.split('\n\n');
-        let i = 0;
-        const tick = () => {
-          if (res.destroyed) return;
-          if (i < parts.length) { frame({ content: (i ? '\n\n' : '') + parts[i] }); i += 1; return setTimeout(tick, 15); }
-          if (step.tool) frame({ tool_calls: [{ index: 0, id: `call_${requests.length}`, function: { name: step.tool[0], arguments: JSON.stringify(step.tool[1] ?? {}) } }] });
-          res.write('data: [DONE]\n\n'); res.end();
-        };
-        return tick();
-      }
       if (step.think) frame({ reasoning_content: step.think });
       if (step.say) frame({ content: step.say });
       if (step.tool) frame({ tool_calls: [{ index: 0, id: `call_${requests.length}`, function: { name: step.tool[0], arguments: JSON.stringify(step.tool[1] ?? {}) } }] });

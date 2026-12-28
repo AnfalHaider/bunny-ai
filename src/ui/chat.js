@@ -2015,7 +2015,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
         if (opened.has(i)) setFolded(pre, false);
         else { const code = pre.querySelector('code'); if (code) code.scrollTop = code.scrollHeight; }
       });
-      followEnd(bodyEl);
+      bodyEl.scrollIntoView({ block: 'end' });
     });
   };
   bodyEl.textContent = '';
@@ -2043,7 +2043,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
       segment += delta;
       working.alive();
       paintLive();
-      followEnd(bodyEl);
+      bodyEl.scrollIntoView({ block: 'end' });
     },
     onCompacted: (info) => {
       flashStatus('Compacted automatically');
@@ -2170,7 +2170,7 @@ function showLiveTool(bodyEl, info) {
     // What the model made opens beside the chat, unless the browser is showing its work.
     loadArtifacts().then(() => (currentView() === 'browser' ? null : showArtifact(info.artifact.id))).catch(() => {});
   }
-  followEnd(msg);
+  msg.scrollIntoView({ block: 'end' });
 }
 
 /**
@@ -2255,34 +2255,11 @@ function showLiveQuestion(bodyEl, info) {
   };
   syncSendStop();
   msg.before(card);
-  cardArrived(card);
-  (info.choices?.length && !info.multiple ? card.querySelector('.question-choice') : text)?.focus({ preventScroll: true });
+  card.scrollIntoView({ block: 'end' });
+  (info.choices?.length && !info.multiple ? card.querySelector('.question-choice') : text)?.focus();
 }
 
 /** A question asked earlier in the chat, with its choices and the answer given. */
-let stickEnd = true; // the chat is at its end (set by the person's own scrolling, not by growth): streaming text and a card that arrives follow only while this holds
-/** Follow the end while the chat is at its end; a person who scrolled up to read is left where they are. */
-/** Scroll a card or the last words into view on the page's own account: the scroll event that follows can move UP (a card sits above the reply that ends the chat), which is not the person leaving the end. */
-let ownTop = 0; // where the page itself last left the chat
-function personMovedUp() { const t = document.getElementById('thread'); if (stickEnd && t && t.scrollTop < ownTop - 20) stickEnd = false; return !stickEnd; }
-function ownScroll(el) { const th = document.getElementById('thread'); el.scrollIntoView({ block: th && el.offsetHeight > th.clientHeight - 8 && el.matches('.question-card, .live-permission') ? 'start' : 'end' }); /* a card taller than the chat area shows its title first */ ownTop = document.getElementById('thread')?.scrollTop ?? 0; stickEnd = true; requestAnimationFrame(() => requestAnimationFrame(() => { stickEnd = true; })); }
-function followEnd(el) { if (!personMovedUp()) ownScroll(el); }
-/** A question or permission card has arrived: shown (title and buttons) while the chat is at its end; otherwise a button above the box says Bunny is waiting for an answer and takes the person there. */
-function cardArrived(card) {
-  const show = () => ownScroll(card);
-  if (!personMovedUp()) { show(); requestAnimationFrame(() => { if (card.isConnected && stickEnd) ownScroll(card); }); return; }
-  document.getElementById('waiting-jump')?.remove();
-  const dock = document.querySelector('.dock');
-  const jump = element('button', { id: 'waiting-jump', className: 'waiting-jump', type: 'button', textContent: 'Bunny is waiting for your answer \u2193' });
-  jump.addEventListener('click', () => { show(); jump.remove(); });
-  dock?.insertBefore(jump, dock.firstChild);
-  const timer = setInterval(() => {
-    const t = document.getElementById('thread');
-    const r = card.getBoundingClientRect(); const tr = t?.getBoundingClientRect();
-    const inView = tr && r.top >= tr.top - 1 && r.top < tr.bottom - 20;
-    if (!card.isConnected || !jump.isConnected || card.classList.contains('is-answered') || inView) { clearInterval(timer); jump.remove(); }
-  }, 300);
-}
 function answeredQuestionCard(q) {
   const card = element('div', { className: 'permission-prompt question-card is-answered' });
   card.append(
@@ -2607,7 +2584,7 @@ function showLiveCapability(bodyEl, info) {
       trustSettled: () => new Promise((done) => { const t = setInterval(() => { if (!document.getElementById('fr-trust-card') || !document.querySelector('.folder-card')) { clearInterval(t); done(); } }, 250); }),
     });
     msg.before(card);
-    cardArrived(card);
+    card.scrollIntoView({ block: 'end' });
     return;
   }
   const yesLabel = {
@@ -2653,7 +2630,7 @@ function showLiveCapability(bodyEl, info) {
   );
   card.append(actions);
   msg.before(card);
-  cardArrived(card);
+  card.scrollIntoView({ block: 'end' });
 }
 
 /** The model asked to do something in the browser panel: show the panel, do it, answer. */
@@ -2708,7 +2685,7 @@ function showLivePermission(bodyEl, info) {
   if (info.reason) card.append(element('div', { className: 'hint kind-reason', textContent: info.reason }));
   if (!info.kind && !info.reason && document.querySelector('meta[name="bunny-csrf"]')) card.append(element('div', { className: 'hint kind-reason', textContent: '"For this chat" can be given only on the PC.' }));
   msg.before(card);
-  cardArrived(card);
+  card.scrollIntoView({ block: 'end' });
 }
 
 /** Ask again for the newest reply, keeping the user turn as-is. */
@@ -3316,7 +3293,6 @@ function askAboutPcFile(row) {
 }
 
 async function send(forcedText = null) { // forcedText (a string): send exactly that, leaving the message box and its draft and files alone (the Continue button of a short answer)
-  stickEnd = true; // a person who sends is looking at the end
   document.querySelectorAll('.local-error-card').forEach((n) => n.remove()); // a local model's error card goes when the next message is sent
   const forced = typeof forcedText === 'string';
   const input = $('input');
@@ -4011,15 +3987,9 @@ function bindAutoPickers() {
     const follow = () => {
       if (threadEl.clientHeight === snap.ch) return;
       const wasAtEnd = snap.sh - snap.st - snap.ch < 48;
-      if ((wasAtEnd || stickEnd) && document.querySelector('#messages .msg') && getComputedStyle(threadEl).overflowY !== 'visible') {
-        const open = document.querySelector('#messages .question-card:not(.is-answered), #messages .live-permission:not(.is-answered)'); // a question waiting is kept in view, not left under the end
-        if (open) ownScroll(open); else { threadEl.scrollTop = threadEl.scrollHeight; stickEnd = true; }
-      }
+      if (wasAtEnd && document.querySelector('#messages .msg') && getComputedStyle(threadEl).overflowY !== 'visible') threadEl.scrollTop = threadEl.scrollHeight;
       take();
     };
-    let lastTop = 0;
-    // the person's own move up (the position went up) leaves the end; reaching the end again returns to it; growth of the content alone changes neither
-    threadEl.addEventListener('scroll', () => { const st = threadEl.scrollTop; if (threadEl.scrollHeight - st - threadEl.clientHeight < 48) stickEnd = true; else if (st < lastTop - 2) stickEnd = false; lastTop = st; }, { passive: true });
     const ro = new ResizeObserver(follow);
     ro.observe(threadEl); ro.observe(dockEl);
   }
