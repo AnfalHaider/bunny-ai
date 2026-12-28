@@ -59,7 +59,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     el('b', { textContent: m.warning.title }),
     el('ul', { class: 'lm-warn-list' }, ...m.warning.bullets.map((t) => el('li', { textContent: t }))),
     el('div', { class: 'desc', textContent: m.warning.line }),
-    el('div', { class: 'lm-acts' }, button('Download', () => { confirmed.give(m.id); startDownload(m.id); }, 'btn btn-primary'), button('Cancel', () => { warnFor = null; paint(); }, 'btn')));
+    el('div', { class: 'lm-acts' }, button('Download', () => { confirmed.give(m.id); startDownload(m.id); }, 'btn'), button('Cancel', () => { warnFor = null; paint(); }, 'btn btn-primary')));
   const chooseCard = () => el('div', { class: 'lm-card', 'data-card': 'choose-folder' },
     el('b', { textContent: 'Where should this model be saved?' }),
     el('div', { class: 'desc', textContent: "Models are large. Choose a folder on the drive you want them on, or keep them in Bunny's own folder on drive C:." }),

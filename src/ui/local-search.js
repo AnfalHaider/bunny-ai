@@ -3,6 +3,7 @@
 const GB = 1024 ** 3;
 const gb = (n) => `${(n / GB).toFixed(1)} GB`;
 const BADGE = { fits: 'ok', 'fits-gpu': 'ok', tight: 'tight', slow: 'slow', 'too-big': 'big' };
+const SHORT = { fits: 'Fits', 'fits-gpu': 'Fits', tight: 'Tight', slow: 'Slow', 'too-big': 'Too big' }; // the same short words as the listed rows; the sentence stands once, on the line below
 
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
@@ -55,7 +56,7 @@ export function mountSearch({ post, bridge = null, hasFolder = () => false, onCh
     el('b', { textContent: r.warning.title }),
     el('ul', { class: 'lm-warn-list' }, ...r.warning.bullets.map((t) => el('li', { textContent: t }))),
     el('div', { class: 'desc', textContent: r.warning.line }),
-    el('div', { class: 'lm-acts' }, button('Download', () => download(r.key), 'btn btn-primary'), button('Cancel', () => { warnKey = null; paint(); })));
+    el('div', { class: 'lm-acts' }, button('Download', () => download(r.key), 'btn'), button('Cancel', () => { warnKey = null; paint(); }, 'btn btn-primary')));
   const chooseCard = (r) => el('div', { class: 'lm-card', 'data-card': 'choose-folder' },
     el('b', { textContent: 'Where should this model be saved?' }),
     el('div', { class: 'desc', textContent: "Models are large. Choose a folder on the drive you want them on, or keep them in Bunny's own folder on drive C:." }),
@@ -67,7 +68,7 @@ export function mountSearch({ post, bridge = null, hasFolder = () => false, onCh
   // a result carries the same plain words wherever it is shown; the warning text comes from the server's own wording
   function result(r, { inner = false } = {}) {
     const meta = el('div', { class: 'lm-meta' },
-      el('span', { class: `lm-fit ${BADGE[r.fit] ?? 'ok'}`, textContent: r.tooBig ? 'Too big' : r.fitText ?? 'Fits' }),
+      el('span', { class: `lm-fit ${BADGE[r.fit] ?? 'ok'}`, textContent: r.tooBig ? 'Too big' : SHORT[r.fit] ?? 'Fits' }),
       r.uncensored ? el('span', { class: 'tag unc', textContent: 'Uncensored' }) : null,
       el('span', { class: 'tag', textContent: gb(r.size) }), el('span', { class: 'tag', textContent: `by ${r.uploader}` }), el('span', { class: 'tag', textContent: r.licence }),
       el('span', { class: 'tag nt', textContent: 'Not tested by Bunny' }), el('span', { class: 'tag', textContent: 'Chat only' }));

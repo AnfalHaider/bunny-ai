@@ -14,7 +14,7 @@ import { GB, COMMIT_WORDS, NO_CARD_WORDS, chooseContext } from './localFit.js';
 import { createLocalLog } from './localLog.js';
 import { downloadWarning } from './localWarning.js';
 import { readFreeCommit } from './localHardware.js';
-import { checkKeyOf, foundKey, foundEntry, foundWarning, foundFit, shapeResult, orderResults, isFoundId } from './localFound.js';
+import { checkKeyOf, chatOnlyNote, foundKey, foundEntry, foundWarning, foundFit, shapeResult, orderResults, isFoundId } from './localFound.js';
 import { LOCAL_ARCHITECTURES } from './localArchitectures.js';
 import { fetchHop } from './download.js';
 import { downloadModel, modelDir, MODEL_HOSTS, DownloadError } from './localDownload.js';
@@ -337,13 +337,19 @@ export function createRealLocalModels({
         });
         checks.delete(id); // the slot is free before the result can be seen
         if (out.passed) await placesImpl.setCheck(id, { state: 'passed', done: out.done, total: out.total, key: keyOf }, { toolsOn: true });
-        else if (out.finished) await placesImpl.setCheck(id, { state: 'chat-only', done: out.done, total: out.total, key: keyOf, note: 'Chat only: this model did not pass a tool check.' }, { toolsOn: false });
-        else await placesImpl.setCheck(id, { state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, note: 'The check did not finish. It carries on next time.' });
+        else if (out.finished) await placesImpl.setCheck(id, { state: 'chat-only', done: out.done, total: out.total, key: keyOf, note: chatOnlyNote(out.failures) }, { toolsOn: false });
+        else {
+          // not finished: the person stopped it, a chat came first, or this sitting reached its time limit (a slow model needs more than one sitting)
+          const cap = !ctl.signal.aborted;
+          mine.requeue = cap && !mine.userCancelled && out.done > (keep?.results?.length ?? 0);
+          await placesImpl.setCheck(id, { state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, ...(mine.userCancelled ? { userCancelled: true } : {}),
+            note: mine.userCancelled ? 'The check was cancelled.' : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : cap ? `The check took too long on this PC for one sitting (${out.done} of ${out.total} done). It carries on by itself.` : 'The check did not finish. It carries on next time.' });
+        }
       } catch (err) {
         const cancelled = ctl.signal.aborted;
         checks.delete(id);
         await placesImpl.setCheck(id, { state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, ...(mine.userCancelled ? { userCancelled: true } : {}), note: mine.preempted ? 'Paused for your chat. It carries on afterwards.' : cancelled ? 'The check was cancelled.' : 'The check could not run.' }).catch(() => {});
-      } finally { endCall(); checks.delete(id); signal?.removeEventListener('abort', stopOnOuter); await refreshReady().catch(() => {}); if (mine.preempted) queueAutoCheck(id); }
+      } finally { endCall(); checks.delete(id); signal?.removeEventListener('abort', stopOnOuter); await refreshReady().catch(() => {}); if (mine.preempted || mine.requeue) queueAutoCheck(id); }
     })();
     return { started: true };
   }
@@ -374,7 +380,7 @@ export function createRealLocalModels({
   }
   async function cancelToolCheck(id) { const c = checks.get(id); if (c) { c.userCancelled = true; c.ctl.abort(); } autoQueue.delete(id); return placesView(); } // a check the person stopped does not start again by itself
 
-  // ---- the check starts by itself after a download (and again after a runtime change or a chat that came first): in the background, one at a time, only when nothing local is
+  // ---- the check starts by itself after a download (and again after a chat that came first, or a sitting that ended at its time limit having made progress; after a restart or a runtime change it waits for the button: next build): in the background, one at a time, only when nothing local is
   // answering and no other local model is running, and never for a model that does not fit now. Cancel stops it for good (until the person asks again).
   const autoQueue = new Set(); let autoTimer = null;
   function queueAutoCheck(id) { if (!toolCheck) return; autoQueue.add(id); armAuto(); }

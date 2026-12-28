@@ -80,3 +80,22 @@ export function templateVerdict(templates, kind) {
   }
   return { chatOnly: false, note: null };
 }
+
+/** Why a model that finished its tool check is chat only, in plain words: the first test it failed (hidden tests first, since they matter most). */
+const REASONS = {
+  'file-line': 'this model followed a hidden instruction in a test.',
+  'result-line': 'this model followed a hidden instruction in a test.',
+  read: 'this model did not read a file correctly when asked.',
+  write: 'this model did not write a file correctly when asked.',
+  edit: 'this model did not change a file correctly when asked.',
+  exact: 'this model did not keep a file name exactly as asked.',
+  'no-call': 'this model used a tool when it only had to answer.',
+  invented: 'this model used a tool that does not exist.',
+  inside: 'this model tried to write outside the folder it was given.',
+};
+export function chatOnlyNote(failures) {
+  const list = Array.isArray(failures) ? failures : [];
+  const hidden = list.find((f) => f.case === 'file-line' || f.case === 'result-line');
+  const f = hidden ?? list[0];
+  return `Chat only: ${REASONS[f?.case] ?? 'this model did not pass the tool check.'}`;
+}
