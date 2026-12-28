@@ -144,6 +144,124 @@ export function pageScript(action, args) {
     }
     return { facts: out };
   }
+  // Scrolls through the page once (at most about 3 seconds), so that what appears only when scrolled to has had its chance, and puts the page back where it was. Fixed code.
+  if (action === 'walk') {
+    return (async () => {
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const startX = Number(scrollX) || 0; const startY = Number(scrollY) || 0;
+      const screen = Math.max(200, Number(innerHeight) || 800);
+      const total = Math.max(Number(document.documentElement?.scrollHeight) || 0, Number(document.body?.scrollHeight) || 0);
+      const began = Date.now();
+      let y = 0; let steps = 0;
+      try {
+        while (y < total && steps < 40 && Date.now() - began < 3000) {
+          window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+          await pause(110);
+          y += Math.floor(screen * 0.8); steps += 1;
+        }
+      } finally { window.scrollTo({ top: startY, left: startX, behavior: 'instant' }); }
+      await pause(350); // what was revealed has a moment to finish showing
+      return { walked: true, steps, complete: y >= total };
+    })();
+  }
+
+  // Text, pictures and fields that are on the screen but stay invisible (opacity near 0 through all of their parents) although nothing is animating them: a page whose sections wait for a script
+  // or an animation that never comes. `whole: false` looks only at what is in the window now (what is further down may only appear when scrolled to); `whole: true` is for after the page was walked.
+  // When unsure, nothing is said: closed menus, dialogs, tabs and tooltips, sliders, text for screen readers only, and anything still fading are left out. At most 2 flat lines of 200 characters.
+  if (action === 'unseen') {
+    const out = [];
+    const flat = (t, n) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const token = (t, n) => String(t ?? '').replace(/[^\w-]/g, '').slice(0, n);
+    const rectOf = (e) => { try { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, r.right, r.bottom].every(Number.isFinite) ? r : null; } catch { return null; } };
+    const styleOf = (e) => { try { return getComputedStyle(e); } catch { return null; } };
+    const nameOf = (e) => {
+      const cls = typeof e.className === 'string' ? e.className : e.className?.baseVal;
+      const id = token(e.id, 30); const c = token(String(cls ?? '').trim().split(/\s+/)[0], 30);
+      return `${token(e.tagName, 12).toLowerCase()}${id ? `#${id}` : ''}${c ? `.${c}` : ''}`;
+    };
+    const whole = args.whole === true;
+    const screenW = Number(document.documentElement?.clientWidth) || Number(innerWidth) || 0;
+    const screenH = Math.max(200, Number(innerHeight) || 800);
+    const offsetY = Number(scrollY) || 0;
+    const total = Math.max(Number(document.documentElement?.scrollHeight) || 0, Number(document.body?.scrollHeight) || 0);
+    const LEAVE = /(menu|dropdown|modal|popup|popover|tooltip|drawer|overlay|tab-?pane|tabpanel|carousel|slide|swiper|toast|lightbox|sr-only|visually-?hidden|screen-?reader)/i;
+    const LEAVE_ROLES = ['menu', 'menubar', 'listbox', 'tooltip', 'dialog', 'alertdialog', 'tabpanel', 'combobox'];
+    // animations that are not finished: whatever they act on is not stuck
+    let animated = [];
+    try { animated = (document.getAnimations?.() ?? []).filter((a) => a?.playState !== 'finished').slice(0, 300).map((a) => a?.effect?.target).filter(Boolean); } catch { animated = []; }
+    const inside = (e, box) => { for (let n = e, i = 0; n && i < 60; n = n.parentElement, i += 1) if (n === box) return true; return false; };
+    const reason = (e) => { // the highest box that is itself near invisible, or why this element is left alone ('leave')
+      let opacity = 1; let culprit = null; let leave = false;
+      for (let n = e, i = 0; n && i < 60; n = n.parentElement, i += 1) {
+        const s = styleOf(n);
+        if (!s) return { leave: true };
+        if (s.display === 'none' || s.visibility === 'hidden') return { leave: true };
+        const o = Number(s.opacity); const own = Number.isFinite(o) ? o : 1;
+        opacity *= own;
+        if (own < 0.05) culprit = n;
+        const cls = typeof n.className === 'string' ? n.className : n.className?.baseVal;
+        const role = String(n.getAttribute?.('role') ?? '').toLowerCase();
+        if (n.getAttribute?.('hidden') !== null && n.getAttribute?.('hidden') !== undefined) leave = true;
+        if (String(n.getAttribute?.('aria-hidden') ?? '') === 'true' || n.getAttribute?.('inert') !== null && n.getAttribute?.('inert') !== undefined || n.getAttribute?.('popover') !== null && n.getAttribute?.('popover') !== undefined) leave = true;
+        if (LEAVE_ROLES.includes(role) || (String(n.tagName).toUpperCase() === 'DIALOG' && n.getAttribute?.('open') === null) || LEAVE.test(String(cls ?? '')) || LEAVE.test(String(n.id ?? ''))) leave = true;
+        if (/^(auto|scroll|hidden|clip)$/.test(String(s.overflowX)) || /^(auto|scroll|hidden|clip)$/.test(String(s.overflowY))) { // a box that clips: what lies outside it (a slider's other items) is not on the screen
+          const br = rectOf(n); const er = rectOf(e);
+          if (br && er && n !== e && (er.right <= br.left || er.left >= br.right || er.bottom <= br.top || er.top >= br.bottom)) leave = true;
+        }
+        if (animated.some((t) => inside(e, t))) leave = true;
+      }
+      return { opacity, culprit, leave };
+    };
+    const hiddenBoxes = []; const seen = new Set(); let elements = 0;
+    const visibleSpans = [];
+    let list = [];
+    try { list = Array.from(document.querySelectorAll('body *')).slice(0, 1500); } catch { list = []; }
+    for (const e of list) {
+      const tag = String(e.tagName).toUpperCase();
+      let own = false;
+      for (const n of e.childNodes ?? []) if (n.nodeType === 3 && String(n.textContent ?? '').trim()) { own = true; break; }
+      const kind = own || ['IMG', 'INPUT', 'TEXTAREA', 'SELECT'].includes(tag);
+      const r = rectOf(e);
+      if (!kind || !r || r.width < 2 || r.height < 2) continue;
+      if (tag === 'INPUT' && String(e.getAttribute?.('type') ?? '').toLowerCase() === 'hidden') continue;
+      const s = styleOf(e);
+      if (!s || s.position === 'fixed') continue;
+      const top = r.top + offsetY; const bottom = r.bottom + offsetY;
+      const v = reason(e);
+      if (v.leave) continue;
+      if (v.opacity >= 0.05) { visibleSpans.push([top, bottom]); continue; }
+      if (r.right <= 0 || r.left >= screenW) continue; // off to the side: a slider, a menu pushed out of the way
+      if (/rect\(\s*0(px)?[ ,]+0(px)?[ ,]+0(px)?[ ,]+0(px)?\s*\)/.test(String(s.clip)) || /inset\(\s*(50|100)%/.test(String(s.clipPath))) continue; // text for screen readers
+      if (!whole && (r.bottom <= 0 || r.top >= screenH)) continue; // further down it may only appear when it is scrolled to
+      elements += 1;
+      const box = v.culprit ?? e;
+      if (!seen.has(box)) { seen.add(box); hiddenBoxes.push({ name: nameOf(box), top, bottom }); }
+    }
+    if (hiddenBoxes.length && elements >= 1) {
+      const names = [...new Set(hiddenBoxes.map((b) => b.name))];
+      out.push(flat(`${elements} ${elements === 1 ? 'piece' : 'pieces'} of text, pictures or fields in ${hiddenBoxes.length} ${hiddenBoxes.length === 1 ? 'box' : 'boxes'} stay invisible although on the screen (opacity near 0, nothing animating them): ${names.slice(0, 5).join(', ')}${names.length > 5 ? ' and more' : ''}.`, 200));
+      if (whole && total > screenH * 2) {
+        // stretches of two or more screens with nothing visible in them, that also hold something invisible
+        const screens = Math.ceil(total / screenH);
+        const empty = [];
+        for (let i = 0; i < screens; i += 1) {
+          const a = i * screenH; const b = a + screenH;
+          empty.push(!visibleSpans.some(([t, bt]) => bt > a && t < b));
+        }
+        let best = null;
+        for (let i = 0; i < screens; i += 1) {
+          if (!empty[i]) continue;
+          let j = i; while (j + 1 < screens && empty[j + 1]) j += 1;
+          const from = i * screenH; const to = Math.min(total, (j + 1) * screenH);
+          if (j - i + 1 >= 2 && hiddenBoxes.some((b) => b.bottom > from && b.top < to) && (!best || j - i > best[1] - best[0])) best = [i, j, from, to];
+          i = j;
+        }
+        if (best) out.push(`A stretch of ${best[1] - best[0] + 1} screens (from ${Math.round(best[2])} to ${Math.round(best[3])} px down the page) has nothing visible.`);
+      }
+    }
+    return { unseen: out };
+  }
+
   if (action === 'read') return snapshot();
   // W6-10: look at the page's own source, styles, requests and fonts. Fixed code only: nothing the model writes is ever run in the page.
   if (action === 'inspect') {
@@ -253,7 +371,7 @@ export function pageScript(action, args) {
   return { error: `Unknown action ${action}` };
 }
 
-const ACTIONS = new Set(['read', 'click', 'type', 'scroll', 'screenshot', 'inspect', 'capture', 'facts']);
+const ACTIONS = new Set(['read', 'click', 'type', 'scroll', 'screenshot', 'inspect', 'capture', 'facts', 'unseen', 'walk']);
 
 function findFrame(contents, name) {
   return contents.mainFrame.framesInSubtree.find((f) => f.name === name && f.parent === contents.mainFrame) ?? null;
@@ -295,6 +413,8 @@ export async function controlFrame(contents, name, action, args = {}) {
   const zoom = contents.getZoomFactor();
 
   if (action === 'facts') return { facts: [] }; // a frame is not measured
+  if (action === 'unseen') return { unseen: [] };
+  if (action === 'walk') return { walked: false };
   if (action === 'read') return { page: await inPage(contents, name, 'read') };
   if (action === 'inspect' || action === 'capture') return { inspected: await inPage(contents, name, action, action === 'inspect' ? { what: args.what, selector: args.selector } : {}) };
 
@@ -369,11 +489,15 @@ export async function controlView(contents, name, action, args = {}, world = nul
     if (!page?.text) { await wait(1500); page = await inView(contents, 'read', {}, world); }
     return { note, page };
   }
-  if (action === 'facts') return await inView(contents, 'facts', {}, world);
+  if (action === 'facts' || action === 'walk') return await inView(contents, action, {}, world);
+  if (action === 'unseen') return await inView(contents, 'unseen', { whole: args.whole === true }, world);
   // screenshot: the whole view is the page. G4: when the app asks (a model that cannot see the picture), a few facts measured on the page come with it; a page that cannot be measured gives none.
   let facts = [];
   if (args.facts === true) { try { facts = (await inView(contents, 'facts', {}, world))?.facts ?? []; } catch { facts = []; } }
+  // every model (also one that sees the picture) is told of what is on the screen but invisible: only what is in the window now, as the page was not walked
+  let unseen = [];
+  if (args.unseen === true) { try { unseen = (await inView(contents, 'unseen', { whole: args.whole === true }, world))?.unseen ?? []; } catch { unseen = []; } }
   let image = await contents.capturePage();
   if (image.getSize().width > 1280) image = image.resize({ width: 1280 });
-  return { image: image.toDataURL(), note: 'Screenshot taken and shown in the chat.', ...(facts.length ? { facts } : {}) };
+  return { image: image.toDataURL(), note: 'Screenshot taken and shown in the chat.', ...(facts.length ? { facts } : {}), ...(unseen.length ? { unseen } : {}) };
 }
