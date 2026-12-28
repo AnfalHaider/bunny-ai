@@ -210,3 +210,23 @@ test('640x360: a chat far down a long list can be reached and tapped in the draw
   await last.click();
   await expect(page.locator('#app')).not.toHaveClass(/sidebar-open/);
 });
+
+// Design: a soft fade above the profile row while the drawer's list has more below; gone at the end; it never catches a tap.
+for (const scheme of ['light', 'dark']) {
+  test(`360 (${scheme}): the drawer fades above the profile row while there is more below, not at the end`, async ({ page, request }) => {
+    await resetProfile(request);
+    for (let i = 0; i < 30; i += 1) await request.post('/api/sessions', { data: { title: `Chat number ${i}` } });
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto('/');
+    await page.locator('#sidebar-toggle').click();
+    await page.waitForTimeout(600);
+    const fade = () => page.evaluate(() => { const st = getComputedStyle(document.querySelector('.sidebar-foot'), '::before'); return { on: document.querySelector('.sidebar').dataset.scrolls === '1', h: st.height, pe: st.pointerEvents, content: st.content }; });
+    const start = await fade();
+    expect(start.on, 'more below at the start').toBe(true);
+    expect([start.h, start.pe]).toEqual(['24px', 'none']);
+    await page.evaluate(() => { const s = document.querySelector('.sidebar'); s.scrollTop = s.scrollHeight; document.getElementById('sessions').scrollTop = 1e6; });
+    await page.waitForTimeout(300);
+    expect((await fade()).on, 'gone at the end').toBe(false);
+  });
+}

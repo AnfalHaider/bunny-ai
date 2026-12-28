@@ -55,4 +55,21 @@ export function initFitPopups(doc = document) {
     return undefined;
   }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
   win.addEventListener('resize', queue);
+  initDrawerFade(doc);
+}
+
+/** The sidebar's list says there is more below: data-scrolls on the sidebar while its scrolling part is not at the end (CSS draws a soft fade above the profile row, not catching taps). */
+function initDrawerFade(doc) {
+  const win = doc.defaultView;
+  const side = doc.querySelector('.sidebar');
+  if (!side) return;
+  const scrollers = () => [side, doc.getElementById('sessions')].filter(Boolean);
+  const update = () => {
+    const more = scrollers().some((el) => { const o = win.getComputedStyle(el).overflowY; return (o === 'auto' || o === 'scroll') && el.scrollHeight - el.clientHeight > 4 && el.scrollTop + el.clientHeight < el.scrollHeight - 4; });
+    if (more) side.dataset.scrolls = '1'; else delete side.dataset.scrolls;
+  };
+  for (const el of scrollers()) el.addEventListener('scroll', update, { passive: true });
+  win.addEventListener('resize', update);
+  new win.MutationObserver(update).observe(side, { childList: true, subtree: true });
+  update();
 }
