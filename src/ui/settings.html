@@ -907,6 +907,9 @@
   const asked = new URLSearchParams(location.search);
   if (asked.get('section') === 'desktop' && asked.has('activity')) asked.set('section', 'devices'); // a device's Activity is in Phone and browser
   else if (Object.hasOwn(OLD_SECTIONS, asked.get('section'))) asked.set('section', OLD_SECTIONS[asked.get('section')]);
+  // R7: with a search word every section is on the page; a named one is only where to scroll to
+  const scrollTo = asked.get('q') ? asked.get('section') : null;
+  if (asked.get('q')) asked.delete('section');
   if (location.search && `?${asked}` !== location.search) history.replaceState(null, '', `?${asked}`);
   applyEmbed();
 
@@ -2139,6 +2142,7 @@
     refreshMemory = mountMemory({ getJSON, sendJSON });
     await refreshMemory();
     runSearch(); // the rows that are filled from the server are there now
+    if (scrollTo) document.querySelector(`section[data-section="${CSS.escape(scrollTo)}"]`)?.scrollIntoView();
   };
 
   boot();

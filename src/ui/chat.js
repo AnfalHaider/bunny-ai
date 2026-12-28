@@ -4565,9 +4565,36 @@ function bindSettingsWindow() {
   document.querySelectorAll('#settings-nav-list [data-section]').forEach((b) => {
     b.addEventListener('click', () => showSettingsSection(b.dataset.section));
   });
+  // R7: what is typed also finds single settings: settings.html shows all ten sections, filtered (?q=, then a message per keystroke). Clearing the box brings back what was open.
+  const search = $('settings-search');
+  const frame = $('settings-frame');
+  let before = null; // what the frame showed before the results
+  const inResults = () => /[?&]q=/.test(frame?.getAttribute('src') ?? '');
+  const sendQuery = () => { try { frame.contentWindow.postMessage({ type: 'bunny:settings-search', q: search.value }, location.origin); } catch { /* the frame is empty */ } };
+  const showResults = (section = '') => {
+    if (!inResults()) before = { src: frame.getAttribute('src'), name: $('settings-section-name')?.textContent ?? '' };
+    else if (!section) { sendQuery(); return; }
+    frame.src = `./settings.html?embed=1${section ? `&section=${section}` : ''}&q=${encodeURIComponent(search.value)}`;
+  };
+  const leaveResults = () => {
+    if (!inResults() || !before?.src) return;
+    frame.src = before.src;
+    const name = $('settings-section-name');
+    if (name) name.textContent = before.name;
+  };
+  frame?.addEventListener('load', () => { if (inResults()) sendQuery(); }); // keys typed while the page was loading
+  // On a phone the list and the results are separate screens: a button under the box (or the keyboard's search key) opens the results.
+  const go = element('button', { id: 'settings-search-go', type: 'button', className: 'ghost small', textContent: 'Show matching settings', hidden: true });
+  go.style.minHeight = '44px';
+  const openResults = () => { showResults(); setSettingsPage('section', 'Search'); };
+  go.addEventListener('click', openResults);
+  search?.after(go);
+
   // The search box narrows the section list by name and keywords.
-  $('settings-search')?.addEventListener('input', (e) => {
+  search?.addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
+    go.hidden = !(q && settingsNarrow());
+    if (!q) leaveResults(); else if (!settingsNarrow()) showResults();
     document.querySelectorAll('#settings-nav-list [data-section]').forEach((b) => {
       const hay = `${b.textContent} ${b.dataset.keywords ?? ''}`.toLowerCase();
       b.classList.toggle('is-filtered', Boolean(q) && !hay.includes(q));
@@ -4576,9 +4603,13 @@ function bindSettingsWindow() {
   });
   $('settings-search')?.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
+    const typed = Boolean(search.value.trim());
+    if (typed && settingsNarrow()) { openResults(); return; }
     const first = [...document.querySelectorAll('#settings-nav-list [data-section]')]
       .find((b) => !b.classList.contains('is-filtered') && b.offsetParent !== null);
-    if (first) showSettingsSection(first.dataset.section);
+    if (!first) return;
+    showSettingsSection(first.dataset.section);
+    if (typed) showResults(first.dataset.section); // the results stay, scrolled to that section
   });
   // A link inside an embedded page (for example "Back to chat") navigates this window.
   window.addEventListener('message', (e) => {
