@@ -51,7 +51,7 @@ import { createMemoryStore } from './memory.js';
 import { createMcpStore } from './mcpStore.js';
 import { COMPUTER_TOOLS, DEVICE_LINE, addKind, browserKind, browserMatches, commandKind, commandMatches, computerKind, connectorKind, connectorMatches, editKind, editMatches, reasonLine, saveRuleFor } from './allowKinds.js';
 import { redactDeep, redactError } from './redactKey.js';
-import { thinkingBody, modelThinkingBody, validCapValue } from '../providers/thinking.js';
+import { thinkingBody, modelThinkingBody, lessThinkingBody, validCapValue } from '../providers/thinking.js';
 import { createConnectorSignIn, NEEDS_SIGN_IN, KEY_REFUSED } from './connectorSignIn.js';
 import { createScheduleStore } from './scheduler.js';
 import { nextRun } from './scheduleTimes.js';
@@ -5248,6 +5248,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             onThinkingRefused: () => send('tool', { tool: 'Thinking setting not used', status: 'done', result: 'This model does not take that setting, so it answered at its default. Choose Default under Thinking in the model\'s Details.' }),
             // The reply asks, in a card that waits, before it spends past its token budget or goes round in circles.
             onShrink: () => forgetReads(harnessCtx), // L5: earlier reads left the model's sight: a reread gives the content as normal
+            // Thinking used up the reply after steps were taken: one retry, for which less thinking is asked where the field is documented. No setting is changed; the person is told.
+            onOutOfRoom: () => {
+              const lessBody = lessThinkingBody(providerId, provider.baseUrl, model, settings.thinkingCaps);
+              send('notice', { text: `The model ran out of room while thinking, so Bunny asked it to take the next step${lessBody ? ' with less thinking, for this one try' : ''}.` });
+              return { files: [...new Set(writtenPaths)], lessBody };
+            },
             onLimit: async ({ kind, inputTokens, step, signature }) => {
               if (scheduledTask || textOnly) return false; // nobody is there to answer (a scheduled task, or the quick bar: a repeated look-up must not wait for a card)
               // RT4 (item 6): a long job is not stopped by a card while its task list has open steps, or after the person said not to ask again for this job.

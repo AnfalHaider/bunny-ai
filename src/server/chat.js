@@ -81,7 +81,7 @@ export async function* streamChat({
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
   onReplyEnd = null, onFinish = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
-  onShrink = null, onRetry = null, onPictureFailed = null, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
+  onShrink = null, onRetry = null, onOutOfRoom = null, onPictureFailed = null, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
 }) {
   if (fake) {
     // PV-3: with tools offered and a [[call tool {json}]] line in the person's message, the stand-in calls those tools through the real loop
@@ -119,6 +119,7 @@ export async function* streamChat({
   const roundLimit = () => (typeof maxToolRounds === 'function' ? maxToolRounds() : maxToolRounds);
   let cutOffCalls = 0;
   const failedCalls = new Set(); // RT4 (item 4): calls that already failed in this reply
+  let outOfRoomUsed = false;
   let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
   const seenCalls = new Set();
   const recentSteps = []; // the last 10 calls with their answers
@@ -210,7 +211,26 @@ export async function* streamChat({
       const roomier = { ...body, max_tokens: Math.min(32_000, (body.max_tokens || 4096) * 4) };
       ({ text, toolCalls, finish, shown } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }));
       if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length') {
-        throw new ConnectError('chat.tooLong', 'The model used up its whole reply limit before answering. Raise the effort or Max tokens in Settings, or pick another model.');
+        // After steps were taken, the person gets words, not only an error: one more try, told to take one step, with less thinking where the provider's field is documented.
+        const room = toolRound > 0 && !outOfRoomUsed && typeof onOutOfRoom === 'function' ? onOutOfRoom() : null;
+        if (!room) throw new ConnectError('chat.tooLong', 'The model used up its whole reply limit before answering. Raise the effort or Max tokens in Settings, or pick another model.');
+        outOfRoomUsed = true;
+        const files = room.files.slice(0, 20).join(', ') || 'none';
+        const less = { ...roomier, messages: mergeSameRole([...conversation, { role: 'user', content: `Your last answer ran out of room while thinking. Do not plan again: take the next single step, or say what is done and what is left. Files saved so far: ${files}.` }]) };
+        if (room.lessBody) { for (const key of THINKING_KEYS) delete less[key]; Object.assign(less, room.lessBody); }
+        const ask = () => streamRound({ baseUrl, headers, body: less, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }, { onRetry, retryWaits, sleep, ...pictureHook });
+        let again;
+        try { again = yield* ask(); } catch (err) {
+          if (signal?.aborted || !refusesThinking(err, less)) throw err;
+          for (const key of THINKING_KEYS) delete less[key];
+          again = yield* ask();
+        }
+        ({ text, toolCalls, finish, shown } = again);
+        if (again.aborted) return;
+        if (!String(text ?? '').trim() && !toolCalls.length) {
+          yield `\n\nThe model ran out of room while thinking and could not finish this reply. ${room.files.length ? `Files saved so far: ${files}.` : 'No files were saved.'} Send "continue" to carry on, or raise Max tokens or pick another model.`;
+          return;
+        }
       }
     }
 
