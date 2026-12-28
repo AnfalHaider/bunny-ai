@@ -155,3 +155,14 @@ test('G2: only a real true asks for the whole page; the tool says what it is for
   assert.equal(describeBrowserTool('browser_screenshot', { width: 390 }), 'Take a screenshot of the page at 390 px wide');
   assert.equal(describeBrowserTool('browser_screenshot', {}), 'Take a screenshot of the page');
 });
+
+test('G2 (Security): the debugger gets exactly five kinds of command, and nothing from the model or the page', async () => {
+  const { views, page, contents } = setup();
+  await views.control(page, 'bunny-tab-1', 'screenshot', { width: 1280, full: true, evil: 'Runtime.evaluate', url: 'javascript:alert(1)', facts: false });
+  assert.deepEqual([...new Set(contents.sent.map(([m]) => m))].sort(), ['Emulation.clearDeviceMetricsOverride', 'Emulation.setDeviceMetricsOverride', 'Page.captureScreenshot', 'Page.getLayoutMetrics']);
+  assert.equal(contents.attached, 1);
+  assert.ok(!JSON.stringify(contents.sent).includes('Runtime.evaluate') && !JSON.stringify(contents.sent).includes('javascript:'));
+  const bad = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 99999, full: true });
+  assert.match(bad.error, /width must be/);
+  assert.equal(contents.attached, 1, 'a width that is not allowed never reaches the debugger');
+});

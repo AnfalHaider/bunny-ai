@@ -15,6 +15,7 @@ import { controlView } from './browserAgent.js';
 import { pixelDifference, fitBitmap, sideBySide, describeScore } from './pageCompare.js';
 import { isBunnyOwn, isRuntimeAddress, isReservedAddressResolved } from '../src/server/ownAddress.js';
 import { isLocalHost } from '../src/server/capture.js';
+import { scrubPageLine } from '../src/server/browserTools.js';
 import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isPrivateAddress } from '../src/server/download.js';
@@ -195,7 +196,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     // G1: the page's own errors (a thrown error, a script or picture that did not load, a frame that failed) are kept for the model's next read or screenshot. They are the page's words: one flat line each, cut, never run.
     entry.problems = [];
     const note = (text) => {
-      const line = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, PROBLEM_CHARS);
+      const line = scrubPageLine(text, PROBLEM_CHARS); // no query or fragment of an address, nothing secret-shaped
       if (line && entry.problems.length < MAX_PROBLEMS && !entry.problems.includes(line)) entry.problems.push(line);
     };
     // Electron gives one event object (level 'error', message, lineNumber, sourceId); older builds gave (event, level 3, message, line, sourceId)
@@ -203,7 +204,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       const modern = typeof event?.message === 'string';
       const isError = modern ? event.level === 'error' : Number(level) === 3;
       if (!isError) return;
-      const at = String((modern ? event.sourceId : sourceId) ?? '');
+      const at = scrubPageLine(String((modern ? event.sourceId : sourceId) ?? ''), 400); // the address without its query, before the tail is taken
       const row = modern ? event.lineNumber : lineNumber;
       note(`${modern ? event.message : message}${at ? ` (${at.slice(-80)}${row ? `:${row}` : ''})` : ''}`);
     });

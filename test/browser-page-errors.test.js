@@ -142,3 +142,28 @@ test('G1: a message that reads like an instruction stays one line inside the mar
   assert.ok(out.indexOf('Text:') < head);
   assert.equal(out.slice(head + 1).filter((l) => !l.startsWith('| ')).length, 0);
 });
+
+// Security: what a page prints can hold a signed link, a token or personal data that the person never saw as page text. The query and the fragment of every address are dropped,
+// and anything secret-shaped is hidden, both in the window and again on the server.
+const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+test('G1 (Security): no query string, fragment, token or JWT of a page reaches the model, from the window or from a window that sends more', async () => {
+  const { views, page, contents } = setup();
+  consoleError(contents, `Failed to fetch https://api.example.test/v1/items?access_token=abcSECRETtoken123&sig=zzSIGNATUREzz#frag-secret`, 'https://example.test/app.js?v=1&session=SESSIONVALUE99', 12);
+  consoleError(contents, `Auth failed with ${JWT}`);
+  consoleError(contents, 'config {"password": "hunter2hunter2", "user": "ann"}');
+  consoleError(contents, 'bad image /img/hero.webp?sig=PICSIG123456&w=800');
+  contents.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://cdn.example.test/lib.js?key=LIBKEY123456789#x', false);
+  const read = await views.control(page, 'bunny-tab-1', 'read', {});
+  const asSent = JSON.stringify(read.problems);
+  for (const secret of ['abcSECRETtoken123', 'zzSIGNATUREzz', 'frag-secret', 'SESSIONVALUE99', JWT, 'eyJhbGci', 'hunter2hunter2', 'PICSIG123456', 'LIBKEY123456789']) assert.ok(!asSent.includes(secret), `the window sent ${secret}`);
+  assert.match(asSent, /api\.example\.test\/v1\/items/, 'the address without its query is still there');
+  assert.match(asSent, /app\.js/);
+  assert.match(asSent, /hero\.webp/);
+  assert.match(asSent, /lib\.js/);
+  // a window that sends the raw lines is cut again on the server
+  const raw = ['Failed https://api.example.test/v1/items?access_token=abcSECRETtoken123#frag-secret', `token ${JWT}`, 'password=hunter2hunter2 in config', '/img/hero.webp?sig=PICSIG123456'];
+  const text = browserResultText({ page: read.page, problems: raw });
+  for (const secret of ['abcSECRETtoken123', 'frag-secret', JWT, 'hunter2hunter2', 'PICSIG123456']) assert.ok(!text.includes(secret), `the server text held ${secret}`);
+  assert.match(text, /items/);
+  assert.doesNotMatch(text, /The provider answered/, 'a hidden line says what happened in this context\'s words');
+});
