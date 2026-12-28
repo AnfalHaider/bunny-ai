@@ -64,6 +64,7 @@ const state = {
   messages: [],            // what the thread is showing
   sessions: [],
   projects: [],
+  spaceMeter: null,        // the chat's space meter (the ring on the model chip reads it)
   newChatProject: null,    // the project the next new chat is saved in (set by "New chat in this project"; cleared by any other new chat and once the chat exists)
   artifacts: [],
   artifact: null,
@@ -353,6 +354,8 @@ function renderPicker() {
       textContent: state.models.length ? say('chat.chooseModel') : hiddenModelCount() ? `${hiddenModelCount()} ${hiddenModelCount() === 1 ? 'model is' : 'models are'} hidden` : say('chat.noModels'),
     }));
   }
+  const ring = spaceRing(state.spaceMeter);
+  if (ring) trigger.append(ring);
   trigger.append(icon('chevron'));
   host.append(trigger);
   // LOCAL-MODELS: a local model that cannot use tools says so under the message box, in one line
@@ -1831,7 +1834,31 @@ function inferKind(text) {
 // ---------------------------------------------------------------------------
 // context meter
 
+/** The ring on the model chip: how much of this chat's space is used, from the same number as the top bar's meter. None on an empty chat. */
+function spaceRing(meter) {
+  if (!meter || !(meter.messages > 0 || meter.used > 0)) return null;
+  const pct = Math.max(0, Math.min(100, meter.pct ?? 0));
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20'); svg.setAttribute('width', '16'); svg.setAttribute('height', '16');
+  svg.setAttribute('id', 'space-ring'); svg.setAttribute('role', 'img'); svg.setAttribute('class', `space-ring${pct >= 80 ? ' high' : ''}`);
+  svg.setAttribute('aria-label', `${pct}% of this chat's space used`);
+  const track = document.createElementNS(NS, 'circle');
+  const fill = document.createElementNS(NS, 'circle');
+  for (const [c, cls] of [[track, 'track'], [fill, 'fill']]) { c.setAttribute('cx', '10'); c.setAttribute('cy', '10'); c.setAttribute('r', '7.5'); c.setAttribute('fill', 'none'); c.setAttribute('stroke-width', '3'); c.setAttribute('class', cls); }
+  const whole = 2 * Math.PI * 7.5;
+  fill.setAttribute('stroke-dasharray', `${((pct / 100) * whole).toFixed(2)} ${whole.toFixed(2)}`); fill.setAttribute('transform', 'rotate(-90 10 10)');
+  svg.append(track, fill);
+  const tip = document.createElementNS(NS, 'title'); tip.textContent = `${pct}% of this chat's space used`; svg.append(tip);
+  return svg;
+}
+
 function renderContext(meter) {
+  state.spaceMeter = meter ?? null;
+  syncFreeSpace();
+  const old = $('space-ring');
+  const fresh = spaceRing(state.spaceMeter);
+  if (old && fresh) old.replaceWith(fresh); else if (old) old.remove(); else if (fresh) { const t = $('picker-button'); if (t) t.insertBefore(fresh, t.lastElementChild); }
   const host = $('context');
   if (!meter) { host.hidden = true; }
   else {
@@ -1875,6 +1902,7 @@ function syncSendStop(running = Boolean(state.streaming)) {
 
 function setStreaming(on) {
   syncSendStop(on);
+  syncFreeSpace(on);
   // While the next model starts after a failure, the calm "X is slow. Trying Y…" line stays instead of "Streaming…".
   $('status').textContent = on ? (state.tryingNote || 'Streaming…') : '';
   if (!on) state.tryingNote = null;
@@ -3575,16 +3603,32 @@ async function runCommand(text) {
   }
 }
 
+/** "Free up space" in the Overview: off with no chat or while a reply runs, and while it works. */
+function syncFreeSpace(running = Boolean(state.streaming)) {
+  const b = $('free-space');
+  if (!b) return;
+  b.disabled = !state.sessionId || !state.messages.length || running || Boolean(state.compacting);
+  b.title = !state.sessionId || !state.messages.length ? 'Nothing to free yet' : running ? 'Wait until the reply ends' : 'Summarise the older messages to free space';
+}
+
 async function compactChat() {
   if (!state.sessionId) { $('error').textContent = 'Start a chat before compacting.'; return; }
+  const said = $('free-space-said');
   try {
+    state.compacting = true; syncFreeSpace();
+    if (said) said.textContent = 'Working…';
     const result = await sendJSON(`/api/sessions/${state.sessionId}/compact`, 'POST');
     await refreshSession();
     renderContext(result.after);
-    $('status').textContent = `Compacted: ${result.before.used} → ${result.after.used} tokens`;
+    const line = `Freed space: ${result.before.used.toLocaleString()} → ${result.after.used.toLocaleString()} tokens`;
+    $('status').textContent = line;
+    if (said) said.textContent = line;
     setTimeout(() => { $('status').textContent = ''; }, 4000);
   } catch (err) {
     $('error').textContent = err.message ?? 'Could not compact.';
+    if (said) said.textContent = 'Could not free space.';
+  } finally {
+    state.compacting = false; syncFreeSpace();
   }
 }
 
@@ -4722,6 +4766,7 @@ async function runImport() {
 async function boot() {
   // ENGINES-OUT: one small dot on "Usage and data" while the programs or the sign-in of Claude Code or Codex are still on this PC (the group that deletes them is there)
   getJSON('/api/engines').then((r) => { const dot = $('usage-dot'); if (dot) dot.hidden = !r?.leftovers?.any; }).catch(() => {});
+  $('free-space')?.addEventListener('click', () => { compactChat(); });
   $('new-chat').addEventListener('click', () => { startNewChat({ incognito: state.incognito }); $('app')?.classList.remove('sidebar-open'); }); // the phone drawer closes on a new chat as it does on choosing one
   $('send').addEventListener('click', send);
   $('stop').addEventListener('click', () => {

@@ -279,6 +279,12 @@ pre.code code, .terminal, .file-view, .diff-code { font-size: var(--fs-code, var
   color: var(--text-dim); font-size: var(--fs-sm); max-width: 320px;
 }
 .picker-trigger:hover, .picker-trigger[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+/* the ring for the chat's space on the model chip: the same number as the top bar's meter; none on an empty chat */
+.space-ring { flex: none; display: block; }
+.space-ring .track { stroke: var(--line-strong, var(--line)); }
+.space-ring .fill { stroke: var(--accent); }
+.space-ring.high .fill { stroke: var(--warn); }
+#free-space-said { margin-left: var(--sp-4); }
 /* v0.1.10 model chip: it sits in the composer's button row, between the spacer and Send */
 .composer-row .picker { flex: 0 1 auto; min-width: 0; }
 .composer-row .picker-trigger { height: 32px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); padding: 0 var(--sp-5); max-width: 280px; }
