@@ -1018,6 +1018,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (method === 'POST' && part === 'refresh') return sendJson(res, 200, await localModels.placesView());
         if (method === 'POST' && part === 'inspect') return sendJson(res, 200, await localModels.inspectFile({ entryId: str(body.entryId) }));
         if (method === 'POST' && part === 'add-file') return sendJson(res, 200, await localModels.addFile(str(body.token)));
+        if (method === 'POST' && part === 'check-cancel') return sendJson(res, 200, await localModels.cancelCheck());
         if (method === 'POST' && part === 'remove-file') return sendJson(res, 200, await localModels.removeFile(str(body.id)));
         if (method === 'POST' && part === 'file-tools') return sendJson(res, 200, await localModels.setFileTools(str(body.id), body.on === true));
         if (method === 'POST' && part === 'remove-folder') return sendJson(res, 200, await localModels.removeModelFolder(str(body.id)));

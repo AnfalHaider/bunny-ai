@@ -169,6 +169,7 @@ export async function readGguf(file, { mode = 'full', name = null } = {}) {
     const fileEnd = BigInt(size);
     if (dataStart > fileEnd && infos.length) refuse('incomplete', 'This file is incomplete. It ends before the model does. Copy or download it again.');
     for (const t of infos) if (t.offset % alignment !== 0n || dataStart + t.offset + t.n > fileEnd) refuse('incomplete', 'This file is incomplete. It ends before the model does. Copy or download it again.');
+    facts.tensorSpans = infos.map((t) => [Number(dataStart + t.offset), Number(dataStart + t.offset + t.n)]); // where each tensor's bytes lie in the file (for the check for a damaged copy)
     return facts;
   } finally { await handle.close(); }
 }

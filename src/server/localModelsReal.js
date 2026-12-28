@@ -330,7 +330,7 @@ export function createRealLocalModels({
     return {
       download: { custom: Boolean(c), where: c ? c.real : null, root: ok ? rootNow : null, cloud: Boolean(c?.cloud), available: ok, message: ok ? null : "The download folder isn't available. Plug in the drive or choose another folder.", defaultRoot, freeBytes: free },
       downloads: Object.fromEntries(Object.entries(placesImpl.state().downloads).map(([id, r]) => [id, { where: r.real }])),
-      folders: await placesImpl.folders(), own: await placesImpl.ownList(), busy: busy(),
+      folders: await placesImpl.folders(), own: await placesImpl.ownList(), busy: busy(), checking: placesImpl.checkState(),
       move: moving ? { done: moving.done, total: moving.total } : null, lastMove, removal: lastRemoval,
     };
   }
@@ -348,7 +348,7 @@ export function createRealLocalModels({
   const ready = { value: false };
   async function refreshReady() { ready.value = (await pickerModels()).length > 0; }
   return {
-    placesView: guard(placesView), startMove: guard(startMove), cancelMove: async () => { moving?.ctl.abort(); return placesView(); },
+    placesView: guard(placesView), cancelCheck: async () => { placesImpl.cancelCheck(); return placesView(); }, startMove: guard(startMove), cancelMove: async () => { moving?.ctl.abort(); return placesView(); },
     chooseDownloadFolder: guard(async (path) => { await storeImpl.setDownloadFolder(path, { busy: busy() }); await refreshRoot(); return placesView(); }),
     useDefaultDownloadFolder: guard(async () => { await storeImpl.clearDownloadFolder({ busy: busy() }); await refreshRoot(); return placesView(); }),
     addModelFolder: guard(async (path) => { await placesImpl.addModelFolder(path); return placesView(); }),

@@ -12,6 +12,7 @@ import { homedir } from 'node:os';
 
 import { readGguf, GgufError, cleanLabel, looksSplitOrProjector, fileTypeName } from './ggufHeader.js';
 import { FolderError, MESSAGES, isInside } from './localFolderRules.js';
+import { scanFile, damagedWords } from './ggufScan.js';
 
 export class PlaceError extends Error {
   constructor(code, message, status = 409) { super(message); this.name = 'PlaceError'; this.code = code; this.status = status; }
@@ -28,7 +29,7 @@ const asText = (n) => (typeof n === 'bigint' ? n.toString() : String(n));
 /** Everything the person's own and downloaded files are remembered by lives in one small file in the data folder. */
 export function createPlaces({
   dataDir, rules, home = homedir(), curatedTemplates = () => new Map(), readHeader = readGguf, memory = async () => ({ freeRam: 0, freeVram: null, gpu: false }),
-  clock = Date.now, lmReadCap = 1024 * 1024,
+  clock = Date.now, lmReadCap = 1024 * 1024, scan = scanFile,
 } = {}) {
   const file = join(dataDir, 'local-places.json');
   let st = { downloadFolder: null, modelFolders: [], lmRemoved: false, own: [], downloads: {} };
@@ -219,6 +220,16 @@ export function createPlaces({
       memory: mem, fromLmStudio: source === 'folder' && folderId === 'lmstudio', trust: TRUST_SENTENCE, toolsOff: true,
     };
   }
+  // A file of the person's own is read once, whole: its sha256, and long runs of zeros (a damaged copy). One check at a time, with a way to cancel; the progress is read by the window.
+  let checking = null;
+  async function runScan(real, facts) {
+    const mine = { ctl: new AbortController(), fraction: 0 }; checking = mine;
+    try { return await scan(real, { spans: facts?.tensorSpans ?? [], signal: mine.ctl.signal, onProgress: (f) => { mine.fraction = f; } }); }
+    catch (e) { if (e?.name === 'AbortError') throw new PlaceError('place.cancelled', 'The check was cancelled. Nothing was added.', 409); throw e; }
+    finally { if (checking === mine) checking = null; }
+  }
+  const checkState = () => (checking ? { percent: Math.min(99, Math.round(checking.fraction * 100)) } : null);
+  const cancelCheck = () => { checking?.ctl.abort(); };
   async function add(token) {
     await load();
     const t = tokens.get(token);
@@ -226,7 +237,10 @@ export function createPlaces({
     tokens.delete(token);
     const same = st.own.find((o) => o.dev === t.key.dev && o.ino === t.key.ino);
     if (same) return publicOwn(same);
+    const scanned = await runScan(t.real, t.facts);
+    if (scanned.damaged) throw new PlaceError('place.damaged', damagedWords(scanned.zeroBytes), 422); // not added
     const rec = {
+      sha256: scanned.sha256,
       id: idOf('own', t.key.dev, t.key.ino), name: t.name, real: t.real, ...t.key, source: t.source, folderId: t.folderId,
       architecture: t.facts.architecture, fileType: t.facts.fileType, license: t.facts.license ?? null,
       templates: Object.fromEntries(Object.entries(t.facts.templates).map(([k, v]) => [k, v.sha256])), format: formatOf(t.facts.templates).kind,
@@ -236,7 +250,7 @@ export function createPlaces({
     return publicOwn(rec);
   }
   const kvBytes = (f) => (f.blockCount && f.embeddingLength && f.headCount && f.headCountKv ? Math.round(2 * f.blockCount * (f.embeddingLength / f.headCount) * f.headCountKv * 2) : 131072);
-  const publicOwn = (o) => ({ id: o.id, name: o.name, size: o.size, architecture: o.architecture, quant: fileTypeName(o.fileType), format: o.format, toolsOn: o.toolsOn, kvBytesPerToken: o.kvBytesPerToken, contextLength: o.contextLength });
+  const publicOwn = (o) => ({ id: o.id, name: o.name, size: o.size, architecture: o.architecture, quant: fileTypeName(o.fileType), format: o.format, toolsOn: o.toolsOn, kvBytesPerToken: o.kvBytesPerToken, contextLength: o.contextLength, sha256: o.sha256 ?? null, damaged: o.damaged ?? null });
   async function removeAllOwn() { await load(); st.own = []; await save(); }
   async function removeOwn(id) { await load(); const n = st.own.length; st.own = st.own.filter((o) => o.id !== id); if (st.own.length !== n) { await save(); return true; } return false; }
   async function setTools(id, on) { await load(); const o = st.own.find((x) => x.id === id); if (!o) throw new PlaceError('place.unknownEntry', 'That model is not in the list.', 404); o.toolsOn = on === true; await save(); return publicOwn(o); }
@@ -264,8 +278,16 @@ export function createPlaces({
       if (JSON.stringify(now) !== JSON.stringify(o.templates)) throw new PlaceError('place.templateChanged', `${o.name} changed since you added it, including its chat format. Add it again to check it.`);
       Object.assign(o, { real: ok.real, ...key }); await save(); // the checks pass and the chat format is the same: the record follows the file
     }
+    // a file added before the check existed (no sha256 in its record), or one that changed: read once; a damaged one does not start and stays in the list with the words
+    if (o.damaged && same) throw new PlaceError('place.damaged', o.damaged, 422);
+    if (!o.sha256 || !same) {
+      let facts; try { facts = await readHeader(ok.real, { mode: 'full', name: o.name }); } catch (e) { throw new PlaceError('place.changed', `${o.name} changed since you added it and Bunny can't run it any more. ${e.message ?? ''}`.trim()); }
+      const scanned = await runScan(ok.real, facts);
+      if (scanned.damaged) { o.damaged = damagedWords(scanned.zeroBytes); o.sha256 = scanned.sha256; await save(); throw new PlaceError('place.damaged', o.damaged, 422); }
+      o.sha256 = scanned.sha256; delete o.damaged; await save();
+    }
     return { real: o.real, rec: o, tools: o.toolsOn === true && o.format !== 'none' };
   }
 
-  return { load, folders, addModelFolder, removeModelFolder, addLmStudioBack, lmStudio, inspect, add, removeOwn, removeAllOwn, setTools, ownList, verifyForStart, listings, state: () => st, save, statKey, walk, isInside };
+  return { load, folders, addModelFolder, removeModelFolder, addLmStudioBack, lmStudio, inspect, add, removeOwn, removeAllOwn, setTools, ownList, verifyForStart, checkState, cancelCheck, listings, state: () => st, save, statKey, walk, isInside };
 }
