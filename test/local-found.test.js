@@ -35,7 +35,7 @@ const GOOD = makeGguf({ arch: 'llama', contextLength: 32768 });
 const ODD = makeGguf({ arch: 'not-a-real-arch-name' });
 const result = (over = {}) => ({ repo: 'someone/Found-GGUF', uploader: 'someone', revision: 'b'.repeat(40), file: 'Found-Q4_K_M.gguf', size: GOOD.length, sha256: sha(GOOD), licence: 'apache-2.0', gated: false, baseModel: 'Acme/Found', architecture: 'llama', contextLength: 8192, uncensoredHint: false, ...over });
 
-async function service(t, { search, files = {} } = {}) {
+async function service(t, { search, files = {}, pcOver = {} } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'bunny-fd-')));
   const d = (...p) => join(root, ...p);
   for (const p of ['data', 'app', 'home', 'win', 'drive']) await mkdir(d(p), { recursive: true });
@@ -53,7 +53,7 @@ async function service(t, { search, files = {} } = {}) {
   };
   const build = (pinsIn = PINS, fetchIn = hub) => createRealLocalModels({
     dataDir: d('data'), list: [], pins: pinsIn, fetchImpl: fetchIn, trial: async () => true, gpuInfo: async () => null, rules, places, store, home: d('home'), search,
-    pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }),
+    pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null, ...pcOver }),
     launch: async ({ args, cwd, env }) => spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }),
   });
   const lm = build();
@@ -316,4 +316,14 @@ test('a changed runtime program or check version turns the tools off until the c
   assert.equal(view.toolsOn, false);
   assert.match(view.check.note, /tools are off/);
   assert.equal((await other.pickerModels()).find((m) => m.id === `own:${own.id}`).toolsOk, false);
+});
+
+test('a start refused because Windows has too little free commit says so, and the log keeps the free commit', async (t) => {
+  const { lm, d } = await service(t, { search: fakeSearch([result()]), pcOver: { freeCommit: 1 * GB } });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => (await lm.placesView()).own[0]);
+  await assert.rejects(lm.ensure(`own:${own.id}`, { who: 'window' }), (e) => e.code === 'local.memory' && /Windows can't reserve enough memory for this model, though some RAM looks free\. Close other apps or restart the PC, then try again\./.test(e.message));
+  const log = await until(async () => { const t2 = await readFile(join(d('data'), 'logs', 'local-model.log'), 'utf8').catch(() => ''); return /commit=/.test(t2) ? t2 : null; });
+  assert.match(log, /commit=1\.0GB/);
 });

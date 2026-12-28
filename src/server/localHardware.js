@@ -52,6 +52,14 @@ const exec = (file, args, { timeout = 15_000, env } = {}) => new Promise((resolv
   execFile(file, args, { windowsHide: true, timeout, env, maxBuffer: 1 << 20 }, (err, stdout) => resolve({ ok: !err, stdout: String(stdout ?? '') }));
 });
 
+/** The memory Windows can still promise (free commit), in bytes, or null: Win32_OperatingSystem.FreeVirtualMemory is in KB. */
+export async function readFreeCommit({ run = exec, powershell = powershellPath() } = {}) {
+  if (!powershell) return null;
+  const r = await run(powershell, ['-NoProfile', '-NonInteractive', '-Command', '(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory'], { timeout: 8000 });
+  const kb = r.ok ? Number(String(r.stdout).trim()) : NaN;
+  return Number.isSafeInteger(kb) && kb >= 0 ? kb * 1024 : null;
+}
+
 /** { vendor, name } of this PC's graphics card, or null (not Windows, no real card, or the question failed). */
 export async function detectGpu({ run = exec, powershell = powershellPath() } = {}) {
   if (!powershell) return null;

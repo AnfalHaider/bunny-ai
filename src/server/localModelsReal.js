@@ -10,9 +10,10 @@ import { lstat, mkdir, readFile, realpath, rm, stat, statfs, writeFile } from 'n
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { GB, chooseContext } from './localFit.js';
+import { GB, COMMIT_WORDS, chooseContext } from './localFit.js';
 import { createLocalLog } from './localLog.js';
 import { downloadWarning } from './localWarning.js';
+import { readFreeCommit } from './localHardware.js';
 import { checkKeyOf, foundKey, foundEntry, foundWarning, foundFit, shapeResult, orderResults, isFoundId } from './localFound.js';
 import { LOCAL_ARCHITECTURES } from './localArchitectures.js';
 import { fetchHop } from './download.js';
@@ -66,6 +67,9 @@ export function createRealLocalModels({
   const freeOf = freeSpace ?? (async (path) => { const sf = await statfs(path); return Number(sf.bavail) * Number(sf.bsize); });
   let rootNow = defaultRoot; // where a download would go right now (null: the chosen folder is not available)
   const modelFile = (e) => (rootNow ? join(entryDir(rootNow, e), e.file) : null);
+  // Windows' free commit, asked at most every 2 s (a question to the system costs a moment); null when it cannot be read
+  let commitAt = 0; let commitNow = null;
+  const freeCommitNow = async () => { if (clock() - commitAt > 2000) { commitAt = clock(); commitNow = await readFreeCommit().catch(() => null); } return commitNow; };
   const hardware = pc ?? (async () => {
     // B2: the free space is that of the drive downloads go to (the chosen folder), not the data drive; unreadable is null, and a download is then refused
     let freeDisk = null; try { freeDisk = await freeOf(rootNow ?? defaultRoot); } catch { /* unknown */ }
@@ -77,7 +81,8 @@ export function createRealLocalModels({
       const d = smallestCard(await tryProgram.devices(join(runtimeDir(), pin.entry)).catch(() => []));
       if (d?.freeBytes != null) freeVramNow = d.freeBytes;
     }
-    return { totalRam: totalmem(), freeRam: freemem(), vram: useCard ? card.vram : null, freeVram: useCard ? (freeVramNow ?? card.vram) : null, gpu: useCard, freeDisk, gpuName: card?.name ?? null };
+    const freeCommit = await freeCommitNow();
+    return { totalRam: totalmem(), freeRam: freemem(), freeCommit, vram: useCard ? card.vram : null, freeVram: useCard ? (freeVramNow ?? card.vram) : null, gpu: useCard, freeDisk, gpuName: card?.name ?? null };
   });
 
   const rulesImpl = rules ?? createFolderRules({ dataDir, installDirs, home, isProtected, projectFolders });
@@ -119,14 +124,15 @@ export function createRealLocalModels({
     const found = await onDisk(e);
     const manifest = found && !found.missing ? found : null;
     const notFound = Boolean(found?.missing);
-    const fit = chooseContext(e, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
+    const fit = chooseContext(e, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
     const done = dl ? dl.done : manifest ? e.size : 0;
     const part = !dl && !manifest && modelFile(e) ? await stat(`${modelFile(e)}.part`).then((s) => s.size, () => 0) : 0;
     const status = manifest ? 'ready' : dl ? (dl.paused ? 'paused' : 'downloading') : part > 0 ? 'paused' : 'none';
     const avail = hw.freeRam + (hw.gpu && state.useGpu ? (hw.freeVram ?? 0) : 0);
     return {
       id: e.id, name: e.name, publisher: e.publisher, licence: e.licence, size: e.size, uncensored: e.uncensored === true, warning: downloadWarning(e),
-      fit: fit.fit.result, fitText: fit.fit.text, canDownload: fit.fit.canDownload && Boolean(program), ctx: fit.ctx, tools: fit.tools, toolsNote: fit.toolsNote,
+      // Windows' free commit changes from minute to minute: when only it is short the model can still be downloaded, and the card says why it would not start now
+      fit: fit.fit.reason === 'commit' ? 'tight' : fit.fit.result, fitText: fit.fit.text, canDownload: (fit.fit.canDownload || fit.fit.reason === 'commit') && Boolean(program), ctx: fit.ctx, tools: fit.tools, toolsNote: fit.toolsNote,
       notFound, state: status, done: status === 'paused' && !dl ? part : done, error: dl?.error ?? null, changedOnHub: false,
       needFreeDisk: e.size + 2 * GB, needBytes: fit.fit.result === 'too-big' ? Math.max(fit.fit.need, avail + 0.1 * GB) : fit.fit.need, availBytes: avail,
       speedBps: dl && !dl.paused && clock() > dl.startedAt + 1500 ? Math.round((dl.done - dl.from) / ((clock() - dl.startedAt) / 1000)) : null,
@@ -414,9 +420,9 @@ export function createRealLocalModels({
     // the model asked for is the one that runs (its file is checked above): it is kept. The free memory now is mostly what the model itself holds, so the context is not worked out again.
     if (running?.modelId === id) { runner.touch(); return running; }
     const hw = await hardware();
-    const fit = chooseContext(target, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
-    if (fit.fit.result === 'too-big') { log.add({ kind: 'start-failed', model: id, size: target.size, ctx: fit.ctx, gpu: Boolean(hw.gpu && state.useGpu), fit: fit.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, code: 'local.memory' }); throw new LocalError('local.memory', `Not enough memory to load ${target.name}. This PC has about ${(hw.freeRam / GB).toFixed(1)} GB free and the model needs about ${(fit.fit.need / GB).toFixed(1)} GB. Close other apps or choose a smaller model.`, 409) }
-    const facts = { model: id, size: target.size, ctx: fit.ctx, gpu: Boolean(hw.gpu && state.useGpu), fit: fit.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null };
+    const fit = chooseContext(target, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
+    if (fit.fit.result === 'too-big') { log.add({ kind: 'start-failed', model: id, size: target.size, ctx: fit.ctx, gpu: Boolean(hw.gpu && state.useGpu), fit: fit.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, commitNeed: fit.fit.commit?.need ?? null, code: 'local.memory' }); if (fit.fit.reason === 'commit') throw new LocalError('local.memory', COMMIT_WORDS, 409); throw new LocalError('local.memory', `Not enough memory to load ${target.name}. This PC has about ${(hw.freeRam / GB).toFixed(1)} GB free and the model needs about ${(fit.fit.need / GB).toFixed(1)} GB. Close other apps or choose a smaller model.`, 409) }
+    const facts = { model: id, size: target.size, ctx: fit.ctx, gpu: Boolean(hw.gpu && state.useGpu), fit: fit.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, commitNeed: fit.fit.commit?.need ?? null };
     const began = Date.now();
     try {
       // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
@@ -425,6 +431,8 @@ export function createRealLocalModels({
       return started;
     } catch (err) {
       log.add({ kind: 'start-failed', ...facts, ms: Date.now() - began, code: err?.code });
+      // a start that ran out of memory while Windows' free commit was no more than 1 GiB above what the start needs: say the real cause
+      if (err?.code === 'local.memory' && facts.freeCommit != null && facts.commitNeed != null && facts.commitNeed >= facts.freeCommit - GB) throw new LocalError('local.memory', COMMIT_WORDS, 409);
       if (err instanceof RuntimeStartError) throw new LocalError(err.code, err.code === 'local.missing' ? "Bunny local isn't set up on this PC. The program that runs models isn't installed (it may have been removed)." : err.code === 'local.changed' ? "Bunny local's program changed on disk. Bunny won't start it, in case something else altered it. Set it up again to get a fresh, checked copy." : err.message, 409);
       throw err;
     }
@@ -490,7 +498,7 @@ export function createRealLocalModels({
       out.push({ id: e.id, displayName: e.name, ownedBy: e.publisher, contextLength: v.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: e.size, toolsOk: v.tools, fit: v.fit, fitText: v.fitText, note: v.tools ? 'uses tools' : 'chat only', ...(e.uncensored === true ? { uncensored: true } : {}) });
     }
     for (const o of await placesImpl.ownList()) { // the person's own files: tagged so they are never mistaken for ones Bunny checked
-      const f = chooseContext({ id: 'own:' + o.id, name: o.name, size: o.size, kvBytesPerToken: o.kvBytesPerToken, nativeCtx: o.contextLength ?? 8192, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
+      const f = chooseContext({ id: 'own:' + o.id, name: o.name, size: o.size, kvBytesPerToken: o.kvBytesPerToken, nativeCtx: o.contextLength ?? 8192, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
       out.push({ id: 'own:' + o.id, displayName: o.name, ownedBy: 'Your file', contextLength: f.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: o.size, toolsOk: o.toolsOn && o.format !== 'none' && f.ctx >= 16384, fit: f.fit.result, fitText: f.fit.text, note: 'Your file' });
     }
     return out;

@@ -29,8 +29,8 @@ export function foundEntry(r) {
 /** How it would run here: an estimate until the header is read. */
 export function foundFit(r, hw, { useGpu = true } = {}) {
   const model = { id: foundId(foundKey(r)), name: foundName(r), size: r.size, kvBytesPerToken: GUESS_KV_BYTES, nativeCtx: r.contextLength ?? 8192, tools: false };
-  const c = chooseContext(model, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, gpu: Boolean(hw.gpu && useGpu) });
-  return { fit: c.fit.result, fitText: c.fit.text, canDownload: c.fit.canDownload, tooBig: c.fit.result === 'too-big', ctx: c.ctx };
+  const c = chooseContext(model, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && useGpu) });
+  return { fit: c.fit.reason === 'commit' ? 'tight' : c.fit.result, fitText: c.fit.text, canDownload: c.fit.canDownload || c.fit.reason === 'commit', tooBig: c.fit.result === 'too-big' && c.fit.reason !== 'commit', ctx: c.ctx };
 }
 
 /** What the screen shows for one result: nothing from Hugging Face is HTML, all of it is plain text. */
