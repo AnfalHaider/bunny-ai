@@ -514,7 +514,7 @@ export function createRealLocalModels({
       const rec = await placesImpl.ownRecord(id);
       await placesImpl.removeOwn(id);
       // a file Bunny downloaded by search goes with its entry (exactly that file, if it is still the plain file it was); a file the person brought is never touched
-      if (rec?.found && rec.real) { const info = await lstat(rec.real).catch(() => null); if (info?.isFile() && !info.isSymbolicLink()) await rm(rec.real, { force: true }).catch(() => {}); }
+      if (rec?.found && rec.real) { const info = await lstat(rec.real, { bigint: true }).catch(() => null); if (info?.isFile() && !info.isSymbolicLink() && String(info.dev) === String(rec.dev) && String(info.ino) === String(rec.ino)) await rm(rec.real, { force: true }).catch(() => {}); } // only the very file that was downloaded
       await refreshReady(); return placesView();
     }),
     searchModels: guard(searchModels), otherSizes: guard(otherSizes), downloadFound: guard(downloadFound), startToolCheck: guard(startToolCheck), cancelToolCheck: guard(cancelToolCheck),

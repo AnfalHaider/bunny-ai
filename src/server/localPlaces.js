@@ -283,7 +283,8 @@ export function createPlaces({
     found: o.found ? { repo: o.found.repo, revision: o.found.revision, uploader: o.found.uploader, original: o.found.original ?? null, licence: o.found.licence ?? null } : null, check: o.check ? { state: o.check.state, done: o.check.done ?? 0, total: o.check.total ?? 31, note: o.check.note ?? null } : null });
   async function removeAllOwn() { await load(); st.own = []; await save(); }
   async function removeOwn(id) { await load(); const n = st.own.length; st.own = st.own.filter((o) => o.id !== id); if (st.own.length !== n) { await save(); return true; } return false; }
-  async function setTools(id, on) { await load(); const o = st.own.find((x) => x.id === id); if (!o) throw new PlaceError('place.unknownEntry', 'That model is not in the list.', 404); o.toolsOn = on === true; await save(); return publicOwn(o); }
+  async function setTools(id, on) { await load(); const o = st.own.find((x) => x.id === id); if (!o) throw new PlaceError('place.unknownEntry', 'That model is not in the list.', 404); if (on === true && o.found && o.check?.state !== 'passed') throw new PlaceError('place.checkFirst', 'Tools stay off for this model until it passes a check on this PC.', 409); // a searched file turns tools on only by passing the check
+    o.toolsOn = on === true; await save(); return publicOwn(o); }
   const ownList = async () => { await load(); return st.own.map((o) => ({ ...publicOwn(o), real: o.real })); };
 
   /**

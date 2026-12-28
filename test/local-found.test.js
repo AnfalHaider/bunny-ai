@@ -211,3 +211,16 @@ test('cancelling a check keeps what was done and says so', async (t) => {
   assert.match(o.check.note, /cancelled/);
   void foundEntry; void readFile; void writeFile;
 });
+
+test('the set-tools route cannot turn tools on for a searched file that has not passed a check; a pass is the only way', async (t) => {
+  const { lm } = await service(t, { search: fakeSearch([result()]) });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => (await lm.placesView()).own[0]);
+  await assert.rejects(lm.setFileTools(own.id, true), (e) => e.code === 'place.checkFirst');
+  assert.equal((await lm.placesView()).own[0].toolsOn, false);
+  await lm.setFileTools(own.id, false); // off is always allowed
+  await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: async () => ({ passed: true, finished: true, done: 31, total: 31, failures: [], state: {} }) });
+  await until(async () => (await lm.placesView()).own[0].check?.state === 'passed');
+  assert.equal((await lm.setFileTools(own.id, true)).own[0].toolsOn, true);
+});
