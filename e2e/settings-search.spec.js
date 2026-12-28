@@ -38,12 +38,12 @@ test('PC: typing shows the matching settings from all sections; Enter keeps them
   await expect(frame).toHaveAttribute('src', /section=about$/); // what was open before the word was typed
 
   await page.locator('#settings-close').click();
-  await page.locator('#nav-tools').click();
+  await page.locator('#nav-tools').click(); // a place page has no Settings list and no search
   await expect(frame).toHaveAttribute('src', /customize\.html/);
+  await expect(search).toBeHidden();
+  await page.locator('#settings-open').click();
   await search.fill('page zoom');
   await expect(row(page, zoom)).toBeVisible();
-  await search.fill('');
-  await expect(frame).toHaveAttribute('src', /customize\.html/);
 });
 
 test('360 px: a button under the box opens the results; Back returns to the list with the word still there', async ({ page }) => {

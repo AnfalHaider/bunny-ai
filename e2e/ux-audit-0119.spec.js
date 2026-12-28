@@ -35,7 +35,8 @@ test('11: the command palette lists Keyboard shortcuts', async ({ page }) => {
   await expect(page.locator('#shortcuts-backdrop')).toBeVisible();
 });
 
-test('5: Settings keeps focus inside, and Esc closes it and gives focus back to the button that opened it', async ({ page }) => {
+test('5: on a narrow screen Settings keeps focus inside, and Esc closes it and gives focus back to the button that opened it', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 800 }); // from 761 px Settings is a page beside the sidebar: places-beside.spec.js
   await page.goto('/');
   await expect(page.locator('html[data-focus-trap="1"]')).toBeAttached();
   await page.locator('#input').focus();

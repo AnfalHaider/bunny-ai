@@ -153,7 +153,7 @@ test('the chat arrives after the reply already ended: everything once, nothing l
 const openAndCloseSettings = async (page) => {
   await page.locator('#settings-open').click();
   await expect(page.locator('#settings-backdrop')).toBeVisible();
-  await page.locator('#settings-backdrop').click({ position: { x: 2, y: 2 } });
+  await page.locator('#settings-close').click();
   await expect(page.locator('#settings-backdrop')).toBeHidden();
 };
 

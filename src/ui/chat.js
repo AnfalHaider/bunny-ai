@@ -2896,6 +2896,7 @@ let switchToken = 0;
  * to refresh: the project filter, the model chip, the composer row, the status tags and the highlighted row. The latest click wins when two come quickly.
  */
 async function openChatInPlace(id, { push = true } = {}) {
+  closeSettings(); // a page beside the sidebar gives way to the chat
   const mine = ++switchToken;
   const leaving = state.sessionId;
   const typed = $('input').value;
@@ -2997,6 +2998,7 @@ async function openSession(id) {
 // sending
 
 function startNewChat({ incognito = false } = {}) {
+  closeSettings();
   if (workbenchCoversChat() && currentView()) openView(null); // a new chat on a phone starts with the Workbench closed
   cancelQueued({ silent: true, keepDraft: true });
   clearPromptSuggestions(); // the last chat's suggested questions are about THAT chat
@@ -4479,15 +4481,59 @@ function setSettingsPage(page, name = '') {
   if (label) label.textContent = name;
 }
 
+// PLACES: on a window that has a sidebar (761 px and wider) Settings and the places are pages beside it, not a dialog. Narrower, they fill the screen as a dialog, as before.
+const PLACE_ROWS = { projects: 'nav-projects', automation: 'nav-schedules', customize: 'nav-tools', providers: 'nav-models', artifacts: 'artifacts-toggle' };
+let placeOpener = null;
+function setPlaceMode(backdrop) {
+  const beside = window.matchMedia?.('(min-width: 761px)').matches ?? true;
+  backdrop.classList.toggle('is-place', beside);
+  backdrop.classList.toggle('modal-backdrop', !beside); // the focus trap and "a dialog is open" go by this class
+  const win = $('settings-window');
+  win?.setAttribute('role', beside ? 'region' : 'dialog');
+  if (beside) win?.removeAttribute('aria-modal'); else win?.setAttribute('aria-modal', 'true');
+  placeOpener = !beside ? null : document.activeElement && document.activeElement !== document.body ? document.activeElement : $('input'); // nothing focused: the message box
+}
+/** The sidebar's row of the page that is open says so (and none when it is closed). */
+function markPlace(current) {
+  for (const id of [...Object.values(PLACE_ROWS), 'settings-open']) {
+    if (id === current) $(id)?.setAttribute('aria-current', 'page'); else $(id)?.removeAttribute('aria-current');
+  }
+}
+/** What the page covers cannot be reached with Tab or read out. */
+function coverChat(on) {
+  for (const node of [$('main'), $('pane')]) {
+    if (!node) continue;
+    if (on && !node.inert) { node.inert = true; node.dataset.covered = '1'; } else if (!on && node.dataset.covered) { node.inert = false; delete node.dataset.covered; }
+  }
+}
+function placeEdge() {
+  const side = $('app')?.querySelector('.sidebar');
+  if (side) $('settings-backdrop')?.style.setProperty('--place-left', `${Math.max(0, Math.round(side.getBoundingClientRect().right))}px`);
+}
+
+// The page's frame takes the focus once it has loaded (an Esc pressed in a still empty frame would be lost); until then the window holds it.
+function focusPage(backdrop) {
+  const win = $('settings-window'); const frame = $('settings-frame');
+  if (!win || !frame) return;
+  win.tabIndex = -1; win.focus({ preventScroll: true });
+  frame.addEventListener('load', () => { if (!backdrop.hidden && document.activeElement === win) frame.focus(); }, { once: true });
+}
+
 function openSettings(section = 'profile', extra = {}) {
   closeAccountMenu();
   document.getElementById('app')?.classList.remove('sidebar-open'); // on a phone the drawer that held the row does not wait behind the page
   const backdrop = $('settings-backdrop');
   if (!backdrop) return;
+  if (backdrop.hidden) setPlaceMode(backdrop);
+  placeEdge();
   backdrop.hidden = false;
+  const beside = backdrop.classList.contains('is-place');
+  // twice: a dialog that is just closing (the palette) still has the chat inert now, and frees it a moment later
+  if (beside) { coverChat(true); queueMicrotask(() => { if (!backdrop.hidden) coverChat(true); }); }
   showSettingsSection(section, extra);
   if (extra.list && settingsNarrow()) setSettingsPage('list');
-  if (!extra.list || !settingsNarrow()) $('settings-search')?.focus(); // on a phone the list page is shown first for the gear: no keyboard
+  if (beside && SETTINGS_PAGES[section]) focusPage(backdrop); // a place page has no search: focus goes to the page
+  else if (!extra.list || !settingsNarrow()) $('settings-search')?.focus(); // on a phone the list page is shown first for the gear: no keyboard
 }
 
 function showSettingsSection(section, extra = {}) {
@@ -4497,6 +4543,11 @@ function showSettingsSection(section, extra = {}) {
   const view = extra.view === 'memory' && section === 'automation' ? 'memory' : ''; // "Manage" under Memory and instructions opens the Memory part of that page, titled Memory
   if (frame) frame.src = base + query + (view ? '#memory' : '');
   setSettingsPage('section', view ? 'Memory' : (document.querySelector(`#settings-nav-list [data-section="${section}"]`)?.textContent?.trim() ?? PAGE_NAMES[section] ?? ''));
+  const win = $('settings-window');
+  const place = Boolean(SETTINGS_PAGES[section]) && !view;
+  if (win) { win.dataset.kind = place ? 'page' : 'settings'; win.setAttribute('aria-labelledby', place ? 'settings-section-name' : 'settings-title'); }
+  $('settings-back')?.setAttribute('aria-label', place ? 'Back' : 'Back to Settings');
+  markPlace(PLACE_ROWS[section] ?? 'settings-open');
   document.querySelectorAll('#settings-nav-list [data-section]').forEach((b) => {
     const on = b.dataset.section === section;
     b.classList.toggle('is-active', on);
@@ -4507,7 +4558,12 @@ function showSettingsSection(section, extra = {}) {
 async function closeSettings() {
   const backdrop = $('settings-backdrop');
   if (!backdrop || backdrop.hidden) return;
+  const hadFocus = backdrop.contains(document.activeElement) || document.activeElement === document.body;
   backdrop.hidden = true;
+  coverChat(false);
+  markPlace(null);
+  // a dialog gets its focus back from the focus trap; a page gives it back itself (not when a click elsewhere closed it)
+  if (backdrop.classList.contains('is-place') && hadFocus && placeOpener?.isConnected) placeOpener.focus?.();
   // A change made just before closing is still being saved: wait for it (a few seconds at most) before the page is taken away and the settings are read back,
   // otherwise the page is gone mid-save and the chat is redrawn with the old value.
   try {
@@ -4539,7 +4595,11 @@ function bindSettingsWindow() {
   const backdrop = $('settings-backdrop');
   if (!backdrop) return;
   $('settings-close')?.addEventListener('click', closeSettings);
-  $('settings-back')?.addEventListener('click', () => { setSettingsPage('list'); $('settings-nav-list')?.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest' }); });
+  // the sidebar stays usable beside a page: a chat, New chat or Artifacts closes it
+  const side = $('app')?.querySelector('.sidebar');
+  side?.addEventListener('click', (e) => { if (e.target.closest('a.session-link, #new-chat, #incognito, #artifacts-toggle')) closeSettings(); }, true);
+  if (side && window.ResizeObserver) new ResizeObserver(placeEdge).observe(side);
+  $('settings-back')?.addEventListener('click', () => { if ($('settings-window')?.dataset.kind === 'page') { closeSettings(); return; } setSettingsPage('list'); $('settings-nav-list')?.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest' }); });
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeSettings(); });
   document.querySelectorAll('#settings-nav-list [data-section]').forEach((b) => {
     b.addEventListener('click', () => showSettingsSection(b.dataset.section));
@@ -5013,7 +5073,7 @@ async function boot() {
       e.preventDefault();
       if ($('settings-backdrop').hidden) openSettings('appearance'); else closeSettings(); // as the gear does
     }
-    if (e.key === 'Escape' && !$('settings-backdrop').hidden) closeSettings();
+    if (e.key === 'Escape' && !e.defaultPrevented && !$('settings-backdrop').hidden) closeSettings(); // not the Esc that closed a dialog or a menu on top
     if (e.key === 'Escape' && !$('palette-backdrop').hidden) closePalette();
     if (e.key === 'Escape' && !$('import-backdrop').hidden) closeImport();
   });

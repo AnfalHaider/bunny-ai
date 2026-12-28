@@ -55,7 +55,7 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
   let nextId = 1;
   // W6-24: in the desktop app each tab is a view the main process lays over this panel; here its place in the page is an empty box.
   const bridge = typeof window.bunnyDesktop?.browserView?.send === 'function' ? window.bunnyDesktop.browserView : null;
-  const OVERLAY = '[role=dialog]:not([hidden]), .modal-backdrop:not([hidden]), .menu:not([hidden]), .popover:not([hidden]), #slash:not([hidden])';
+  const OVERLAY = '[role=dialog]:not([hidden]), .modal-backdrop:not([hidden]), .settings-backdrop:not([hidden]), .menu:not([hidden]), .popover:not([hidden]), #slash:not([hidden])';
   let syncQueued = false;
   const lastSent = new Map(); // tab name -> the last rect text sent, so an unchanged panel sends nothing
 
