@@ -284,6 +284,9 @@ export function createPlaces({
   const publicOwn = (o) => ({ id: o.id, name: o.name, size: o.size, architecture: o.architecture, quant: fileTypeName(o.fileType), format: o.format, toolsOn: o.toolsOn, kvBytesPerToken: o.kvBytesPerToken, contextLength: o.contextLength, sha256: o.sha256 ?? null, damaged: o.damaged ?? null,
     chatOnly: o.chatOnly ?? null,
     found: o.found ? { repo: o.found.repo, revision: o.found.revision, uploader: o.found.uploader, original: o.found.original ?? null, licence: o.found.licence ?? null } : null, check: o.check ? { state: o.check.state, done: o.check.done ?? 0, total: o.check.total ?? 31, note: o.check.note ?? null } : null });
+  /** A searched download that has started and not finished: kept so that after a restart it shows as paused (Resume or Cancel), never as a stray half file nobody can see. */
+  async function setPartial(id, entry) { await load(); st.partials ??= {}; if (entry) st.partials[id] = entry; else delete st.partials[id]; await save(); }
+  async function partials() { await load(); return { ...(st.partials ?? {}) }; }
   async function removeAllOwn() { await load(); st.own = []; await save(); }
   async function removeOwn(id) { await load(); const n = st.own.length; st.own = st.own.filter((o) => o.id !== id); if (st.own.length !== n) { await save(); return true; } return false; }
   async function setTools(id, on) { await load(); const o = st.own.find((x) => x.id === id); if (!o) throw new PlaceError('place.unknownEntry', 'That model is not in the list.', 404); if (on === true && o.found && o.chatOnly) throw new PlaceError('place.chatOnly', o.chatOnly, 409);
@@ -311,7 +314,8 @@ export function createPlaces({
       let facts; try { facts = await readHeader(ok.real, { mode: 'full', name: o.name }); } catch (e) { throw new PlaceError('place.changed', `${o.name} changed since you added it and Bunny can't run it any more. ${e.message ?? ''}`.trim()); }
       const now = Object.fromEntries(Object.entries(facts.templates).map(([k, v]) => [k, v.sha256]));
       if (JSON.stringify(now) !== JSON.stringify(o.templates)) throw new PlaceError('place.templateChanged', `${o.name} changed since you added it, including its chat format. Add it again to check it.`);
-      Object.assign(o, { real: ok.real, ...key }); await save(); // the checks pass and the chat format is the same: the record follows the file
+      // the checks pass and the chat format is the same: the record follows the file. The old read of the whole file (its fingerprint and the damaged result) belongs to the old bytes: it goes now, so a scan that is cut short is made again at the next start
+      Object.assign(o, { real: ok.real, ...key }); delete o.sha256; delete o.damaged; await save();
     }
     // a file added before the check existed (no sha256 in its record), or one that changed: read once; a damaged one does not start and stays in the list with the words
     if (o.damaged && same) throw new PlaceError('place.damaged', o.damaged, 422);
@@ -325,5 +329,5 @@ export function createPlaces({
     return { real: o.real, rec: o, tools: o.toolsOn === true && o.format !== 'none' };
   }
 
-  return { load, folders, addModelFolder, removeModelFolder, addLmStudioBack, lmStudio, inspect, add, removeOwn, removeAllOwn, setTools, ownList, verifyForStart, addFound, setCheck, ownRecord, checkState, cancelCheck, listings, state: () => st, save, statKey, walk, isInside };
+  return { load, folders, addModelFolder, removeModelFolder, addLmStudioBack, lmStudio, inspect, add, removeOwn, removeAllOwn, setTools, ownList, verifyForStart, addFound, setCheck, ownRecord, setPartial, partials, checkState, cancelCheck, listings, state: () => st, save, statKey, walk, isInside };
 }

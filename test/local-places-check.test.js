@@ -79,3 +79,20 @@ test('F6: a file found damaged at the start does not start, stays in the list wi
   await assert.rejects(places.verifyForStart(own.id), (e) => e.code === 'place.damaged');
   assert.equal(n, reads);
 });
+
+test('F6: a file that changed after it was added loses its old fingerprint and damaged result at once, so a read that is cut short is made again', async (t) => {
+  let mode = 'fine'; let reads = 0;
+  const scan = async (file, opts) => { reads += 1; if (mode === 'fail') throw new Error('stopped'); return { sha256: 'e'.repeat(64), size: 1, zeroBytes: 0, damaged: false, pieces: [] }; };
+  const { d, places } = await world(t, scan);
+  const own = await places.add((await card(places, d)).token);
+  assert.equal(reads, 1);
+  await writeFile(d('models', 'a.gguf'), makeGguf({})); // the same header, written again: the file's change time moves
+  mode = 'fail';
+  await assert.rejects(places.verifyForStart(own.id));
+  assert.equal(reads, 2, 'read because the file changed');
+  assert.equal((await places.ownList())[0].sha256, null, 'the old fingerprint is not kept for the new bytes');
+  mode = 'fine';
+  await places.verifyForStart(own.id);
+  assert.equal(reads, 3, 'read again: the cut-short read was not taken as done');
+  assert.equal((await places.ownList())[0].sha256, 'e'.repeat(64));
+});
