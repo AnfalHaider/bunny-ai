@@ -175,3 +175,28 @@ test('a program that fails its trial is not kept as installed, and the person is
   assert.equal(s.installed, false);
   assert.match(s.error, /didn't start on this PC/);
 });
+
+test('F2: a model that is running keeps running when the next message finds less free memory; changing "Use graphics card" stops it so the next message applies it', async (t) => {
+  const mem = { free: 12 * GB };
+  const { lm } = await service(t, { pc: async () => ({ totalRam: 16 * GB, freeRam: mem.free, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }) });
+  await lm.setUp();
+  await until(async () => (await lm.status()).installed);
+  await lm.download('tiny');
+  await until(async () => (await lm.status()).models[0].state === 'ready');
+  const first = await lm.ensure('tiny', { who: 'window' });
+  mem.free = 0.2 * GB; // the model itself is now holding the memory: far less is free than at the first message
+  const second = await lm.ensure('tiny', { who: 'window' });
+  assert.equal(second.pid, first.pid, 'the same process, not restarted');
+  assert.equal(second.startedAt, first.startedAt);
+  await lm.settings({ useGpu: false });
+  assert.equal(lm.runner.running()?.pid ?? null, null, 'the card setting changed: the runtime is stopped');
+  mem.free = 12 * GB;
+  const third = await lm.ensure('tiny', { who: 'window' });
+  assert.notEqual(third.pid, first.pid, 'the next message starts it with the new setting');
+  await lm.settings({ idleMinutes: 30 });
+  assert.equal(lm.runner.running()?.pid, third.pid, 'another setting leaves it running');
+  // a model that is not running still needs the memory it asks for
+  await lm.stopNow();
+  mem.free = 0.2 * GB;
+  await assert.rejects(lm.ensure('tiny', { who: 'window' }), (e) => e.code === 'local.memory');
+});

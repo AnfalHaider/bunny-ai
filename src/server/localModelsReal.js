@@ -231,7 +231,7 @@ export function createRealLocalModels({
   }
   async function settings(patch = {}) {
     await load();
-    if (Object.hasOwn(patch, 'useGpu')) { if (typeof patch.useGpu !== 'boolean') throw new LocalError('local.bad', 'Use graphics card is on or off.'); state.useGpu = patch.useGpu; }
+    if (Object.hasOwn(patch, 'useGpu')) { if (typeof patch.useGpu !== 'boolean') throw new LocalError('local.bad', 'Use graphics card is on or off.'); const changed = state.useGpu !== patch.useGpu; state.useGpu = patch.useGpu; if (changed) await runner.stop(); } // a changed card setting stops the runtime: the next message starts it with the new setting
     if (Object.hasOwn(patch, 'idleMinutes')) { if (!IDLE_CHOICES.includes(patch.idleMinutes)) throw new LocalError('local.bad', 'Choose 5, 10, 30 or 60 minutes, or only when Bunny closes.'); state.idleMinutes = patch.idleMinutes; runner.setIdleMinutes(patch.idleMinutes); }
     await save();
     return status();
@@ -259,6 +259,8 @@ export function createRealLocalModels({
       if (v.state !== 'ok') throw new LocalError(v.state === 'notFound' ? 'local.notFound' : 'local.fileChanged', v.message, 409);
       file = v.real;
     }
+    // the model asked for is the one that runs (its file is checked above): it is kept. The free memory now is mostly what the model itself holds, so the context is not worked out again.
+    if (running?.modelId === id) { runner.touch(); return running; }
     const hw = await hardware();
     const fit = chooseContext(target, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
     if (fit.fit.result === 'too-big') throw new LocalError('local.memory', `Not enough memory to load ${target.name}. This PC has about ${(hw.freeRam / GB).toFixed(1)} GB free and the model needs about ${(fit.fit.need / GB).toFixed(1)} GB. Close other apps or choose a smaller model.`, 409);
