@@ -17,12 +17,12 @@ test('1: Delete project asks in the app\'s own dialog: Cancel (left, focused) an
   page.on('dialog', () => { throw new Error('a system confirm box was used'); });
   const created = await (await request.post('/api/projects', { data: { name: 'Carrot shop' } })).json();
   await page.goto('/');
-  await page.locator('#nav-projects').click(); // the project filter is behind the Projects row since R2
-  await page.locator('#project-filter').selectOption(created.id);
-  await page.locator('#edit-project').click();
-  const form = page.locator('#projects .project-form');
+  await page.locator('#nav-projects').click(); // the Projects row opens the page; the project's form is on it
+  const pg = page.frameLocator('#settings-frame');
+  await pg.getByRole('button', { name: 'Open Carrot shop' }).click();
+  const form = pg.locator('#project-form-host .project-form');
   await form.getByRole('button', { name: 'Delete project' }).click();
-  const dlg = page.locator('.confirm-modal');
+  const dlg = pg.locator('.confirm-modal');
   await expect(dlg).toBeVisible();
   await expect(dlg).toContainText('Delete the project “Carrot shop”?');
   await expect(dlg.getByRole('button', { name: 'Cancel' })).toBeFocused();
@@ -31,10 +31,11 @@ test('1: Delete project asks in the app\'s own dialog: Cancel (left, focused) an
   expect(await dlg.locator('.confirm-go').evaluate((b) => getComputedStyle(b).backgroundColor), 'the destructive button is solid').not.toBe('rgba(0, 0, 0, 0)');
   await page.keyboard.press('Escape'); // Esc is Cancel
   await expect(dlg).toHaveCount(0);
-  await expect(page.locator('#project-filter option', { hasText: 'Carrot shop' })).toHaveCount(1);
+  expect((await (await request.get('/api/projects')).json()).some((p) => p.id === created.id)).toBe(true); // Cancel kept it
   await form.getByRole('button', { name: 'Delete project' }).click();
-  await page.locator('.confirm-modal .confirm-go').click();
-  await expect(page.locator('#project-filter option', { hasText: 'Carrot shop' })).toHaveCount(0);
+  await pg.locator('.confirm-modal .confirm-go').click();
+  await expect(pg.getByRole('button', { name: 'Open Carrot shop' })).toHaveCount(0);
+  expect((await (await request.get('/api/projects')).json()).some((p) => p.id === created.id)).toBe(false);
 });
 
 test('1: Delete artifact names the action on the button', async ({ page }) => {

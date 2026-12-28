@@ -82,20 +82,18 @@ test('a Ctrl click on a chat still opens a real new page, and the page it was cl
   await fresh.close();
 });
 
-test('the project filter follows a chat opened from another project (the command palette)', async ({ page, request }) => {
+test('a chat of another project opens from the command palette in the same page, and its row is the current one (the list has no project filter: a project\'s chats are on its page)', async ({ page, request }) => {
   const { one, a, b } = await twoProjects(request);
   await page.goto('/');
   await page.evaluate(() => { window.__samePage = 'still here'; });
-  await page.locator('#nav-projects').click(); // the project filter is behind the Projects row since R2
-  await page.locator('#project-filter').selectOption(one.id);
   await row(page, 'Alpha chat').click();
   await expect(page).toHaveURL(new RegExp(`\\?s=${a.id}$`));
-  await expect(row(page, 'Beta chat')).toHaveCount(0); // the filter hides the other project's chats
+  await expect(row(page, 'Beta chat')).toHaveCount(1); // nothing hides the other project's chats, and nothing is left filtered that a person could not clear
   await page.keyboard.press('Control+k');
   await page.locator('#palette-input').fill('Beta chat');
   await page.locator('.palette-item', { hasText: 'Beta chat' }).first().click();
   await expect(page).toHaveURL(new RegExp(`\\?s=${b.id}$`));
-  await expect(row(page, 'Beta chat')).toHaveAttribute('aria-current', 'page'); // it is shown: the filter moved to its project
-  expect(await page.locator('#project-filter').inputValue()).not.toBe(one.id);
+  await expect(row(page, 'Beta chat')).toHaveAttribute('aria-current', 'page');
   expect(await mark(page)).toBe('still here');
+  expect(one.id).toBeTruthy();
 });

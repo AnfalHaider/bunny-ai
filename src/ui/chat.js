@@ -29,7 +29,6 @@ import { initPaneLayout } from './pane-layout.js';
 import { initWorkPanes } from './work-panes.js';
 import { reachable } from './browser-pane.js';
 import { deviceLevel, isDevicePage } from './browser-mode.js';
-import { projectEditForm } from './project-form.js';
 import { chooseLevel, everythingDevices, isSettingChange, statusParts } from './device-access.js';
 import { newEvents, paintChip, shownEvents } from './remote-notice.js';
 import { closePanel, openPanel } from './remote-panel.js';
@@ -65,8 +64,7 @@ const state = {
   messages: [],            // what the thread is showing
   sessions: [],
   projects: [],
-  projectId: null,
-  projectOpen: false,
+  newChatProject: null,    // the project the next new chat is saved in (set by "New chat in this project"; cleared by any other new chat and once the chat exists)
   artifacts: [],
   artifact: null,
   artifactOpen: false,
@@ -904,9 +902,7 @@ function renderSidebar() {
   const searching = Boolean(state.query.trim());
   const rows = searching ? state.sessions : orderWithChildren(state.sessions);
 
-  const projectFilter = state.projectId
-    ? rows.filter((s) => s.projectId === state.projectId)
-    : rows;
+  const projectFilter = rows;
 
   if (!projectFilter.length) {
     host.append(element('div', {
@@ -984,10 +980,8 @@ function renderProjectHead(project, count, collapsed) {
 
 /** Start a chat that belongs to a project (its instructions apply from the first message). */
 function newChatInProject(projectId) {
-  state.projectId = projectId;
-  state.projectEdit = null;
-  renderProjects();
   startNewChat({ incognito: false });
+  state.newChatProject = projectId; // after startNewChat, which clears it
   renderSidebar();
   const name = state.projects.find((p) => p.id === projectId)?.name ?? 'the project';
   const folder = state.projects.find((p) => p.id === projectId)?.folder;
@@ -1175,76 +1169,7 @@ function renderSessionMenu(s) {
 
 async function loadProjects() {
   state.projects = await getJSON('/api/projects');
-  renderProjects();
-}
-
-function renderProjects() {
-  const host = $('projects');
-  host.replaceChildren();
-
-  host.append(element('div', { className: 'side-group', textContent: say('chat.projects') }));
-
-  const select = element('select', { id: 'project-filter', 'aria-label': 'Filter by project' });
-  select.append(element('option', { value: '', textContent: 'All chats' }));
-  for (const p of state.projects) {
-    select.append(element('option', { value: p.id, textContent: p.name }));
-  }
-  select.value = state.projectId ?? '';
-  select.addEventListener('change', async () => {
-    state.projectId = select.value || null;
-    state.projectEdit = null;
-    renderProjects(); // the edit button belongs to the chosen project
-    await loadSessions();
-  });
-
-  host.append(select);
-  const current = state.projects.find((p) => p.id === state.projectId);
-  // The chosen project can be renamed, given new instructions, or deleted.
-  if (current) {
-    const edit = button('', { id: 'edit-project', 'aria-label': `Edit project ${current.name}`, title: 'Rename, edit or delete this project', className: 'ghost' });
-    edit.append(icon('edit'));
-    edit.addEventListener('click', () => { state.projectEdit = state.projectEdit === current.id ? null : current.id; state.projectOpen = false; renderProjects(); });
-    host.append(edit);
-    // The headings are gone from the chat list (R2); the way to start a chat in this project is here, until the project page (R6) takes it.
-    host.append(button('＋', { id: 'project-new-chat', className: 'ghost project-new-chat', title: `New chat in ${current.name}`, 'aria-label': `New chat in ${current.name}`, onclick: () => newChatInProject(current.id) }));
-  }
-  host.append(button('＋', { id: 'new-project', 'aria-label': 'New project', className: 'ghost' }));
-  host.append(button('All projects', { id: 'open-projects-page', className: 'ghost small', onclick: () => { document.getElementById('app')?.classList.remove('sidebar-open'); openSettings('projects'); } }));
-
-  if (current && state.projectEdit === current.id) {
-    const { form, focus } = projectEditForm(current, {
-      element, button, say, sendJSON, askForPath, askConfirm, memoryPanel, providerSentence: PROVIDER_SENTENCE, chatCount: state.sessions.filter((s) => s.projectId === current.id).length,
-      onClose: () => { state.projectEdit = null; renderProjects(); },
-      onSaved: async () => { state.projectEdit = null; await loadProjects(); renderSidebar(); flashStatus('Project saved'); },
-      onDeleted: async () => { const gone = current.name; state.projectEdit = null; state.projectId = null; await loadProjects(); await loadSessions(); flashStatus(`Deleted the project "${gone}"`); },
-    });
-    host.append(form);
-    focus();
-  }
-
-  if (state.projectOpen) {
-    const form = element('form', { className: 'project-form' });
-    const name = element('input', { placeholder: 'Project name', 'aria-label': 'Project name' });
-    const instructions = element('textarea', {
-      rows: 2, placeholder: 'Standing instructions (optional)', 'aria-label': 'Project instructions',
-    });
-    const save = button('Create', { type: 'submit', className: 'primary' });
-    form.append(name, instructions, element('div', { className: 'actions' }, save,
-      button('Cancel', { className: 'ghost', onclick: () => { state.projectOpen = false; renderProjects(); } })));
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!name.value.trim()) { name.focus(); return; }
-      const project = await sendJSON('/api/projects', 'POST', {
-        name: name.value, instructions: instructions.value,
-      });
-      state.projectOpen = false;
-      state.projectId = project.id;
-      await loadProjects();
-      await loadSessions();
-    });
-    host.append(form);
-    name.focus();
-  }
+  if (state.newChatProject && !state.projects.some((p) => p.id === state.newChatProject)) state.newChatProject = null; // the project was deleted
 }
 
 // ---------------------------------------------------------------------------
@@ -2950,8 +2875,6 @@ async function openChatInPlace(id, { push = true } = {}) {
     return;
   }
   if (mine !== switchToken) return;
-  const opened = state.session;
-  if (state.projectId && (opened?.projectId ?? null) !== state.projectId) { state.projectId = opened?.projectId ?? null; renderProjects(); } // the chat is in another project: the filter follows it
   renderSidebar(); // the highlighted row at once
   await loadSessions(); // status and unread tags, as a reload would have drawn them
   if (mine !== switchToken) return;
@@ -3046,6 +2969,7 @@ function startNewChat({ incognito = false } = {}) {
   state.session = null;
   state.pendingMode = null;
   state.pendingEffort = null;
+  state.newChatProject = null; // a new chat is in no project unless "New chat in this project" says so (it sets this after)
   state.pendingFolder = null; // R4: a folder picked for a chat that was never sent does not follow into the next one
   state.chatSeq = (state.chatSeq ?? 0) + 1;
   document.querySelectorAll('.folder-confirm').forEach((n) => n.remove());
@@ -3171,7 +3095,6 @@ async function runQuickAsk() {
     return;
   }
   startNewChat();
-  state.projectId = null;
   state.pendingFolder = null;
   applyWorkMode('chat');
   state.pendingFiles = Array.isArray(request.files) ? request.files.slice(0, 1) : [];
@@ -3361,8 +3284,9 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
       title: 'New chat',
       providerId: (state.modelAuto ? state.autoPick?.providerId : null) ?? state.selected?.providerId,
       model: (state.modelAuto ? state.autoPick?.id : null) ?? state.selected?.model,
-      projectId: state.projectId,
+      projectId: state.newChatProject,
     });
+    state.newChatProject = null;
     state.sessionId = session.id;
     state.adoptTerminals?.(session.id); // terminals opened before the first message belong to this chat
     history.replaceState(null, '', `./index.html?s=${session.id}`);
@@ -4503,6 +4427,7 @@ function setSettingsPage(page, name = '') {
 
 function openSettings(section = 'profile', extra = {}) {
   closeAccountMenu();
+  document.getElementById('app')?.classList.remove('sidebar-open'); // on a phone the drawer that held the row does not wait behind the page
   const backdrop = $('settings-backdrop');
   if (!backdrop) return;
   backdrop.hidden = false;
@@ -4672,7 +4597,7 @@ const PALETTE_COMMANDS = [
   { name: 'Schedules', hint: 'Things Bunny does on its own', run: () => openSettings('automation') },
   { name: 'Tools', hint: 'Connectors, skills and plugins', run: () => openSettings('customize') },
   { name: 'Models', hint: 'Connected providers and their models', run: () => openSettings('providers') },
-  { name: 'Projects', hint: 'Choose or make a project', run: () => { $('projects').hidden = false; $('project-filter')?.focus(); } },
+  { name: 'Projects', hint: 'Open the Projects page', run: () => openSettings('projects') },
   { name: 'Look and feel', hint: 'Theme, text size, motion', run: () => openSettings('appearance') },
   { name: 'Memory', hint: 'What Bunny remembers about you', run: () => openSettings('bunny') },
   { name: 'Permissions', hint: 'What Bunny may do without asking', run: () => openSettings('permissions') },
@@ -4682,7 +4607,6 @@ const PALETTE_COMMANDS = [
   { name: 'Phone and browser', hint: 'Other devices that may use Bunny', run: () => openSettings('devices') },
   { name: 'Usage and data', hint: 'Use, exports and deleting data', run: () => openSettings('usage') },
   { name: 'About Bunny AI', hint: 'Version and updates', run: () => openSettings('about') },
-  { name: 'All projects', hint: 'The Projects page', run: () => openSettings('projects') },
   { name: 'All artifacts', hint: 'The Artifacts page', run: () => openSettings('artifacts') },
   { name: 'Keyboard shortcuts', hint: 'See every key that does something (Ctrl+/)', run: () => openShortcuts(document) },
 ];
@@ -4798,7 +4722,7 @@ async function runImport() {
 async function boot() {
   // ENGINES-OUT: one small dot on "Usage and data" while the programs or the sign-in of Claude Code or Codex are still on this PC (the group that deletes them is there)
   getJSON('/api/engines').then((r) => { const dot = $('usage-dot'); if (dot) dot.hidden = !r?.leftovers?.any; }).catch(() => {});
-  $('new-chat').addEventListener('click', () => startNewChat({ incognito: state.incognito }));
+  $('new-chat').addEventListener('click', () => { startNewChat({ incognito: state.incognito }); $('app')?.classList.remove('sidebar-open'); }); // the phone drawer closes on a new chat as it does on choosing one
   $('send').addEventListener('click', send);
   $('stop').addEventListener('click', () => {
     state.streaming?.abort(); cancelQueued();
@@ -4831,7 +4755,7 @@ async function boot() {
   });
   input.addEventListener('input', renderSlashMenu);
 
-  $('artifacts-toggle').addEventListener('click', () => openView('artifacts'));
+  $('artifacts-toggle').addEventListener('click', (e) => { e.stopPropagation(); openSettings('artifacts'); }); // the sidebar row opens the Artifacts page, as drawn; the Workbench's own Artifacts tab keeps the side panel
   $('artifacts-close')?.addEventListener('click', () => openView(null));
   document.querySelectorAll('[data-view]').forEach((b) => {
     b.addEventListener('click', () => openView(b.dataset.view));
@@ -4991,7 +4915,6 @@ async function boot() {
   });
 
   $('palette-open')?.addEventListener('click', () => { const row = document.querySelector('search'); if (!row) return; row.hidden = !row.hidden; $('palette-open').setAttribute('aria-expanded', String(!row.hidden)); if (!row.hidden) $('search')?.focus(); });
-  $('nav-projects')?.addEventListener('click', () => { const host = $('projects'); host.hidden = !host.hidden; $('nav-projects').setAttribute('aria-expanded', String(!host.hidden)); if (!host.hidden) $('project-filter')?.focus(); });
   $('archived-toggle').addEventListener('click', async (e) => {
     state.archivedView = !state.archivedView;
     e.currentTarget.setAttribute('aria-pressed', String(state.archivedView));
@@ -5067,16 +4990,6 @@ async function boot() {
   $('incognito').addEventListener('click', () => {
     startNewChat({ incognito: true });
     $('error').textContent = '';
-  });
-
-  // The project controls are rebuilt whenever projects change, so the click is
-  // delegated rather than bound to a button that gets replaced.
-  $('projects').addEventListener('click', (e) => {
-    if (e.target.closest('#new-project')) {
-      state.projectOpen = !state.projectOpen;
-      state.projectEdit = null;
-      renderProjects();
-    }
   });
 
   document.addEventListener('click', (e) => {

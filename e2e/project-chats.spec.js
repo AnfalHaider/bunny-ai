@@ -21,7 +21,7 @@ async function openProject(page) {
   await page.goto('/src/ui/index.html');
   await expect(page.locator('#input')).toBeVisible();
   await page.keyboard.press('Control+k');
-  await page.keyboard.type('All projects');
+  await page.keyboard.type('Projects');
   await page.keyboard.press('Enter');
   await frame(page).getByRole('button', { name: 'Open Orchard' }).click();
 }

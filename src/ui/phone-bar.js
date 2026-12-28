@@ -70,7 +70,7 @@ export function bindBottomBar(doc = document) {
   const chats = chatsPage(doc, openDrawer);
   const leave = () => { // whatever place is open is closed first
     if (doc.getElementById('settings-backdrop')?.hidden === false) press('#settings-close');
-    if (doc.getElementById('artifacts')?.hidden === false) press('#artifacts-toggle');
+    if (doc.getElementById('artifacts')?.hidden === false) press('#artifacts-close');
     chats.close({ back: false });
     doc.getElementById('app')?.classList.remove('sidebar-open');
   };
@@ -86,8 +86,7 @@ export function bindBottomBar(doc = document) {
     const item = doc.createElement('button'); item.type = 'button'; item.className = 'menu-item'; item.setAttribute('role', 'menuitem'); item.textContent = label;
     item.addEventListener('click', (e) => {
       e.stopPropagation(); closeSheet(); leave();
-      if (target === '#nav-projects') { openDrawer(); if (doc.getElementById('projects')?.hidden !== false) press(target); } // projects open inside the drawer
-      else press(target);
+      press(target);
     });
     sheet.append(item);
   }

@@ -24,7 +24,8 @@ test('an artifact that is data is drawn as a chart', async ({ page }) => {
     },
   });
   await page.reload();
-  await page.locator('#artifacts-toggle').click();
+  await page.locator('#rail-toggle').click();
+  await page.locator('.wb-tab[data-view="artifacts"]').click(); // the sidebar's Artifacts row opens the page; the side panel is the Workbench's Artifacts tab
   await page.locator('#artifact-list .artifact-row').first().click();
 
   await expect(page.locator('.artifact-chart svg')).toBeVisible();

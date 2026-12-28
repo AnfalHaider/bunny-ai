@@ -323,7 +323,8 @@ test('an HTML artifact is shown in a sandboxed frame', async ({ page }) => {
     data: { kind: 'html', content: '<h1>Hello</h1><script>parent.postMessage("x","*")</script>' },
   });
   await page.reload();
-  await page.locator('#artifacts-toggle').click();
+  await page.locator('#rail-toggle').click();
+  await page.locator('.wb-tab[data-view="artifacts"]').click();
   await page.locator('#artifact-list .artifact-row').first().click();
 
   const frame = page.locator('.artifact-frame');
@@ -364,15 +365,18 @@ test('an incognito chat leaves nothing behind', async ({ page, request }) => {
   expect(sessions).toHaveLength(0);
 });
 
-test('a project groups chats and filters the sidebar', async ({ page }) => {
+test('a project is made on the Projects page, groups its chats, and its name is the second line of their rows', async ({ page }) => {
   await connectAnthropic(page);
   await page.goto('/');
 
-  await page.locator('#nav-projects').click(); // the project block opens from the Projects row since R2
-  await page.locator('#new-project').click();
-  await page.locator('.project-form input').fill('Contracts');
-  await page.locator('.project-form input').press('Enter');
-  await expect(page.locator('#project-filter')).toContainText('Contracts');
+  await page.locator('#nav-projects').click(); // the Projects row opens the Projects page
+  const pg = page.frameLocator('#settings-frame');
+  await pg.getByRole('button', { name: 'New project' }).click();
+  await pg.locator('#new-name').fill('Contracts');
+  await pg.getByRole('button', { name: 'Create' }).click();
+  await expect(pg.locator('#project-name')).toHaveText('Contracts');
+  await pg.locator('#project-chat').click(); // "New chat in this project": the page closes and the chat is saved there
+  await expect(page.locator('#settings-backdrop')).toBeHidden();
 
   await pickFirstModel(page);
   await page.locator('#input').fill('a question about a contract');
@@ -423,45 +427,49 @@ test('a Markdown table in a reply is drawn as a table', async ({ page }) => {
   await expect(table.locator('tbody tr').first().locator('td').last()).toHaveText('185 GB');
 });
 
-test('a project can be renamed, given instructions, and deleted from the sidebar', async ({ page, request }) => {
+test('a project can be renamed, given instructions, and deleted from the Projects page', async ({ page, request }) => {
   const created = await (await request.post('/api/projects', { data: { name: 'Old name' } })).json();
   await page.goto('/');
-  await page.locator('#nav-projects').click(); // the project filter is behind the Projects row since R2
-  await page.locator('#project-filter').selectOption(created.id);
-  await page.locator('#edit-project').click();
-  const form = page.locator('#projects .project-form');
+  await page.locator('#nav-projects').click();
+  const pg = page.frameLocator('#settings-frame');
+  await pg.getByRole('button', { name: 'Open Old name' }).click();
+  const form = pg.locator('#project-form-host .project-form');
   await form.getByLabel('Project name').fill('Carrot shop');
   await form.getByLabel('Project instructions').fill('Answer briefly.');
   await form.getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('#project-filter option:checked')).toHaveText('Carrot shop');
+  await expect(pg.locator('#project-name')).toHaveText('Carrot shop');
   const saved = (await (await request.get('/api/projects')).json()).find((p) => p.id === created.id);
   expect(saved.instructions).toBe('Answer briefly.');
 
-  // Cancel closes the form without changes.
-  await page.locator('#edit-project').click();
+  // Cancel closes the form without changes (the page goes back to its list).
   await form.getByRole('button', { name: 'Cancel' }).click();
   await expect(form).toHaveCount(0);
+  await expect(pg.getByRole('button', { name: 'Open Carrot shop' })).toBeVisible();
 
-  await page.locator('#edit-project').click();
+  await pg.getByRole('button', { name: 'Open Carrot shop' }).click();
   await form.getByRole('button', { name: 'Delete project' }).click();
-  await page.locator('.confirm-modal .confirm-go').click(); // the app's own confirm dialog (UX-AUDIT 1)
-  await expect(page.locator('#project-filter option', { hasText: 'Carrot shop' })).toHaveCount(0);
-  await expect(page.locator('#project-filter')).toHaveValue('');
-  await expect(page.locator('#edit-project')).toHaveCount(0);
+  await pg.locator('.confirm-modal .confirm-go').click(); // the app's own confirm dialog (UX-AUDIT 1), drawn by the page
+  await expect(pg.getByRole('button', { name: 'Open Carrot shop' })).toHaveCount(0);
+  expect((await (await request.get('/api/projects')).json()).some((p) => p.id === created.id)).toBe(false);
+  // the sidebar's chat list is not left filtered, and a new chat is saved in no project
+  await page.locator('#settings-close').click();
+  await page.locator('#new-chat').click();
+  await expect(page.locator('#empty-text')).not.toContainText('saved in');
 });
 
-test('the project name is a second line on its chats, and the + beside the chosen project starts a chat saved in it', async ({ page, request }) => {
+test('the project name is a second line on its chats, and "New chat in this project" on its page starts a chat saved in it', async ({ page, request }) => {
   await connectAnthropic(page);
   const project = await (await request.post('/api/projects', { data: { name: 'Demo Website' } })).json();
   await request.post('/api/sessions', { data: { title: 'Older chat', projectId: project.id } });
   await page.goto('/');
   await expect(page.locator('.project-head-row')).toHaveCount(0);
   await expect(page.locator('.session-row', { hasText: 'Older chat' }).locator('.project-tag')).toHaveText('Demo Website');
-  await page.locator('#nav-projects').click(); // the project filter is behind the Projects row since R2
-  await page.locator('#project-filter').selectOption(project.id);
+  await page.locator('#nav-projects').click();
+  const pg = page.frameLocator('#settings-frame');
+  await pg.getByRole('button', { name: 'Open Demo Website' }).click();
   await page.screenshot({ path: 'test-results/project-sidebar.png' });
 
-  await page.getByRole('button', { name: 'New chat in Demo Website' }).click();
+  await pg.locator('#project-chat').click();
   await expect(page.locator('#empty-text')).toContainText('saved in Demo Website');
   await pickFirstModel(page);
   await page.locator('#input').fill('hello project');
