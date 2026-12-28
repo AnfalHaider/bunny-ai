@@ -124,7 +124,7 @@ export function scrubPageLine(text, max = 200) {
   s = s.replace(/((?:\/|\b[\w.-]+\/)[\w~%./-]*[\w~%-])[?#][^\s"'<>()]*?(?=[:,;.]?(?:\s|$|["'<>()]))/g, '$1'); // a path with a slash in it, with a query or a fragment, whatever it ends in
   s = s.replace(/\s+/g, ' ').trim();
   // a key printed in quotes, as a page's own console prints an object ("password": "..."), is not caught by the shared patterns: its value is hidden here
-  s = s.replace(/(["']?(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|authorization|session[_-]?id)["']?\s*[:=]\s*["']?)[^\s"',}]{4,}/gi, '$1[hidden]');
+  s = s.replace(/(["']?(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|authorization|session[_-]?id)["']?\s*[:=]\s*)(?:"[^"]{4,}"|'[^']{4,}'|["']?[^\s"',}]{4,})/gi, '$1[hidden]'); // a quoted value is hidden whole, spaces included
   s = redactSecrets(s);
   if (/^The provider answered with words that looked like a secret/.test(s)) s = '(a line that looked like a secret was hidden)';
   return s.slice(0, max);

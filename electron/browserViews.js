@@ -221,7 +221,11 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       note(`${modern ? event.message : message}${at ? ` (${at.slice(-80)}${row ? `:${row}` : ''})` : ''}`);
     });
     // a new page has committed (not a download, an empty answer or a blocked address, which never commit; not the error page shown for a page that failed): what the last one said is over
-    contents.on('did-navigate', (_event, url) => { if (!/^chrome-error:/i.test(String(url ?? ''))) entry.problems.length = 0; });
+    contents.on('did-navigate', (_event, url, code) => {
+      if (/^chrome-error:/i.test(String(url ?? ''))) return;
+      entry.problems.length = 0;
+      if (Number(code) >= 400) note(`${String(url ?? '')} answered ${Number(code)}`); // the page's own answer, noted after the old page's lines are gone
+    });
     // A page that wants a new window gets a new tab in the panel (when the address is fine), never a new app window.
     contents.setWindowOpenHandler(({ url }) => {
       if (loadable(url, ownPort())) emit(entry, tab, { event: 'new-tab', url });

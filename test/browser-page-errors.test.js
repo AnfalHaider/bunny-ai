@@ -236,3 +236,11 @@ test('G1: requests Bunny itself refused, and its own addresses, are not reported
   const read = await views.control(page, 'bunny-tab-1', 'read', {});
   assert.deepEqual(read.problems, ['Could not load https://example.test/lib.js: ERR_CONNECTION_REFUSED']);
 });
+
+test('G1: a page that itself answers 404 or 500 keeps a line saying so after the earlier page\'s lines are cleared', async () => {
+  const { views, page, contents } = setup();
+  consoleError(contents, 'from the old page');
+  contents.emit('did-navigate', {}, 'https://example.test/gone?x=1', 404, 'Not Found');
+  const read = await views.control(page, 'bunny-tab-1', 'read', {});
+  assert.deepEqual(read.problems, ['https://example.test/gone answered 404']);
+});
