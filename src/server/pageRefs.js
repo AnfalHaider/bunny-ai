@@ -10,31 +10,84 @@ const MAX_FILES = 20;
 const MAX_BYTES = 1_048_576;
 const MAX_NAMES = 10;
 
-const CSS_URL = /\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]+))\s*\)/gi;
-const attr = (name) => new RegExp(`(?<![-\\w])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'gi');
-const values = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[1] ?? m[2] ?? m[3] ?? '');
+// Every pattern here has a length limit, and the page is walked once: a crafted file cannot make the reading slow.
+const CSS_URL = /\burl\(\s{0,20}(?:"([^"\n]{0,300})"|'([^'\n]{0,300})'|([^"'()\s]{1,300}))\s{0,20}\)/gi;
+const cssAddresses = (text) => [...text.matchAll(CSS_URL)].map((m) => m[1] ?? m[2] ?? m[3] ?? '');
 
-/** The addresses a page or a style sheet names, in the order written by kind. */
-function referencesIn(text, isCss) {
-  if (isCss) return values(text.replace(/\/\*[\s\S]*?\*\//g, ''), CSS_URL);
-  const page = text.replace(/<!--[\s\S]*?-->/g, '').replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi, '$1'); // what a script writes into the page is not read
-  const found = [];
-  for (const [tag, name] of page.matchAll(/<([a-z][\w-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi)) {
-    found.push(...values(tag, attr('src')));
-    if (/^(?:link|script)$/i.test(name)) found.push(...values(tag, attr('href')));
-    for (const set of values(tag, attr('srcset'))) if (!/^\s*data:/i.test(set)) found.push(...set.split(',').map((part) => part.trim().split(/\s+/)[0]));
-    for (const style of values(tag, attr('style'))) found.push(...values(style, CSS_URL));
+/** A style sheet without its comments. */
+function uncommented(css) {
+  let out = ''; let i = 0;
+  for (;;) {
+    const a = css.indexOf('/*', i);
+    if (a < 0) return out + css.slice(i);
+    out += css.slice(i, a);
+    const z = css.indexOf('*/', a + 2);
+    if (z < 0) return out;
+    i = z + 2;
   }
-  for (const m of page.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) found.push(...values(m[1], CSS_URL));
+}
+
+/** The start tags of a page, each with its attributes, and what a style element holds. Comments and what is inside a script are not read. */
+function* tags(page) {
+  const lower = page.toLowerCase();
+  const space = /\s/;
+  let i = 0;
+  const skip = () => { while (i < page.length && (space.test(page[i]) || page[i] === '/')) i += 1; };
+  const word = (stop) => { const start = i; while (i < page.length && !stop.test(page[i])) i += 1; return page.slice(start, i); };
+  while ((i = page.indexOf('<', i)) >= 0) {
+    if (page.startsWith('<!--', i)) { const z = page.indexOf('-->', i + 4); if (z < 0) return; i = z + 3; continue; }
+    i += 1;
+    if (!/[a-z]/i.test(page[i] ?? '')) continue;
+    const name = word(/[\s/>]/).toLowerCase();
+    const attrs = new Map();
+    for (skip(); i < page.length && page[i] !== '>'; skip()) {
+      const key = (page[i] === '=' ? page[i++] : word(/[\s=/>]/)).toLowerCase();
+      while (space.test(page[i] ?? '')) i += 1;
+      if (page[i] !== '=') continue;
+      i += 1;
+      while (space.test(page[i] ?? '')) i += 1;
+      let value;
+      if (page[i] === '"' || page[i] === "'") { const z = page.indexOf(page[i], i + 1); if (z < 0) return; value = page.slice(i + 1, z); i = z + 1; } else value = word(/[\s>]/);
+      if (!attrs.has(key)) attrs.set(key, value);
+    }
+    if (i >= page.length) return;
+    i += 1;
+    let body = '';
+    if (name === 'script' || name === 'style') {
+      const z = lower.indexOf(`</${name}`, i);
+      if (name === 'style') body = page.slice(i, z < 0 ? page.length : z);
+      i = z < 0 ? page.length : z;
+    }
+    yield { name, attrs, body };
+  }
+}
+
+/** The addresses a page or a style sheet names. */
+function referencesIn(text, isCss) {
+  if (isCss) return cssAddresses(uncommented(text));
+  const found = [];
+  for (const { name, attrs, body } of tags(text)) {
+    if (attrs.has('src')) found.push(attrs.get('src'));
+    if ((name === 'link' || name === 'script') && attrs.has('href')) found.push(attrs.get('href'));
+    const set = attrs.get('srcset');
+    if (set && !/^\s*data:/i.test(set)) found.push(...set.split(',').map((part) => part.trim().split(/\s+/)[0]));
+    if (attrs.has('style')) found.push(...cssAddresses(attrs.get('style')));
+    if (body && name === 'style') found.push(...cssAddresses(uncommented(body)));
+  }
   return found;
 }
+
+/** A name that may be said back: short, one line, and shaped like a file's (it ends in an extension). The words come from a file, so anything else is not repeated. */
+const sayable = (path) => path.length <= 100 && /^[^\x00-\x1f\x7f-\x9f\u2028\u2029<>"`]*\.[A-Za-z0-9]{1,8}$/.test(path) && path.split(' ').length <= 4;
 
 /** The local file an address names, without its query and fragment, or '' for one that is not checked. */
 function localPath(ref) {
   const address = ref.trim();
   if (!address || /^(?:[a-z][a-z0-9+.-]*:|[\\/#?])/i.test(address) || /\{\{|\$\{|<%/.test(address)) return '';
   const path = address.split(/[?#]/)[0];
-  try { return decodeURIComponent(path); } catch { return path; }
+  let decoded = path;
+  try { decoded = decodeURIComponent(path); } catch { /* not encoded */ }
+  return sayable(decoded) ? decoded : '';
 }
 
 const under = (base, target) => { const r = relative(base, target); return !isAbsolute(r) && r !== '..' && !r.startsWith(`..${sep}`); };
@@ -44,10 +97,10 @@ function upTo(root, dir) { const out = [dir]; while (out.at(-1) !== root && unde
 /**
  * @param {string} root the work folder
  * @param {string[]} written the paths the reply saved
- * @param {(rel: string) => boolean} [canRead] the workspace's read gate
+ * @param {(rel: string, text: string) => boolean} [maySay] may this file's words be repeated? (the workspace's mayQuote: not denied, not asked about, no secrets)
  * @returns {string[]} one sentence for each missing or climbing name, at most 10
  */
-export function pageRefs(root, written, canRead = () => true) {
+export function pageRefs(root, written, maySay = () => true) {
   const base = resolve(root);
   const out = [];
   const files = [...new Set(written.map((p) => resolve(base, String(p))))].filter((f) => PAGES.has(extname(f).toLowerCase()) && under(base, f)).slice(-MAX_FILES);
@@ -56,8 +109,9 @@ export function pageRefs(root, written, canRead = () => true) {
     const folders = upTo(base, dirname(file));
     let text;
     try {
-      if (folders.some((d) => existsSync(join(d, 'package.json'))) || !canRead(name) || statSync(file).size > MAX_BYTES) continue;
+      if (folders.some((d) => existsSync(join(d, 'package.json'))) || statSync(file).size > MAX_BYTES) continue;
       text = readFileSync(file, 'utf8');
+      if (!maySay(name, text)) continue;
     } catch { continue; }
     const site = folders.filter((d) => existsSync(join(d, 'index.html'))).at(-1); // the topmost one: a page in a subfolder may link upward inside the site
     for (const ref of new Set(referencesIn(text, extname(file).toLowerCase() === '.css').map(localPath).filter(Boolean))) {

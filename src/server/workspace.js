@@ -1097,6 +1097,7 @@ export function createWorkspace(rootFolder, { protect = [], allow = [], envRunne
     fileUrlPath,
     canon,
     canRead,
+    mayQuote,
     run: (name, args, ctx) => tools[name](args ?? {}, ctx ?? {}),
     tidy,
   };
