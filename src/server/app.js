@@ -286,6 +286,8 @@ export function readFileUrlIn(workspace, url) {
   return workspace.readFileUrl(String(url).trim());
 }
 
+const FOLDER_MAX_TOKENS = 16_384; // the reply limit of a folder chat when the person set none (thinking included)
+
 export async function createApp({ speechFetch = null, localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, stallWaivers = 3, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
   // what the network is called (Windows: its name and Private/Public); a test that names its own local address is not asked of Windows
   const networkProfile = networkProfileOverride ?? (lanAddressOverride ? async () => null : networkProfileOf);
@@ -1018,6 +1020,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (method === 'POST' && part === 'refresh') return sendJson(res, 200, await localModels.placesView());
         if (method === 'POST' && part === 'inspect') return sendJson(res, 200, await localModels.inspectFile({ entryId: str(body.entryId) }));
         if (method === 'POST' && part === 'add-file') return sendJson(res, 200, await localModels.addFile(str(body.token)));
+        if (method === 'POST' && part === 'check-cancel') return sendJson(res, 200, await localModels.cancelCheck());
         if (method === 'POST' && part === 'remove-file') return sendJson(res, 200, await localModels.removeFile(str(body.id)));
         if (method === 'POST' && part === 'file-tools') return sendJson(res, 200, await localModels.setFileTools(str(body.id), body.on === true));
         if (method === 'POST' && part === 'remove-folder') return sendJson(res, 200, await localModels.removeModelFolder(str(body.id)));
@@ -1041,7 +1044,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (method === 'DELETE') return sendJson(res, 200, part ? await localModels.remove(part) : await localModels.removeAll());
         const modelId = typeof body.id === 'string' ? body.id : '';
         if (method === 'POST' && part === 'setup') return sendJson(res, 200, await localModels.setUp());
-        if (method === 'POST' && part === 'download') return sendJson(res, 200, await localModels.download(modelId));
+        if (method === 'POST' && part === 'download') return sendJson(res, 200, await localModels.download(modelId, { useDefault: body.useDefault === true, confirmed: body.confirmed === true }));
         if (method === 'POST' && part === 'pause') return sendJson(res, 200, await localModels.pause(modelId));
         if (method === 'POST' && part === 'resume') return sendJson(res, 200, await localModels.resume(modelId));
         if (method === 'POST' && part === 'cancel') return sendJson(res, 200, await localModels.cancel(modelId));
@@ -5149,7 +5152,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       const closeThinking = () => { if (thinkingSince) { thinkingMs += Date.now() - thinkingSince; thinkingSince = 0; } };
       let lowRoom = false; // POLISH: the credit left only covers a smaller reply, so this one was asked for less room
       let ranShort = false; // ...and it stopped at that limit
-      let maxTokens = Math.min(64_000, Math.round((Number(settings.maxTokens) || 4096) * EFFORT.tokens));
+      const usualTokens = Math.min(64_000, Math.round((Number(settings.maxTokens) || 4096) * EFFORT.tokens));
+      // A folder chat writes files. With no Max tokens of the person's own it asks for more room, so a page is not cut off half-way.
+      const roomy = !Number(settings.maxTokens) && Boolean(workspace);
+      let maxTokens = roomy ? FOLDER_MAX_TOKENS : usualTokens;
+      // How the last round ended, for the log and the lab trace: one word, never the reply.
+      const noteFinish = (finish, unended) => { const how = unended ? 'stream-closed' : String(finish ?? 'none').replace(/[^\w-]/g, '').slice(0, 20); console.log(`reply: round ended: ${how}`); trace('finish', '', how); };
       const apiKey = await providerKey(providerId);
 
       // Two things can be wrong with a first attempt, and both are worth one
@@ -5193,7 +5201,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         await saveSettings({ pcSearchNoticeShown: true });
       };
       // F3: a local model that Bunny marks chat only (the screen says so: its context is under 16384, or an own file whose tools box is not ticked) is sent no tools
-      const chatOnly = providerId === 'bunny-local' && (await registry.models(providerId).catch(() => [])).find((m) => m.id === model)?.toolsOk === false;
+      const chatOnly = providerId === 'bunny-local' && (await registry.models(providerId).catch(() => []))?.find((m) => m.id === model)?.toolsOk !== true; // closed: an unknown model or a failed look-up gets no tools
       if (noToolsAsked || chatOnly) toolDefinitions.splice(0, toolDefinitions.length); // v0.1.21: asked for an answer with no tools: nothing is sent, however many places added tools above
       const fullTools = req.bunnyRemote ? toolDefinitions.filter((d) => !remoteToolBlocked(d.function.name)) : toolDefinitions; // the live list: a tool added mid-reply (Code mode granted) is offered in the next round
       const coreOnly = fullTools.filter((d) => !toolIndex.has(d.function.name) && d.function.name !== 'find_tools');
@@ -5220,7 +5228,16 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             noToolsNote: NO_TOOLS_NOTE,
             runTool,
             maxTokens,
-            onFinish: ({ finish }) => { if (finish === 'length') ranShort = true; },
+            onFinish: ({ finish, unended }) => { if (finish === 'length') ranShort = true; noteFinish(finish, unended); },
+            // A round with words and no tool call that was cut off: with a folder and tools the work goes on; otherwise the person is told in one line.
+            onCutOff: ({ finish, unended, tools }) => {
+              noteFinish(finish, unended);
+              if (workspace && tools) { send('notice', { text: 'The answer was cut off before a step was taken, so Bunny asked the model to go on.' }); return { again: true }; }
+              if (finish !== 'length') return null;
+              ranShort = true;
+              if (lowRoom) return null; // low credit: the reply is already marked as a short answer
+              return { line: 'This answer was cut off at the length limit.' };
+            },
             maxToolRounds: () => maxToolRounds,
             // W6-2: out of steps in Code mode is not the end: keep going, up to the cap set in Settings, and say so.
             extendRounds: (round) => {
@@ -5463,6 +5480,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           if (attempt === 1 && !stepsTaken.length && !assembled.trim() && smaller) {
             maxTokens = smaller;
             lowRoom = true;
+            continue;
+          }
+
+          // A model that takes less than the larger folder limit refuses it: asked once more with the usual one.
+          if (attempt === 1 && roomy && maxTokens > usualTokens && !stepsTaken.length && !assembled.trim() && err.status === 400 && /max_?(completion_|output_)?tokens/i.test(err.message)) {
+            maxTokens = usualTokens;
             continue;
           }
 

@@ -539,6 +539,7 @@ export async function controlView(contents, name, action, args = {}, world = nul
   let unseen = [];
   if (args.unseen === true) { try { unseen = (await inView(contents, 'unseen', { whole: args.whole === true }, world))?.unseen ?? []; } catch { unseen = []; } }
   let image = await contents.capturePage();
+  if (image.isEmpty?.()) return { error: 'The picture could not be taken: the browser panel is not showing.' };
   if (image.getSize().width > 1280) image = image.resize({ width: 1280 });
   return { image: image.toDataURL(), note: 'Screenshot taken and shown in the chat.', ...(facts.length ? { facts } : {}), ...(unseen.length ? { unseen } : {}) };
 }

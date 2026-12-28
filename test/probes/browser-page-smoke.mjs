@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBrowserViews } from '../../electron/browserViews.js';
 import { browserResultText } from '../../src/server/browserTools.js';
+import { scalePicture } from '../../src/server/documents.js';
 
 const given = process.argv.slice(1).find((a) => !a.startsWith('-') && !/browser-page-smoke\.mjs$/.test(a)) ?? process.env.BUNNY_SMOKE_USERDATA;
 if (given && /BunnyAI/i.test(given)) { console.error('Refusing to use a folder that looks like the real Bunny profile.'); process.exit(2); }
@@ -29,7 +30,9 @@ const PAGES = {
   '/tall': html('Practice: tall', `${['#36c', '#3a6', '#c93', '#a3c', '#3cc', '#c36', '#999', '#6c3', '#c63'].map((c) => `<div style="height:400px;background:${c}"></div>`).join('')}<div id="last" style="height:400px;background:#f00"></div>`),
   '/very-tall': html('Practice: very tall', '<div style="height:9000px;background:#36c"></div><div style="height:400px;background:#f00"></div>'),
   '/narrow-test': html('Practice: edge', '<div style="position:fixed;top:0;right:0;width:20px;height:100%;background:#f00"></div><p style="margin:8px">Invented text on a page with a red bar at its right edge.</p>'),
-  '/f-wide': html('Practice: wide', '<div class="hero" style="width:900px;height:60px;background:#ccc">wide box</div>'),
+  '/f-wide': html('Practice: wide', '<div class="hero" style="width:1100px;height:60px;background:#ccc">wide box</div>'), // wider than the 1000 px view it is opened in
+  '/slow-fade': html('Practice: slow fade', '<h1>Invented shop</h1><section class="slow" style="height:300px"><h2>Offers</h2><p>Invented words that fade in slowly.</p></section>', '.slow{opacity:0;animation:in 20s linear forwards}@keyframes in{from{opacity:0}to{opacity:1}}'),
+  '/no-icon': html('Practice: no icon', '<h1>Practice page</h1><p>Some invented words.</p>', '').replace('<style>', '<link rel="icon" href="/not-there.ico"><style>'),
   '/f-image': html('Practice: broken picture', '<h1>Pictures</h1><img src="/pictures/not-there.webp" width="100" height="60" alt="">'),
   '/f-small': html('Practice: small text', '<h1>Fine print</h1><p style="font-size:9px">invented small words</p>'),
   '/f-tap': html('Practice: small taps', '<h1>Buttons</h1><button style="width:24px;height:24px">x</button><a href="/f-tap" style="display:inline-block;width:50px;height:18px">Terms</a>'),
@@ -150,6 +153,37 @@ async function main() {
   await open(`${base}/u-closed`);
   const closedShot = await shoot({ unseen: true });
   if (!closedShot.skipped) check('U a closed menu, text for screen readers and a slider with other items are not reported', !('unseen' in closedShot), JSON.stringify(closedShot.unseen));
+
+  // a page that is still fading in is not reported as stuck
+  await open(`${base}/slow-fade`);
+  const fading = await shoot({ unseen: true });
+  if (fading.skipped) check('P slow fade (SKIPPED: this machine cannot paint the window)', true, fading.skipped);
+  else check('P a slow fade that has not finished is not reported as invisible', !('unseen' in fading), JSON.stringify(fading.unseen));
+
+  // the panel hidden: a picture or plain words, never an empty picture and never a wait without end
+  views.handle(owner, { op: 'closeAll' });
+  views.handle(owner, { op: 'open', tab: 'bunny-tab-1', url: `${base}/clean` });
+  views.handle(owner, { op: 'rect', tab: 'bunny-tab-1', rect: { x: 0, y: 0, width: 1000, height: 700 }, visible: false });
+  await wait(1800);
+  const hidden = await Promise.race([shoot({}), wait(30_000).then(() => ({ waited: true }))]);
+  const hiddenSize = hidden.image ? picture(hidden.image).getSize() : null;
+  check('P panel hidden: a picture with a size, or words saying why not', !hidden.waited && (hiddenSize ? hiddenSize.width > 0 && hiddenSize.height > 0 : Boolean(hidden.error || hidden.skipped)), JSON.stringify(hiddenSize ?? hidden));
+
+  // a site icon that is missing is not a fault of the page worth telling
+  await open(`${base}/no-icon`);
+  const noIcon = await views.control(owner, 'bunny-tab-1', 'read', {});
+  check('P a missing site icon adds no line', !('problems' in noIcon), JSON.stringify(noIcon.problems));
+
+  // a large picture with a clear background and dark marks: made smaller, on white
+  const W = 3000; const H = 2000;
+  const pixels = Buffer.alloc(W * H * 4); // clear everywhere
+  for (let y = 900; y < 1100; y += 1) for (let x = 500; x < 2500; x += 1) pixels.set([20, 20, 20, 255], (y * W + x) * 4);
+  const clear = nativeImage.createFromBitmap(pixels, { width: W, height: H }).toPNG();
+  const small = await scalePicture(clear, { maxSide: 1568, quality: 0.8 });
+  const out = small ? nativeImage.createFromBuffer(small.data) : null;
+  const behind = out ? pixel(out, 20, 20) : null;
+  const mark = out ? pixel(out, Math.floor(small.width / 2), Math.floor(small.height / 2)) : null;
+  check('P large clear picture: made smaller, light behind and dark where it was drawn', out && small.width === 1568 && behind.r > 235 && behind.g > 235 && behind.b > 235 && mark.r < 60 && mark.g < 60 && mark.b < 60, JSON.stringify({ width: small?.width, behind, mark }));
 
   views.handle(owner, { op: 'closeAll' });
   console.log(JSON.stringify(results, null, 1));

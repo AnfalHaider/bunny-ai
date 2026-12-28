@@ -60,10 +60,13 @@ export function modelThinkingBody(baseUrl, model, caps) {
  * null where nothing is documented. It changes no setting, and never asks for more than the person's own cap.
  */
 const RETRY_BUDGET = 1024;
+// Models whose page lists reasoning_effort none/low/high (docs.api.nvidia.com, as read by the Tech Lead on 2026-12-29): "low" for the one retry only.
+const LOW_EFFORT = [{ host: 'integrate.api.nvidia.com', model: /(^|\/)nemotron-3\.5-super-vl-120b-a12b$/i }];
 export function lessThinkingBody(providerId, baseUrl, model, caps) {
   const control = CONTROLS.get(String(providerId));
   if (control) return control.body(control.levels[0]);
   let host; try { host = new URL(String(baseUrl)).hostname.toLowerCase(); } catch { return null; }
+  if (LOW_EFFORT.some((c) => c.host === host && c.model.test(String(model ?? '')))) return effort('low');
   if (!MODEL_CAPS.some((c) => c.host === host && c.model.test(String(model ?? '')))) return null;
   const set = caps?.[`${host}|${model}`];
   return { reasoning_budget: validCapValue(set) ? Math.min(set, RETRY_BUDGET) : RETRY_BUDGET };
