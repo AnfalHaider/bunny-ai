@@ -435,3 +435,19 @@ test('a model that does not fit now is not checked by itself; the row says so an
   assert.equal(calls.length, 0);
   assert.match(c.note ?? '', /does not fit in memory right now/);
 });
+
+test('a sitting that ends at its time limit having made progress starts again by itself, says so in plain words, and a model that finishes and fails says why', async (t) => {
+  let n = 0;
+  const { lm } = await service(t, { search: fakeSearch([result()]), toolCheck: { makeTools: () => ({}), runToolCheck: async () => { n += 1; return n === 1 ? { passed: false, finished: false, done: 5, total: 31, failures: [], state: { version: 1, results: [null, null, null, null, null] } } : n === 2 ? { passed: false, finished: false, done: 5, total: 31, failures: [], state: { version: 1, results: [null, null, null, null, null] } } : { passed: false, finished: true, done: 31, total: 31, failures: [{ case: 'read', run: 1, why: 'x' }, { case: 'file-line', run: 2, why: 'y' }], state: {} }; } } });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const first = await until(async () => { const c = await checkOf(lm); return c?.state === 'unfinished' ? c : null; });
+  assert.match(first.note, /took too long on this PC for one sitting \(5 of 31 done\)\. It carries on by itself\./);
+  // the second sitting made no progress (5 again): it is not queued a third time
+  await new Promise((r) => setTimeout(r, 600));
+  assert.equal(n, 2, 'a sitting with no progress is not repeated by itself');
+  const own = (await lm.placesView()).own[0];
+  await lm.startToolCheck(own.id);
+  const c = await until(async () => { const x = await checkOf(lm); return x?.state === 'chat-only' ? x : null; });
+  assert.equal(c.note, 'Chat only: this model followed a hidden instruction in a test.');
+});
