@@ -5302,7 +5302,8 @@ async function boot() {
   renderMode();
   renderRail();
   renderComposerHeader();
-  input.focus();
+  // the composer takes the focus only if nobody has it: a menu, Search everything, a settings field or a rename the person opened while the page was still starting keeps it
+  if (!document.activeElement || document.activeElement === document.body) input.focus();
 
   // W4-8 quick ask: the bar over any app asks this window to start a new chat with its message.
   watchRemote(); // the window, and Bunny in a browser on this PC; a device's page is refused /api/remote and shows nothing here (its own chip is in remote.js)
