@@ -283,6 +283,13 @@ export function afterTool(ctx, name, args, result, scope = 'main') {
   if (NOT_WORK.has(name)) { tickFromEvidence(ctx); return undefined; }
   const text = typeof result === 'string' ? result : '';
   { const tried = String(args?.path ?? args?.file ?? args?.file_path ?? '').replace(/\\/g, '/'); if (READ_TOOLS.has(name) && tried) (b.tried ??= []).push(tried); } // read_file was tried on it, whatever came back
+  // A failed edit: the model is told to read the file again, so that read gives the content, not "unchanged".
+  if ((name === 'edit_file' || name === 'multi_edit') && /^ERROR\b/.test(text)) {
+    const plain = (p) => String(p).replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+    const seen = b.readSeen?.[scope];
+    const edited = plain(args?.path ?? '');
+    for (const key of Object.keys(seen ?? {})) if (plain(key.split('|')[0]) === edited) delete seen[key];
+  }
   if (REFUSED.test(text)) return undefined; // a refusal is not work: it must not make a step look done
   b.tools += 1;
   const path = String(args?.path ?? args?.file ?? args?.file_path ?? '').replace(/\\/g, '/');
