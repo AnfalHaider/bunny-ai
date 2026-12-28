@@ -9,6 +9,7 @@
  * inside the same stream, so the person sees one continuous reply.
  */
 
+import { createHash } from 'node:crypto';
 import { ConnectError } from '../providers/errors.js';
 import { clip } from './clip.js';
 import { waitLimits } from './waitLimits.js';
@@ -120,7 +121,7 @@ export async function* streamChat({
   let cutOffCalls = 0;
   const failedCalls = new Set(); // RT4 (item 4): calls that already failed in this reply
   let outOfRoomUsed = false;
-  let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
+  let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let lastSeen = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
   const seenCalls = new Set();
   const recentSteps = []; // the last 10 calls with their answers
   for (let round = 0; ; round += 1) {
@@ -148,7 +149,7 @@ export async function* streamChat({
         if (!go) break;
         if (said) conversation.push({ role: 'user', content: said });
         if (kind === 'tokens') inputTokens = 0;
-        repeats = 0; sinceNew = 0; lastSig = '';
+        repeats = 0; sinceNew = 0; lastSig = ''; lastSeen = '';
       }
     }
     inputTokens += Math.ceil(conversation.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content ?? '').length) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0) / 4);
@@ -298,13 +299,6 @@ export async function* streamChat({
     cutOffCalls = 0; // only cut-off calls in a row end the reply
     conversation.push({ role: 'assistant', content: text || null, tool_calls: toolCalls.map(({ unoffered, ...c }) => c) });
     let fresh = false;
-    for (const c of toolCalls) {
-      const sig = `${c.function.name}|${c.function.arguments}`;
-      repeats = sig === lastSig ? repeats + 1 : 1;
-      lastSig = sig;
-      if (!seenCalls.has(sig)) { seenCalls.add(sig); fresh = true; }
-    }
-    sinceNew = fresh ? 0 : sinceNew + 1;
     // A tool may answer with pictures too (a screenshot): tool messages carry text
     // only, so the pictures follow the answers as one message the model can see.
     const pictures = [];
@@ -323,24 +317,32 @@ export async function* streamChat({
     const results = together ? await Promise.all(toolCalls.map(runOne)) : [];
     for (const [i, call] of toolCalls.entries()) {
       let result = together ? results[i] : await runOne(call);
+      const shownBefore = pictures.length;
       if (result && typeof result === 'object') {
         for (const url of result.images ?? []) pictures.push({ name: call.function.name, url });
         result = result.content ?? '';
       }
       // RT4 (item 4): the second identical failing call gets a plain push to change course, before the third-repeat card is ever shown
       const callSig = `${call.function.name}|${call.function.arguments}`;
+      // A look (screenshot, scroll) is the same step only when what it saw is the same too: the words (they give the scroll position) and the picture.
+      const seen = /(?:^|_)(?:screenshot|scroll)$/.test(call.function.name)
+        ? `${callSig}|${createHash('sha1').update(`${result}\n${pictures.slice(shownBefore).map((p) => p.url).join('\n')}`).digest('hex')}` : callSig;
+      repeats = seen === lastSeen ? repeats + 1 : 1;
+      lastSeen = seen; lastSig = callSig;
+      if (!seenCalls.has(seen)) { seenCalls.add(seen); fresh = true; }
       if (isToolFailure(result)) {
         if (failedCalls.has(callSig)) result = `${result}\n\nThe same call has failed twice. Do something different, or say plainly why you cannot.`;
         failedCalls.add(callSig);
       }
       if (!/^(read_process|list_processes|process_input)$|wait/.test(call.function.name)) {
-        const step = `${callSig}\n${result}`;
+        const step = `${seen}\n${result}`;
         if (recentSteps.filter((k) => k === step).length >= 2) result = `${result}\n\nYou already did this call and got the same answer. Try something else, or finish.`;
         recentSteps.push(step);
         if (recentSteps.length > 10) recentSteps.shift();
       }
       conversation.push({ role: 'tool', tool_call_id: call.id, content: call.function.name === 'read_file' && /^\d+: /.test(result) ? fitNumbered(result) : clip(result, RESULT_LIMIT) });
     }
+    sinceNew = fresh ? 0 : sinceNew + 1;
     if (pictures.length && pictureFailed) {
       conversation.push({ role: 'user', content: `The picture${pictures.length > 1 ? 's' : ''} from ${pictures.map((p) => p.name).join(', ')} could not be sent (an earlier request with a picture got no answer). ${PICTURE_NOTE}` });
     } else if (pictures.length) {
