@@ -41,6 +41,45 @@
       "nativeCtx": 32768,
       "minRamGB": 8,
       "template": { "status": "read", "sha256": "fed2756d2d24e127b951dcf139d0b03ab7db8ef23a456128ebc9c2db4901d476", "note": "tokenizer.chat_template read from the GGUF header at the pinned commit (first 24 MiB by range read, 2026-11-26, owner's yes relayed in docs/plans/2026-11-26-v0.1.16-live-fixes.md); sha256 of its UTF-8 text" }
+    },
+    {
+      "id": "inkling-2-mini-gsq-rco-iq3s",
+      "name": "Inkling 2 Mini",
+      "publisher": "ISTA-DASLab",
+      "uploader": "ISTA-DASLab",
+      "family": "inkling",
+      "baseModel": { "name": "Inkling 2 Mini", "maker": "Thinking Machines", "repo": "thinkingmachines/Inkling-2-Mini", "licence": "apache-2.0" },
+      "repo": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+      "revision": "8b0c21abbd86a247864dfe7053506a0cd05441bb",
+      "file": "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+      "size": 11425259648,
+      "sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+      "licence": "apache-2.0",
+      "gated": false,
+      "tools": false,
+      "kvBytesPerToken": 131072,
+      "nativeCtx": 1048576,
+      "template": { "status": "read", "sha256": "53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc", "note": "tokenizer.chat_template read from the GGUF header of the file that was downloaded (6,868 characters); both Inkling files carry the same one. Not yet looked through by Security." }
+    },
+    {
+      "id": "inkling-2-mini-uncensored-ad-iq3s",
+      "name": "Inkling 2 Mini (uncensored)",
+      "publisher": "AtomicChat",
+      "uploader": "AtomicChat",
+      "uncensored": true,
+      "family": "inkling",
+      "baseModel": { "name": "Inkling 2 Mini", "maker": "Thinking Machines", "repo": "thinkingmachines/Inkling-2-Mini", "licence": "apache-2.0" },
+      "repo": "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+      "revision": "84855a7747bf49911a06f27a81c275270bfaa2cb",
+      "file": "Inkling-2-Mini-Uncensored-AD-IQ3_S.gguf",
+      "size": 13340510176,
+      "sha256": "23a8e6792481b6f1d0ebad51399e9ee2a2c2be8525b09ed1ae6737811159f892",
+      "licence": "apache-2.0",
+      "gated": false,
+      "tools": false,
+      "kvBytesPerToken": 131072,
+      "nativeCtx": 1048576,
+      "template": { "status": "read", "sha256": "53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc", "note": "tokenizer.chat_template read from the GGUF header of the file that was downloaded (6,868 characters); both Inkling files carry the same one. Not yet looked through by Security." }
     }
   ]
 }

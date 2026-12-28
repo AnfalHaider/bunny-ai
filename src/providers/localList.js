@@ -11,7 +11,7 @@ export function loadLocalList(file = fileURLToPath(new URL('./localModels.json',
  * A name is added here only after Security has reviewed the entry that needs it. Lower case; the repository's owner on the host.
  */
 export const GGML_ORG = 'ggml-org';
-export const NAMED_UPLOADERS = Object.freeze([]);
+export const NAMED_UPLOADERS = Object.freeze(['ista-daslab', 'atomicchat']); // Inkling 2 Mini: the normal file and the uncensored one (entries pending Security's review and QA's runs)
 
 export const repoOwner = (m) => String(m?.repo ?? '').split('/')[0].toLowerCase();
 /** A file that someone other than the model's maker prepared (ggml-org's own files count as a third party's here only for the wording; they carry no warning). */

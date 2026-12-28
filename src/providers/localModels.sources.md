@@ -6,6 +6,8 @@ Frozen in source: the list changes only with a Bunny release (Security's Sec LM-
 |---|---|---|---|---|---|
 | qwen3-4b | `Qwen/Qwen3-4B-GGUF` | `bc640142c66e1fdd12af0bd68f40445458f3869b` | `Qwen3-4B-Q4_K_M.gguf` | 2,497,280,256 | `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` |
 | granite-4.1-3b | `ibm-granite/granite-4.1-3b-GGUF` | `ab4701481089b58a082ef63cc1cee738887293ff` | `granite-4.1-3b-Q4_K_M.gguf` | 2,099,501,664 | `662b0626cd58f443baea23559b469df6576a81d349649c59413b36a9fb32eb29` |
+| inkling-2-mini-gsq-rco-iq3s | `ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF` | `8b0c21abbd86a247864dfe7053506a0cd05441bb` | `Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf` | 11,425,259,648 | `8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb` |
+| inkling-2-mini-uncensored-ad-iq3s | `AtomicChat/Inkling-2-Mini-Uncensored-GGUF` | `84855a7747bf49911a06f27a81c275270bfaa2cb` | `Inkling-2-Mini-Uncensored-AD-IQ3_S.gguf` | 13,340,510,176 | `23a8e6792481b6f1d0ebad51399e9ee2a2c2be8525b09ed1ae6737811159f892` |
 
 ## What was checked
 
@@ -24,6 +26,7 @@ Each template is the GGUF metadata key `tokenizer.chat_template`, read from `<re
 
 - qwen3-4b (`Qwen/Qwen3-4B-GGUF@bc640142…`): 4,100 characters, sha256 `57f1fd00f0013a2be96aa79b857391f27e23df5b5f847072b524c897e24d0361`. Looked through: it formats messages, tool calls and thinking; its only fixed text is the tools line "You are provided with function signatures within <tools></tools> XML tags". No URL, no other instruction to the model.
 - granite-4.1-3b (`ibm-granite/granite-4.1-3b-GGUF@ab470148…`): 6,099 characters, sha256 `fed2756d2d24e127b951dcf139d0b03ab7db8ef23a456128ebc9c2db4901d476`. Looked through: it formats messages, tools and documents; its fixed text is IBM's own tool and document lines ("You are a helpful assistant with access to the following tools…", the <tool_call> format, the documents line). No URL, no other instruction to the model.
+- inkling-2-mini-gsq-rco-iq3s and inkling-2-mini-uncensored-ad-iq3s (`ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF@8b0c21ab…`, `AtomicChat/Inkling-2-Mini-Uncensored-GGUF@84855a77…`): the same template in both files, 6,868 characters, sha256 `53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc`, read from the GGUF header of the downloaded files. Security's look-through of it is still to be recorded here before the entries are signed. Both files are third parties' (neither uploader is the model's maker, Thinking Machines): they carry Security's third-party warning; the second is uncensored. Never recommended, never chosen by Auto. Sizes, commits and fingerprints agree with the repositories' listings (Hugging Face API, `gated: false`, `license:apache-2.0`, base model `thinkingmachines/Inkling-2-Mini`). `kvBytesPerToken` is a placeholder (the header names no head counts for this architecture): Tech Lead sets the fit figures from QA's runs.
 
 A listed model's template is code Bunny has not run on its own: the check for a reviewer is that it only formats messages and holds no text meant for the model that was not in the publisher's own card.
 
