@@ -3,6 +3,9 @@
  * Used before a tool result is kept for replay or saved to a file: such results stay short and stay here.
  * It errs on the side of "yes": a missed note is cheap, a leaked key is not.
  */
+// A key printed in quotes, then its value: in quotes (and then whole, spaces included) or bare.
+const QUOTED_KEY = /["'](?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|authorization)["']\s{0,8}[:=]\s{0,8}/;
+const QUOTED_VALUE = /(?:"[^"]{4,}"|'[^']{4,}'|[^\s"',}]{4,})/;
 const PATTERNS = [
   /\b(sk|rk|pk)-[A-Za-z0-9_-]{16,}/,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/,
@@ -18,6 +21,7 @@ const PATTERNS = [
   /\b(set-)?cookie\s{0,8}:\s{0,8}[\w.-]{1,80}=\S{6,}/i,
   /:\/\/[^/\s:@]+:[^@\s/]{3,}@/,                                   // user:password@host
   /[?&](access_)?(token|key|api_key|apikey|sig|signature|secret)=[A-Za-z0-9._~%-]{8,}/i,
+  new RegExp(`${QUOTED_KEY.source}(?!\\[hidden\\])${QUOTED_VALUE.source}`, 'i'), // a key printed in quotes ("password": "..."), as an object is printed
 ];
 
 /** A tool step that reads such things by its nature: an .env file, the environment, a key store. */
@@ -28,6 +32,7 @@ const GLOBAL = PATTERNS.map((p) => new RegExp(p.source, p.flags.includes('g') ? 
 export function redactSecrets(text) {
   let s = String(text ?? '');
   if (s.length > 4000) s = `${s.slice(0, 4000)}…`; // an error line is a sentence: a long one is cut before it is scanned
+  s = s.replace(new RegExp(`(${QUOTED_KEY.source})(?!\\[hidden\\])${QUOTED_VALUE.source}`, 'gi'), '$1[hidden]'); // the whole value after a quoted key, spaces included
   for (const re of GLOBAL) s = s.replace(re, '[hidden]');
   return looksSecret(s) ? 'The provider answered with words that looked like a secret, so Bunny hid them.' : s;
 }
