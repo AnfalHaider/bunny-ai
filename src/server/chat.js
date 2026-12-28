@@ -295,6 +295,7 @@ export async function* streamChat({
     // Run what the model asked for and put the answers back into the
     // conversation, so the model can finish its answer.
     toolRound += 1;
+    cutOffCalls = 0; // only cut-off calls in a row end the reply
     conversation.push({ role: 'assistant', content: text || null, tool_calls: toolCalls.map(({ unoffered, ...c }) => c) });
     let fresh = false;
     for (const c of toolCalls) {

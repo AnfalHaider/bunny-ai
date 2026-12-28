@@ -171,7 +171,7 @@ export function workspaceToolDefinitions(risks = ['read', 'edit', 'run']) {
         limit: { type: 'integer', description: 'Most files to return, up to 1000. Default 100' } }, ['pattern']),
     fn('check_environment', 'Check which of node, npm, git and python (and their versions) are installed, compare them with what the project asks for (package.json engines, .nvmrc, .python-version, pyproject.toml, runtime.txt, .tool-versions) and get plain advice. Read-only; installs nothing. Call it once before installing a project\'s packages.',
       { path: { type: 'string', description: 'Folder inside the workspace to inspect. Default "."' } }, []),
-    fn('write_file', 'Create or overwrite a whole text file in the workspace.',
+    fn('write_file', 'Create or overwrite a whole text file in the workspace. Send a long file in parts: write the first part here, then add the rest with append_file.',
       { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']),
     fn('download_file', 'Download a file from an http or https address into the workspace (up to 50 MB, public addresses only). Returns the saved path, size and content type.',
       { url: { type: 'string', description: 'http or https address' }, path: { type: 'string', description: 'Where to save it, relative to the workspace root' } }, ['url', 'path']),
