@@ -6,7 +6,7 @@
  * the list shown is what is on disk (LM-3), the program is never set up from an allow list that is not complete (SP-2).
  */
 import { freemem, totalmem } from 'node:os';
-import { readFile, realpath, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { lstat, readFile, realpath, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -37,7 +37,7 @@ export const chooseBackend = ({ vendor = null, useGpu = true, vulkanRecorded = V
 
 export function createRealLocalModels({
   dataDir, list = loadLocalList(), pins = loadRuntimePins(), fetchImpl = fetchHop, launch = null, helper = null, runtime = null,
-  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, allowIncompletePins = false, clock = Date.now,
+  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, allowIncompletePins = false, clock = Date.now,
 } = {}) {
   const file = join(dataDir, 'local-models.json');
   const pin = pins['llama-server'];
@@ -59,10 +59,12 @@ export function createRealLocalModels({
   const need = (id) => { const e = entry(id); if (!e) throw new LocalError('local.unknownModel', "That model is not on Bunny's list.", 404); return e; };
   const runtimeDir = () => join(dataDir, 'runtimes', 'llama.cpp', `${pin.tag}-${state.backend}`);
   const defaultRoot = join(dataDir, 'models');
+  const freeOf = freeSpace ?? (async (path) => { const sf = await statfs(path); return Number(sf.bavail) * Number(sf.bsize); });
   let rootNow = defaultRoot; // where a download would go right now (null: the chosen folder is not available)
   const modelFile = (e) => (rootNow ? join(entryDir(rootNow, e), e.file) : null);
   const hardware = pc ?? (async () => {
-    let freeDisk = 0; try { const s = await statfs(dataDir); freeDisk = Number(s.bavail) * Number(s.bsize); } catch { /* unknown: none */ }
+    // B2: the free space is that of the drive downloads go to (the chosen folder), not the data drive; unreadable is null, and a download is then refused
+    let freeDisk = null; try { freeDisk = await freeOf(rootNow ?? defaultRoot); } catch { /* unknown */ }
     const card = state.gpu ?? null;
     const useCard = Boolean(state.installed && state.backend === 'vulkan' && card?.vram > 0);
     // the free graphics memory is asked of the program at most every 30 s, and not while a model runs (the number would only be the model's own)
@@ -148,7 +150,7 @@ export function createRealLocalModels({
       installed: state.installed, setup: setup ? { step: setup.step } : null,
       runtime: state.installed ? { backend: state.backend, useGpu: state.useGpu, idleMinutes: state.idleMinutes, idleChoices: IDLE_CHOICES } : null,
       running: running ? { id: running.modelId, name: entry(running.modelId)?.name, usedBytes: Math.round((entry(running.modelId)?.size ?? 0) * 1.25), lastUsed: running.lastUsed } : null,
-      pc: { totalRam: hw.totalRam, freeRam: hw.freeRam, vram: hw.vram, freeVram: hw.freeVram, freeDisk: hw.freeDisk, gpuName: hw.gpuName },
+      pc: { totalRam: hw.totalRam, freeRam: hw.freeRam, vram: hw.vram, freeVram: hw.freeVram, freeDisk: hw.freeDisk ?? null, gpuName: hw.gpuName },
       models,
       usedBytes: models.reduce((n, m) => n + (m.state === 'ready' ? m.size : 0), 0),
       error: lastError, alerts: await alerts(), raised: [], removal: lastRemoval ? { removed: lastRemoval.removed, left: lastRemoval.left.length, missing: lastRemoval.missing.length } : null,
@@ -191,12 +193,14 @@ export function createRealLocalModels({
   }
   async function cancelSetup() { setup?.ctl.abort(); setup = null; return status(); }
 
-  async function download(id) {
+  async function download(id, { useDefault = false } = {}) {
     await load();
     const e = need(id);
     if (!state.installed) throw new LocalError('local.notSetUp', 'Set up Bunny local first.');
     if (moving) throw new LocalError('place.busy', 'Wait for the move to finish or cancel it.', 409);
     if (!(await refreshRoot())) throw new LocalError('place.unavailable', "The download folder isn't available. Plug in the drive or choose another folder.", 409);
+    // B2: with no folder chosen, a download never goes to Bunny's own folder (drive C:) unless the person said so
+    if (!storeImpl.custom() && useDefault !== true) throw new LocalError('place.chooseFolder', "Choose where to save this model. Bunny's own folder is on drive C:.", 409);
     const hw = await hardware();
     const v = await view(e, hw, true);
     if (!v.canDownload) throw new LocalError('local.tooBig', 'Too big for this PC.');
@@ -207,7 +211,7 @@ export function createRealLocalModels({
     downloads.set(id, dl);
     downloadModel({
       dataDir, root: rootNow, writeManifest: false, entry: e, fetchImpl, hosts: hubHosts, signal: ctl.signal,
-      freeBytes: async () => { try { const sf = await statfs(rootNow); return Number(sf.bavail) * Number(sf.bsize); } catch { return (await hardware()).freeDisk || Infinity; } },
+      freeBytes: async () => { try { return await freeOf(rootNow); } catch { throw new DownloadError('local.noSpace', "Bunny can't tell how much space is free on this drive, so it won't start the download."); } },
       onProgress: (p) => { dl.done = p.done; },
     }).then(async (r) => { await storeImpl.record(id, await realpath(r.path), e.sha256); downloads.delete(id); }, (err) => {
       if (dl.paused && err.code === 'local.cancelled') return; // Pause keeps the .part file
@@ -217,7 +221,7 @@ export function createRealLocalModels({
     return status();
   }
   async function pause(id) { await load(); need(id); const d = downloads.get(id); if (d && !d.paused) { d.paused = true; d.ctl.abort(); } return status(); }
-  async function resume(id) { await load(); need(id); downloads.delete(id); return download(id); }
+  async function resume(id) { await load(); need(id); downloads.delete(id); return download(id, { useDefault: true }); } // a paused download goes on where it was started
   async function cancel(id) {
     await load(); const e = need(id); await refreshRoot();
     const d = downloads.get(id); d?.ctl.abort(); downloads.delete(id);
@@ -270,7 +274,7 @@ export function createRealLocalModels({
     const began = Date.now();
     try {
       // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
-      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', deviceNone: state.backend === 'vulkan' && !state.useGpu, chatTemplate }); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
+      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', deviceNone: state.backend === 'vulkan' && !state.useGpu, chatTemplate }); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
       if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
       return started;
     } catch (err) {
@@ -280,6 +284,39 @@ export function createRealLocalModels({
     }
   }
 
+  /**
+   * B2: the download folder was changed or cleared while a download was paused. Its half-written files stay behind in the old folder and nothing will finish them, so they go:
+   * only `<file>.part` and `<file>.part.json`, directly in the exact folder of a listed model, each judged by its real path; nothing is searched for, no folder is entered,
+   * and a link, a folder or any other file with such a name is left alone. The paused entries are forgotten.
+   */
+  async function dropPartFiles(oldRoot) {
+    for (const [id, d] of [...downloads]) if (d.paused) downloads.delete(id);
+    if (!oldRoot) return;
+    let rootReal; try { rootReal = await realpath(oldRoot); } catch { return; }
+    const inside = (child, parent) => { const c = child.toLowerCase(); const p = parent.toLowerCase(); return c === p || c.startsWith(p.endsWith('\\') ? p : `${p}\\`); };
+    for (const e of list) {
+      let dir; try { dir = entryDir(oldRoot, e); } catch { continue; }
+      let dirReal; try { dirReal = await realpath(dir); } catch { continue; }
+      if (!inside(dirReal, rootReal)) continue;
+      for (const suffix of ['.part', '.part.json']) {
+        const name = `${e.file}${suffix}`;
+        const path = join(dir, name);
+        const info = await lstat(path).catch(() => null);
+        if (!info || info.isSymbolicLink() || !info.isFile()) continue;
+        const real = await realpath(path).catch(() => null);
+        if (!real || real.toLowerCase() !== join(dirReal, name).toLowerCase()) continue;
+        await rm(path, { force: true }).catch(() => {});
+      }
+    }
+  }
+  const changingFolder = (change) => async (...args) => {
+    const oldRoot = await storeImpl.root().catch(() => null);
+    const out = await change(...args);
+    const newRoot = await storeImpl.root().catch(() => null);
+    if (oldRoot && oldRoot !== newRoot) await dropPartFiles(oldRoot);
+    return out;
+  };
+
   async function removeAll() {
     await load();
     await runner.stop();
@@ -287,7 +324,8 @@ export function createRealLocalModels({
     downloads.clear(); setup?.ctl.abort(); setup = null;
     await rm(join(dataDir, 'runtimes'), { recursive: true, force: true }); // the program, the helper, the key folder and everything under it (inside the data folder)
     lastRemoval = await storeImpl.removeAllRecorded(); // LF-24: recorded downloads wherever they are, only those that still match
-    await rm(join(dataDir, 'models', '.cache'), { recursive: true, force: true }); // the cache lives in the data folder
+    await rm(join(dataDir, 'models', '.cache'), { recursive: true, force: true }); // the old cache, in the data folder
+    if (rootNow && rootNow !== defaultRoot) await rm(join(rootNow, '.cache'), { recursive: true, force: true }); // and the one in the chosen folder: that folder, nothing above it
     await rm(join(dataDir, 'models'), { recursive: false, force: true }).catch(() => {}); // empty, or left alone: never a tree
     await placesImpl.removeAllOwn();
     state = { ...state, installed: false }; await save();
@@ -326,7 +364,7 @@ export function createRealLocalModels({
   async function placesView() {
     await load(); const ok = await refreshRoot();
     const c = storeImpl.custom();
-    const free = await (async () => { try { const sf = await statfs(rootNow ?? dataDir); return Number(sf.bavail) * Number(sf.bsize); } catch { return null; } })();
+    const free = await (async () => { try { return await freeOf(rootNow ?? defaultRoot); } catch { return null; } })();
     return {
       download: { custom: Boolean(c), where: c ? c.real : null, root: ok ? rootNow : null, cloud: Boolean(c?.cloud), available: ok, message: ok ? null : "The download folder isn't available. Plug in the drive or choose another folder.", defaultRoot, freeBytes: free },
       downloads: Object.fromEntries(Object.entries(placesImpl.state().downloads).map(([id, r]) => [id, { where: r.real }])),
@@ -349,8 +387,8 @@ export function createRealLocalModels({
   async function refreshReady() { ready.value = (await pickerModels()).length > 0; }
   return {
     placesView: guard(placesView), cancelCheck: async () => { placesImpl.cancelCheck(); return placesView(); }, startMove: guard(startMove), cancelMove: async () => { moving?.ctl.abort(); return placesView(); },
-    chooseDownloadFolder: guard(async (path) => { await storeImpl.setDownloadFolder(path, { busy: busy() }); await refreshRoot(); return placesView(); }),
-    useDefaultDownloadFolder: guard(async () => { await storeImpl.clearDownloadFolder({ busy: busy() }); await refreshRoot(); return placesView(); }),
+    chooseDownloadFolder: guard(changingFolder(async (path) => { await storeImpl.setDownloadFolder(path, { busy: busy() }); await refreshRoot(); return placesView(); })),
+    useDefaultDownloadFolder: guard(changingFolder(async () => { await storeImpl.clearDownloadFolder({ busy: busy() }); await refreshRoot(); return placesView(); })),
     addModelFolder: guard(async (path) => { await placesImpl.addModelFolder(path); return placesView(); }),
     removeModelFolder: guard(async (id) => { await placesImpl.removeModelFolder(id); return placesView(); }),
     addLmStudioBack: guard(async () => { await placesImpl.addLmStudioBack(); return placesView(); }),

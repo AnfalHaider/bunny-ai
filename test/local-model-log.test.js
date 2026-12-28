@@ -81,7 +81,7 @@ async function ready(t, launch) {
   await lm.load();
   await lm.setUp();
   await until(async () => (await lm.status()).installed);
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   await until(async () => (await lm.status()).models[0].state === 'ready');
   return { dir, lm };
 }

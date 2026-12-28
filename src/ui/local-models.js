@@ -42,6 +42,20 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     schedule();
     places.refresh();
   };
+  // B2: with no download folder chosen, the first download asks where; it never goes to Bunny's own folder (drive C:) without a yes
+  let chooseFor = null;
+  const startDownload = async (id) => {
+    try { status = await sendJSON('/api/local-models/download', 'POST', { id }); notice = ''; chooseFor = null; }
+    catch (err) { if (err.code === 'place.chooseFolder') { chooseFor = id; notice = ''; } else notice = err.message ?? 'That did not work.'; }
+    paint(); schedule(); places.refresh();
+  };
+  const chooseCard = () => el('div', { class: 'lm-card', 'data-card': 'choose-folder' },
+    el('b', { textContent: 'Where should this model be saved?' }),
+    el('div', { class: 'desc', textContent: "Models are large. Choose a folder on the drive you want them on, or keep them in Bunny's own folder on drive C:." }),
+    el('div', { class: 'lm-acts' },
+      bridge ? button('Choose a folder', async () => { const id = chooseFor; try { await bridge.chooseDownloadFolder(); } catch { /* the person closed the dialog */ } await startDownload(id); }, 'btn btn-primary') : el('small', { class: 'desc', textContent: "Choose a folder: Bunny's window only" }),
+      button("Keep in Bunny's folder (drive C:)", async () => { const id = chooseFor; chooseFor = null; await act('/download', 'POST', { id, useDefault: true }); }, 'btn'),
+      button('Not now', () => { chooseFor = null; paint(); }, 'btn')));
   const button = (text, onclick, cls = 'ghost small', extra = {}) => el('button', { type: 'button', class: cls, textContent: text, onclick, ...extra });
 
   function schedule() {
@@ -70,7 +84,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     if (m.state === 'downloading') acts.append(button('Pause', () => act('/pause', 'POST', id), 'btn'), button('Cancel', () => act('/cancel', 'POST', id), 'btn'));
     else if (m.state === 'paused') acts.append(button('Resume', () => act('/resume', 'POST', id), 'btn btn-primary'), button('Cancel', () => act('/cancel', 'POST', id), 'btn'));
     else if (m.state === 'ready') acts.append(el('span', { class: 'tag lm-ready', textContent: 'Ready' }), button('Delete', () => act(`/${m.id}`, 'DELETE'), 'btn', { 'aria-label': `Delete ${m.name}` }));
-    else acts.append(button(/fingerprint/.test(m.error ?? '') ? 'Download again' : 'Download', () => act('/download', 'POST', id), 'btn btn-primary', { disabled: !m.canDownload || m.changedOnHub, 'aria-label': `${/fingerprint/.test(m.error ?? '') ? 'Download again' : 'Download'} ${m.name}` }));
+    else acts.append(button(/fingerprint/.test(m.error ?? '') ? 'Download again' : 'Download', () => startDownload(m.id), 'btn btn-primary', { disabled: !m.canDownload || m.changedOnHub, 'aria-label': `${/fingerprint/.test(m.error ?? '') ? 'Download again' : 'Download'} ${m.name}` }));
     const lines = [];
     if (m.state === 'downloading' || m.state === 'paused') {
       lines.push(el('div', { class: 'lm-prog', role: 'progressbar', 'aria-valuenow': Math.round((m.done / m.size) * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, el('i', { style: `width:${Math.round((m.done / m.size) * 100)}%` })));
@@ -82,6 +96,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     else if (m.fit === 'too-big') lines.push(el('small', { class: 'desc', textContent: `Too big for this PC: needs about ${gb(m.needBytes)} free, ${gb(m.availBytes)} is available` }));
     else if (m.fit === 'slow' || m.fit === 'tight' || m.fit === 'fits-gpu') lines.push(el('small', { class: 'desc', textContent: m.fitText }));
     if (m.toolsNote) lines.push(el('small', { class: 'desc', textContent: m.toolsNote }));
+    if (chooseFor === m.id) lines.push(chooseCard());
     return el('div', { class: `lm-model${m.fit === 'too-big' ? ' dis' : ''}`, 'data-model': m.id }, el('div', { class: 'lm-head' }, el('div', { class: 'lm-l' }, el('b', { textContent: m.name }), meta), acts), ...lines);
   }
 
@@ -130,7 +145,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     }
 
     const p = s.pc;
-    host.append(el('div', { class: 'desc lm-pc', textContent: `This PC: ${gb(p.totalRam)} memory (${gb(p.freeRam)} free)${p.vram ? ` · graphics card, ${gb(p.vram)} (${gb(p.freeVram)} free)` : ''} · ${gb(p.freeDisk)} free on the data drive` }));
+    host.append(el('div', { class: 'desc lm-pc', textContent: `This PC: ${gb(p.totalRam)} memory (${gb(p.freeRam)} free)${p.vram ? ` · graphics card, ${gb(p.vram)} (${gb(p.freeVram)} free)` : ''} · ${p.freeDisk == null ? 'free space on the download drive unknown' : `${gb(p.freeDisk)} free on the download drive`}` }));
     const sw = el('input', { type: 'checkbox', checked: s.runtime.useGpu, 'aria-label': 'Use graphics card', onchange: (e) => act('/settings', 'POST', { useGpu: e.target.checked }) });
     const idle = el('select', { 'aria-label': 'Stop after idle', onchange: (e) => act('/settings', 'POST', { idleMinutes: Number(e.target.value) }) });
     for (const m of s.runtime.idleChoices) idle.append(el('option', { value: String(m), textContent: IDLE_LABEL[m], selected: m === s.runtime.idleMinutes }));

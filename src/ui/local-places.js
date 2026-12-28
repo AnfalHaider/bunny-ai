@@ -57,7 +57,8 @@ export function mountPlaces({ getPlaces, post, bridge, say, models = () => [], o
     const left = Object.entries(v.downloads).filter(([, x]) => d.root && !inside(x.where, d.root));
     const used = models().filter((m) => m.state === 'ready').reduce((n, m) => n + m.size, 0);
     const where = d.custom ? d.where : "Bunny's own folder";
-    const rows = [row('Where Bunny saves models', where, el('span', { class: 'tag', textContent: used ? `${gb(used)} used` : 'Nothing downloaded yet' }),
+    const saves = d.freeBytes == null ? `Saves to ${where}. Bunny can't read how much space is free there.` : `Saves to ${where}, ${gb(d.freeBytes)} free`; // B2: the drive downloads go to
+    const rows = [row('Where Bunny saves models', saves, el('span', { class: 'tag', textContent: used ? `${gb(used)} used` : 'Nothing downloaded yet' }),
       bridge ? button('Change…', () => dialog(() => bridge.chooseDownloadFolder(), (r) => { result = `Bunny will save new downloads in ${r.places?.download?.where ?? 'that folder'}.`; }), 'btn') : el('small', { class: 'desc', textContent: "Change: Bunny's window only" }),
       d.custom ? button("Use Bunny's folder", () => call('download-default'), 'btn') : null,
       bridge ? button('Show in folder', async () => { try { const r = await bridge.showFolder(); if (r && !r.ok) say(r.message); } catch { say('The folder could not be opened.'); } }, 'btn') : null)];

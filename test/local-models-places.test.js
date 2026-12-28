@@ -57,7 +57,7 @@ async function service(t) {
   await lm.setUp(); await until(async () => (await lm.status()).installed);
   return { root, d, lm, launched };
 }
-const readyModel = async (lm) => { await lm.download('tiny'); await until(async () => (await lm.status()).models[0].state === 'ready'); };
+const readyModel = async (lm) => { await lm.download('tiny', { useDefault: true }); await until(async () => (await lm.status()).models[0].state === 'ready'); };
 
 test('a download lands in the folder the person chose, under Bunny models, with its record in the data folder; Delete takes only that file', async (t) => {
   const { d, lm } = await service(t);

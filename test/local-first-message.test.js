@@ -59,7 +59,7 @@ async function world(t) {
   const { base } = await startApp(t, { dataDir: d('data'), localModels, fake: false });
   t.after(async () => { await localModels.stopAll(); await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); });
   await localModels.setUp(); await until(async () => (await localModels.status()).installed);
-  for (const e of LIST) { await localModels.download(e.id); await until(async () => (await localModels.status()).models.find((m) => m.id === e.id).state === 'ready'); }
+  for (const e of LIST) { await localModels.download(e.id, { useDefault: true }); await until(async () => (await localModels.status()).models.find((m) => m.id === e.id).state === 'ready'); }
   await fetch(`${base}/api/local-models`); // the card's own read: Bunny local counts as connected now
   return { base, localModels };
 }

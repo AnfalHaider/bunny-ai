@@ -78,7 +78,7 @@ test('set up from the stand-in GitHub, download a model from the stand-in Huggin
   const s1 = await until(async () => { const s = await lm.status(); return s.installed ? s : null; });
   assert.equal(s1.runtime.backend, 'cpu');
   assert.equal(existsSync(join(dir, 'runtimes', 'llama.cpp', 'b12760-cpu', 'ggml-rpc.dll')), false, 'SP-2: the RPC files were never written');
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   const s2 = await until(async () => { const s = await lm.status(); return s.models[0].state === 'ready' ? s : null; });
   assert.equal(s2.models[0].fingerprint, sha(MODEL).slice(0, 12));
   assert.deepEqual((await lm.pickerModels()).map((m) => m.displayName), ['Tiny 1B']);
@@ -98,7 +98,7 @@ test('set up from the stand-in GitHub, download a model from the stand-in Huggin
   assert.equal(lm.runner.running(), null, 'a device never started it');
   await lm.remove('tiny');
   assert.equal((await lm.status()).models[0].state, 'none');
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   await until(async () => (await lm.status()).models[0].state === 'ready');
   await lm.removeAll();
   assert.equal(existsSync(join(dir, 'models', 'Acme__Tiny-GGUF')), false);
@@ -110,7 +110,7 @@ test('LM-14 and LM-18: only the window starts it; a scheduled run, a helper, a d
   const { lm } = await service(t);
   await lm.setUp();
   await until(async () => (await lm.status()).installed);
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   await until(async () => (await lm.status()).models[0].state === 'ready');
   for (const who of ['device', 'scheduled', 'helper', 'textOnly']) {
     await assert.rejects(lm.ensure('tiny', { who }), (e) => e.code === 'local.notRunning', who);
@@ -124,7 +124,7 @@ test('a start refuses, with the drawn words, when the program changed or is gone
   const { dir, lm } = await service(t);
   await lm.setUp();
   await until(async () => (await lm.status()).installed);
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   await until(async () => (await lm.status()).models[0].state === 'ready');
   await writeFile(join(dir, 'runtimes', 'llama.cpp', 'b12760-cpu', 'ggml.dll'), 'tampered');
   assert.deepEqual((await lm.status()).alerts.map((a) => a.kind), ['changed']);
@@ -139,14 +139,14 @@ test('a model too big for this PC is refused before anything is fetched', async 
   await lm.setUp();
   await until(async () => (await lm.status()).installed);
   assert.equal((await lm.status()).models[0].fit, 'too-big');
-  await assert.rejects(lm.download('tiny'), (e) => e.code === 'local.tooBig');
+  await assert.rejects(lm.download('tiny', { useDefault: true }), (e) => e.code === 'local.tooBig');
 });
 
 test('the saved settings never hold an address or a key', async (t) => {
   const { dir, lm } = await service(t);
   await lm.setUp();
   await until(async () => (await lm.status()).installed);
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   await until(async () => (await lm.status()).models[0].state === 'ready');
   await lm.ensure('tiny', { who: 'window' });
   const key = lm.apiKey();
@@ -181,7 +181,7 @@ test('F2: a model that is running keeps running when the next message finds less
   const { lm } = await service(t, { pc: async () => ({ totalRam: 16 * GB, freeRam: mem.free, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }) });
   await lm.setUp();
   await until(async () => (await lm.status()).installed);
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   await until(async () => (await lm.status()).models[0].state === 'ready');
   const first = await lm.ensure('tiny', { who: 'window' });
   mem.free = 0.2 * GB; // the model itself is now holding the memory: far less is free than at the first message

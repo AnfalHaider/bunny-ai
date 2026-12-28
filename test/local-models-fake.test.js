@@ -93,7 +93,7 @@ test('LM-13: a device that is not running the model gets local.notRunning from e
   const lm = createLocalModels({ dataDir: await mkdtemp(join(tmpdir(), 'bunny-lm-')), fake: true });
   await lm.setUp();
   await wait(async () => (await lm.status()).installed);
-  await lm.download('qwen3-4b');
+  await lm.download('qwen3-4b', { useDefault: true });
   await wait(async () => (await lm.status()).models.find((m) => m.id === 'qwen3-4b').state === 'ready');
   await assert.rejects(lm.ensure('qwen3-4b', { who: 'device' }), (e) => e.code === 'local.notRunning');
   await lm.ensure('qwen3-4b', { who: 'window' });

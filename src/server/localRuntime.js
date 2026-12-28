@@ -74,8 +74,8 @@ export function checkArgv(argv) {
 }
 
 /** The environment of the runtime: nothing of Bunny's, two variables of its own. */
-export function runtimeEnv({ dataDir, base = process.env }) {
-  return { ...minimalEnv(base), NoDefaultCurrentDirectoryInExePath: '1', HF_HUB_OFFLINE: '1', LLAMA_CACHE: join(dataDir, 'models', '.cache') };
+export function runtimeEnv({ dataDir, base = process.env, cacheDir = null }) {
+  return { ...minimalEnv(base), NoDefaultCurrentDirectoryInExePath: '1', HF_HUB_OFFLINE: '1', LLAMA_CACHE: cacheDir ?? join(dataDir, 'models', '.cache') }; // B2: the cache lives in the download folder, so nothing new appears on the data drive
 }
 
 /** What the last lines of stderr mean, in plain words: never the raw text (LM-9). */
@@ -169,7 +169,7 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
     idleTimer.unref?.();
   }
 
-  async function startOne({ runtimeDir, modelFile, modelId, ctx, gpu, deviceNone = false, chatTemplate = null }) {
+  async function startOne({ runtimeDir, modelFile, modelId, ctx, gpu, deviceNone = false, cacheDir = null, chatTemplate = null }) {
     const ok = await verifyRuntime(runtimeDir);
     if (!ok.ok) throw new RuntimeStartError(ok.missing ? 'local.missing' : 'local.changed', ok.missing ? "Bunny local isn't set up on this PC." : "Bunny local's program changed on disk.");
     await mkdir(runDir, { recursive: true });
@@ -187,7 +187,7 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
       registerRuntimePort(p); // from here on nothing a model, a page or a device names may reach this port
       let proc;
       // LF-7: the working folder is Bunny's runtime folder, never a model's folder
-      try { proc = await launch({ file: ok.exe, args: argv, cwd: runtimeDir, env: runtimeEnv({ dataDir }) }); } catch (err) { unregisterRuntimePort(p); await dropKey(file); throw err; }
+      try { proc = await launch({ file: ok.exe, args: argv, cwd: runtimeDir, env: runtimeEnv({ dataDir, cacheDir }) }); } catch (err) { unregisterRuntimePort(p); await dropKey(file); throw err; }
       let exitedEarly = null;
       proc.exited.then((code) => { exitedEarly = code; });
       const until = clock() + healthWaitMs;

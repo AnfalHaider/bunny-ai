@@ -1042,7 +1042,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         if (method === 'DELETE') return sendJson(res, 200, part ? await localModels.remove(part) : await localModels.removeAll());
         const modelId = typeof body.id === 'string' ? body.id : '';
         if (method === 'POST' && part === 'setup') return sendJson(res, 200, await localModels.setUp());
-        if (method === 'POST' && part === 'download') return sendJson(res, 200, await localModels.download(modelId));
+        if (method === 'POST' && part === 'download') return sendJson(res, 200, await localModels.download(modelId, { useDefault: body.useDefault === true }));
         if (method === 'POST' && part === 'pause') return sendJson(res, 200, await localModels.pause(modelId));
         if (method === 'POST' && part === 'resume') return sendJson(res, 200, await localModels.resume(modelId));
         if (method === 'POST' && part === 'cancel') return sendJson(res, 200, await localModels.cancel(modelId));
