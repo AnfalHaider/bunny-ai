@@ -5201,7 +5201,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         await saveSettings({ pcSearchNoticeShown: true });
       };
       // F3: a local model that Bunny marks chat only (the screen says so: its context is under 16384, or an own file whose tools box is not ticked) is sent no tools
-      const chatOnly = providerId === 'bunny-local' && (await registry.models(providerId).catch(() => [])).find((m) => m.id === model)?.toolsOk === false;
+      const chatOnly = providerId === 'bunny-local' && (await registry.models(providerId).catch(() => []))?.find((m) => m.id === model)?.toolsOk !== true; // closed: an unknown model or a failed look-up gets no tools
       if (noToolsAsked || chatOnly) toolDefinitions.splice(0, toolDefinitions.length); // v0.1.21: asked for an answer with no tools: nothing is sent, however many places added tools above
       const fullTools = req.bunnyRemote ? toolDefinitions.filter((d) => !remoteToolBlocked(d.function.name)) : toolDefinitions; // the live list: a tool added mid-reply (Code mode granted) is offered in the next round
       const coreOnly = fullTools.filter((d) => !toolIndex.has(d.function.name) && d.function.name !== 'find_tools');
