@@ -5235,10 +5235,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // picture fallback: a picture request that got no answer is sent again without it; the person is told once, and later messages leave the picture out for a while
             pictureBlocked: pictureHeldBack, pictureWords: pictureWordsOf(pictureMessage), // a blocked picture of this very message: the reply ends with the line too
             onPictureAnswered: () => pictureBlocks.ok(id, provider.baseUrl, model),
-            onPictureFailed: () => {
+            onPictureFailed: ({ cause, pictures: sent, kb }) => {
+              const why = `${cause}; ${sent} picture${sent === 1 ? '' : 's'}, ${kb} KB`; // the cause, never the picture or the provider's words
+              console.warn(`pictures: not sent (${why})`);
               pictureBlocks.set(id, provider.baseUrl, model, session.messages.indexOf(pictureMessage ?? lastUserMessage));
               harnessCtx.state.pictureFailed = true;
-              send('notice', { text: 'The picture could not be sent, so Bunny went on without it.' });
+              send('notice', { text: `The picture could not be sent, so Bunny went on without it. (${why})` });
             },
             tokenBudget: replyCaps.tokens,
             // PV-1: this model refused tools, so the reply goes on without them; the person is told once

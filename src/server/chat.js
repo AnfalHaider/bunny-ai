@@ -612,7 +612,7 @@ async function* streamRound(args, retry = null) {
         if (refused && changed) { attempt -= 1; continue; }
         if (refused || pictureFails >= 2) {
           args.body.messages = stripAll(args.body.messages); // in place: an outer retry of this round (tools, thinking) sends it without the picture too
-          if (typeof retry.onPictureStrip === 'function') { try { retry.onPictureStrip({ code: err.code, status: err.status }); } catch { /* a notice only */ } }
+          if (typeof retry.onPictureStrip === 'function') { try { retry.onPictureStrip({ code: err.code, status: err.status, cause: err.status ? `HTTP ${err.status}` : 'no answer', ...args.pictures?.last }); } catch { /* a notice only */ } }
           attempt -= 1; continue;
         }
       }
@@ -640,7 +640,13 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
   // The same watchdog covers the wait for the first answer: without it a provider
   // that takes the request and never replies holds the chat for five minutes.
   const sent = pictures && Array.isArray(body.messages) ? { ...body, messages: await pictures.fit(body.messages) } : body;
-  if (pictures) pictures.carried = holdsPictures(sent.messages);
+  if (pictures) {
+    pictures.carried = holdsPictures(sent.messages);
+    if (pictures.carried) { // only the count and the size are kept, for the cause of a failure
+      const urls = sent.messages.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p) => p?.type === 'image_url').map((p) => String(p.image_url?.url ?? '')) : []));
+      pictures.last = { pictures: urls.length, kb: Math.round(urls.reduce((n, u) => n + u.length, 0) / 1000) };
+    }
+  }
   const firstTimer = setTimeout(() => { stalled = true; stallController.abort(); }, pictures?.carried ? Math.max(firstByteMs, pictures.firstByteMs) : firstByteMs);
   try {
     res = await fetchImpl(`${baseUrl}/chat/completions`, {
