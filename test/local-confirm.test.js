@@ -30,3 +30,13 @@ test('the search screen keeps no yes: the warning card is shown for every Downlo
   assert.match(src, /\{ warnKey = r\.key; chooseKey = null; paint\(\); \}/, 'Download always opens the warning');
   assert.match(src, /button\('Not now', \(\) => \{ chooseKey = null; paint\(\); \}\)/);
 });
+
+test('the warning card: Cancel is the filled button and Download is plain, on the list and on the search; a result shows the short fit word, the sentence only once', async () => {
+  const list = await read('../src/ui/local-models.js');
+  const search = await read('../src/ui/local-search.js');
+  assert.match(list, /startDownload\(m\.id\); \}, 'btn'\), button\('Cancel', \(\) => \{ warnFor = null; paint\(\); \}, 'btn btn-primary'\)/);
+  assert.match(search, /button\('Download', \(\) => download\(r\.key\), 'btn'\), button\('Cancel', \(\) => \{ warnKey = null; paint\(\); \}, 'btn btn-primary'\)/);
+  assert.match(search, /textContent: r\.tooBig \? 'Too big' : SHORT\[r\.fit\] \?\? 'Fits'/);
+  assert.ok(!/textContent: r\.tooBig \? 'Too big' : r\.fitText/.test(search), 'the pill no longer carries the sentence');
+  assert.match(search, /`\$\{r\.fitText\} This is an estimate until the file is here\.`/);
+});
