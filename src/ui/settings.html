@@ -699,10 +699,6 @@
           <label class="switch"><input type="checkbox" id="quick-ask" aria-label="Quick ask" /><span id="quick-state">off</span></label>
         </div>
       </div>
-      <div class="row" id="quick-try-row" hidden>
-        <div class="meta-col"><div class="name">Try it</div></div>
-        <div class="right"><button type="button" id="quick-try" class="btn">Open the bar</button></div>
-      </div>
       </div>
       <div class="row" id="quickask-browser-note">
         <div class="meta-col"><div class="name">Quick ask</div><div class="desc">Quick ask is a small bar of Bunny's desktop app. Its on/off switch and its shortcut are in Bunny's own window.</div></div>
@@ -2011,7 +2007,6 @@
       quickBox.checked = Boolean(p.quickAskEnabled);
       $('quick-state').textContent = quickBox.checked ? 'on' : 'off';
       $('quick-keys').textContent = p.quickAskShortcut || 'Ctrl+Alt+Space';
-      $('quick-try-row').hidden = !(p.quickAskEnabled && desk.quickAsk?.open); // nothing to open while it is off
       const tray = $('close-to-tray');
       tray.checked = Boolean(p.closeToTray);
       $('tray-state').textContent = tray.checked ? 'on' : 'off';
@@ -2022,7 +2017,6 @@
       quickNote(p.quickAskError || p.quickAskNote || '');
     };
     showQuick(prefs);
-    $('quick-try').addEventListener('click', () => desk.quickAsk.open());
     quickBox.addEventListener('change', () => saveQuick({ quickAskEnabled: quickBox.checked }));
     $('close-to-tray').addEventListener('change', async () => {
       if ($('close-to-tray').checked) return;

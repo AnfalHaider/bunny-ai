@@ -61,7 +61,6 @@ contextBridge.exposeInMainWorld('bunnyDesktop', {
   // Quick ask (W4-8): the bar asks Bunny's window to start a new chat; the window then takes the message.
   quickAsk: {
     take: () => ipcRenderer.invoke('quickask:take'),
-    open: () => ipcRenderer.invoke('quickask:open'),
     onNewChat: (fn) => { const h = () => fn(); ipcRenderer.on('quickask:new-chat', h); return () => ipcRenderer.removeListener('quickask:new-chat', h); },
   },
   // Updates from GitHub Releases: the status, a check now, and Restart to update.

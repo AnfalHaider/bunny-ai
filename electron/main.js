@@ -314,12 +314,6 @@ function applyQuickAsk(patch = {}) {
   return { error: result.message };
 }
 // The bar sends a new chat: Bunny's window comes forward and starts it (Chat mode, no folder). Only plain data crosses.
-// "Try it: Open the bar" in Settings: Bunny's window only, and only while Quick ask is on.
-ipcMain.handle('quickask:open', (event) => {
-  if (!mainFrameOnly(event) || !quickAsk || !prefs.quickAskEnabled) return { ok: false };
-  quickAsk.open();
-  return { ok: true };
-});
 ipcMain.handle('quickask:take', (event) => {
   if (!isOwn(event.senderFrame?.url ?? '')) return null;
   const request = pendingQuick;
