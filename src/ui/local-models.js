@@ -3,6 +3,7 @@
 import { isDevicePage } from './browser-mode.js';
 import { mountPlaces } from './local-places.js';
 import { mountSearch } from './local-search.js';
+import { createConfirmations } from './local-confirm.js';
 const GB = 1024 ** 3;
 const gb = (n) => `${(n / GB).toFixed(1)} GB`; // one decimal everywhere, so the numbers on a card agree
 const IDLE_LABEL = { 5: '5 minutes', 10: '10 minutes', 30: '30 minutes', 60: '60 minutes', 0: 'Only when Bunny closes' };
@@ -48,24 +49,24 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
   // B2: with no download folder chosen, the first download asks where; it never goes to Bunny's own folder (drive C:) without a yes
   let chooseFor = null;
   let warnFor = null; // SP-7: a file not made by the model's maker is warned about once, when Download is pressed
-  const confirmed = new Set();
+  const confirmed = createConfirmations(); // one yes counts for one download
   const startDownload = async (id) => {
-    try { status = await sendJSON('/api/local-models/download', 'POST', { id, ...(confirmed.has(id) ? { confirmed: true } : {}) }); notice = ''; chooseFor = null; warnFor = null; confirmed.delete(id); }
-    catch (err) { if (err.code === 'local.confirm') { warnFor = id; chooseFor = null; notice = ''; } else if (err.code === 'place.chooseFolder') { chooseFor = id; notice = ''; } else notice = err.message ?? 'That did not work.'; }
+    try { status = await sendJSON('/api/local-models/download', 'POST', { id, ...(confirmed.has(id) ? { confirmed: true } : {}) }); notice = ''; chooseFor = null; warnFor = null; confirmed.forget(id); }
+    catch (err) { if (err.code === 'local.confirm') { warnFor = id; chooseFor = null; notice = ''; confirmed.forget(id); } else if (err.code === 'place.chooseFolder') { chooseFor = id; notice = ''; } else { notice = err.message ?? 'That did not work.'; confirmed.forget(id); }; }
     paint(); schedule(); places.refresh();
   };
   const warnCard = (m) => el('div', { class: 'lm-card warn', 'data-card': 'file-warning', role: 'alertdialog', 'aria-label': m.warning.title },
     el('b', { textContent: m.warning.title }),
     el('ul', { class: 'lm-warn-list' }, ...m.warning.bullets.map((t) => el('li', { textContent: t }))),
     el('div', { class: 'desc', textContent: m.warning.line }),
-    el('div', { class: 'lm-acts' }, button('Download', () => { confirmed.add(m.id); startDownload(m.id); }, 'btn btn-primary'), button('Cancel', () => { warnFor = null; paint(); }, 'btn')));
+    el('div', { class: 'lm-acts' }, button('Download', () => { confirmed.give(m.id); startDownload(m.id); }, 'btn btn-primary'), button('Cancel', () => { warnFor = null; paint(); }, 'btn')));
   const chooseCard = () => el('div', { class: 'lm-card', 'data-card': 'choose-folder' },
     el('b', { textContent: 'Where should this model be saved?' }),
     el('div', { class: 'desc', textContent: "Models are large. Choose a folder on the drive you want them on, or keep them in Bunny's own folder on drive C:." }),
     el('div', { class: 'lm-acts' },
       bridge ? button('Choose a folder', async () => { const id = chooseFor; try { await bridge.chooseDownloadFolder(); } catch { /* the person closed the dialog */ } await startDownload(id); }, 'btn btn-primary') : el('small', { class: 'desc', textContent: "Choose a folder: Bunny's window only" }),
-      button("Keep in Bunny's folder (drive C:)", async () => { const id = chooseFor; chooseFor = null; const ok = confirmed.has(id); confirmed.delete(id); await act('/download', 'POST', { id, useDefault: true, ...(ok ? { confirmed: true } : {}) }); }, 'btn'),
-      button('Not now', () => { chooseFor = null; paint(); }, 'btn')));
+      button("Keep in Bunny's folder (drive C:)", async () => { const id = chooseFor; chooseFor = null; const ok = confirmed.has(id); confirmed.forget(id); await act('/download', 'POST', { id, useDefault: true, ...(ok ? { confirmed: true } : {}) }); }, 'btn'),
+      button('Not now', () => { if (chooseFor) confirmed.forget(chooseFor); chooseFor = null; paint(); }, 'btn')));
   const button = (text, onclick, cls = 'ghost small', extra = {}) => el('button', { type: 'button', class: cls, textContent: text, onclick, ...extra });
 
   function schedule() {
@@ -119,7 +120,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     host.append(el('div', { class: 'row lm-provider-row' },
       el('div', { class: 'glyph', 'aria-hidden': 'true', textContent: 'B' }),
       el('div', { class: 'meta-col' }, el('div', { class: 'name' }, document.createTextNode('Bunny local '), el('span', { class: 'tag lm-new', textContent: 'New' })), el('div', { class: 'desc', textContent: 'Models Bunny downloads and runs on this PC. No key, no account' })),
-      el('div', { class: 'right' }, el('span', { class: 'tag', textContent: 'Managed' }), isDevicePage() ? null : el('button', { type: 'button', class: 'btn btn-primary', textContent: label, 'aria-expanded': String(open), 'aria-controls': 'lm-body', onclick: () => { open = !open; paint(); } }))));
+      el('div', { class: 'right' }, el('span', { class: 'tag', textContent: 'Managed' }), isDevicePage() ? null : el('button', { type: 'button', class: 'btn btn-primary', textContent: label, 'aria-expanded': String(open), 'aria-controls': 'lm-body', onclick: () => { open = !open; if (!open) { confirmed.clear(); warnFor = null; chooseFor = null; } paint(); } }))));
     if (!open) return;
     const body = el('div', { class: 'lm-body', id: 'lm-body' });
     const real = host;
