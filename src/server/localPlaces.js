@@ -13,6 +13,7 @@ import { homedir } from 'node:os';
 import { readGguf, GgufError, cleanLabel, looksSplitOrProjector, fileTypeName } from './ggufHeader.js';
 import { FolderError, MESSAGES, isInside } from './localFolderRules.js';
 import { scanFile, damagedWords } from './ggufScan.js';
+import { templateVerdict } from './localFound.js';
 
 export class PlaceError extends Error {
   constructor(code, message, status = 409) { super(message); this.name = 'PlaceError'; this.code = code; this.status = status; }
@@ -263,6 +264,7 @@ export function createPlaces({
       architecture: facts.architecture, fileType: facts.fileType, license: facts.license ?? null,
       templates: Object.fromEntries(Object.entries(facts.templates).map(([k, v]) => [k, v.sha256])), format: formatOf(facts.templates).kind,
       contextLength: facts.contextLength, kvBytesPerToken: kvBytes(facts), toolsOn: false, addedAt: clock(),
+      chatOnly: templateVerdict(facts.templates, formatOf(facts.templates).kind).note,
     };
     st.own.push(rec); await save();
     return publicOwn(rec);
@@ -280,10 +282,12 @@ export function createPlaces({
   const ownRecord = async (id) => { await load(); return st.own.find((x) => x.id === id) ?? null; };
   const kvBytes = (f) => (f.blockCount && f.embeddingLength && f.headCount && f.headCountKv ? Math.round(2 * f.blockCount * (f.embeddingLength / f.headCount) * f.headCountKv * 2) : 131072);
   const publicOwn = (o) => ({ id: o.id, name: o.name, size: o.size, architecture: o.architecture, quant: fileTypeName(o.fileType), format: o.format, toolsOn: o.toolsOn, kvBytesPerToken: o.kvBytesPerToken, contextLength: o.contextLength, sha256: o.sha256 ?? null, damaged: o.damaged ?? null,
+    chatOnly: o.chatOnly ?? null,
     found: o.found ? { repo: o.found.repo, revision: o.found.revision, uploader: o.found.uploader, original: o.found.original ?? null, licence: o.found.licence ?? null } : null, check: o.check ? { state: o.check.state, done: o.check.done ?? 0, total: o.check.total ?? 31, note: o.check.note ?? null } : null });
   async function removeAllOwn() { await load(); st.own = []; await save(); }
   async function removeOwn(id) { await load(); const n = st.own.length; st.own = st.own.filter((o) => o.id !== id); if (st.own.length !== n) { await save(); return true; } return false; }
-  async function setTools(id, on) { await load(); const o = st.own.find((x) => x.id === id); if (!o) throw new PlaceError('place.unknownEntry', 'That model is not in the list.', 404); if (on === true && o.found && o.check?.state !== 'passed') throw new PlaceError('place.checkFirst', 'Tools stay off for this model until it passes a check on this PC.', 409); // a searched file turns tools on only by passing the check
+  async function setTools(id, on) { await load(); const o = st.own.find((x) => x.id === id); if (!o) throw new PlaceError('place.unknownEntry', 'That model is not in the list.', 404); if (on === true && o.found && o.chatOnly) throw new PlaceError('place.chatOnly', o.chatOnly, 409);
+    if (on === true && o.found && o.check?.state !== 'passed') throw new PlaceError('place.checkFirst', 'Tools stay off for this model until it passes a check on this PC.', 409); // a searched file turns tools on only by passing the check
     o.toolsOn = on === true; await save(); return publicOwn(o); }
   const ownList = async () => { await load(); return st.own.map((o) => ({ ...publicOwn(o), real: o.real })); };
 

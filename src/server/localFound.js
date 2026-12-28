@@ -55,3 +55,21 @@ export function foundWarning(r) {
     line: `${r.file} · ${(r.size / GB).toFixed(1)} GB · huggingface.co`,
   };
 }
+
+/**
+ * What a searched file's chat template allows (spec section 16). A template Bunny recorded: used as it is. One it can read: the file's own, and tools only after the check passes.
+ * One with a link in it, or anything that is not plain chat formatting (access to the machinery of the template language): "Chat only: unusual template", for good.
+ * No template, or one too big or broken to read: the plain format and chat only, "template not read". No override, and never a template from another file.
+ */
+const ODD = /https?:\/\/|\/\/[a-z0-9.-]+\.[a-z]{2,}|__|\{%-?\s*(import|include|extends|from)\b|\b(import|include|extends|eval|exec|getattr|setattr|open|os|sys|subprocess|globals|locals|lipsum|cycler|joiner|request|config|self)\b\s*[.(\[]/i;
+export function templateVerdict(templates, kind) {
+  const list = Object.values(templates ?? {});
+  if (!list.length || kind === 'none') return { chatOnly: true, note: 'Chat only: template not read.' };
+  if (kind === 'known') return { chatOnly: false, note: null };
+  for (const t of list) {
+    const text = String(t?.text ?? '');
+    if (!text) return { chatOnly: true, note: 'Chat only: template not read.' };
+    if (ODD.test(text)) return { chatOnly: true, note: 'Chat only: unusual template.' };
+  }
+  return { chatOnly: false, note: null };
+}

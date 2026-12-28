@@ -297,6 +297,7 @@ export function createRealLocalModels({
     const rec = await placesImpl.ownRecord(id);
     if (!rec) throw new LocalError('place.unknownEntry', 'That model is not in the list.', 404);
     if (!rec.found) throw new LocalError('local.bad', 'Only a file found by searching is checked here.', 409);
+    if (rec.chatOnly) throw new LocalError('place.chatOnly', rec.chatOnly, 409);
     if (checks.size) throw new LocalError('local.busy', 'A check is already running. Wait for it, or cancel it.', 409);
     // the saved result is keyed by everything that could change it; any other key means run again
     const keyOf = JSON.stringify([rec.sha256, Object.values(rec.templates ?? {}).join(','), pin.tag, version]);

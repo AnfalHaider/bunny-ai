@@ -103,12 +103,13 @@ export function mountPlaces({ getPlaces, post, postRoot = null, bridge, say, mod
     else if (c?.state === 'passed') out.push(el('small', { class: 'desc', textContent: `Passed a check on this PC · fingerprint ${String(o.sha256 ?? '').slice(0, 6)}. A model that passes can still be fooled.` }));
     else if (c?.state === 'chat-only') out.push(el('small', { class: 'lm-err', textContent: c.note ?? 'Chat only: this model did not pass a tool check.' }));
     else if (c?.state === 'unfinished') out.push(el('small', { class: 'desc', textContent: c.note ?? 'The check did not finish. It carries on next time.' }));
-    else out.push(el('small', { class: 'desc', textContent: 'Not tested by Bunny. Chat only until a check on this PC passes.' }));
+    else out.push(el('small', { class: o.chatOnly ? 'lm-err' : 'desc', textContent: o.chatOnly ?? 'Not tested by Bunny. Chat only until a check on this PC passes.' }));
     return out;
   }
   function foundActs(o) {
     const c = o.check; const acts = [];
-    if (c?.state === 'running') acts.push(button('Cancel', () => call('/check-cancel', { id: o.id }), 'btn'));
+    if (o.chatOnly) { /* never checked: the template rules it out */ }
+    else if (c?.state === 'running') acts.push(button('Cancel', () => call('/check-cancel', { id: o.id }), 'btn'));
     else if (c?.state !== 'passed' && c?.state !== 'chat-only') acts.push(button(c?.state === 'unfinished' ? 'Carry on the check' : 'Check tools', () => call('/check', { id: o.id }), 'btn', { 'aria-label': `Check tools with ${o.name}` }));
     acts.push(button('Delete', () => call('remove-file', { id: o.id }), 'btn btn-danger', { 'aria-label': `Delete ${o.name}` }));
     return acts;

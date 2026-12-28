@@ -224,3 +224,31 @@ test('the set-tools route cannot turn tools on for a searched file that has not 
   await until(async () => (await lm.placesView()).own[0].check?.state === 'passed');
   assert.equal((await lm.setFileTools(own.id, true)).own[0].toolsOn, true);
 });
+
+import { templateVerdict } from '../src/server/localFound.js';
+const T = (text) => ({ default: { text, sha256: 'a'.repeat(64) } });
+test('template rules: a plain readable template is allowed (tools only after the check); a link or template machinery is "unusual"; none is "not read"', () => {
+  assert.deepEqual(templateVerdict(T('{% for m in messages %}<|{{ m.role }}|>{{ m.content }}{% endfor %}'), 'unknown'), { chatOnly: false, note: null });
+  assert.deepEqual(templateVerdict(T('{{ messages[0].content }} See https://example.invalid/x'), 'unknown'), { chatOnly: true, note: 'Chat only: unusual template.' });
+  assert.equal(templateVerdict(T('{{ "".__class__.__mro__ }}'), 'unknown').note, 'Chat only: unusual template.');
+  assert.equal(templateVerdict(T('{% import "x" as y %}'), 'unknown').note, 'Chat only: unusual template.');
+  assert.equal(templateVerdict(T('{{ os.system("x") }}'), 'unknown').note, 'Chat only: unusual template.');
+  assert.equal(templateVerdict({}, 'none').note, 'Chat only: template not read.');
+  assert.equal(templateVerdict(T(''), 'unknown').note, 'Chat only: template not read.');
+  assert.deepEqual(templateVerdict(T('{{ http://x }}'), 'known'), { chatOnly: false, note: null }, 'one Bunny recorded is used as it is');
+});
+
+test('a searched file with an odd or missing template stays chat only for good: no check is offered and tools cannot be turned on', async (t) => {
+  const ODDG = makeGguf({ arch: 'llama', contextLength: 32768, template: '{{ "".__class__ }}' });
+  const NONE = makeGguf({ arch: 'llama', contextLength: 32768, template: null });
+  const a = result({ file: 'Odd-Q4.gguf', size: ODDG.length, sha256: sha(ODDG) }); const b = result({ file: 'None-Q4.gguf', size: NONE.length, sha256: sha(NONE) });
+  const { lm } = await service(t, { search: fakeSearch([a, b]), files: { 'Odd-Q4.gguf': ODDG, 'None-Q4.gguf': NONE } });
+  for (const r of (await lm.searchModels('x')).results) await lm.downloadFound(r.key, { confirmed: true });
+  const own = await until(async () => { const o = (await lm.placesView()).own; return o.length === 2 ? o : null; });
+  const notes = own.map((o) => o.chatOnly).sort();
+  assert.deepEqual(notes, ['Chat only: template not read.', 'Chat only: unusual template.']);
+  for (const o of own) {
+    await assert.rejects(lm.startToolCheck(o.id, { makeTools: () => ({}), runToolCheck: async () => ({}) }), (e) => e.code === 'place.chatOnly');
+    await assert.rejects(lm.setFileTools(o.id, true), (e) => e.code === 'place.chatOnly');
+  }
+});
