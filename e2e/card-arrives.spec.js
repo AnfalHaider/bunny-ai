@@ -51,7 +51,8 @@ for (const [width, height] of SIZES) {
       await start(page, request, width, height);
       await expect(page.locator('#messages .msg.assistant')).toBeVisible({ timeout: 30_000 });
       await page.waitForFunction(() => document.getElementById('thread').scrollTop > 600, null, { timeout: 15_000, polling: 10 });
-      await page.evaluate(() => { document.getElementById('thread').scrollTop = 100; }); // the person scrolls up to read while the reply is still coming
+      await page.mouse.move(Math.round(width / 2), height <= 400 ? 60 : 200);
+      await page.mouse.wheel(0, -4000); // the person scrolls up to read while the reply is still coming
       await expect(page.locator('.question-card:not(.is-answered)')).toBeVisible({ timeout: 30_000 });
       await page.waitForTimeout(1500);
       const top = await page.evaluate(() => document.getElementById('thread').scrollTop);

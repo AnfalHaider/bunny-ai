@@ -1287,7 +1287,7 @@ function paintMessages() {
   });
   flushRun();
   paintQueued(host);
-  if (state.messages.length) host.lastElementChild?.scrollIntoView({ block: 'end' });
+  if (state.messages.length && stickEnd) host.lastElementChild?.scrollIntoView({ block: 'end' }); // the end of a running reply's redraw does not pull a reader down
 }
 
 // ---------------------------------------------------------------------------
@@ -2255,20 +2255,19 @@ function showLiveQuestion(bodyEl, info) {
   };
   syncSendStop();
   msg.before(card);
-  cardArrived(card, () => (info.choices?.length && !info.multiple ? card.querySelector('.question-choice') : text)?.focus({ preventScroll: true }));
+  cardArrived(card, () => { const box = document.getElementById('input'); if (document.activeElement === box && box.value.trim()) return; /* typing is not lost, and Enter does not answer */ (info.choices?.length && !info.multiple ? card.querySelector('.question-choice') : text)?.focus({ preventScroll: true }); });
 }
 
 /** A question asked earlier in the chat, with its choices and the answer given. */
 let stickEnd = true; // the chat is at its end (set by the person's own scrolling, not by growth): streaming text and a card that arrives follow only while this holds
 /** Follow the end while the chat is at its end; a person who scrolled up to read is left where they are. */
 /** Scroll a card or the last words into view on the page's own account: the scroll event that follows can move UP (a card sits above the reply that ends the chat), which is not the person leaving the end. */
-let ownTop = 0; // where the page itself last left the chat
-function personMovedUp() { const t = document.getElementById('thread'); if (stickEnd && t && t.scrollTop < ownTop - 20) stickEnd = false; return !stickEnd; }
-function ownScroll(el) { const th = document.getElementById('thread'); el.scrollIntoView({ block: th && el.offsetHeight > th.clientHeight - 8 && el.matches('.question-card, .live-permission') ? 'start' : 'end' }); /* a card taller than the chat area shows its title first */ ownTop = document.getElementById('thread')?.scrollTop ?? 0; stickEnd = true; requestAnimationFrame(() => requestAnimationFrame(() => { stickEnd = true; })); }
+function personMovedUp() { return !stickEnd; }
+function ownScroll(el) { const th = document.getElementById('thread'); el.scrollIntoView({ block: th && el.offsetHeight > th.clientHeight - 8 && el.matches('.question-card, .live-permission') ? 'start' : 'end' }); /* a card taller than the chat area shows its title first */ stickEnd = true; }
 function followEnd(el) { if (!personMovedUp()) ownScroll(el); }
 /** A question or permission card has arrived: shown (title and buttons) while the chat is at its end; otherwise a button above the box says Bunny is waiting for an answer and takes the person there. */
 function cardArrived(card, focusIt = null) {
-  const show = () => { ownScroll(card); focusIt?.(); }; // focus goes to a card only once it is on screen: a hidden card never holds the keyboard
+  const show = () => { ownScroll(card); requestAnimationFrame(() => requestAnimationFrame(() => { if (card.isConnected) stickEnd = true; })); /* the scroll event of a card above the reply's end moves UP: that is not the person leaving */ focusIt?.(); }; // focus goes to a card only once it is on screen: a hidden card never holds the keyboard
   if (!personMovedUp()) { show(); requestAnimationFrame(() => { if (card.isConnected && stickEnd) ownScroll(card); }); return; }
   document.getElementById('waiting-jump')?.remove();
   const dock = document.querySelector('.dock');
@@ -2486,7 +2485,7 @@ function rewindCtx() {
     running: () => Boolean(state.streaming),
     openChat: (id) => { loadSessions().then(() => goToChat(id)); },
     onDone: async () => {
-      try { state.session = await getJSON(`/api/sessions/${state.sessionId}`); state.messages = state.session.messages ?? state.messages; paintMessages(); } catch { /* the pane refresh below still runs */ }
+      try { state.session = await getJSON(`/api/sessions/${state.sessionId}`); state.messages = state.session.messages ?? state.messages; stickEnd = true; paintMessages(); } catch { /* the pane refresh below still runs */ }
       state.browser?.refresh?.();
       state.workPanes?.refresh?.();
     },
@@ -3000,6 +2999,7 @@ function goToChat(id) {
 }
 
 async function openSession(id) {
+  stickEnd = true; // another chat is shown from its end
   state.workPanes?.reset();
   if (workbenchCoversChat() && currentView()) openView(null); // switching chats on a phone starts with the Workbench closed
   cancelQueued({ silent: true, keepDraft: true }); // a message waiting for the network belongs to the chat it was typed in
@@ -3058,6 +3058,7 @@ async function openSession(id) {
 // sending
 
 function startNewChat({ incognito = false } = {}) {
+  stickEnd = true;
   if (workbenchCoversChat() && currentView()) openView(null); // a new chat on a phone starts with the Workbench closed
   cancelQueued({ silent: true, keepDraft: true });
   clearPromptSuggestions(); // the last chat's suggested questions are about THAT chat
@@ -4009,8 +4010,7 @@ function bindAutoPickers() {
     threadEl.addEventListener('scroll', () => { if (threadEl.clientHeight === snap.ch) take(); }, { passive: true });
     const follow = () => {
       if (threadEl.clientHeight === snap.ch) return;
-      const wasAtEnd = snap.sh - snap.st - snap.ch < 48;
-      if ((wasAtEnd || stickEnd) && document.querySelector('#messages .msg') && getComputedStyle(threadEl).overflowY !== 'visible') {
+      if (stickEnd && document.querySelector('#messages .msg') && getComputedStyle(threadEl).overflowY !== 'visible') {
         const open = document.querySelector('#messages .question-card:not(.is-answered), #messages .live-permission:not(.is-answered)'); // a question waiting is kept in view, not left under the end
         if (open) ownScroll(open); else { threadEl.scrollTop = threadEl.scrollHeight; stickEnd = true; }
       }
@@ -4018,7 +4018,23 @@ function bindAutoPickers() {
     };
     let lastTop = 0;
     // the person's own move up (the position went up) leaves the end; reaching the end again returns to it; growth of the content alone changes neither
-    threadEl.addEventListener('scroll', () => { const st = threadEl.scrollTop; if (threadEl.scrollHeight - st - threadEl.clientHeight < 48) stickEnd = true; else if (st < lastTop - 2) stickEnd = false; lastTop = st; }, { passive: true });
+    // only the person's own input (wheel, touch, keys, the scrollbar) can leave the end; a position the page changed itself (a shorter chat, a card answered, another chat) never does
+    let inputAt = 0;
+    const input = () => { inputAt = performance.now(); };
+    for (const ev of ['wheel', 'touchstart', 'touchmove', 'pointerdown']) threadEl.addEventListener(ev, input, { passive: true });
+    threadEl.addEventListener('wheel', (e) => { if (e.deltaY < 0) stickEnd = false; }, { passive: true }); // upward by wheel: a clear wish to read, whatever the page is about to do
+    document.addEventListener('keydown', (e) => {
+      input();
+      if (['PageUp', 'ArrowUp', 'Home'].includes(e.key) && !e.target.closest?.('textarea, input, [contenteditable], select')) stickEnd = false;
+    }, { passive: true, capture: true });
+    threadEl.addEventListener('scroll', () => {
+      const st = threadEl.scrollTop;
+      const gap = threadEl.scrollHeight - st - threadEl.clientHeight;
+      // the working line under a running reply is about 115 px: that much below the view still counts as the end
+      if (performance.now() - inputAt < 700) { stickEnd = gap < 200; inputAt = performance.now(); } // a drag or a fling keeps the window open
+      else if (gap < 200) stickEnd = true;
+      lastTop = st;
+    }, { passive: true });
     const ro = new ResizeObserver(follow);
     ro.observe(threadEl); ro.observe(dockEl);
   }
