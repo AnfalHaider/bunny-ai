@@ -80,6 +80,68 @@ export function pageScript(action, args) {
     };
   }
 
+  // G4: a few facts about the page's own layout, measured by this fixed code (for a model that cannot see the picture): boxes wider than the screen, pictures that did not load,
+  // text under 12 px, tap targets under 40 px, headings out of order. At most 12 flat lines of 160 characters; the lists are scanned only so far. Nothing here runs anything the page sent.
+  if (action === 'facts') {
+    const out = [];
+    const flat = (t, n) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const token = (t, n) => String(t ?? '').replace(/[^\w-]/g, '').slice(0, n);
+    const rectOf = (e) => { try { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, r.right].every(Number.isFinite) ? r : null; } catch { return null; } };
+    const styleOf = (e) => { try { return getComputedStyle(e); } catch { return null; } };
+    const shown = (e) => { const r = rectOf(e); const s = styleOf(e); return r && s && r.width >= 1 && r.height >= 1 && s.display !== 'none' && s.visibility !== 'hidden'; };
+    const nameOf = (e) => {
+      const cls = typeof e.className === 'string' ? e.className : e.className?.baseVal;
+      const id = token(e.id, 30); const c = token(String(cls ?? '').trim().split(/\s+/)[0], 30);
+      return `${token(e.tagName, 12).toLowerCase()}${id ? `#${id}` : ''}${c ? `.${c}` : ''}`;
+    };
+    const some = (sel, cap) => { try { return Array.from(document.querySelectorAll(sel)).slice(0, cap); } catch { return []; } };
+    const put = (line) => { if (out.length < 12) out.push(flat(line, 160)); };
+    const screenWidth = Number(innerWidth) || 0;
+    // wider than the screen
+    const content = Math.max(Number(document.documentElement?.scrollWidth) || 0, Number(document.body?.scrollWidth) || 0);
+    if (screenWidth && content > screenWidth + 1) {
+      const sticking = [];
+      for (const e of some('body *', 1500)) {
+        const r = rectOf(e);
+        if (r && r.width > 0 && r.right > screenWidth + 1) { const n = nameOf(e); if (!sticking.includes(n)) sticking.push(n); }
+        if (sticking.length >= 6) break;
+      }
+      put(`The page is wider than the screen: ${Math.round(content)} px of content in ${Math.round(screenWidth)} px.${sticking.length ? ` Boxes sticking out: ${sticking.slice(0, 5).join(', ')}${sticking.length > 5 ? ' and more' : ''}.` : ''}`);
+    }
+    // pictures that did not load
+    const broken = [];
+    for (const e of some('img', 400)) {
+      const src = String(e.getAttribute?.('src') || e.currentSrc || '');
+      if (src && e.complete && e.naturalWidth === 0) broken.push(flat(src.split('?')[0].split('/').pop(), 50));
+    }
+    if (broken.length) put(`${broken.length} ${broken.length === 1 ? 'picture did' : 'pictures did'} not load: ${broken.slice(0, 5).join(', ')}${broken.length > 5 ? ' and more' : ''}.`);
+    // text under 12 px
+    let small = 0; let smallest = Infinity;
+    for (const e of some('body *', 1500)) {
+      let own = false;
+      for (const n of e.childNodes ?? []) if (n.nodeType === 3 && String(n.textContent ?? '').trim()) { own = true; break; }
+      if (!own || !shown(e)) continue;
+      const size = parseFloat(styleOf(e)?.fontSize);
+      if (Number.isFinite(size) && size < 12) { small += 1; smallest = Math.min(smallest, size); }
+    }
+    if (small) put(`${small} ${small === 1 ? 'place' : 'places'} with text under 12 px (smallest ${Math.round(smallest)} px).`);
+    // tap targets under 40 px
+    const tiny = [];
+    for (const e of some('a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link]', 400)) {
+      const r = rectOf(e);
+      if (r && shown(e) && (r.width < 40 || r.height < 40)) tiny.push(`"${flat(e.innerText || e.getAttribute?.('aria-label') || e.getAttribute?.('title') || nameOf(e), 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
+    }
+    if (tiny.length) put(`${tiny.length} tap ${tiny.length === 1 ? 'target' : 'targets'} under 40 px: ${tiny.slice(0, 3).join(', ')}${tiny.length > 3 ? ' and more' : ''}.`);
+    // headings in order
+    const levels = some('h1,h2,h3,h4,h5,h6', 200).map((e) => Number(String(e.tagName).slice(1))).filter((n) => n >= 1 && n <= 6);
+    if (levels.length) {
+      const ones = levels.filter((n) => n === 1).length;
+      if (!ones) put(`There is no h1 heading (the first heading is h${levels[0]}).`);
+      else if (ones > 1) put(`There are ${ones} h1 headings (one is usual).`);
+      for (let i = 1; i < levels.length; i += 1) if (levels[i] > levels[i - 1] + 1) { put(`Headings skip a level: h${levels[i - 1]} is followed by h${levels[i]}.`); break; }
+    }
+    return { facts: out };
+  }
   if (action === 'read') return snapshot();
   // W6-10: look at the page's own source, styles, requests and fonts. Fixed code only: nothing the model writes is ever run in the page.
   if (action === 'inspect') {
@@ -189,7 +251,7 @@ export function pageScript(action, args) {
   return { error: `Unknown action ${action}` };
 }
 
-const ACTIONS = new Set(['read', 'click', 'type', 'scroll', 'screenshot', 'inspect', 'capture']);
+const ACTIONS = new Set(['read', 'click', 'type', 'scroll', 'screenshot', 'inspect', 'capture', 'facts']);
 
 function findFrame(contents, name) {
   return contents.mainFrame.framesInSubtree.find((f) => f.name === name && f.parent === contents.mainFrame) ?? null;
@@ -230,6 +292,7 @@ export async function controlFrame(contents, name, action, args = {}) {
   if (!/^bunny-tab-\d+$/.test(String(name)) || !ACTIONS.has(action)) return { error: 'Not a browser action' };
   const zoom = contents.getZoomFactor();
 
+  if (action === 'facts') return { facts: [] }; // a frame is not measured
   if (action === 'read') return { page: await inPage(contents, name, 'read') };
   if (action === 'inspect' || action === 'capture') return { inspected: await inPage(contents, name, action, action === 'inspect' ? { what: args.what, selector: args.selector } : {}) };
 
@@ -304,8 +367,11 @@ export async function controlView(contents, name, action, args = {}, world = nul
     if (!page?.text) { await wait(1500); page = await inView(contents, 'read', {}, world); }
     return { note, page };
   }
-  // screenshot: the whole view is the page
+  if (action === 'facts') return await inView(contents, 'facts', {}, world);
+  // screenshot: the whole view is the page. G4: when the app asks (a model that cannot see the picture), a few facts measured on the page come with it; a page that cannot be measured gives none.
+  let facts = [];
+  if (args.facts === true) { try { facts = (await inView(contents, 'facts', {}, world))?.facts ?? []; } catch { facts = []; } }
   let image = await contents.capturePage();
   if (image.getSize().width > 1280) image = image.resize({ width: 1280 });
-  return { image: image.toDataURL(), note: 'Screenshot taken and shown in the chat.' };
+  return { image: image.toDataURL(), note: 'Screenshot taken and shown in the chat.', ...(facts.length ? { facts } : {}) };
 }

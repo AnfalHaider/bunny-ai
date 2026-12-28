@@ -3788,7 +3788,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
             if (!stopped) { const back = await askBrowser('open', { url: carriedWall.url }); if (back?.page) { reopened = `Bunny went back to ${String(carriedWall.url).slice(0, 200)} (where it was before the sign-in) first.\n`; } }
           }
         }
-        let answer = await askBrowser(name.replace(/^browser_/, ''), { ...parsed, ...(expectHost ? { expectHost } : {}) });
+        let answer = await askBrowser(name.replace(/^browser_/, ''), { ...parsed, ...(expectHost ? { expectHost } : {}), ...(name === 'browser_screenshot' && !vision ? { facts: true } : {}) }); // G4: a model that cannot see the picture also gets a few measured facts
         if (answer?.moved) { // F9-10: the page is on another site than the one that was allowed: nothing was done
           const shown = String(answer.host ?? '').slice(0, 100);
           if (!shown) return { text: 'The page is not on a website now, so nothing was done.', attachments: [], images: [] }; // about:blank, file: and the like: no retry is offered

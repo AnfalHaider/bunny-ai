@@ -359,13 +359,16 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       await new Promise((r) => setTimeout(r, 400)); // the page lays out again
       const metrics = await dbg.sendCommand('Page.getLayoutMetrics');
       const total = Math.max(1, Math.ceil(Number(metrics?.cssContentSize?.height ?? metrics?.contentSize?.height) || viewHeight));
+      // G4: the facts are measured at this width, as for the width pictures
+      let facts = [];
+      if (args?.facts === true) { try { facts = (await controlView(contents, tab, 'facts', {}, ISOLATED_WORLD))?.facts ?? []; } catch { facts = []; } }
       const height = Math.min(total, FULL_PAGE_CAP);
       const take = async (scale) => (await dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip: { x: 0, y: 0, width, height, scale } })).data;
       let data = String(await take(1));
       let half = false;
       if (data.length > FULL_PICTURE_BYTES) { data = String(await take(0.5)); half = true; }
       const cut = total > FULL_PAGE_CAP ? `, cut at ${FULL_PAGE_CAP} of ${total} px (scroll down and take another picture for the rest)` : '';
-      return { image: `data:image/png;base64,${data}`, note: `Screenshot taken and shown in the chat. Full page: ${width} x ${height} px${cut}${half ? ', shown at half size because the picture was very large' : ''}.` };
+      return { image: `data:image/png;base64,${data}`, note: `Screenshot taken and shown in the chat. Full page: ${width} x ${height} px${cut}${half ? ', shown at half size because the picture was very large' : ''}.`, ...(facts.length ? { facts } : {}) };
     } catch (err) {
       return { error: `The whole page could not be taken: ${String(err?.message ?? err).slice(0, 160)}` };
     } finally {
