@@ -28,6 +28,7 @@ test.beforeAll(async () => {
   server = createServer((req, res) => {
     let raw = ''; req.on('data', (c) => { raw += c; });
     req.on('end', () => {
+      if (req.method !== 'POST' && !req.url.endsWith('/models')) { res.writeHead(200); res.end('ok'); return; } // a reachability probe (only a POST carries a request to parse: an empty POST still fails the test)
       if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"scripted"}]}'); return; }
       const body = JSON.parse(raw);
       res.writeHead(200, { 'content-type': 'text/event-stream' });

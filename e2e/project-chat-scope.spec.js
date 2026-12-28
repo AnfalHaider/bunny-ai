@@ -25,6 +25,7 @@ for (const [name, width, height] of [['1400', 1400, 900], ['360', 360, 780]]) {
       await page.locator('#input').fill(text);
       await page.locator('#send').click();
       await expect(page.locator('.msg.user .body').last()).toHaveText(text);
+      await expect(page).toHaveURL(/[?&]s=/); // the chat has its address once the session exists: Stop is hidden before that too, so it is not the signal
       await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
       return new URL(page.url()).searchParams.get('s');
     };
