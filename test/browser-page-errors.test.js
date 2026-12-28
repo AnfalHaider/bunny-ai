@@ -215,3 +215,24 @@ test('G1: what the page said is kept until the next page commits: a navigation t
   contents.emit('did-navigate', {}, 'https://example.test/next', 200, 'OK');
   assert.equal('problems' in (await views.control(page, 'bunny-tab-1', 'read', {})), false);
 });
+
+test('G1: a long line is cut before it is worked on: a million characters take no time', () => {
+  for (const line of ['a'.repeat(1_000_000), `${'/a'.repeat(500_000)}?x=1`, 'x?'.repeat(500_000), `${'a.js'.repeat(250_000)}?q`]) {
+    const started = Date.now();
+    const out = scrubPageLine(line);
+    assert.ok(Date.now() - started < 500, `took ${Date.now() - started} ms`);
+    assert.ok(out.length <= 200);
+  }
+});
+
+test('G1: requests Bunny itself refused, and its own addresses, are not reported (no port, no internal address)', async () => {
+  const { views, page, contents, ses } = setup();
+  ses.errorOccurred({ webContentsId: contents.id, url: 'http://127.0.0.1:45678/api/secret-route', error: 'net::ERR_BLOCKED_BY_CLIENT' });
+  ses.errorOccurred({ webContentsId: contents.id, url: 'https://example.test/ad.js', error: 'net::ERR_BLOCKED_BY_CLIENT' });
+  ses.errorOccurred({ webContentsId: contents.id, url: 'http://127.0.0.1:45678/x', error: 'net::ERR_CONNECTION_REFUSED' });
+  ses.completed({ webContentsId: contents.id, url: 'http://127.0.0.1:45678/api/x', statusCode: 403, resourceType: 'xhr' });
+  assert.equal('problems' in (await views.control(page, 'bunny-tab-1', 'read', {})), false);
+  ses.errorOccurred({ webContentsId: contents.id, url: 'https://example.test/lib.js', error: 'net::ERR_CONNECTION_REFUSED' });
+  const read = await views.control(page, 'bunny-tab-1', 'read', {});
+  assert.deepEqual(read.problems, ['Could not load https://example.test/lib.js: ERR_CONNECTION_REFUSED']);
+});

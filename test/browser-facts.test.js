@@ -16,11 +16,12 @@ const HEADINGS = 'h1,h2,h3,h4,h5,h6';
 const TAPPABLE = 'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link]';
 
 /** One fake element. rect is [left, top, width, height] in page pixels; font is its computed font size; text is its own text. */
-function el(tag, { rect = [0, 0, 200, 40], font = 16, text = '', attrs = {}, className = '', id = '', broken = false, hidden = false, display = 'block' } = {}) {
+function el(tag, { inText = false, rect = [0, 0, 200, 40], font = 16, text = '', attrs = {}, className = '', id = '', broken = false, hidden = false, display = 'block' } = {}) {
   const [left, top, width, height] = rect;
   return {
     tagName: tag.toUpperCase(), className, id, hidden, font, display,
     getAttribute: (k) => attrs[k] ?? null,
+    closest: (sel) => (inText && /\bp\b|\bli\b/.test(sel) ? {} : null),
     getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }),
     childNodes: text ? [{ nodeType: 3, textContent: text }] : [],
     innerText: text, textContent: text,
@@ -28,7 +29,7 @@ function el(tag, { rect = [0, 0, 200, 40], font = 16, text = '', attrs = {}, cla
   };
 }
 
-function onPage(list, { width = 390, scrollWidth = width, innerWidth = width, overrides = {} } = {}, fn) {
+function onPage(list, { noViewport = false, width = 390, scrollWidth = width, innerWidth = width, overrides = {} } = {}, fn) {
   const by = {
     [ALL]: list,
     [IMAGES]: list.filter((e) => e.tagName === 'IMG'),
@@ -36,7 +37,7 @@ function onPage(list, { width = 390, scrollWidth = width, innerWidth = width, ov
     [TAPPABLE]: list.filter((e) => ['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(e.tagName) || e.getAttribute('role')),
   };
   const fake = {
-    document: { querySelectorAll: (sel) => by[sel] ?? [], documentElement: { scrollWidth, clientWidth: width }, body: { scrollWidth, innerText: '' }, title: 'T' },
+    document: { querySelector: (sel) => (/viewport/.test(sel) && noViewport ? null : {}), querySelectorAll: (sel) => by[sel] ?? [], documentElement: { scrollWidth, clientWidth: width }, body: { scrollWidth, innerText: '' }, title: 'T' },
     getComputedStyle: (e) => ({ fontSize: `${e.font ?? 16}px`, display: e.hidden ? 'none' : (e.display ?? 'block'), visibility: 'visible', opacity: '1' }),
     innerWidth, innerHeight: 800, location: { href: 'https://x.test/' }, scrollY: 0,
     ...overrides,
@@ -195,9 +196,22 @@ test('G4: the screen is the layout width, not innerWidth (a phone\'s emulation c
 });
 
 test('G4: a link inside a line of text is not a tap target to count; a block or button that is small is', () => {
-  const page = [el('a', { text: 'inline link', attrs: { href: '/a' }, rect: [0, 0, 60, 18], display: 'inline' }), el('button', { text: 'ok', rect: [0, 40, 30, 20] })];
+  const page = [el('a', { text: 'inline link', attrs: { href: '/a' }, rect: [0, 0, 60, 18], display: 'inline', inText: true }), el('button', { text: 'ok', rect: [0, 40, 30, 20] })];
   const got = facts(page).facts;
   assert.equal(got.length, 1);
   assert.match(got[0], /1 tap target under 40 px.*"ok"/);
   assert.doesNotMatch(got[0], /inline link/);
+});
+
+test('G4: a small inline link outside a paragraph or list item (a menu) is still counted', () => {
+  const page = [el('a', { text: 'Pricing', attrs: { href: '/p' }, rect: [0, 0, 50, 18], display: 'inline' })];
+  assert.match(facts(page).facts[0], /1 tap target under 40 px.*"Pricing"/);
+});
+
+test('G4: a page with no viewport tag says so (a phone shows it zoomed out)', () => {
+  const page = [el('h1', { text: 'Title', rect: [10, 10, 300, 40] })];
+  assert.deepEqual(facts(page).facts, []);
+  const got = facts(page, { noViewport: true }).facts;
+  assert.equal(got.length, 1);
+  assert.match(got[0], /no viewport tag/i);
 });

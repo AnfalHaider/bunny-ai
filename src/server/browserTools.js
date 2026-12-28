@@ -118,7 +118,7 @@ export function browserOpenError(args) {
  * is one flat piece of text, cut. Used in the window and again on the server.
  */
 export function scrubPageLine(text, max = 200) {
-  let s = String(text ?? '');
+  let s = String(text ?? '').slice(0, 4000); // cut first: the patterns below are for a line, not for a page of text
   s = s.replace(/\b((?:https?|wss?|ftp):\/\/[^\s"'<>()?#]+)[?#][^\s"'<>()]*?(?=[:,;.]?(?:\s|$|["'<>()]))/gi, '$1'); // an address with a query or a fragment
   s = s.replace(/([\w./~%-]+\.(?:js|mjs|css|map|json|html?|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp[34]|webm|pdf))[?#][^\s"'<>()]*?(?=[:,;.]?(?:\s|$|["'<>()]))/gi, '$1'); // a file name or path with one
   s = s.replace(/((?:\/|\b[\w.-]+\/)[\w~%./-]*[\w~%-])[?#][^\s"'<>()]*?(?=[:,;.]?(?:\s|$|["'<>()]))/g, '$1'); // a path with a slash in it, with a query or a fragment, whatever it ends in

@@ -23,7 +23,7 @@ function setup() {
       c.close = () => {};
       c.executeJavaScriptInIsolatedWorld = async () => ({ url: 'https://example.test/', title: 't', text: 'hello', elements: [] });
       c.executeJavaScript = async () => ({ url: 'https://example.test/', title: 't', text: 'hello', elements: [] });
-      c.capturePage = async () => ({ getSize: () => ({ width: 800, height: 600 }), resize: () => ({ toDataURL: () => 'data:image/png;base64,small' }), toDataURL: () => 'data:image/png;base64,AAAA' });
+      c.capturePage = async () => { if (c.hangPlain) return new Promise(() => {}); return ({ getSize: () => ({ width: 800, height: 600 }), resize: () => ({ toDataURL: () => 'data:image/png;base64,small' }), toDataURL: () => 'data:image/png;base64,AAAA' }); };
       c.sent = [];
       c.attached = 0;
       c.detached = 0;
@@ -204,4 +204,16 @@ test('G2: two pictures of one view at once are taken one after the other; the se
   // the order they were asked in is the order they ran in
   const overrides = contents.sent.filter(([m]) => m === 'Emulation.setDeviceMetricsOverride').map(([, p]) => p.width);
   assert.deepEqual(overrides, [390, 1280]);
+});
+
+test('G2: a plain or width picture that never comes is given up on, the width is put back, and the pictures after it still work', async () => {
+  const { views, page, contents } = setup();
+  contents.hangPlain = true;
+  const stuck = await views.control(page, 'bunny-tab-1', 'screenshot', {});
+  assert.match(stuck.error, /took more than/);
+  const stuckWidth = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 390 });
+  assert.match(stuckWidth.error, /took more than/);
+  contents.hangPlain = false;
+  const next = await views.control(page, 'bunny-tab-1', 'screenshot', { width: 390, full: true });
+  assert.match(next.image, /^data:image/);
 });

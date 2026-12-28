@@ -163,11 +163,11 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     // session reports it. Matched to the view by its web contents; an aborted request (the page moved on) is not a failure.
     const viewOf = (id) => [...views.values()].find((e) => e.view.webContents?.id === id);
     ses.webRequest?.onErrorOccurred?.((details) => {
-      if (!details || details.error === 'net::ERR_ABORTED') return;
+      if (!details || details.error === 'net::ERR_ABORTED' || details.error === 'net::ERR_BLOCKED_BY_CLIENT' || !loadable(String(details.url ?? ''), ownPort())) return; // Bunny's own refusals and its own addresses are not the page's news
       viewOf(details.webContentsId)?.note?.(`Could not load ${String(details.url ?? '')}: ${String(details.error ?? 'failed').replace(/^net::/, '')}`);
     });
     ses.webRequest?.onCompleted?.((details) => {
-      if (!details || !(details.statusCode >= 400)) return;
+      if (!details || !(details.statusCode >= 400) || !loadable(String(details.url ?? ''), ownPort())) return;
       viewOf(details.webContentsId)?.note?.(`${String(details.url ?? '')} answered ${Number(details.statusCode)}${details.resourceType && details.resourceType !== 'mainFrame' ? ` (${String(details.resourceType).slice(0, 20)})` : ''}`);
     });
     // No silent downloads: stopped, and the panel says so (the model can use download_file).
@@ -352,6 +352,10 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     let timer;
     return Promise.race([Promise.resolve(promise), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} took more than ${Math.round(debuggerTimeoutMs / 1000)} seconds`)), debuggerTimeoutMs); })]).finally(() => clearTimeout(timer));
   };
+  /** A picture taken in the page, given up on when the page does not answer (a stuck one must not hold the pictures after it). */
+  const shot = async (contents, tab, args) => {
+    try { return await within(controlView(contents, tab, 'screenshot', args, ISOLATED_WORLD), 'Taking the picture'); } catch (err) { return { error: `The picture could not be taken: ${String(err?.message ?? err).slice(0, 160)}` }; }
+  };
   async function fullPage(entry, tab, args) {
     const contents = entry.view.webContents;
     const wanted = Number(args?.width);
@@ -365,7 +369,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       dbg.attach('1.3');
       attached = true;
     } catch {
-      const plain = await controlView(contents, tab, 'screenshot', { ...args, width: undefined, full: undefined }, ISOLATED_WORLD);
+      const plain = await shot(contents, tab, { ...args, width: undefined, full: undefined });
       return plain?.note ? { ...plain, note: `${plain.note} (the whole page could not be taken: developer tools are using the page)` } : plain;
     }
     try {
@@ -409,7 +413,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     const withProblems = (out) => (out && !out.error && entry.problems?.length && (action === 'read' || action === 'screenshot') ? { ...out, problems: [...entry.problems] } : out);
     if (action === 'screenshot' && screenshotFull(args)) return withProblems(await fullPage(entry, tab, args));
     const width = action === 'screenshot' ? Number(args?.width) : 0;
-    if (!width) return withProblems(await controlView(entry.view.webContents, tab, action, args, ISOLATED_WORLD));
+    if (!width) return withProblems(action === 'screenshot' ? await shot(entry.view.webContents, tab, args) : await controlView(entry.view.webContents, tab, action, args, ISOLATED_WORLD));
     // v0.1.20 piece E: the page at a phone, tablet or desktop width: the view's own size is emulated, photographed and put back (never left emulated, even on an error)
     if (![390, 768, 1280].includes(width)) return { error: 'width must be 390, 768 or 1280.' };
     const contents = entry.view.webContents;
@@ -418,7 +422,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     try {
       contents.enableDeviceEmulation?.({ screenPosition: width < 700 ? 'mobile' : 'desktop', screenSize: { width, height }, viewPosition: { x: 0, y: 0 }, viewSize: { width, height }, deviceScaleFactor: 0, scale: 1 });
       await new Promise((r) => setTimeout(r, 400)); // the page lays out again
-      const out = await controlView(contents, tab, action, { ...args, width: undefined }, ISOLATED_WORLD);
+      const out = await shot(contents, tab, { ...args, width: undefined });
       return withProblems(out?.note ? { ...out, note: `${out.note} (page width ${width}px)` } : out);
     } finally { try { contents.disableDeviceEmulation?.(); } catch { /* the view is gone */ } }
   }

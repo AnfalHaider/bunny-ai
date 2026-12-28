@@ -129,9 +129,11 @@ export function pageScript(action, args) {
     const tiny = [];
     for (const e of some('a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link]', 400)) {
       const r = rectOf(e);
-      if (r && shown(e) && styleOf(e)?.display !== 'inline' && (r.width < 40 || r.height < 40)) tiny.push(`"${flat(e.innerText || e.getAttribute?.('aria-label') || e.getAttribute?.('title') || nameOf(e), 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
+      if (r && shown(e) && !(styleOf(e)?.display === 'inline' && e.closest?.('p,li')) && (r.width < 40 || r.height < 40)) tiny.push(`"${flat(e.innerText || e.getAttribute?.('aria-label') || e.getAttribute?.('title') || nameOf(e), 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
     }
     if (tiny.length) put(`${tiny.length} tap ${tiny.length === 1 ? 'target' : 'targets'} under 40 px: ${tiny.slice(0, 3).join(', ')}${tiny.length > 3 ? ' and more' : ''}.`);
+    // a page with no viewport tag is shown zoomed out on a phone
+    if (!document.querySelector?.('meta[name=viewport]')) put('The page has no viewport tag, so a phone shows it zoomed out.');
     // headings in order
     const levels = some('h1,h2,h3,h4,h5,h6', 200).map((e) => Number(String(e.tagName).slice(1))).filter((n) => n >= 1 && n <= 6);
     if (levels.length) {
