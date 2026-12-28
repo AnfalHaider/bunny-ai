@@ -1418,6 +1418,8 @@ function renderTitle() {
   const el = $('chat-title');
   if (!el) return;
   el.textContent = state.session?.title || say('chat.new');
+  const back = $('main-chat');
+  if (back) back.hidden = !(state.session?.agent && state.session?.parentId); // a helper's chat (a branch has no agent)
 }
 
 /**
@@ -4864,6 +4866,7 @@ async function boot() {
   // ENGINES-OUT: one small dot on "Usage and data" while the programs or the sign-in of Claude Code or Codex are still on this PC (the group that deletes them is there)
   getJSON('/api/engines').then((r) => { const dot = $('usage-dot'); if (dot) dot.hidden = !r?.leftovers?.any; }).catch(() => {});
   $('free-space')?.addEventListener('click', () => { compactChat(); });
+  $('main-chat')?.addEventListener('click', () => { if (state.session?.parentId) goToChat(state.session.parentId); });
   $('new-chat').addEventListener('click', () => { startNewChat({ incognito: state.incognito }); $('app')?.classList.remove('sidebar-open'); }); // the phone drawer closes on a new chat as it does on choosing one
   $('send').addEventListener('click', send);
   $('stop').addEventListener('click', () => {
