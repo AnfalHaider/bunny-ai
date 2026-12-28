@@ -156,13 +156,14 @@ export function createScheduleStore({ file, now: clock = () => Date.now() }) {
    * Record a run. `ok: false` is a failed run (an error before any text, a run that stopped part-way, a model or provider that is gone): it counts toward the pause.
    * A good run clears the count. The pause is a plain `enabled: false` with the reason and `noticeSeen: false`, which the page turns into one notification.
    */
-  async function markRun(id, result, { ok = true, manual = false } = {}) {
+  async function markRun(id, result, { ok = true, manual = false, session = null } = {}) {
     await load();
     const schedule = schedules.find((s) => s.id === id);
     if (!schedule) return null;
     schedule.lastRun = new Date().toISOString();
     schedule.lastResult = String(result ?? '').slice(0, 1000);
     schedule.lastFailed = !ok;
+    if (session) schedule.lastSession = String(session); else delete schedule.lastSession; // the chat of this run, for "Open the chat"; a run that made none has none
     delete schedule.unfinished;
     // F2: a failed Run now does not count toward the pause
     schedule.failures = ok ? 0 : (Number(schedule.failures) || 0) + (manual ? 0 : 1);

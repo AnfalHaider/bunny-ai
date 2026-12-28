@@ -806,7 +806,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
   async function runOne(schedule, results = [], { manual = false } = {}) {
     schedulesInFlight.add(schedule.id);
     // mark(result, how) writes the outcome; a failed Run now does not count toward the pause
-    const mark = (result, how = {}) => schedules.markRun(schedule.id, result, { ...how, manual });
+    let chat = null; // the run's chat, once there is one
+    const mark = (result, how = {}) => schedules.markRun(schedule.id, result, { ...how, manual, session: chat });
     try {
       await schedules.start(schedule.id, { slot: schedule.dueSlot ?? null, late: schedule.dueLate ?? false });
         const providerId = schedule.providerId ?? settings.providerId;
@@ -828,6 +829,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
             title: schedule.name, providerId, model, folder: schedule.folder ?? null,
             permissionMode: schedule.permissionMode === 'auto' ? 'auto' : 'plan', workMode: schedule.folder ? 'code' : 'chat',
           });
+          chat = run.id;
           // LT-2: the model of the schedule goes first; when IT fails (no credits, busy, removed, not answering) the next best models for the job take over, the way a chat does,
           // unless "when a model is busy" is switched off. A model that is resting (cool-down) or marked unavailable is not asked at all. What happened is written in the result.
           const job = schedule.folder ? 'code' : 'chat';
@@ -870,6 +872,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
           return;
         }
         const session = await sessions.create({ title: schedule.name, providerId, model });
+        chat = session.id;
         await sessions.append(session.id, { role: 'user', content: schedule.prompt });
         // A scheduled run is told the date, so "today" and "this week" mean something.
         const history = [

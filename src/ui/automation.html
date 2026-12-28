@@ -42,6 +42,8 @@
   .sch-dlg .sch-when button { padding-inline: var(--sp-4); }
   .sch-dlg .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   @media (max-width: 700px) { .sch-tabs button, .sch-dlg .actions button, .place-head button { min-height: 44px; } }
+  .sch-open { justify-self: start; align-self: flex-start; }
+  @media (max-width: 700px) { .sch-open { min-height: 44px; } }
 </style>
 </head>
 <body>
@@ -213,10 +215,18 @@
     clearTimeout(again);
     if (rows.some((s) => s.running)) again = setTimeout(() => renderSchedules().catch(showError), 3000);
     if (!rows.length) { host.append(quiet(ux('automation.empty.schedules'))); return; }
+    // "Open the chat" is offered only for a chat that is still there
+    const chats = new Set((await getJSON('/api/sessions').catch(() => [])).map((c) => c.id));
+    host.replaceChildren();
     for (const s of rows) {
       // when it runs next has its own line, so a phone reads it however long the task's words are
       const next = s.when && s.next ? Object.assign(document.createElement('div'), { className: 'sch-next', textContent: `Next: ${dayTimeText(new Date(s.next))}` }) : null;
-      const lines = [...(next ? [next] : []), ...stateLines(s)];
+      const open = !s.running && s.lastSession && chats.has(s.lastSession) ? Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-ghost btn-sm sch-open', textContent: 'Open the chat' }) : null;
+      open?.addEventListener('click', () => {
+        if (window.parent !== window) window.parent.postMessage({ type: 'bunny:open-chat', sessionId: s.lastSession }, location.origin);
+        else location.assign(`./index.html?s=${encodeURIComponent(s.lastSession)}`);
+      });
+      const lines = [...(next ? [next] : []), ...stateLines(s), ...(open ? [open] : [])];
       const extra = lines.length > 1 ? Object.assign(document.createElement('div'), {}) : lines[0] ?? null;
       if (lines.length > 1) extra.append(...lines);
       const when = s.when ? whenText(s.when) : everyText(s.everyMinutes, pageLang());
