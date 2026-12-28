@@ -306,6 +306,7 @@ test('a changed runtime program or check version turns the tools off until the c
   await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: async () => ({ passed: true, finished: true, done: 31, total: 31, failures: [], state: {} }) });
   await until(async () => (await lm.placesView()).own[0].check?.state === 'passed');
   assert.equal((await lm.pickerModels()).find((m) => m.id === `own:${own.id}`).toolsOk, true);
+  await new Promise((r) => setTimeout(r, 300)); // the result is on disk before a second service reads it (the screen sees it a moment earlier)
   // the same runtime keeps the pass; a new pinned tag turns tools off and says why
   const same = await again();
   assert.equal((await same.placesView()).own[0].check.state, 'passed');
