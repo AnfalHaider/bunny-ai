@@ -5234,6 +5234,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               if (workspace && tools) { send('notice', { text: 'The answer was cut off before a step was taken, so Bunny asked the model to go on.' }); return { again: true }; }
               if (finish !== 'length') return null;
               ranShort = true;
+              if (lowRoom) return null; // low credit: the reply is already marked as a short answer
               return { line: 'This answer was cut off at the length limit.' };
             },
             maxToolRounds: () => maxToolRounds,
