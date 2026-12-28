@@ -176,6 +176,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
       el('div', { class: 'group lm-group' },
         row('Keep my PC responsive', 'Bunny runs the model politely so your other apps stay quick. Turn off only if answers are too slow.', el('label', { class: 'switch' }, el('input', { type: 'checkbox', checked: s.runtime.keepResponsive !== false, 'aria-label': 'Keep my PC responsive', onchange: (e) => act('/settings', 'POST', { keepResponsive: e.target.checked }) }))),
         row('Stop after idle', 'Frees memory when you stop chatting', idle)));
+    if (s.running?.note) host.append(el('div', { class: 'desc lm-note', role: 'status', textContent: s.running.note }));
     if (s.running) host.append(el('div', { class: 'lm-running-line' }, el('small', { class: 'desc', textContent: `Stops by itself after ${IDLE_LABEL[s.runtime.idleMinutes].toLowerCase()} idle` }), button('Stop now', () => act('/stop'), 'btn')));
     host.append(el('div', { class: 'lm-sub', textContent: 'Models' }));
     host.append(el('div', { class: 'group lm-group lm-models' }, ...s.models.map(modelRow)));

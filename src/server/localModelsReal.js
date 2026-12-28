@@ -10,7 +10,7 @@ import { lstat, mkdir, readFile, realpath, rm, stat, statfs, writeFile } from 'n
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { GB, COMMIT_WORDS, chooseContext } from './localFit.js';
+import { GB, COMMIT_WORDS, NO_CARD_WORDS, chooseContext } from './localFit.js';
 import { createLocalLog } from './localLog.js';
 import { downloadWarning } from './localWarning.js';
 import { readFreeCommit } from './localHardware.js';
@@ -58,6 +58,7 @@ export function createRealLocalModels({
   const tryProgram = trial ?? createTrial({ launch: launcher, dataDir, kill: killTree });
   let freeVramAt = 0; let freeVramNow = null;
 
+  const noCardModels = new Set(); // models that did not fit beside the graphics card: started in memory only for the rest of this session
   const foundSeen = new Map(); // key -> the last listing's result, for this session only
   const foundEntries = new Map(); // id -> entry made from a result: what a download of a found file is made from
   const entry = (id) => list.find((m) => m.id === id) ?? foundEntries.get(id) ?? null;
@@ -162,7 +163,7 @@ export function createRealLocalModels({
       program: { ...PROGRAM, sizeMB: Math.round(pin.files[chooseBackend({ vendor: null })].size / 1e6), licence: pin.licence, signed: pin.signed === true, tag: pin.tag, available: program },
       installed: state.installed, setup: setup ? { step: setup.step } : null,
       runtime: state.installed ? { backend: state.backend, useGpu: state.useGpu, keepResponsive: state.keepResponsive !== false, ssd: { on: false, available: SSD_AVAILABLE }, idleMinutes: state.idleMinutes, idleChoices: IDLE_CHOICES } : null,
-      running: running ? { id: running.modelId, name: entry(running.modelId)?.name, usedBytes: Math.round((entry(running.modelId)?.size ?? 0) * 1.25), lastUsed: running.lastUsed } : null,
+      running: running ? { note: noCardModels.has(running.modelId) ? NO_CARD_WORDS : null, id: running.modelId, name: entry(running.modelId)?.name, usedBytes: Math.round((entry(running.modelId)?.size ?? 0) * 1.25), lastUsed: running.lastUsed } : null,
       pc: { totalRam: hw.totalRam, freeRam: hw.freeRam, vram: hw.vram, freeVram: hw.freeVram, freeDisk: hw.freeDisk ?? null, gpuName: hw.gpuName },
       models,
       found: [...downloads].filter(([id]) => isFoundId(id)).map(([id, d]) => ({ id, name: entry(id)?.name ?? '', size: entry(id)?.size ?? 0, state: d.error ? 'error' : d.paused ? 'paused' : 'downloading', done: d.done, error: d.error })),
@@ -420,21 +421,48 @@ export function createRealLocalModels({
     // the model asked for is the one that runs (its file is checked above): it is kept. The free memory now is mostly what the model itself holds, so the context is not worked out again.
     if (running?.modelId === id) { runner.touch(); return running; }
     const hw = await hardware();
-    const fit = chooseContext(target, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
-    if (fit.fit.result === 'too-big') { log.add({ kind: 'start-failed', model: id, size: target.size, ctx: fit.ctx, gpu: Boolean(hw.gpu && state.useGpu), fit: fit.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, commitNeed: fit.fit.commit?.need ?? null, code: 'local.memory' }); if (fit.fit.reason === 'commit') throw new LocalError('local.memory', COMMIT_WORDS, 409); throw new LocalError('local.memory', `Not enough memory to load ${target.name}. This PC has about ${(hw.freeRam / GB).toFixed(1)} GB free and the model needs about ${(fit.fit.need / GB).toFixed(1)} GB. Close other apps or choose a smaller model.`, 409) }
-    const facts = { model: id, size: target.size, ctx: fit.ctx, gpu: Boolean(hw.gpu && state.useGpu), fit: fit.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, commitNeed: fit.fit.commit?.need ?? null };
+    // a model that did not fit beside the graphics card earlier in this session starts in memory only, with no second wait
+    const noCard = noCardModels.has(id);
+    const cardOn = Boolean(hw.gpu && state.useGpu) && !noCard;
+    const pcNow = (on) => ({ freeRam: hw.freeRam, freeVram: on ? hw.freeVram ?? null : null, freeCommit: hw.freeCommit ?? null, gpu: on });
+    const memoryError = (f, on) => (f.fit.reason === 'commit' ? new LocalError('local.memory', COMMIT_WORDS, 409)
+      : new LocalError('local.memory', `Not enough memory to load ${target.name}. This PC has about ${(hw.freeRam / GB).toFixed(1)} GB free and the model needs about ${(f.fit.need / GB).toFixed(1)} GB. Close other apps or choose a smaller model.`, 409));
+    const factsFor = (f, on, extra = {}) => ({ model: id, size: target.size, ctx: f.ctx, gpu: on, fit: f.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, commitNeed: f.fit.commit?.need ?? null, ...extra });
+    const fit = chooseContext(target, pcNow(cardOn));
+    if (fit.fit.result === 'too-big') { log.add({ kind: 'start-failed', ...factsFor(fit, cardOn), code: 'local.memory' }); throw memoryError(fit, cardOn); }
+    const cardOff = state.backend === 'vulkan' && (!state.useGpu || (state.gpu && !state.gpu.vram)); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
+    const launch = (f, on, none) => runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: f.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && on && f.fit.result === 'fits-gpu', deviceNone: none || cardOff, responsive: state.keepResponsive !== false, ssdStreaming: state.ssdStreaming, chatTemplate });
+    const translate2 = (err, facts) => {
+      // a start that ran out of memory while Windows' free commit was no more than 1 GiB above what the start needs: say the real cause
+      if (err?.code === 'local.memory' && facts.freeCommit != null && facts.commitNeed != null && facts.commitNeed >= facts.freeCommit - GB) return new LocalError('local.memory', COMMIT_WORDS, 409);
+      if (err instanceof RuntimeStartError) return new LocalError(err.code, err.code === 'local.missing' ? "Bunny local isn't set up on this PC. The program that runs models isn't installed (it may have been removed)." : err.code === 'local.changed' ? "Bunny local's program changed on disk. Bunny won't start it, in case something else altered it. Set it up again to get a fresh, checked copy." : err.message, 409);
+      return err;
+    };
+    const facts = factsFor(fit, cardOn);
     const began = Date.now();
     try {
       // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
-      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', deviceNone: state.backend === 'vulkan' && (!state.useGpu || (state.gpu && !state.gpu.vram)), responsive: state.keepResponsive !== false, ssdStreaming: state.ssdStreaming, chatTemplate }); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
+      const started = await launch(fit, cardOn, noCard);
       if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
       return started;
     } catch (err) {
       log.add({ kind: 'start-failed', ...facts, ms: Date.now() - began, code: err?.code });
-      // a start that ran out of memory while Windows' free commit was no more than 1 GiB above what the start needs: say the real cause
-      if (err?.code === 'local.memory' && facts.freeCommit != null && facts.commitNeed != null && facts.commitNeed >= facts.freeCommit - GB) throw new LocalError('local.memory', COMMIT_WORDS, 409);
-      if (err instanceof RuntimeStartError) throw new LocalError(err.code, err.code === 'local.missing' ? "Bunny local isn't set up on this PC. The program that runs models isn't installed (it may have been removed)." : err.code === 'local.changed' ? "Bunny local's program changed on disk. Bunny won't start it, in case something else altered it. Set it up again to get a fresh, checked copy." : err.message, 409);
-      throw err;
+      // the graphics card's own working memory was too small for this model (Vulkan said so): one more start, in memory only, and the model is remembered for this session
+      if (err instanceof RuntimeStartError && err.vulkan === true && state.backend === 'vulkan' && !noCard && !cardOff) {
+        const fit2 = chooseContext(target, pcNow(false));
+        if (fit2.fit.result === 'too-big') { log.add({ kind: 'start-failed', ...factsFor(fit2, false), code: 'local.memory', retry: 'no-card' }); throw memoryError(fit2, false); }
+        const facts2 = factsFor(fit2, false, { retry: 'no-card' }); const began2 = Date.now();
+        try {
+          const started = await launch(fit2, false, true);
+          noCardModels.add(id);
+          if (started?.startedAt >= began2) log.add({ kind: 'start', ...facts2, ms: Date.now() - began2 });
+          return started;
+        } catch (err2) {
+          log.add({ kind: 'start-failed', ...facts2, ms: Date.now() - began2, code: err2?.code });
+          throw translate2(err2, facts2);
+        }
+      }
+      throw translate2(err, facts);
     }
   }
 
