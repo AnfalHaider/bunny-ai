@@ -3013,3 +3013,16 @@ textarea.bad, input.bad { border-color: var(--bad); }
   body:not(:has(#messages .msg)) .picker-scrim { bottom: 46px; }
   .picker-handle { display: block; flex: none; width: 40px; height: 5px; margin: 2px auto var(--sp-4); border: 0; border-radius: 999px; background: var(--line-strong, var(--line)); padding: 0; cursor: pointer; }
 }
+
+/* Design list 3 (K, N): the buttons of a card are one style at every width: outlined, the same height; 44 px on a phone. The ask card's secondary buttons and the changed-files card's three buttons share it. */
+.undo-bar > button, .permission-actions button:not(.primary), .permission-actions .btn:not(.primary) {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 var(--sp-5);
+  border: 1px solid var(--line-strong, var(--line)); border-radius: var(--r-md); background: transparent; color: var(--text);
+  font-size: var(--fs-sm); font-weight: var(--fw-medium, 500); text-decoration: none; cursor: pointer;
+}
+.undo-bar > button:hover, .permission-actions button:not(.primary):hover { background: var(--hover); }
+@media (max-width: 600px) {
+  .undo-bar > button, .permission-actions button:not(.primary), .permission-actions .btn:not(.primary) { min-height: 44px; }
+  .undo-bar { gap: var(--sp-3); }
+  .undo-bar .undo-title { flex-basis: 100%; }
+}

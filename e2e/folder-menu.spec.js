@@ -112,6 +112,20 @@ test.describe('a folder change while a reply runs', () => {
     await expect.poll(() => folderOf(request, made.id)).toBe(other);
   });
 
+  test('when the reply ends, only the folder question is closed: another confirm card is left alone', async ({ page, request }) => {
+    const a = mkdtempSync(join(tmpdir(), 'bunny-e2e-menu-a-'));
+    const { made, other } = await running(page, request, { folder: a });
+    await page.locator('#folder-chip').click();
+    await page.locator('[data-folder="recent"][aria-checked="false"]').first().click();
+    await expect(dialog(page)).toBeVisible();
+    // a different card with its own Cancel, earlier in the page than the folder question
+    await page.evaluate(() => { const b = document.createElement('button'); b.className = 'confirm-cancel'; b.id = 'other-cancel'; b.textContent = 'Other'; b.addEventListener('click', () => { window.__otherCancelled = true; }); document.body.prepend(b); });
+    await model.close();
+    await expect(dialog(page)).toHaveCount(0, { timeout: 10_000 });
+    expect(await page.evaluate(() => Boolean(window.__otherCancelled))).toBe(false);
+    await expect.poll(() => folderOf(request, made.id)).toBe(other);
+  });
+
   test('the first folder of a chat never asks, even while a reply runs', async ({ page, request }) => {
     const first = mkdtempSync(join(tmpdir(), 'bunny-e2e-menu-f-'));
     await page.addInitScript((dir) => { window.addEventListener('DOMContentLoaded', () => { if (window.bunnyDesktop) window.bunnyDesktop.pickFolder = async () => dir; }); }, first);

@@ -1935,9 +1935,16 @@ async function loadMcpServers() {
 // ---------------------------------------------------------------------------
 // streaming
 
+/** One round button in the box's corner: Send, or Stop while a reply runs (never both, so the row never wraps). A waiting question card takes the typed reply, so Send stays then. */
+function syncSendStop(running = Boolean(state.streaming)) {
+  const answering = Boolean(state.openQuestion);
+  $('send').hidden = running && !answering;
+  $('send').disabled = running && !answering;
+  $('stop').hidden = !running || answering;
+}
+
 function setStreaming(on) {
-  $('send').disabled = on && !state.openQuestion; // a waiting question card takes the typed reply
-  $('stop').hidden = !on;
+  syncSendStop(on);
   // While the next model starts after a failure, the calm "X is slow. Trying Y…" line stays instead of "Streaming…".
   $('status').textContent = on ? (state.tryingNote || 'Streaming…') : '';
   if (!on) state.tryingNote = null;
@@ -2181,7 +2188,7 @@ function showLiveQuestion(bodyEl, info) {
   const actions = element('div', { className: 'permission-actions' });
   const send = async (answer) => {
     state.openQuestion = null;
-    $('send').disabled = Boolean(state.streaming);
+    syncSendStop();
     actions.replaceChildren(element('span', { className: 'hint', textContent: 'Sending…' }));
     for (const el of card.querySelectorAll('button, textarea, input')) el.disabled = true;
     try {
@@ -2241,7 +2248,7 @@ function showLiveQuestion(bodyEl, info) {
       send(hit ? { choices: [hit] } : info.fixed ? { skipped: true } : { text: typed });
     },
   };
-  $('send').disabled = false;
+  syncSendStop();
   msg.before(card);
   card.scrollIntoView({ block: 'end' });
   (info.choices?.length && !info.multiple ? card.querySelector('.question-choice') : text)?.focus();
@@ -2417,7 +2424,7 @@ function undoBar(m) {
   bar.append(
     element('b', { className: 'undo-title', textContent: say('undo.changed', { n }) }),
     button(say('undo.look'), { className: 'ghost sm', onclick: () => openChangeRow(null) }),
-    button(say('rewind.further'), { className: 'ghost sm link-btn', onclick: () => openRewindPanel(rewindCtx()) }),
+    button(say('rewind.further'), { className: 'ghost sm', onclick: () => openRewindPanel(rewindCtx()) }),
     button(say('undo.button'), {
       className: 'ghost sm',
       onclick: async (e) => {
@@ -4010,12 +4017,16 @@ async function okToStopForFolder(removing, next) {
   if (!state.streaming || !had || (!removing && next === had)) return true;
   // if the reply ends by itself while the question is open, the question goes away and the change goes ahead (there is nothing left to stop)
   let ended = false;
-  const watch = setInterval(() => { if (!state.streaming) { ended = true; document.querySelector('.confirm-cancel')?.click(); } }, 250);
-  const answer = await askConfirm({
+  const before = new Set(document.querySelectorAll('.confirm-cancel'));
+  let mine = null; // the Cancel button of the card opened here (the dialog is added at once), never another card's
+  const watch = setInterval(() => { if (!state.streaming) { ended = true; mine?.click(); } }, 250);
+  const asked = askConfirm({
     title: removing ? 'Stop the reply and remove the folder?' : 'Stop the reply and change the folder?',
     lines: ['Bunny is answering now. Changing the folder stops this reply.', 'What it already did stays: the files it wrote stay where they are, and the chat stays.'],
     action: removing ? 'Stop and remove' : 'Stop and change', danger: false,
   });
+  mine = [...document.querySelectorAll('.confirm-cancel')].find((b) => !before.has(b)) ?? null;
+  const answer = await asked;
   clearInterval(watch);
   if (ended) return true;
   if (answer?.ok) state.streaming?.abort();
