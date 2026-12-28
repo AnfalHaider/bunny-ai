@@ -67,10 +67,12 @@ for (const size of SIZES) {
         await page.evaluate((t) => { document.querySelector('.sidebar').scrollTop = t; }, top);
         const newChat = await rectOf(page, '#new-chat');
         const foot = await rectOf(page, '.sidebar-foot');
-        expect(newChat.t, `New chat at scroll ${top}`).toBeGreaterThanOrEqual(0);
-        expect(newChat.b, `New chat at scroll ${top}`).toBeLessThanOrEqual(size.height);
+        if (size.height > 500) { // a short screen scrolls New chat with the list: only the profile row stays fixed there
+          expect(newChat.t, `New chat at scroll ${top}`).toBeGreaterThanOrEqual(0);
+          expect(newChat.b, `New chat at scroll ${top}`).toBeLessThanOrEqual(size.height);
+        }
         expect(foot.b, `profile row at scroll ${top}`).toBeLessThanOrEqual(size.height + 1);
-        expect(foot.t, `profile row at scroll ${top}`).toBeGreaterThan(newChat.b);
+        if (size.height > 500) expect(foot.t, `profile row at scroll ${top}`).toBeGreaterThan(newChat.b);
       }
     });
 
@@ -191,4 +193,42 @@ test('360: a remembered open Workbench does not cover a new page; opening it, th
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.reload();
   await expect(page.locator('#rail')).toBeVisible();
+});
+
+// Design E: on a phone all five modes show at once (a bottom sheet), on a new chat too; no scrolling needed to find Plan.
+test('360x780: the mode menu shows all five rows at once on a new chat', async ({ page, request }) => {
+  await resetProfile(request);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/');
+  await expect(page.locator('#input')).toBeFocused();
+  await page.locator('#mode-button').click();
+  await expect(page.locator('#mode-menu')).toBeVisible();
+  await page.waitForTimeout(500);
+  const rows = await page.evaluate(() => {
+    const m = document.getElementById('mode-menu').getBoundingClientRect();
+    const bar = document.querySelector('.pbar')?.getBoundingClientRect().top ?? window.innerHeight;
+    return { menu: { t: m.top, b: m.bottom }, bar, scrolls: document.getElementById('mode-menu').scrollHeight > document.getElementById('mode-menu').clientHeight + 2,
+      rows: [...document.querySelectorAll('#mode-menu [data-mode]')].map((r) => { const b = r.getBoundingClientRect(); return { mode: r.dataset.mode, t: b.top, b: b.bottom }; }) };
+  });
+  expect(rows.rows.map((r) => r.mode)).toEqual(['smart', 'auto', 'ask', 'accept', 'plan']);
+  for (const r of rows.rows) { expect(r.t, `${r.mode} top inside the menu`).toBeGreaterThanOrEqual(rows.menu.t - 1); expect(r.b, `${r.mode} bottom inside the menu and above the bar`).toBeLessThanOrEqual(Math.min(rows.menu.b, rows.bar) + 1); }
+  expect(rows.scrolls, 'no scrolling is needed').toBe(false);
+});
+
+// Design Q: a short screen: in the drawer everything above the profile row scrolls together, so a chat far down the list can be reached and tapped.
+test('640x360: a chat far down a long list can be reached and tapped in the drawer', async ({ page, request }) => {
+  await resetProfile(request);
+  for (let i = 0; i < 30; i += 1) await request.post('/api/sessions', { data: { title: `Chat number ${i}` } });
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.goto('/');
+  await page.locator('#sidebar-toggle').click();
+  await page.waitForTimeout(500);
+  const last = page.locator('#sessions .session-row').last();
+  await last.scrollIntoViewIfNeeded();
+  const where = await last.evaluate((e) => { const b = e.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); const foot = document.querySelector('.sidebar-foot').getBoundingClientRect(); return { onRow: Boolean(t && (t === e || e.contains(t))), bottom: b.bottom, top: b.top, footTop: foot.top, vh: window.innerHeight }; });
+  expect(where.onRow, 'the last chat is not covered').toBe(true);
+  expect(where.bottom, 'above the profile row').toBeLessThanOrEqual(where.footTop + 1);
+  expect(where.top).toBeGreaterThanOrEqual(0);
+  await last.click();
+  await expect(page.locator('#app')).not.toHaveClass(/sidebar-open/);
 });

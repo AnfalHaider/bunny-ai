@@ -31,6 +31,10 @@ export function fitPopup(el, doc = document) {
     el.style.maxHeight = `${Math.floor(allowed)}px`;
     if (!el.matches('.picker-panel')) el.style.overflowY = 'auto';
   }
+  // a menu that still has more below its last visible row says so: a soft fade at its foot (CSS, data-scrolls), until it is scrolled to the end
+  const mark = () => { const more = el.scrollHeight - el.clientHeight > 4 && el.scrollTop + el.clientHeight < el.scrollHeight - 4; if (more) el.dataset.scrolls = '1'; else delete el.dataset.scrolls; };
+  mark();
+  if (!el.dataset.scrollWatch) { el.dataset.scrollWatch = '1'; el.addEventListener('scroll', mark, { passive: true }); }
 }
 
 export function initFitPopups(doc = document) {

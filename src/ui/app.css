@@ -3034,3 +3034,20 @@ textarea.bad, input.bad { border-color: var(--bad); }
   body .app.chats-page.sidebar-open > .sidebar search { flex: none; }
   body .app.chats-page.sidebar-open > .sidebar .sessions { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 }
+
+/* Security (N): "Don't allow" is not dressed like the allowing buttons: plain, with a clear gap before it; a phone keeps its 44 px height */
+.permission-actions button.deny:not(.primary), .permission-actions .btn.deny:not(.primary) { border-color: transparent; background: transparent; color: var(--text-dim); margin-inline-start: var(--sp-6); }
+.permission-actions button.deny:not(.primary):hover { background: var(--hover); color: var(--text); }
+@media (max-width: 520px) { .permission-actions button.deny:not(.primary) { margin-inline-start: 0; margin-top: var(--sp-5); } }
+
+/* Design E: on a phone the composer's small menus (mode, +, folder, Job, slash) are bottom sheets above the bar, so every row shows at once; a menu that must still scroll fades at its foot */
+@media (max-width: 600px) {
+  .main .composer .menu.up, .main.is-empty .composer .menu.up, .main .composer-under .menu.up, .main.is-empty .composer-under .menu.up, .main .composer .slash.menu, .main.is-empty .composer .slash.menu { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; min-width: 0; max-width: none; max-height: calc(100dvh - 16px); overflow-y: auto; }
+  body:not(:has(#messages .msg)) .main .composer .menu.up, body:not(:has(#messages .msg)) .main.is-empty .composer .menu.up, body:not(:has(#messages .msg)) .main .composer-under .menu.up, body:not(:has(#messages .msg)) .main.is-empty .composer-under .menu.up, body:not(:has(#messages .msg)) .main .composer .slash.menu { bottom: calc(62px + 8px + env(safe-area-inset-bottom, 0px)); max-height: calc(100dvh - 62px - 24px - env(safe-area-inset-bottom, 0px)); }
+}
+.menu[data-scrolls], .slash[data-scrolls] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+
+/* Design Q: a short screen scrolls everything above the profile row together in the drawer (the brand row and New chat are not fixed there) */
+@media (max-height: 500px) {
+  .sidebar .brand, .sidebar .newrow { position: static; box-shadow: none; }
+}

@@ -1942,7 +1942,7 @@ async function loadMcpServers() {
 
 /** One round button in the box's corner: Send, or Stop while a reply runs (never both, so the row never wraps). A waiting question card takes the typed reply, so Send stays then. */
 function syncSendStop(running = Boolean(state.streaming)) {
-  const answering = Boolean(state.openQuestion);
+  const answering = Boolean(state.openQuestion) && Boolean($('input')?.value.trim()); // a waiting question: with text in the box the button sends it as the answer, with an empty box it is Stop
   $('send').hidden = running && !answering;
   $('send').disabled = running && !answering;
   $('stop').hidden = !running || answering;
@@ -2675,7 +2675,7 @@ function showLivePermission(bodyEl, info) {
     button(info.kind ? 'Allow once' : 'Allow', { className: 'primary', onclick: () => answer(true) }),
     ...(info.kind ? [button(info.kind.button.replace(/`([^`]*)`/g, '$1'), { className: 'ghost', onclick: answerKind })] : []),
     ...(info.forSession ? [button('Allow for this chat', { className: 'ghost', onclick: () => answer(true, true) })] : []),
-    button(info.kind ? "Don't allow" : 'Deny', { className: 'ghost', onclick: () => answer(false) }),
+    button(info.kind ? "Don't allow" : 'Deny', { className: 'ghost deny', onclick: () => answer(false) }),
   );
   card.append(actions);
   if (info.kind?.rule) {
@@ -3980,7 +3980,7 @@ function bindAutoPickers() {
   if (scroller && dockEl && window.ResizeObserver) {
     let atEnd = true;
     scroller.addEventListener('scroll', () => { atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48; }, { passive: true });
-    new ResizeObserver(() => { if (atEnd) scroller.scrollTop = scroller.scrollHeight; }).observe(dockEl);
+    new ResizeObserver(() => { if (atEnd && document.querySelector('#messages .msg')) scroller.scrollTop = scroller.scrollHeight; }).observe(dockEl); // only a chat with messages: a new-chat screen stays at its top
   }
   state.jobChoice = localStorage.getItem('bunny.job') ?? 'auto';
   state.modelAuto = localStorage.getItem('bunny.modelAuto') !== '0';
@@ -4753,7 +4753,11 @@ async function boot() {
   getJSON('/api/engines').then((r) => { const dot = $('usage-dot'); if (dot) dot.hidden = !r?.leftovers?.any; }).catch(() => {});
   $('new-chat').addEventListener('click', () => startNewChat({ incognito: state.incognito }));
   $('send').addEventListener('click', send);
-  $('stop').addEventListener('click', () => { state.streaming?.abort(); cancelQueued(); });
+  $('stop').addEventListener('click', () => {
+    state.streaming?.abort(); cancelQueued();
+    if (state.openQuestion) { state.openQuestion.card.remove(); state.openQuestion = null; syncSendStop(false); } // Stop ends the reply and closes the question that was waiting
+  });
+  $('input').addEventListener('input', () => { if (state.streaming) syncSendStop(); }); // text typed as the answer turns Stop into Send, an empty box turns it back
   // CHAT-SWITCH: Back and Forward move between the chats this page opened in place. While a reply is coming in they act as they always did: the page is reloaded at the address.
   window.addEventListener('popstate', () => {
     if (state.streaming) { location.reload(); return; }

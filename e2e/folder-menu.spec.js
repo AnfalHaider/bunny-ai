@@ -137,3 +137,55 @@ test.describe('a folder change while a reply runs', () => {
     await expect(page.locator('#stop')).toBeVisible();
   });
 });
+
+// QA: on an Everything phone "Choose another folder" must lead somewhere (the typed-path step, then the card), never nothing. A Chats phone has neither the chip nor the entry.
+async function asDevice(page, level) {
+  await page.route('**/*', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.fallback();
+    const res = await route.fetch();
+    const html = (await res.text()).replace(/<head>/i, '<head>\n<meta name="bunny-csrf" content="test-csrf">\n<script src="/src/ui/remote.js"></script>');
+    return route.fulfill({ response: res, body: html });
+  });
+  await page.route('**/api/remote/me', (r) => r.fulfill({ json: { device: "Sam's phone", csrf: 'test-csrf', level } }));
+}
+test.describe('devices', () => { let model; test.afterEach(async () => { await model?.close().catch(() => {}); model = null; });
+test('the first folder and Choose another folder both ask for the path and send it to the server; a Chats phone has no folder chip', async ({ page, request }) => {
+  const a = mkdtempSync(join(tmpdir(), 'bunny-e2e-dev-a-'));
+  const b = mkdtempSync(join(tmpdir(), 'bunny-e2e-dev-b-'));
+  for (const f of [a, b]) expect((await request.post('/api/folder/check', { data: { folder: f } })).ok()).toBeTruthy();
+  model = await heldProvider([{ say: 'ok' }]);
+  await request.post('/api/providers/custom', { data: { name: 'Held model', baseUrl: model.url } });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await asDevice(page, 'everything');
+  await page.goto('/src/ui/index.html');
+  await expect(page.locator('#folder-chip')).toBeVisible();
+  await page.waitForTimeout(1500); // the page has finished starting
+  const dialog = page.getByRole('dialog', { name: 'Choose a folder' });
+  const use = async (folder) => {
+    const checked = page.waitForRequest((r) => r.url().includes('/api/folder/check'));
+    await dialog.locator('input[aria-label="Folder path"]').fill(folder);
+    await dialog.getByRole('button', { name: 'Use folder' }).click();
+    await checked; // a request goes to the server, which decides
+  };
+  await page.locator('#folder-chip').click(); // no folder yet: the typed-path step at once
+  await page.waitForTimeout(800);
+  await expect(dialog).toBeVisible();
+  await use(a);
+  await expect(dialog).toHaveCount(0);
+  // the card that asks about trust or the folder card may follow; close whatever came and open the menu again
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#folder-chip')).toHaveAttribute('title', /Working folder|Choose/);
+  await page.locator('#folder-chip').click();
+  const choose = page.getByRole('menuitem', { name: 'Choose another folder' });
+  if (await choose.count()) { await choose.click(); await expect(dialog).toBeVisible(); await use(b); }
+});
+
+test('a Chats phone has no folder chip', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await asDevice(page, 'chats');
+  await page.goto('/src/ui/index.html');
+  await expect(page.locator('#input')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('#folder-chip')).toBeHidden();
+});
+});

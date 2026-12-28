@@ -74,3 +74,58 @@ for (const width of [360, 1400]) {
     expect(new Set(styles.map((s) => `${s.h}|${s.border}|${s.bg}|${s.radius}|${s.size}`)).size, JSON.stringify(styles)).toBe(1);
   });
 }
+
+// While a question waits, a person can always stop: an empty box shows Stop, text typed as the answer shows Send, and Stop closes the card and ends the reply.
+test('360: a waiting question: Stop with an empty box, Send with text, and Stop closes the card', async ({ page, request }) => {
+  await resetProfile(request);
+  model = await heldProvider([{ tool: ['ask_user', { question: 'Which colour?', choices: [{ label: 'Blue' }, { label: 'Green' }] }] }]);
+  await request.post('/api/providers/custom', { data: { name: 'Held model', baseUrl: model.url } });
+  const made = await (await request.post('/api/sessions', { data: { title: 'a question' } })).json();
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(`/?s=${made.id}`);
+  await page.locator('#input').fill('paint it');
+  await page.locator('#send').click();
+  await expect(page.locator('.question-card')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#stop')).toBeVisible();
+  expect(await box(page, '#send'), 'one button: Send is hidden while the box is empty').toBe(null);
+  await page.locator('#input').fill('Blue please');
+  await expect(page.locator('#send')).toBeVisible();
+  expect(await box(page, '#stop'), 'one button: Stop is hidden once there is an answer to send').toBe(null);
+  await page.locator('#input').fill('');
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.locator('#stop').click();
+  await expect(page.locator('.question-card:not(.is-answered)')).toHaveCount(0);
+  await expect(page.locator('#send')).toBeVisible();
+  await expect(page.locator('#stop')).toBeHidden();
+});
+
+// Security (N): "Don't allow" is plain, with a clear gap before it; "Allow for this chat" may stay outlined; a phone keeps 44 px.
+for (const width of [360, 1400]) {
+  test(`${width}: "Don't allow" is not dressed like the allowing buttons`, async ({ page, request }) => {
+    await resetProfile(request);
+    const dir = mkdtempSync(join(tmpdir(), 'bunny-deny-e2e-'));
+    model = await heldProvider([{ tool: ['write_file', { path: 'a/note.txt', content: 'x\n' }] }, { final: 'ok' }]);
+    await request.post('/api/providers/custom', { data: { name: 'Held model', baseUrl: model.url } });
+    const made = await (await request.post('/api/sessions', { data: { title: 'asking', folder: dir, permissionMode: 'ask' } })).json();
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/?s=${made.id}`);
+    await page.locator('#input').fill('write a note');
+    await page.locator('#send').click();
+    const card = page.locator('.live-permission');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(300);
+    const info = await page.evaluate(() => {
+      const row = [...document.querySelectorAll('.live-permission .permission-actions button')].map((b) => { const st = getComputedStyle(b); const r = b.getBoundingClientRect(); return { text: b.textContent.trim(), cls: b.className, border: st.borderTopColor, bg: st.backgroundColor, h: Math.round(r.height), l: r.left, r: r.right, t: r.top, b: r.bottom }; });
+      return row;
+    });
+    const deny = info.find((b) => /Don't allow|Deny/.test(b.text));
+    const allow = info.find((b) => b.cls.includes('primary'));
+    expect(deny.border, 'Don\'t allow has no outline').toBe('rgba(0, 0, 0, 0)');
+    expect(allow.bg, 'the one filled button stays').not.toBe('rgba(0, 0, 0, 0)');
+    const before = info[info.indexOf(deny) - 1];
+    const gap = before.t === deny.t ? deny.l - before.r : deny.t - before.b; // beside it, or on the line above it
+    expect(gap, 'a clear gap before it').toBeGreaterThanOrEqual(12);
+    if (width === 360) expect(deny.h).toBeGreaterThanOrEqual(44);
+  });
+}
