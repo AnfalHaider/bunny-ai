@@ -155,6 +155,7 @@ export function pageScript(action, args) {
       const began = Date.now();
       const seen = new WeakSet();
       globalThis.__bunnySeen = seen;
+      globalThis.__bunnyReached = 0; // how far down the walk got (px from the top of the page)
       const note = () => {
         let list = [];
         try { list = Array.from(document.querySelectorAll('body *')).slice(0, 1500); } catch { return; }
@@ -165,7 +166,7 @@ export function pageScript(action, args) {
             if (!(r.width >= 2 && r.height >= 2) || r.bottom <= 0 || r.top >= screen) continue;
             let opacity = 1;
             for (let n = e, i = 0; n && i < 60; n = n.parentElement, i += 1) { const s = getComputedStyle(n); const o = Number(s.opacity); if (Number.isFinite(o)) opacity *= o; if (s.display === 'none' || s.visibility === 'hidden') { opacity = 0; break; } }
-            if (opacity >= 0.3) seen.add(e);
+            if (opacity >= 0.05) seen.add(e); // anything that began to appear is not stuck
           } catch { /* an element that cannot be measured is skipped */ }
         }
       };
@@ -175,6 +176,7 @@ export function pageScript(action, args) {
           window.scrollTo({ top: y, left: 0, behavior: 'instant' });
           await pause(110);
           note();
+          globalThis.__bunnyReached = y + screen;
           y += Math.floor(screen * 0.8); steps += 1;
         }
       } finally { window.scrollTo({ top: startY, left: startX, behavior: 'instant' }); }
@@ -203,6 +205,7 @@ export function pageScript(action, args) {
     };
     const whole = args.whole === true;
     const seen = whole ? globalThis.__bunnySeen : null;
+    const reached = whole && seen && Number.isFinite(globalThis.__bunnyReached) ? globalThis.__bunnyReached : Infinity; // a walk that stopped early: only what it reached is judged
     const screenW = Number(document.documentElement?.clientWidth) || Number(innerWidth) || 0;
     const screenH = Math.max(200, Number(innerHeight) || 800);
     const offsetY = Number(scrollY) || 0;
@@ -267,6 +270,7 @@ export function pageScript(action, args) {
       if (seen && seen.has(e)) { visibleSpans.push([top, bottom]); continue; } // it was visible at some step of the walk (a scene that follows the scroll)
       if (r.right <= 0 || r.left >= screenW) continue; // off to the side: a slider, a menu pushed out of the way
       if (/rect\(\s*0(px)?[ ,]+0(px)?[ ,]+0(px)?[ ,]+0(px)?\s*\)/.test(String(s.clip)) || /inset\(\s*(50|100)%/.test(String(s.clipPath))) continue; // text for screen readers
+      if (top >= reached) { partial = true; continue; } // below where the walk got
       if (!whole && (r.bottom <= 0 || r.top >= screenH)) continue; // further down it may only appear when it is scrolled to
       elements += 1;
       const box = v.culprit ?? e;

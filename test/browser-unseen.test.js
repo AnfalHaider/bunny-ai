@@ -247,3 +247,28 @@ test('false alarm: a caption inside a link, button or figure at 0 (it may show o
   const plain = el('div', { parent: b, className: 'caption', opacity: 0, rect: [0, 250, 300, 40] });
   assert.equal(unseen([plain, el('span', { parent: plain, text: 'Name of the work', rect: [0, 250, 100, 20] })]).length, 1);
 });
+
+test('a walk that stopped early: only what it reached is judged, and the answer says not everything was checked', async () => {
+  const b = body();
+  const near = el('section', { parent: b, className: 'near', docTop: 300, opacity: 0, rect: [0, 0, 390, 100] });
+  const nearText = el('p', { parent: near, text: 'Near', docTop: 300, rect: [0, 0, 200, 20] });
+  const far = el('section', { parent: b, className: 'far', docTop: 9000, opacity: 0, rect: [0, 0, 390, 100] });
+  const farText = el('p', { parent: far, text: 'Far', docTop: 9000, rect: [0, 0, 200, 20] });
+  const realNow = Date.now; let t = 0;
+  const got = await onPage([near, nearText, far, farText], { scrollHeight: 12000 }, async () => {
+    Date.now = () => { t += 900; return t; }; // the walk's own clock runs out after a couple of steps
+    try { await pageScript('walk', {}); } finally { Date.now = realNow; }
+    return pageScript('unseen', { whole: true }).unseen;
+  });
+  assert.match(got[0], /section\.near/);
+  assert.doesNotMatch(got[0], /section\.far/);
+  assert.match(got[0], /Not everything was checked\.$/);
+});
+
+test('a fade that has only begun when it is looked at (opacity 0.1) counts as seen during the walk', async () => {
+  const b = body();
+  const slow = el('section', { parent: b, className: 'slow', docTop: 1500, rect: [0, 0, 390, 300], opacityFn: (y) => (y >= 1000 && y <= 2000 ? 0.1 : 0) });
+  const text = el('p', { parent: slow, text: 'Fading', docTop: 1500, rect: [0, 0, 200, 20] });
+  const got = await onPage([slow, text], { scrollHeight: 2600 }, async () => { await pageScript('walk', {}); return pageScript('unseen', { whole: true }).unseen; });
+  assert.deepEqual(got, []);
+});
