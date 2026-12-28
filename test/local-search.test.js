@@ -40,7 +40,7 @@ test('a search sends the typed words and fixed filters to huggingface.co, with n
   assert.deepEqual([...first.searchParams], [['search', 'tiny model & more'], ['filter', 'gguf'], ['limit', '20']]);
   assert.equal(h.calls[1].url, 'https://huggingface.co/api/models/bob/Tiny-GGUF?blobs=true');
   for (const c of h.calls) assert.deepEqual(Object.keys(c.headers).sort(), ['accept', 'user-agent']);
-  assert.deepEqual(got, [{ repo: 'bob/Tiny-GGUF', uploader: 'bob', revision: REV, file: 'tiny-Q4_K_M.gguf', size: 4000, sha256: sum('b'), licence: 'apache-2.0', baseModel: 'acme/tiny', architecture: 'qwen2', contextLength: 32768, uncensoredHint: false }]);
+  assert.deepEqual(got, [{ repo: 'bob/Tiny-GGUF', uploader: 'bob', revision: REV, file: 'tiny-Q4_K_M.gguf', size: 4000, sha256: sum('b'), licence: 'apache-2.0', baseModel: 'acme/tiny', architecture: 'qwen2', contextLength: 32768, uncensoredHint: false, gated: false }]);
 });
 
 test('files(repo) lists every usable file, largest first, without asking again; unusable files are left out', async () => {

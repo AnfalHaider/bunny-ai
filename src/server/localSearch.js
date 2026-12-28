@@ -64,6 +64,7 @@ function results(repo, info, architectures) {
     architecture: arch,
     contextLength: Number.isSafeInteger(context) && context > 0 ? context : null,
     uncensoredHint: [repo, f.file, ...tags].some((t) => UNCENSORED.test(t)),
+    gated: info.gated, // the listing's own word; anything but false was dropped above
   }));
 }
 
