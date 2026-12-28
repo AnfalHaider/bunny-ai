@@ -80,3 +80,24 @@ for (const width of [1030, 1100, 1280, 1400]) {
     await shot(page, `topbar-workbench-${width}`);
   });
 }
+
+test('the Workbench Context bar is empty at 0% and when nothing is known yet', async ({ page, request }) => {
+  await resetProfile(request);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto('/');
+  await page.locator('#rail-toggle').click();
+  await expect(page.locator('#wb-tabs')).toBeVisible();
+  const fill = () => page.locator('#rail-context-fill').evaluate((el) => el.getBoundingClientRect().width);
+  await expect(page.locator('#rail-context-text')).toHaveText('0%');
+  await expect.poll(fill, 'a new chat: empty').toBe(0);
+  const long = await (await request.post('/api/sessions', { data: { title: 'A long chat', messages: [{ role: 'user', content: 'allotment seeds '.repeat(5000) }] } })).json();
+  await page.goto(`/?s=${long.id}`);
+  await expect(page.locator('#rail-context-text')).not.toHaveText('0%');
+  await expect(page.locator('#rail-context-fill').locator('..'), 'the Workbench stays open across the load').toBeVisible();
+  const pct = Number.parseInt(await page.locator('#rail-context-text').textContent(), 10);
+  const share = () => page.locator('#rail-context-fill').evaluate((el) => 100 * el.getBoundingClientRect().width / el.parentElement.getBoundingClientRect().width);
+  await expect.poll(async () => Math.abs(await share() - pct), 'a chat with a value shows that value').toBeLessThan(3);
+  await page.locator('#new-chat').click();
+  await expect(page.locator('#rail-context-text')).toHaveText('0%');
+  await expect.poll(fill, 'the next new chat does not keep it').toBe(0);
+});

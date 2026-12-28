@@ -148,3 +148,4 @@
 .crumbs > .chat-title { flex: 0 1 auto; min-width: 8ch; }
 .crumbs > .chat-where { flex: 0 4 auto; min-width: 10ch; }
 @media (max-width: 1400px) { .app:has(> .pane.is-open) .topbar .context-label { display: none; } }
+#rail-context-fill { width: 0; } /* the script sets the width; before it does, the bar is empty, not full */

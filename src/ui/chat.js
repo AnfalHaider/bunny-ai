@@ -1919,8 +1919,8 @@ function renderContext(meter) {
   }
   // The rail keeps its own compact copy of the same meter.
   const railFill = $('rail-context-fill');
-  if (railFill && meter) {
-    const pct = Math.max(0, Math.min(100, meter.pct ?? 0));
+  if (railFill) { // nothing known yet is 0%: an untouched fill has no width of its own and draws as a full bar, and a new chat must not keep the last chat's
+    const pct = Math.max(0, Math.min(100, meter?.pct ?? 0));
     railFill.style.width = `${pct}%`;
     $('rail-context-text').textContent = `${pct}%`;
   }
