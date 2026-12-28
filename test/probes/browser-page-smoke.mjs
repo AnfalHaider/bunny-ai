@@ -33,6 +33,9 @@ const PAGES = {
   '/f-image': html('Practice: broken picture', '<h1>Pictures</h1><img src="/pictures/not-there.webp" width="100" height="60" alt="">'),
   '/f-small': html('Practice: small text', '<h1>Fine print</h1><p style="font-size:9px">invented small words</p>'),
   '/f-tap': html('Practice: small taps', '<h1>Buttons</h1><button style="width:24px;height:24px">x</button><a href="/f-tap" style="display:inline-block;width:50px;height:18px">Terms</a>'),
+  '/u-stuck': html('Practice: stuck sections', '<h1>Invented shop</h1>' + [1, 2, 3, 4].map((n) => `<section class="reveal" style="height:900px"><h2>Part ${n}</h2><p>Invented words for part ${n}.</p></section>`).join(''), '.reveal{opacity:0}'),
+  '/u-reveal': html('Practice: sections shown on scrolling', '<h1>Invented shop</h1>' + [1, 2, 3, 4].map((n) => `<section class="reveal" style="height:900px"><h2>Part ${n}</h2><p>Invented words for part ${n}.</p></section>`).join('') + '<script>const io=new IntersectionObserver((es)=>es.forEach((e)=>{if(e.isIntersecting)e.target.classList.add("in")}));document.querySelectorAll(".reveal").forEach((x)=>io.observe(x))</script>', '.reveal{opacity:0;transition:opacity .3s}.reveal.in{opacity:1}'),
+  '/u-closed': html('Practice: closed things', '<h1>Invented shop</h1><nav><button>Menu</button><ul class="dropdown" style="opacity:0;position:absolute"><li>Invented link</li></ul></nav><span class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;opacity:0">for screen readers</span><div style="width:300px;overflow:hidden"><div style="display:flex;width:900px"><p style="width:300px">One</p><p style="width:300px;opacity:0">Two</p><p style="width:300px;opacity:0">Three</p></div></div>'),
   '/f-heading': html('Practice: headings', '<h1>One</h1><h2>Two</h2><h4>Four</h4>'),
 };
 const serve = () => new Promise((resolve) => { const s = createServer((req, res) => { const body = PAGES[new URL(req.url, 'http://x').pathname]; if (!body) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('nope'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end(body); }); s.listen(0, '127.0.0.1', () => resolve({ s, port: s.address().port })); });
@@ -130,6 +133,23 @@ async function main() {
   check('G4 a clean page lists nothing', none === null || none.length === 0, JSON.stringify(none));
   const plain = await shoot({});
   check('G4 without the request there are no facts', plain.skipped || !('facts' in plain));
+
+  // what stays invisible on the screen
+  await open(`${base}/u-stuck`);
+  const stuckNow = await shoot({ unseen: true });
+  if (stuckNow.skipped) check('U stuck page (SKIPPED: this machine cannot paint the window)', true, stuckNow.skipped);
+  else {
+    check('U a page whose sections stay at opacity 0 is told about, without walking', /reveal/.test((stuckNow.unseen ?? []).join(' ')), JSON.stringify(stuckNow.unseen));
+    const stuckFull = await shoot({ width: 1280, full: true, unseen: true });
+    check('U in the whole-page picture it is told about, with the walk named in the note', /scrolled through once/.test(stuckFull.note ?? '') && /section\.reveal/.test((stuckFull.unseen ?? []).join(' ')), `${stuckFull.note} ${JSON.stringify(stuckFull.unseen)}`);
+    check('U the stretch of screens with nothing visible is named', /stretch of \d+ screens/.test((stuckFull.unseen ?? []).join(' ')), JSON.stringify(stuckFull.unseen));
+  }
+  await open(`${base}/u-reveal`);
+  const revealFull = await shoot({ width: 1280, full: true, unseen: true });
+  if (!revealFull.skipped) check('U sections that appear on scrolling are not reported after the walk', !('unseen' in revealFull), JSON.stringify(revealFull.unseen));
+  await open(`${base}/u-closed`);
+  const closedShot = await shoot({ unseen: true });
+  if (!closedShot.skipped) check('U a closed menu, text for screen readers and a slider with other items are not reported', !('unseen' in closedShot), JSON.stringify(closedShot.unseen));
 
   views.handle(owner, { op: 'closeAll' });
   console.log(JSON.stringify(results, null, 1));
