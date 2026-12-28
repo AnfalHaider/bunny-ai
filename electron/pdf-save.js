@@ -1,6 +1,6 @@
 // F4: "Export a chat as PDF" in Bunny's window. The page sends a title and the finished HTML; the person picks the place in "Save as"; this prints it in a hidden window that runs no
 // JavaScript and loads nothing. The page is served from memory to a throwaway session, so the only thing written to disk is the PDF, at the path the dialog returned.
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 export const MAX_HTML_BYTES = 5 * 1024 * 1024;
 export const PAGE_URL = 'bunny-pdf://page/';
@@ -49,7 +49,7 @@ export function createPdfSave({ BrowserWindow, fromPartition, dialog, writeFile,
       let pdf;
       try { pdf = await print(html); } catch { return { ok: false, message: 'The PDF could not be made. Use Markdown.' }; }
       try { await writeFile(answer.filePath, pdf); } catch { return { ok: false, message: 'The file could not be saved there.' }; }
-      return { ok: true, saved: true };
+      return { ok: true, saved: true, name: basename(answer.filePath) }; // the name only, for "Saved <name>": never the path
     },
   };
 }

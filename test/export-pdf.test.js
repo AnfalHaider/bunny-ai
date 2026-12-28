@@ -60,7 +60,7 @@ function rig({ answer = { canceled: false, filePath: 'C:\\out\\a.pdf' }, allowed
 
 test('F4: the print window runs no JavaScript, loads only the page, opens nothing and navigates nowhere', async () => {
   const { pdf, log } = rig();
-  assert.deepEqual(await pdf.save({ sender: {} }, 'A', '<p>hi</p>'), { ok: true, saved: true });
+  assert.deepEqual(await pdf.save({ sender: {} }, 'A', '<p>hi</p>'), { ok: true, saved: true, name: 'a.pdf' }); // the name, never the path
   const prefs = log.windows[0].webPreferences;
   assert.deepEqual([log.windows[0].show, prefs.javascript, prefs.sandbox, prefs.contextIsolation, prefs.nodeIntegration, prefs.webSecurity], [false, false, true, true, false, true]);
   assert.equal(log.url, PAGE_URL);

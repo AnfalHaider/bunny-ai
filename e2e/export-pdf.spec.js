@@ -22,3 +22,26 @@ test('F4: a message holding script and picture text yields no script, picture or
   expect(got.text).toContain('<script>alert(1)</script>');
   expect(outside).toEqual([]);
 });
+
+for (const width of [1280, 700]) {
+  test(`F4: at ${width} px a saved PDF is named where it can be seen, and a cancelled one says nothing`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await request.put('/api/settings', { data: { firstRunDone: true } });
+    const chat = await (await request.post('/api/sessions', { data: { title: 'Orchard', messages: [{ role: 'user', content: 'hello' }] } })).json();
+    await page.addInitScript(() => {
+      window.__answers = [{ ok: true, cancelled: true }, { ok: true, saved: true, name: 'Orchard.pdf' }];
+      window.bunnyDesktop = { getPrefs: async () => ({}), setPrefs: async () => ({}), openInBrowser: async () => ({}), savePdf: async () => window.__answers.shift() };
+    });
+    await page.goto(`/src/ui/index.html?s=${chat.id}`);
+    await expect(page.locator('#chat-title')).toHaveText('Orchard');
+    for (const saved of [false, true]) {
+      await page.locator('#export').evaluate((b) => b.click()); // the bar or the menu, by width; the same button
+      await page.locator('.export-modal [data-format="pdf"]').click();
+      await expect(page.locator('.export-modal')).toHaveCount(0);
+      await expect(page.locator('.toast')).toHaveCount(saved ? 1 : 0);
+    }
+    await expect(page.locator('.toast')).toHaveText('Saved Orchard.pdf');
+    await expect(page.locator('.toast')).toBeInViewport();
+    await request.delete(`/api/sessions/${chat.id}`);
+  });
+}

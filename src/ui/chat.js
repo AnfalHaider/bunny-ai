@@ -1934,6 +1934,14 @@ function alsoFailed(tries) {
   return others > 0 ? ` (${say('model.alsoFailed', { n: others, models: others === 1 ? 'model' : 'models' })})` : '';
 }
 
+/** A short word over the page, seen at every width (the top bar's status is not on a phone or a narrow window). */
+function sayToast(text) {
+  document.querySelector('.toast')?.remove();
+  const toast = element('div', { className: 'toast', role: 'status', textContent: text });
+  document.body.append(toast);
+  setTimeout(() => toast.remove(), 6000);
+}
+
 function flashStatus(text, ms = 3000) {
   $('status').textContent = text;
   setTimeout(() => { if (!state.streaming) $('status').textContent = ''; }, ms);
@@ -3654,7 +3662,7 @@ function exportChooser(id = state.sessionId) {
   openExportDialog({
     say: (k) => (k === 'export.title' ? 'Export this chat' : 'Close'),
     run: async (format) => {
-      if (format === 'pdf') { const r = await exportPdf(id); return r.ok ? '' : (r.message || 'Could not export this chat.'); }
+      if (format === 'pdf') { const r = await exportPdf(id); if (r.saved && r.name) sayToast(`Saved ${r.name}`); return r.ok ? '' : (r.message || 'Could not export this chat.'); }
       return (await exportChat(id, format)) ? '' : 'Could not export this chat.';
     },
   });
