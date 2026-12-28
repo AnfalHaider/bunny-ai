@@ -37,6 +37,10 @@ test.beforeEach(async ({ page, request }) => {
   await resetProfile(request);
   await request.put('/api/settings', { data: { displayName: LONG_NAME, modelFilter: 'all' } });
   await page.route('**/api/models*', (route) => route.fulfill({ json: MODELS }));
+  await page.route('**/src/ui/greetings.js*', async (route) => { // the longest greeting, not a chance one
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: (await res.text()).replace(/const line = pool\[[^;]*;/, "const line = 'Hey {name}, what are we burrowing into today?';") });
+  });
 });
 
 for (const size of SIZES) {

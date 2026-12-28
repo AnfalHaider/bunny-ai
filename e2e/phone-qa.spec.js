@@ -11,13 +11,17 @@ const MODELS = [{ providerId: 'quill', providerName: 'Quill', id: 'otter', displ
 
 test.beforeEach(async ({ request }) => {
   await resetProfile(request);
-  await request.put('/api/settings', { data: { modelFilter: 'all' } });
+  await request.put('/api/settings', { data: { modelFilter: 'all', callName: 'Bartholomew-Alexander' } });
 });
 
 async function load(page, w, h) {
   await page.setViewportSize({ width: w, height: h });
   await page.addInitScript(() => { localStorage.setItem('bunny.workMode', 'chat'); localStorage.setItem('bunny.modelAuto', '1'); });
   await page.route('**/api/models*', (r) => r.fulfill({ json: MODELS }));
+  await page.route('**/src/ui/greetings.js*', async (route) => { // the longest greeting, not a chance one
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: (await res.text()).replace(/const line = pool\[[^;]*;/, "const line = 'Hey {name}, what are we burrowing into today?';") });
+  });
   await page.goto('/');
   await expect(page.locator('#send')).toBeVisible();
   await page.waitForTimeout(250);
