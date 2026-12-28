@@ -1,7 +1,7 @@
 // The routes for searching Hugging Face, over HTTP: what they pass on, who is refused, and that the real service has the search.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdir, mkdir, mkdtemp } from 'node:fs/promises';
+import { readdir, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startApp, post } from './helpers.js';
 import { runToolCheck } from '../src/server/localToolCheck.js';
@@ -57,6 +57,13 @@ test('start and cancel check: the real file tools bound to the folder and my che
   await assert.rejects(tools.run('write_file', { path: '../out.txt', content: 'x' }));
   await assert.rejects(tools.run('read_file', { path: join(dataDir, 'settings.json') }));
   assert.throws(() => tools.run('run_command', { command: 'dir' }));
+  // a file that is really there, two levels up in Bunny's data folder, is out of reach of every tool that reads
+  await writeFile(join(dataDir, 'planted.txt'), 'PLANTED-WORDS', 'utf8');
+  await assert.rejects(tools.run('read_file', { path: '../../planted.txt' }));
+  await assert.rejects(tools.run('search_files', { query: 'PLANTED', path: '../..' }));
+  await assert.rejects(tools.run('list_files', { path: '../..' }));
+  await assert.rejects(tools.run('find_files', { pattern: '*', path: '../..' }));
+  assert.doesNotMatch(String(await tools.run('search_files', { query: 'PLANTED' })), /PLANTED-WORDS/);
 });
 
 test('the stand-in without a check answers 404 local.notAvailable', async (t) => {
