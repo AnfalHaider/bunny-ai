@@ -27,7 +27,7 @@ import { createLocalModels, LocalError, QUICK_ASK_STARTING } from './localModels
 import { createRealLocalModels } from './localModelsReal.js';
 import { fetchHop } from './download.js';
 import { createLocalSearch } from './localSearch.js';
-import { CHECK_KEY as TOOL_CHECK_KEY, CHECK_TOOLS, runToolCheck } from './localToolCheck.js';
+import { CHECK_TOOLS, runToolCheck } from './localToolCheck.js';
 import { LOCAL_ARCHITECTURES } from './localArchitectures.js';
 import { trackLocalCalls } from './localCalls.js';
 import { findProvider } from '../providers/catalog.js';
@@ -374,7 +374,16 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
 
   // LOCAL-MODELS (fake mode for now): what Bunny local has downloaded, and the window's buttons for it
   const localFake = fake || process.env.BUNNY_FAKE_LOCAL === '1';
-  const localModels = localModelsOption ?? (localFake ? createLocalModels({ dataDir, fake: true }) : createRealLocalModels({ dataDir, checkVersion: TOOL_CHECK_KEY, search: createLocalSearch({ fetchImpl: fetchHop, architectures: LOCAL_ARCHITECTURES }), installDirs: [process.resourcesPath, join(dirname(fileURLToPath(import.meta.url)), '..', '..')].filter(Boolean), projectFolders: () => [...chosenFolders] }));;
+  // The tool check of a searched model (spec section 16) uses the real file tools, bound to the folder the check makes, and nothing else: no command, browser, network, memory or settings tool.
+  const checkTools = (folder) => {
+    const definitions = workspaceToolDefinitions().filter((d) => CHECK_TOOLS.has(d.function.name));
+    const ws = createWorkspace(folder, { protect: [dataDir], allow: [folder] }); // the folder lies in Bunny's data folder; everything else there stays protected
+    return {
+      definitions,
+      run: (name, args) => { if (!CHECK_TOOLS.has(name)) throw new Error('No such tool.'); return ws.run(name, args); },
+    };
+  };
+  const localModels = localModelsOption ?? (localFake ? createLocalModels({ dataDir, fake: true }) : createRealLocalModels({ dataDir, toolCheck: { makeTools: checkTools, runToolCheck }, search: createLocalSearch({ fetchImpl: fetchHop, architectures: LOCAL_ARCHITECTURES }), installDirs: [process.resourcesPath, join(dirname(fileURLToPath(import.meta.url)), '..', '..')].filter(Boolean), projectFolders: () => [...chosenFolders] }));;
   await localModels.load();
   await localModels.refreshReady?.();
   const streamChat = trackLocalCalls({ streamChat: streamChatRaw, localModels }); // T1, T2, T3: every model call is counted, and refuses a stopped or different local model
@@ -1058,15 +1067,6 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         throw err;
       }
     }
-    // The tool check of a searched model (spec section 16) uses the real file tools, bound to the folder the check makes, and nothing else: no command, browser, network, memory or settings tool.
-    const checkTools = (folder) => {
-      const definitions = workspaceToolDefinitions().filter((d) => CHECK_TOOLS.has(d.function.name));
-      const ws = createWorkspace(folder, { protect: [dataDir], allow: [folder] }); // the folder lies in Bunny's data folder; everything else there stays protected
-      return {
-        definitions,
-        run: (name, args) => { if (!CHECK_TOOLS.has(name)) throw new Error('No such tool.'); return ws.run(name, args); },
-      };
-    };
     const checkMatch = path.match(/^\/api\/local-models\/(check|check-cancel)$/);
     if (checkMatch && method === 'POST') {
       if (req.bunnyRemote || req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
