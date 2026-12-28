@@ -3250,6 +3250,8 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // Whatever the person allowed applies in full: in Auto, build actions (a new tool, a schedule that may change things, a
       // local connector, computer-use clicks and typing) run without asking; Manual and Accept edits still ask. Sending an
       // email speaks for the person, so it asks in every mode. A project file can grant none of this.
+      // QA-ANSWERS: a question asked in the Quick ask bar is answered as text only: no tool is offered, whatever the person's settings say
+      const textOnly = body.textOnly === true;
       // W2-7: the person's permission rules for this folder (its own, then the global ones), read fresh at every call.
       // Order of a tool call: Plan mode, then the person's deny, then ask (a rule's ask, a build or send question), then allow. An allow
       // skips the mode's question for reads, edits and commands only: it never skips the question for building a tool or sending mail.
@@ -3411,8 +3413,6 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         + (buildOn ? '; if none fits, build one with create_tool.' : '; if none fits, ask for custom_tools so you can build one.');
       // A scheduled run has nobody watching: no questions, no cards, just the work and a report.
       const scheduledTask = typeof body.scheduledTask === 'string' ? body.scheduledTask.slice(0, 80) : '';
-      // QA-ANSWERS: a question asked in the Quick ask bar is answered as text only: no tool is offered, whatever the person's settings say
-      const textOnly = body.textOnly === true;
       const textOnlyText = textOnly
         ? `This is a quick answer shown in a small bar. The only tools you have are web_search and read_url: web_search and read_url only look things up on the web. Use the web tools when the question needs current or outside facts (news, weather, prices, people, anything after your training), and say which sites the facts came from, with their links. When the person asks you to search the internet or the web, call web_search: never say you cannot. read_url opens only an address the person typed or one web_search listed. Nobody can allow anything else. Answer in plain text and simple Markdown. If the question needs any other tool or anything else on this computer (files, commands, the browser, the screen, a connector), do not try: reply with exactly [[NEEDS_BUNNY_WINDOW]] on the first line, then one plain sentence saying what you would have had to do. A question the web tools can answer is never a reason to send the person to Bunny's window.` : '';
       const scheduledText = scheduledTask
