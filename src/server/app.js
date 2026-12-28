@@ -27,7 +27,7 @@ import { createLocalModels, LocalError, QUICK_ASK_STARTING } from './localModels
 import { createRealLocalModels } from './localModelsReal.js';
 import { fetchHop } from './download.js';
 import { createLocalSearch } from './localSearch.js';
-import { CHECK_TOOLS, runToolCheck } from './localToolCheck.js';
+import { CHECK_KEY as TOOL_CHECK_KEY, CHECK_TOOLS, runToolCheck } from './localToolCheck.js';
 import { LOCAL_ARCHITECTURES } from './localArchitectures.js';
 import { trackLocalCalls } from './localCalls.js';
 import { findProvider } from '../providers/catalog.js';
@@ -374,7 +374,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
 
   // LOCAL-MODELS (fake mode for now): what Bunny local has downloaded, and the window's buttons for it
   const localFake = fake || process.env.BUNNY_FAKE_LOCAL === '1';
-  const localModels = localModelsOption ?? (localFake ? createLocalModels({ dataDir, fake: true }) : createRealLocalModels({ dataDir, search: createLocalSearch({ fetchImpl: fetchHop, architectures: LOCAL_ARCHITECTURES }), installDirs: [process.resourcesPath, join(dirname(fileURLToPath(import.meta.url)), '..', '..')].filter(Boolean), projectFolders: () => [...chosenFolders] }));;
+  const localModels = localModelsOption ?? (localFake ? createLocalModels({ dataDir, fake: true }) : createRealLocalModels({ dataDir, checkVersion: TOOL_CHECK_KEY, search: createLocalSearch({ fetchImpl: fetchHop, architectures: LOCAL_ARCHITECTURES }), installDirs: [process.resourcesPath, join(dirname(fileURLToPath(import.meta.url)), '..', '..')].filter(Boolean), projectFolders: () => [...chosenFolders] }));;
   await localModels.load();
   await localModels.refreshReady?.();
   const streamChat = trackLocalCalls({ streamChat: streamChatRaw, localModels }); // T1, T2, T3: every model call is counted, and refuses a stopped or different local model
