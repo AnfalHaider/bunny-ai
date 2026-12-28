@@ -42,7 +42,13 @@ for (const how of ['window', 'window-line', 'device-chats', 'device-everything']
         await page.setViewportSize({ width: w, height: h });
         await page.addInitScript((a) => { localStorage.setItem('bunny.workMode', 'chat'); localStorage.setItem('bunny.modelAuto', a ? '1' : '0'); }, auto);
         await open(page, how);
+        // Let the layout settle first. A gate run once measured the composer's bottom edge 3.9 px low at 390x330 (the greeting under a long name wraps to one more line until the page's fonts are in:
+        // that is a guess, not seen). So the measure waits for the fonts and for the edge to come inside, and then the edge must STAY inside: a steady overlap is still a failure.
+        await page.evaluate(() => document.fonts.ready);
+        const bottomEdge = () => page.evaluate(() => document.querySelector('.composer')?.getBoundingClientRect().bottom ?? 0);
+        await expect.poll(bottomEdge, { timeout: 5000, message: 'the composer bottom edge comes inside the screen' }).toBeLessThanOrEqual(h + 0.5);
         await page.waitForTimeout(300);
+        expect(await bottomEdge(), 'the composer bottom edge stays inside after the fonts are in').toBeLessThanOrEqual(h + 0.5);
         const m = await page.evaluate(() => {
           const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width }; };
           return { vw: window.innerWidth, vh: window.innerHeight, docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight, app: r('.app'), composer: r('.composer'), under: r('.composer-under'), send: r('#send'), chip: r('#picker-button'), input: r('#input') };
