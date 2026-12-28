@@ -97,5 +97,7 @@ function initDrawerFade(doc) {
   for (const el of scrollers()) el.addEventListener('scroll', update, { passive: true });
   win.addEventListener('resize', update);
   new win.MutationObserver(update).observe(side, { childList: true, subtree: true });
+  // the sizes settle after the chats are drawn (and when the drawer opens): the flag is read again then, not only on a scroll or a resize of the window
+  if (win.ResizeObserver) { const ro = new win.ResizeObserver(update); for (const el of scrollers()) ro.observe(el); }
   update();
 }
