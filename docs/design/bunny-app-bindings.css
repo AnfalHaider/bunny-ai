@@ -2080,3 +2080,11 @@ textarea.bad, input.bad { border-color: var(--bad); }
 @media (max-height: 500px) {
   .sidebar .brand, .sidebar .newrow { position: static; box-shadow: none; }
 }
+
+/* A card above the message box (the trust card, a folder or capability card) and a box grown by long text never take the whole screen: the chat keeps room to show its last line, and a tall card scrolls inside itself */
+.dock > #fr-trust-card, .dock > .fr-card, .dock > .folder-card, .dock > .permission-prompt, .dock > .next-step { max-height: 30vh; max-height: 30dvh; overflow-y: auto; flex: 0 1 auto; min-height: 0; }
+@media (max-height: 500px) {
+  .dock > #fr-trust-card, .dock > .fr-card, .dock > .folder-card, .dock > .permission-prompt, .dock > .next-step { max-height: 16dvh; }
+  .composer-input { max-height: 12dvh; }
+}
+@media (max-width: 700px) and (min-height: 501px) { .composer-input { max-height: 26dvh; } }

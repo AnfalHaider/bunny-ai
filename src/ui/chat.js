@@ -3974,13 +3974,24 @@ function bindErrorToast() {
 function bindAutoPickers() {
   bindErrorToast();
   initFitPopups(); // every menu and sheet ends inside the free space and scrolls inside itself
-  // a card that appears above the box (trust, permission, question) shrinks the thread: a thread that was at its end stays at its end, so the card never hides the last of the reply
-  const scroller = $('thread')?.parentElement; // the scrolling column (the dock sticks to its bottom)
+  // The chat scrolls inside #thread (the box area is a sibling under it): whatever appears or grows above the message box (a card, a note, a box grown by long text) shrinks the thread from its bottom,
+  // so a chat that was at its end is put back at its end; one that was scrolled up stays where it is. (On the new-chat screen the column scrolls instead and nothing is followed.)
+  const threadEl = $('thread');
   const dockEl = document.querySelector('.dock');
-  if (scroller && dockEl && window.ResizeObserver) {
-    let atEnd = true;
-    scroller.addEventListener('scroll', () => { atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48; }, { passive: true });
-    new ResizeObserver(() => { if (atEnd && document.querySelector('#messages .msg')) scroller.scrollTop = scroller.scrollHeight; }).observe(dockEl); // only a chat with messages: a new-chat screen stays at its top
+  if (threadEl && dockEl && window.ResizeObserver) {
+    // What the thread looked like at the last plain scroll (one that did not change its height): a resize that follows is judged by THAT, never by the geometry the resize itself made.
+    let snap = { sh: 0, st: 0, ch: 0 };
+    const take = () => { snap = { sh: threadEl.scrollHeight, st: threadEl.scrollTop, ch: threadEl.clientHeight }; };
+    take();
+    threadEl.addEventListener('scroll', () => { if (threadEl.clientHeight === snap.ch) take(); }, { passive: true });
+    const follow = () => {
+      if (threadEl.clientHeight === snap.ch) return;
+      const wasAtEnd = snap.sh - snap.st - snap.ch < 48;
+      if (wasAtEnd && document.querySelector('#messages .msg') && getComputedStyle(threadEl).overflowY !== 'visible') threadEl.scrollTop = threadEl.scrollHeight;
+      take();
+    };
+    const ro = new ResizeObserver(follow);
+    ro.observe(threadEl); ro.observe(dockEl);
   }
   state.jobChoice = localStorage.getItem('bunny.job') ?? 'auto';
   state.modelAuto = localStorage.getItem('bunny.modelAuto') !== '0';
