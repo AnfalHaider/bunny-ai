@@ -8,6 +8,10 @@ import { scalePicture } from './documents.js';
 export const PICTURE_DATA_LIMIT = 180_000;
 const SIDES = [1568, 1280, 1024];
 const QUALITIES = [0.8, 0.7];
+const SMALL_SIDES = [1024];
+/** A refusal about how many pictures a request may hold. */
+const TOO_MANY = /\b(?:too many|number of|max(?:imum)? (?:number )?of)\s+images?\b|\b(?:at most|only|more than|up to|maximum of)\s+(?:\d+|one)\s+images?\b/i;
+const leftOut = (which) => `[${which} left out: the provider takes only one picture in a request. You have not seen it. Do not describe it or guess what is in it.]`;
 
 const onHost = (baseUrl) => { try { return new URL(baseUrl).hostname === 'integrate.api.nvidia.com'; } catch { return false; } };
 const isPicture = (part) => part?.type === 'image_url' && typeof part.image_url?.url === 'string';
@@ -34,23 +38,37 @@ async function shrink(url, limit, sides, scale) {
 /** One reply's pictures on their way out: `fit` gives the messages to send. */
 export function createPictureSender({ baseUrl, scale = scalePicture }) {
   const done = new Map(); // the same pictures go out round after round: each is scaled once
-  const limit = onHost(baseUrl) ? PICTURE_DATA_LIMIT : 0;
-  return {
-    async fit(messages) {
-      if (!limit) return messages;
-      const out = [];
-      for (const message of messages) {
-        if (!Array.isArray(message?.content) || !message.content.some(isPicture)) { out.push(message); continue; }
-        const content = [];
-        for (const part of message.content) {
-          if (!isPicture(part)) { content.push(part); continue; }
-          const { url } = part.image_url;
-          if (!done.has(url)) done.set(url, await shrink(url, limit, SIDES, scale));
-          content.push(done.get(url) === url ? part : { ...part, image_url: { ...part.image_url, url: done.get(url) } });
-        }
-        out.push({ ...message, content });
+  const first = { limit: onHost(baseUrl) ? PICTURE_DATA_LIMIT : 0, sides: SIDES, newestOnly: false };
+  let now = first;
+  async function shape(messages, { limit, sides, newestOnly }) {
+    if (!limit && !newestOnly) return messages;
+    const total = messages.reduce((n, m) => n + (Array.isArray(m?.content) ? m.content.filter(isPicture).length : 0), 0);
+    let at = 0;
+    const out = [];
+    for (const message of messages) {
+      if (!Array.isArray(message?.content) || !message.content.some(isPicture)) { out.push(message); continue; }
+      const content = [];
+      for (const part of message.content) {
+        if (!isPicture(part)) { content.push(part); continue; }
+        at += 1;
+        if (newestOnly && at < total) { content.push({ type: 'text', text: leftOut(`picture ${at} of ${total} was`) }); continue; }
+        const { url } = part.image_url;
+        const key = `${limit}\n${url}`;
+        if (limit && !done.has(key)) done.set(key, await shrink(url, limit, sides, scale));
+        const sent = done.get(key) ?? url;
+        content.push(sent === url ? part : { ...part, image_url: { ...part.image_url, url: sent } });
       }
-      return out;
+      out.push({ ...message, content });
+    }
+    return out;
+  }
+  return {
+    fit: (messages) => shape(messages, now),
+    /** For the second try of a failed picture request, and the rest of the reply: every picture at half the size, only the newest when their number was refused. Says whether that changes the request. */
+    async smaller(err, messages) {
+      const before = JSON.stringify(await shape(messages, now));
+      now = { limit: PICTURE_DATA_LIMIT / 2, sides: SMALL_SIDES, newestOnly: now.newestOnly || TOO_MANY.test(String(err?.message ?? '')) };
+      return JSON.stringify(await shape(messages, now)) !== before;
     },
   };
 }

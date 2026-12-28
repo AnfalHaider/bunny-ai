@@ -61,7 +61,7 @@ export const SLOW_FIRST_BYTE_MS = 60_000;
 export const DEFAULT_GAP_MS = 60_000;
 // Reasoning models (o-series, gpt-5, r1, anything named reason or think) and image or video jobs wait longer for a first byte.
 const SLOW_MODEL = /reason|think|r1\b|image|video|dall-e|imagen|veo|sora|gpt-5|(^|[/:-])o[1-9](-|$)/i;
-export const firstByteLimit = (model, setting) => { const l = waitLimits(setting); return SLOW_MODEL.test(String(model ?? '')) ? l.slowFirstMs : l.firstMs; }; // W4-9: setting = the person's wait, in seconds
+export const firstByteLimit = (model, setting, messages = null) => { const l = waitLimits(setting); return SLOW_MODEL.test(String(model ?? '')) || holdsPictures(messages) ? l.slowFirstMs : l.firstMs; }; // a request with pictures gets the longer wait, for any model // W4-9: setting = the person's wait, in seconds
 
 /**
  * @param {{
@@ -102,6 +102,7 @@ export async function* streamChat({
   }
 
   const sender = createPictureSender({ baseUrl, scale }); // large pictures are made smaller on the way out, where the address asks for it
+  sender.firstByteMs = stallMs ?? waitLimits(waitSetting).slowFirstMs;
   // The conversation grows as tools are used, so it is copied rather than
   // mutated in place.
   const conversation = messages.map((m) => ({ ...m }));
@@ -553,9 +554,10 @@ function stripPictures(m) {
   const text = m.content.filter((p) => p?.type !== 'image_url').map((p) => p?.text ?? '').filter(Boolean).join('\n');
   return `${text}${text ? '\n\n' : ''}${PICTURE_NOTE}`;
 }
+const holdsPictures = (messages) => Array.isArray(messages) && messages.some((m) => Array.isArray(m?.content) && m.content.some((p) => p?.type === 'image_url'));
 /** A copy of the messages with every picture cut out, or null when there is none. */
 function stripAll(messages) {
-  if (!Array.isArray(messages) || !messages.some((m) => Array.isArray(m?.content) && m.content.some((p) => p?.type === 'image_url'))) return null;
+  if (!holdsPictures(messages)) return null;
   return messages.map((m) => { const c = stripPictures(m); return c === m.content ? m : { ...m, content: c }; });
 }
 /** What a picture request that did not work looks like: no answer, a server error, or a refusal that names the picture. Never a rate limit (429), a bad key or a missing model. */
@@ -603,7 +605,11 @@ async function* streamRound(args, retry = null) {
       // a request that holds a picture: no answer or a 5xx goes once more WITH it (the usual short wait); a second failure, or a refusal (400/422) that names the picture, sends it at once without it
       if (typeof retry.onPictureFail === 'function' && !shownAny && !args.signal?.aborted && isPictureFailure(err) && stripAll(args.body.messages)) {
         pictureFails += 1;
-        if (err.status === 400 || err.status === 422 || pictureFails >= 2) {
+        const refused = err.status === 400 || err.status === 422;
+        // the second try is smaller; a refusal that nothing here would change is not asked again
+        const changed = pictureFails === 1 && Boolean(await args.pictures?.smaller(err, args.body.messages));
+        if (refused && changed) { attempt -= 1; continue; }
+        if (refused || pictureFails >= 2) {
           args.body.messages = stripAll(args.body.messages); // in place: an outer retry of this round (tools, thinking) sends it without the picture too
           if (typeof retry.onPictureStrip === 'function') { try { retry.onPictureStrip({ code: err.code, status: err.status }); } catch { /* a notice only */ } }
           attempt -= 1; continue;
@@ -633,7 +639,7 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
   // The same watchdog covers the wait for the first answer: without it a provider
   // that takes the request and never replies holds the chat for five minutes.
   const sent = pictures && Array.isArray(body.messages) ? { ...body, messages: await pictures.fit(body.messages) } : body;
-  const firstTimer = setTimeout(() => { stalled = true; stallController.abort(); }, firstByteMs);
+  const firstTimer = setTimeout(() => { stalled = true; stallController.abort(); }, pictures && holdsPictures(sent.messages) ? Math.max(firstByteMs, pictures.firstByteMs) : firstByteMs);
   try {
     res = await fetchImpl(`${baseUrl}/chat/completions`, {
       method: 'POST',
