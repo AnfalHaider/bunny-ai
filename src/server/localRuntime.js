@@ -114,7 +114,7 @@ export class RuntimeStartError extends Error {
  * @param {(args:{file:string,args:string[],cwd:string,env:object})=>Promise<{pid:number,exited:Promise<number>,stderr:()=>string}>} o.launch
  * @param {(url:string, key:string)=>Promise<number>} [o.health]  GET /health, resolves the status (0 when nothing answers)
  */
-export function createLocalRuntime({ dataDir, launch, health = httpHealth, port = pickPort, lan = lanReachable, lockKey = icacls, kill = killTree, healthWaitMs = HEALTH_WAIT_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), clock = Date.now, idle = { set: setTimeout, clear: clearTimeout } }) {
+export function createLocalRuntime({ dataDir, launch, health = httpHealth, port = pickPort, lan = lanReachable, lockKey = icacls, kill = killTree, healthWaitMs = HEALTH_WAIT_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), clock = Date.now, idle = { set: setTimeout, clear: clearTimeout }, onEvent = () => {} }) {
   const runDir = join(dataDir, 'runtimes', 'run');
   const modelsDir = join(dataDir, 'models');
   let current = null; // { pid, port, key, modelId, ctx, gpu, startedAt, lastUsed, exited }
@@ -174,7 +174,7 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
         await dropKey(file); // SP-5: the server read the key once, at start: the file has done its job
         if (await lan(p)) { await kill(proc.pid); unregisterRuntimePort(p); throw new RuntimeStartError('local.lan', 'The model runtime answered on the network, so Bunny stopped it.'); }
         current = { pid: proc.pid, port: p, key, modelId, ctx, gpu, chatTemplate, startedAt: clock(), lastUsed: clock(), exited: proc.exited };
-        proc.exited.then(() => { if (current?.pid === proc.pid) { unregisterRuntimePort(p); current = null; idle.clear(idleTimer); } });
+        proc.exited.then(() => { if (current?.pid === proc.pid) { const gone = current; unregisterRuntimePort(p); current = null; idle.clear(idleTimer); try { onEvent({ kind: 'exited', model: gone.modelId, ctx: gone.ctx, gpu: gone.gpu }); } catch { /* a note only */ } } }); // it stopped by itself (a stop by Bunny clears `current` first)
         armIdle();
         return current;
       }

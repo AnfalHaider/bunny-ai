@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { GB, chooseContext } from './localFit.js';
+import { createLocalLog } from './localLog.js';
 import { fetchHop } from './download.js';
 import { downloadModel, modelDir, MODEL_HOSTS, DownloadError } from './localDownload.js';
 import { createFolderRules, FolderError } from './localFolderRules.js';
@@ -48,7 +49,8 @@ export function createRealLocalModels({
   let lastRemoval = null;
   const downloads = new Map(); // id -> { ctl, done, startedAt, error, paused }
   const launcher = launch ?? helperLaunch(helper ?? createRunnerHelper({ dataDir }));
-  const runner = runtime ?? createLocalRuntime({ dataDir, launch: launcher });
+  const log = createLocalLog({ dataDir });
+  const runner = runtime ?? createLocalRuntime({ dataDir, launch: launcher, onEvent: (ev) => log.add(ev) });
   /** `--version` must end with 0 (and on Vulkan `--list-devices` gives the card's memory): the same Low, job-bound launch as a model run. */
   const tryProgram = trial ?? createTrial({ launch: launcher, dataDir, kill: killTree });
   let freeVramAt = 0; let freeVramNow = null;
@@ -263,11 +265,16 @@ export function createRealLocalModels({
     if (running?.modelId === id) { runner.touch(); return running; }
     const hw = await hardware();
     const fit = chooseContext(target, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
-    if (fit.fit.result === 'too-big') throw new LocalError('local.memory', `Not enough memory to load ${target.name}. This PC has about ${(hw.freeRam / GB).toFixed(1)} GB free and the model needs about ${(fit.fit.need / GB).toFixed(1)} GB. Close other apps or choose a smaller model.`, 409);
+    if (fit.fit.result === 'too-big') { log.add({ kind: 'start-failed', model: id, size: target.size, ctx: fit.ctx, gpu: Boolean(hw.gpu && state.useGpu), fit: fit.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, code: 'local.memory' }); throw new LocalError('local.memory', `Not enough memory to load ${target.name}. This PC has about ${(hw.freeRam / GB).toFixed(1)} GB free and the model needs about ${(fit.fit.need / GB).toFixed(1)} GB. Close other apps or choose a smaller model.`, 409) }
+    const facts = { model: id, size: target.size, ctx: fit.ctx, gpu: Boolean(hw.gpu && state.useGpu), fit: fit.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null };
+    const began = Date.now();
     try {
       // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
-      return await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', chatTemplate });
+      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', chatTemplate });
+      if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
+      return started;
     } catch (err) {
+      log.add({ kind: 'start-failed', ...facts, ms: Date.now() - began, code: err?.code });
       if (err instanceof RuntimeStartError) throw new LocalError(err.code, err.code === 'local.missing' ? "Bunny local isn't set up on this PC. The program that runs models isn't installed (it may have been removed)." : err.code === 'local.changed' ? "Bunny local's program changed on disk. Bunny won't start it, in case something else altered it. Set it up again to get a fresh, checked copy." : err.message, 409);
       throw err;
     }
@@ -359,6 +366,8 @@ export function createRealLocalModels({
     refreshReady,
     baseUrl: () => runner.endpoint()?.baseUrl ?? '',
     /** T1, T2, T3: for the code that calls a model by address. */
+    /** A failed call to the model (F5): the facts only. */
+    logCall: ({ model, status, code } = {}) => log.add({ kind: 'call-failed', model, status, code }),
     ownsAddress: (url) => { const b = runner.endpoint()?.baseUrl; return Boolean(b) && String(url ?? '').startsWith(b); },
     runningModelId: () => runner.running()?.modelId ?? null,
     beginCall: () => runner.begin(),
