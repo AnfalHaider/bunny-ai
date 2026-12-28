@@ -17,7 +17,8 @@ export function applyEmbed() {
     const links = document.querySelector('main.page .page-links');
     if (links && window.matchMedia?.('(max-width: 760px)').matches) {
       links.parentElement.prepend(links);
-      links.style.cssText = 'margin:0 0 var(--sp-8)';
+      links.style.cssText = 'display:flex;flex-wrap:wrap;gap:var(--sp-4);margin:0 0 var(--sp-8)';
+      for (const n of [...links.childNodes]) if (n.nodeType === 3) n.remove(); // the dot between two links: the buttons need none
       for (const a of links.querySelectorAll('a')) a.style.cssText = 'display:inline-flex;align-items:center;min-height:44px;padding:0 var(--sp-5);border:1px solid var(--line);border-radius:var(--r-md);font-size:var(--fs-base)';
     }
     bindPlaceBar(document);
