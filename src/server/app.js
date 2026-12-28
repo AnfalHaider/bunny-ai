@@ -286,6 +286,8 @@ export function readFileUrlIn(workspace, url) {
   return workspace.readFileUrl(String(url).trim());
 }
 
+const FOLDER_MAX_TOKENS = 16_384; // the reply limit of a folder chat when the person set none (thinking included)
+
 export async function createApp({ speechFetch = null, localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, stallWaivers = 3, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
   // what the network is called (Windows: its name and Private/Public); a test that names its own local address is not asked of Windows
   const networkProfile = networkProfileOverride ?? (lanAddressOverride ? async () => null : networkProfileOf);
@@ -5149,7 +5151,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       const closeThinking = () => { if (thinkingSince) { thinkingMs += Date.now() - thinkingSince; thinkingSince = 0; } };
       let lowRoom = false; // POLISH: the credit left only covers a smaller reply, so this one was asked for less room
       let ranShort = false; // ...and it stopped at that limit
-      let maxTokens = Math.min(64_000, Math.round((Number(settings.maxTokens) || 4096) * EFFORT.tokens));
+      const usualTokens = Math.min(64_000, Math.round((Number(settings.maxTokens) || 4096) * EFFORT.tokens));
+      // A folder chat writes files. With no Max tokens of the person's own it asks for more room, so a page is not cut off half-way.
+      const roomy = !Number(settings.maxTokens) && Boolean(workspace);
+      let maxTokens = roomy ? FOLDER_MAX_TOKENS : usualTokens;
+      // How the last round ended, for the log and the lab trace: one word, never the reply.
+      const noteFinish = (finish, unended) => { const how = unended ? 'stream-closed' : String(finish ?? 'none').replace(/[^\w-]/g, '').slice(0, 20); console.log(`reply: round ended: ${how}`); trace('finish', '', how); };
       const apiKey = await providerKey(providerId);
 
       // Two things can be wrong with a first attempt, and both are worth one
@@ -5220,7 +5227,15 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             noToolsNote: NO_TOOLS_NOTE,
             runTool,
             maxTokens,
-            onFinish: ({ finish }) => { if (finish === 'length') ranShort = true; },
+            onFinish: ({ finish, unended }) => { if (finish === 'length') ranShort = true; noteFinish(finish, unended); },
+            // A round with words and no tool call that was cut off: with a folder and tools the work goes on; otherwise the person is told in one line.
+            onCutOff: ({ finish, unended, tools }) => {
+              noteFinish(finish, unended);
+              if (workspace && tools) { send('notice', { text: 'The answer was cut off before a step was taken, so Bunny asked the model to go on.' }); return { again: true }; }
+              if (finish !== 'length') return null;
+              ranShort = true;
+              return { line: 'This answer was cut off at the length limit.' };
+            },
             maxToolRounds: () => maxToolRounds,
             // W6-2: out of steps in Code mode is not the end: keep going, up to the cap set in Settings, and say so.
             extendRounds: (round) => {
@@ -5463,6 +5478,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           if (attempt === 1 && !stepsTaken.length && !assembled.trim() && smaller) {
             maxTokens = smaller;
             lowRoom = true;
+            continue;
+          }
+
+          // A model that takes less than the larger folder limit refuses it: asked once more with the usual one.
+          if (attempt === 1 && roomy && maxTokens > usualTokens && !stepsTaken.length && !assembled.trim() && err.status === 400 && /max_?(completion_|output_)?tokens/i.test(err.message)) {
+            maxTokens = usualTokens;
             continue;
           }
 
