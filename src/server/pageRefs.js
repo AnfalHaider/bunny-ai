@@ -9,6 +9,7 @@ const PAGES = new Set(['.html', '.htm', '.css']);
 const MAX_FILES = 20;
 const MAX_BYTES = 1_048_576;
 const MAX_NAMES = 10;
+const MAX_REFS = 500;
 
 // Every pattern here has a length limit, and the page is walked once: a crafted file cannot make the reading slow.
 const CSS_URL = /\burl\(\s{0,20}(?:"([^"\n]{0,300})"|'([^'\n]{0,300})'|([^"'()\s]{1,300}))\s{0,20}\)/gi;
@@ -62,23 +63,28 @@ function* tags(page) {
   }
 }
 
-/** The addresses a page or a style sheet names. */
+/** The addresses a page or a style sheet names, at most MAX_REFS of them. Added one by one: a very long list must not overflow the stack. */
 function referencesIn(text, isCss) {
-  if (isCss) return cssAddresses(uncommented(text));
   const found = [];
+  const add = (list) => { for (const item of list) { if (found.length >= MAX_REFS) return; found.push(item); } };
+  if (isCss) { add(cssAddresses(uncommented(text))); return found; }
   for (const { name, attrs, body } of tags(text)) {
-    if (attrs.has('src')) found.push(attrs.get('src'));
-    if ((name === 'link' || name === 'script') && attrs.has('href')) found.push(attrs.get('href'));
+    if (found.length >= MAX_REFS) break;
+    if (attrs.has('src')) add([attrs.get('src')]);
+    if ((name === 'link' || name === 'script') && attrs.has('href')) add([attrs.get('href')]);
     const set = attrs.get('srcset');
-    if (set && !/^\s*data:/i.test(set)) found.push(...set.split(',').map((part) => part.trim().split(/\s+/)[0]));
-    if (attrs.has('style')) found.push(...cssAddresses(attrs.get('style')));
-    if (body && name === 'style') found.push(...cssAddresses(uncommented(body)));
+    if (set && !/^\s*data:/i.test(set)) add(set.split(',', MAX_REFS).map((part) => part.trim().split(/\s+/)[0]));
+    if (attrs.has('style')) add(cssAddresses(attrs.get('style')));
+    if (body && name === 'style') add(cssAddresses(uncommented(body)));
   }
   return found;
 }
 
-/** A name that may be said back: short, one line, and shaped like a file's (it ends in an extension). The words come from a file, so anything else is not repeated. */
-const sayable = (path) => path.length <= 100 && /^[^\x00-\x1f\x7f-\x9f\u2028\u2029<>"`]*\.[A-Za-z0-9]{1,8}$/.test(path) && path.split(' ').length <= 4;
+/**
+ * A name that may be said back. The words come from a file, so only a short name made of file-name characters (no markdown, no address, no other kinds of space),
+ * of few words, ending in an extension. It is always shown as code.
+ */
+const sayable = (path) => path.length <= 100 && /^[\p{L}\p{M}\p{N}._/@+, ~-]*\.[A-Za-z0-9]{1,8}$/u.test(path) && !path.includes('//') && path.split(' ').length <= 4 && path.split(/[ ._/@+,~-]+/).length <= 10;
 
 /** The local file an address names, without its query and fragment, or '' for one that is not checked. */
 function localPath(ref) {
@@ -106,18 +112,20 @@ export function pageRefs(root, written, maySay = () => true) {
   const files = [...new Set(written.map((p) => resolve(base, String(p))))].filter((f) => PAGES.has(extname(f).toLowerCase()) && under(base, f)).slice(-MAX_FILES);
   for (const file of files) {
     const name = relative(base, file).split(sep).join('/');
+    const shown = sayable(name) ? `\`${name}\`` : 'A saved page';
     const folders = upTo(base, dirname(file));
-    let text;
+    let text; let refs;
     try {
       if (folders.some((d) => existsSync(join(d, 'package.json'))) || statSync(file).size > MAX_BYTES) continue;
       text = readFileSync(file, 'utf8');
       if (!maySay(name, text)) continue;
-    } catch { continue; }
+      refs = new Set(referencesIn(text, extname(file).toLowerCase() === '.css').map(localPath).filter(Boolean));
+    } catch { continue; } // an optional check never stops the reply
     const site = folders.filter((d) => existsSync(join(d, 'index.html'))).at(-1); // the topmost one: a page in a subfolder may link upward inside the site
-    for (const ref of new Set(referencesIn(text, extname(file).toLowerCase() === '.css').map(localPath).filter(Boolean))) {
+    for (const ref of refs) {
       const target = resolve(dirname(file), ref);
-      if (site && !under(site, target)) out.push(`${name} names ${ref}, which is above the folder that holds index.html: it works here and breaks when that folder is published alone.`);
-      else if (!under(base, target) || !existsSync(target)) out.push(`${name} names ${ref}, which is not in the folder.`);
+      if (site && !under(site, target)) out.push(`${shown} names \`${ref}\`, which is above the folder that holds index.html: it works here and breaks when that folder is published alone.`);
+      else if (!under(base, target) || !existsSync(target)) out.push(`${shown} names \`${ref}\`, which is not in the folder.`);
       if (out.length >= MAX_NAMES) return out;
     }
   }
