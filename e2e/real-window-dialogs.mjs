@@ -49,6 +49,7 @@ try {
 
   // ATTACH
   await win.locator('#attach').click();
+  await win.locator('[data-plus="files"]').click();
   await wait(1500);
   const text = await win.evaluate(() => ({ error: document.getElementById('error')?.textContent ?? '', hasName: document.body.innerText.includes('invented-note') }));
   const dlg = (await seen()).filter((d) => d.kind === 'open');

@@ -25,6 +25,9 @@ test('risk levels: artifacts and asking need no OK, building always asks, progra
   assert.ok(CAPABILITIES.code_mode && CAPABILITIES.new_tool);
   assert.equal(describeAgentTool('computer_key', { keys: ['ctrl', 's'] }), 'Press ctrl+s');
   assert.equal(describeAgentTool('create_artifact', { title: 'Todo app' }), 'Make artifact "Todo app"');
+  assert.equal(describeAgentTool('request_capability', { capability: 'code_mode' }), 'Ask for: a folder');
+  assert.equal(describeAgentTool('request_capability', { capability: 'computer_use' }), 'Ask for: computer use');
+  assert.equal(describeAgentTool('request_capability', { capability: 'nope' }), 'Ask for: a capability');
 });
 
 test('screen text is given at the centre of each line, in the pixels of the shown picture', () => {

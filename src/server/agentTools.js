@@ -117,7 +117,7 @@ export function describeAgentTool(name, args = {}) {
   switch (name) {
     case 'create_artifact': return `Make artifact "${s(args.title, 60)}"`;
     case 'update_artifact': return `Update artifact${args.title ? ` "${s(args.title, 60)}"` : ''}`;
-    case 'request_capability': return `Ask for: ${CAPABILITIES[args.capability] ? s(args.capability).replace(/_/g, ' ') : 'a capability'}`;
+    case 'request_capability': return `Ask for: ${args.capability === 'code_mode' ? 'a folder' : CAPABILITIES[args.capability] ? s(args.capability).replace(/_/g, ' ') : 'a capability'}`;
     case 'start_process': return `Start ${s(args.command)}`;
     case 'read_process': return `Read output of ${s(args.id, 10)}`;
     case 'stop_process': return `Stop ${s(args.id, 10)}`;
