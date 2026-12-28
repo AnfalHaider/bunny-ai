@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { GB, chooseContext } from './localFit.js';
 import { createLocalLog } from './localLog.js';
 import { downloadWarning } from './localWarning.js';
-import { foundKey, foundEntry, foundFit, shapeResult, orderResults, isFoundId } from './localFound.js';
+import { foundKey, foundEntry, foundWarning, foundFit, shapeResult, orderResults, isFoundId } from './localFound.js';
 import { LOCAL_ARCHITECTURES } from './localArchitectures.js';
 import { fetchHop } from './download.js';
 import { downloadModel, modelDir, MODEL_HOSTS, DownloadError } from './localDownload.js';
@@ -252,7 +252,7 @@ export function createRealLocalModels({
   function remember(results) { for (const r of results) { foundSeen.set(foundKey(r), r); foundEntries.set(`found-${foundKey(r)}`, foundEntry(r)); } }
   async function shape(results) {
     const hw = await hardware();
-    return orderResults(results.map((r) => ({ ...shapeResult(r, hw, { useGpu: state.useGpu }), warningNeeded: true })));
+    return orderResults(results.map((r) => ({ ...shapeResult(r, hw, { useGpu: state.useGpu }), warningNeeded: true, warning: foundWarning(r) })));
   }
   async function searchModels(text, { signal } = {}) {
     await load();

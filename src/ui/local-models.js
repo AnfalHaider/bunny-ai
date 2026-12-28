@@ -2,6 +2,7 @@
 // the plain errors. Every button is the window's alone: the server refuses a device (LM-13), and this page shows no button to a page that is not the window.
 import { isDevicePage } from './browser-mode.js';
 import { mountPlaces } from './local-places.js';
+import { mountSearch } from './local-search.js';
 const GB = 1024 ** 3;
 const gb = (n) => `${(n / GB).toFixed(1)} GB`; // one decimal everywhere, so the numbers on a card agree
 const IDLE_LABEL = { 5: '5 minutes', 10: '10 minutes', 30: '30 minutes', 60: '60 minutes', 0: 'Only when Bunny closes' };
@@ -31,9 +32,12 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
   // the folders, the files from this PC and the download place (design 3c, 3d): the window's alone, so a page that is not the window simply gets no places
   const places = mountPlaces({
     getPlaces: () => sendJSON('/api/local-models/places', 'GET'), // window-only for reads too: in the desktop app this goes through the main process, which adds the secret
+    postRoot: (path, body) => sendJSON(`/api/local-models/${path}`, 'POST', body ?? {}),
     onLoaded: () => { if (!status?.installed) paint(); }, post: (path, body) => sendJSON(`/api/local-models/places/${path}`, 'POST', body ?? {}),
     bridge, say: (t) => { notice = t; paint(); }, models: () => status?.models ?? [],
   });
+  // section 16: search Hugging Face; the window's alone, so a page that is not the window (or test mode) gets no search
+  const search = mountSearch({ post: (path, body) => sendJSON(`/api/local-models/${path}`, 'POST', body ?? {}), bridge, onChanged: () => { refresh(); } });
   const act = async (path, method = 'POST', body = {}) => {
     try { status = await sendJSON(`/api/local-models${path}`, method, body); notice = ''; }
     catch (err) { notice = err.message ?? 'That did not work.'; }
@@ -180,6 +184,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
       host.append(el('div', { class: 'group lm-group' }, row('Where models are kept', "Bunny's own folder", el('span', { class: 'tag', textContent: s.usedBytes ? `${gb(s.usedBytes)} used` : 'Nothing downloaded yet' }),
         dl?.localModels ? button('Show in folder', async () => { try { const r = await dl.localModels.showFolder(); if (r && !r.ok) { notice = r.message; paint(); } } catch { notice = 'The folder could not be opened.'; paint(); } }, 'btn') : el('small', { class: 'desc', textContent: "Show in folder: Bunny's window only" }))));
     }
+    if (!isDevicePage() && !s.fake && places.loaded()) host.append(search.el);
     host.append(places.el);
     host.append(el('div', { class: 'desc lm-foot', textContent: 'Chats with a local model stay on this PC. Downloads talk only to Hugging Face and GitHub. Only this window can set up, download, add, start, stop or delete: not a phone, not another PC, and not Bunny itself.' }));
     host.append(el('div', { class: 'group lm-group lm-remove-row' }, row('Remove Bunny local', 'Deletes the program, every downloaded model and the cache', button('Remove…', () => { removing = true; paint(); }, 'btn btn-danger'))));
