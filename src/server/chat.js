@@ -258,16 +258,16 @@ export async function* streamChat({
 
     if (offerTools && hadNative && shown < String(text ?? '').length) { const held = stripPlanJson(String(text).slice(shown), { jsonAsked: askedForJson(conversation), fenced: inFence(text, shown) }); if (held.trim() && !held.includes('<') && !/^\s*[\w.-]+\s*\{/.test(held)) yield held; } // real tool calls came in the same round: the words held back are still the person's
 
-    // A call cut off by the reply limit is never run: half a write_file would overwrite a file with half its content.
+    // A call cut off by the reply limit, or by a stream that just closed, is never run: half a write_file would overwrite a file with half its content.
     // The model is told, and asked to send it again in smaller pieces.
-    if (offerTools && toolCalls.length && finish === 'length') {
+    if (offerTools && toolCalls.length && (finish === 'length' || unended)) {
       const writtenOut = toolCalls.some((c) => String(c.id).startsWith('text_call_'));
       const brokenJson = toolCalls.some((c) => { try { JSON.parse(c.function.arguments || '{}'); return false; } catch { return true; } });
       if (writtenOut || brokenJson) {
         cutOffCalls += 1;
         if (cutOffCalls > 3) throw outOfRoomInACall();
         conversation.push({ role: 'assistant', content: stripToolMarkup(text) || '(cut off)' },
-          { role: 'user', content: 'Your last reply hit the length limit in the middle of a tool call, so that call was NOT run. Send it again in smaller pieces: '
+          { role: 'user', content: `Your last reply ${finish === 'length' ? 'hit the length limit' : 'was cut off'} in the middle of a tool call, so that call was NOT run. Send it again in smaller pieces: `
             + 'for a big file, write it in several steps (create it with the first part, then add the rest with append_file or edit_file), and keep each call short.' });
         continue;
       }

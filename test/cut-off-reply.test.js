@@ -166,3 +166,15 @@ test('less thinking for the one extra try on the super-vl model', () => {
   assert.deepEqual(lessThinkingBody('nvidia', nvidia, model), { reasoning_effort: 'low' });
   assert.equal(lessThinkingBody('custom-mine', 'http://127.0.0.1:1/v1', model), null);
 });
+
+test('a call cut off by a closed stream is never run: written out or as half an argument', async () => {
+  const written = open('<tool_call><function=look><parameter=path>half');
+  const native = line({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'look', arguments: '{"path":"ha' } }] } }] });
+  for (const frames of [written, native]) {
+    let ran = 0;
+    const r = await direct([frames, said('Done.')], { ...goOn, runTool: async () => { ran += 1; return 'seen'; } });
+    assert.equal(ran, 0);
+    assert.equal(r.bodies.length, 2);
+    assert.match(r.bodies[1].messages.at(-1).content, /cut off in the middle of a tool call, so that call was NOT run/);
+  }
+});
