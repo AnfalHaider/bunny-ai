@@ -21,6 +21,7 @@ test('(b) a model menu opened while the chat is still arriving stays open when i
   await page.locator('#picker-button').click();
   await expect(page.locator('.picker-panel')).toBeVisible();
   release();
-  await expect(page.locator('#input')).toBeFocused(); // the page has finished starting: the chat has arrived
+  await expect(page.locator('html')).toHaveAttribute('data-started', '1'); // the page has finished starting: the chat has arrived
   await expect(page.locator('.picker-panel'), 'the menu the person opened is still there').toBeVisible();
+  await expect(page.locator('.picker-panel input'), 'and it still has the focus (the composer did not take it)').toBeFocused();
 });
