@@ -160,7 +160,7 @@ function icon(name) {
  */
 const TOOL_VIEWS = ['terminal', 'diff', 'browser', 'file', 'tasks'];
 
-const { ARTIFACT_KIND, ICON, closeArtifactView, iconButton, loadArtifacts, renderArtifactList, renderArtifactView, renderRail, renderRailDetails, renderTerminalTabs, showArtifact, terminalPoll, terminalStart, terminalStop, timeAgo, toggleArtifacts } = createWorkbench({ $, state, element, button, icon, say, flashStatus, projectName, showSettingsSection, currentView, openView, syncPaneButtons });
+const { ARTIFACT_KIND, ICON, closeArtifactView, iconButton, loadArtifacts, renderArtifactList, renderArtifactView, renderRail, renderRailDetails, renderTerminalTabs, showArtifact, terminalPoll, terminalStart, terminalStop, timeAgo, toggleArtifacts } = createWorkbench({ $, state, element, button, icon, say, flashStatus, projectName, showSettingsSection: openSettings, currentView, openView, syncPaneButtons });
 
 function currentView() {
   if (state.artifactOpen) return 'artifacts';
@@ -1209,7 +1209,7 @@ function renderProjects() {
     host.append(button('＋', { id: 'project-new-chat', className: 'ghost project-new-chat', title: `New chat in ${current.name}`, 'aria-label': `New chat in ${current.name}`, onclick: () => newChatInProject(current.id) }));
   }
   host.append(button('＋', { id: 'new-project', 'aria-label': 'New project', className: 'ghost' }));
-  host.append(button('All projects', { id: 'open-projects-page', className: 'ghost small', onclick: () => showSettingsSection('projects') }));
+  host.append(button('All projects', { id: 'open-projects-page', className: 'ghost small', onclick: () => { document.getElementById('app')?.classList.remove('sidebar-open'); openSettings('projects'); } }));
 
   if (current && state.projectEdit === current.id) {
     const { form, focus } = projectEditForm(current, {
