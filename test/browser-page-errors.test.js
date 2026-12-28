@@ -50,7 +50,7 @@ function setup() {
 }
 
 const consoleError = (contents, message, sourceId = 'https://example.test/app.js', lineNumber = 3) => contents.emit('console-message', { level: 'error', message, lineNumber, sourceId });
-const startLoad = (contents) => contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://example.test/next' });
+const startLoad = (contents, url = 'https://example.test/next') => { contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url }); contents.emit('did-navigate', {}, url, 200, 'OK'); }; // a page that starts and commits
 
 test('G1: a thrown error, a missing script and a missing picture are three lines with the page\'s answers to read, open (a read) and screenshot', async () => {
   const { views, page, contents, ses } = setup();
@@ -197,4 +197,21 @@ test('G1: an address with no scheme and no file extension loses its query and fr
   assert.equal(scrubPageLine(`GET /api/user?session=${val} failed`), 'GET /api/user failed');
   assert.equal(scrubPageLine('Is this right? Yes: see section 3/4.'), 'Is this right? Yes: see section 3/4.', 'ordinary sentences are left as they are');
   assert.equal(scrubPageLine('Unexpected token < in JSON at position 0'), 'Unexpected token < in JSON at position 0');
+});
+
+test('G1: what the page said is kept until the next page commits: a navigation that never commits (a download, an empty answer, a blocked address) keeps it; the error page does not wipe a load error', async () => {
+  const { views, page, contents } = setup();
+  consoleError(contents, 'still the same page');
+  contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://example.test/file.zip' }); // starts, then becomes a download: no commit
+  contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://example.test/nothing' }); // starts, answers 204: no commit
+  assert.equal((await views.control(page, 'bunny-tab-1', 'read', {})).problems.length, 1, 'nothing committed: nothing is wiped');
+  // a main page that fails to load: its own line is added, and the error page that Chromium then shows does not wipe it
+  contents.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://nowhere.test/', true);
+  contents.emit('did-navigate', {}, 'chrome-error://chromewebdata/', 0, '');
+  const after = await views.control(page, 'bunny-tab-1', 'read', {});
+  assert.equal(after.problems.length, 2);
+  assert.match(after.problems[1], /nowhere\.test/);
+  // a real page committing wipes both
+  contents.emit('did-navigate', {}, 'https://example.test/next', 200, 'OK');
+  assert.equal('problems' in (await views.control(page, 'bunny-tab-1', 'read', {})), false);
 });

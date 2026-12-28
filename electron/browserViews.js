@@ -220,11 +220,8 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       const row = modern ? event.lineNumber : lineNumber;
       note(`${modern ? event.message : message}${at ? ` (${at.slice(-80)}${row ? `:${row}` : ''})` : ''}`);
     });
-    contents.on('did-start-navigation', (event, url, inPlace, isMain) => {
-      const main = typeof event?.isMainFrame === 'boolean' ? event.isMainFrame : isMain;
-      const same = typeof event?.isSameDocument === 'boolean' ? event.isSameDocument : inPlace;
-      if (main && !same) entry.problems.length = 0; // a new page: what the last one said is over
-    });
+    // a new page has committed (not a download, an empty answer or a blocked address, which never commit; not the error page shown for a page that failed): what the last one said is over
+    contents.on('did-navigate', (_event, url) => { if (!/^chrome-error:/i.test(String(url ?? ''))) entry.problems.length = 0; });
     // A page that wants a new window gets a new tab in the panel (when the address is fine), never a new app window.
     contents.setWindowOpenHandler(({ url }) => {
       if (loadable(url, ownPort())) emit(entry, tab, { event: 'new-tab', url });
