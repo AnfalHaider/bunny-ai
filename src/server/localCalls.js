@@ -6,6 +6,8 @@
  */
 import { LocalError } from './localModels.js';
 
+const LOCAL_WAIT_SECONDS = 600;
+
 export function trackLocalCalls({ streamChat, localModels, isFake = () => false }) {
   return async function* tracked(opts) {
     if (!opts.fake && !opts.baseUrl) throw new LocalError('local.notRunning', "Bunny local was stopped, so this run didn't use it.", 409);
@@ -15,6 +17,8 @@ export function trackLocalCalls({ streamChat, localModels, isFake = () => false 
       if (runs && opts.model && opts.model !== runs) throw new LocalError('local.notRunning', "Bunny local is running another model, so this run didn't use it.", 409);
     }
     const end = mine ? localModels.beginCall() : null;
-    try { for await (const delta of streamChat(opts)) { if (mine) localModels.touch(); yield delta; } } finally { end?.(); }
+    // F4: the server answers only after it has read the whole prompt, so a local model may need minutes before its first words; stop still cancels
+    const call = mine ? { ...opts, waitSeconds: LOCAL_WAIT_SECONDS } : opts;
+    try { for await (const delta of streamChat(call)) { if (mine) localModels.touch(); yield delta; } } finally { end?.(); }
   };
 }

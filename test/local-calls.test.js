@@ -49,3 +49,23 @@ test('a call to any other provider, and a test-mode call, pass through untouched
   assert.deepEqual(await all(call({ baseUrl: '', model: 'x', fake: true })), ['a']);
   assert.deepEqual(lm.log, []);
 });
+
+test('F4: a call to Bunny local waits up to 600 seconds for the first words (it reads the whole prompt first); any other call keeps the person\'s setting', async () => {
+  const lm = service();
+  const seen = [];
+  const call = trackLocalCalls({ streamChat: async function* (opts) { seen.push(opts.waitSeconds); yield 'x'; }, localModels: lm });
+  await all(call({ baseUrl: 'http://127.0.0.1:50000/v1', model: 'qwen3-4b', waitSeconds: 30 }));
+  await all(call({ baseUrl: 'https://api.example.com/v1', model: 'x', waitSeconds: 30 }));
+  await all(call({ baseUrl: '', model: 'x', fake: true, waitSeconds: 30 }));
+  assert.deepEqual(seen, [600, 30, 30]);
+});
+
+test('F4: stop still ends a local call that is waiting', async () => {
+  const lm = service();
+  const ctl = new AbortController();
+  const call = trackLocalCalls({ streamChat: async function* (opts) { await new Promise((_, rej) => opts.signal.addEventListener('abort', () => rej(new Error('stopped')))); yield 'x'; }, localModels: lm });
+  const run = all(call({ baseUrl: 'http://127.0.0.1:50000/v1', model: 'qwen3-4b', waitSeconds: 30, signal: ctl.signal }));
+  setTimeout(() => ctl.abort(), 20);
+  await assert.rejects(run, /stopped/);
+  assert.equal(lm.log.at(-1), 'end');
+});
