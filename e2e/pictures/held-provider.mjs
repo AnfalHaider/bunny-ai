@@ -28,7 +28,7 @@ export async function heldProvider(steps) {
         let i = 0;
         const tick = () => {
           if (res.destroyed) return;
-          if (i < parts.length) { frame({ content: (i ? '\n\n' : '') + parts[i] }); i += 1; return setTimeout(tick, step.leadMs ?? 15); }
+          if (i < parts.length) { frame({ content: (i ? '\n\n' : '') + parts[i] }); i += 1; return setTimeout(tick, 15); }
           if (step.tool) frame({ tool_calls: [{ index: 0, id: `call_${requests.length}`, function: { name: step.tool[0], arguments: JSON.stringify(step.tool[1] ?? {}) } }] });
           res.write('data: [DONE]\n\n'); res.end();
         };
