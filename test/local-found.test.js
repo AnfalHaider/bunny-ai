@@ -33,7 +33,7 @@ const until = async (fn, ms = 15000) => { const end = Date.now() + ms; for (;;) 
 
 const GOOD = makeGguf({ arch: 'llama', contextLength: 32768 });
 const ODD = makeGguf({ arch: 'not-a-real-arch-name' });
-const result = (over = {}) => ({ repo: 'someone/Found-GGUF', uploader: 'someone', revision: 'b'.repeat(40), file: 'Found-Q4_K_M.gguf', size: GOOD.length, sha256: sha(GOOD), licence: 'apache-2.0', baseModel: 'Acme/Found', architecture: 'llama', contextLength: 8192, uncensoredHint: false, ...over });
+const result = (over = {}) => ({ repo: 'someone/Found-GGUF', uploader: 'someone', revision: 'b'.repeat(40), file: 'Found-Q4_K_M.gguf', size: GOOD.length, sha256: sha(GOOD), licence: 'apache-2.0', gated: false, baseModel: 'Acme/Found', architecture: 'llama', contextLength: 8192, uncensoredHint: false, ...over });
 
 async function service(t, { search, files = {} } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'bunny-fd-')));
@@ -51,16 +51,28 @@ async function service(t, { search, files = {} } = {}) {
     const from = headers.range ? Number(/bytes=(\d+)-/.exec(headers.range)[1]) : 0;
     return { status: from ? 206 : 200, headers: {}, body: stream(body.subarray(from)) };
   };
-  const lm = createRealLocalModels({
-    dataDir: d('data'), list: [], pins: PINS, fetchImpl: hub, trial: async () => true, gpuInfo: async () => null, rules, places, store, home: d('home'), search,
+  const build = (pinsIn = PINS, fetchIn = hub) => createRealLocalModels({
+    dataDir: d('data'), list: [], pins: pinsIn, fetchImpl: fetchIn, trial: async () => true, gpuInfo: async () => null, rules, places, store, home: d('home'), search,
     pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }),
     launch: async ({ args, cwd, env }) => spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }),
   });
-  t.after(async () => { await lm.stopAll(); await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); });
+  const lm = build();
+  const made = [lm];
+  t.after(async () => { for (const m of made) await m.stopAll(); await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); });
   await lm.load();
   await lm.setUp(); await until(async () => (await lm.status()).installed);
   await lm.chooseDownloadFolder(d('drive'));
-  return { lm, d };
+  // a second service over the same folders, as after a restart (with its own places and store reading the same files)
+  const again = async (fetchIn = hub, pinsIn = PINS) => {
+    const r2 = createFolderRules({ dataDir: d('data'), installDirs: [d('app')], home: d('home'), env: { SystemRoot: d('win') }, driveType: async () => 'Fixed', knownFolders: async () => ({}) });
+    const p2 = createPlaces({ dataDir: d('data'), rules: r2, home: d('home'), curatedTemplates: () => new Map(), memory: async () => ({ freeRam: 12 * GB, freeVram: null, gpu: false }) });
+    const s2 = createStore({ dataDir: d('data'), places: p2, rules: r2 });
+    const m2 = createRealLocalModels({ dataDir: d('data'), list: [], pins: pinsIn, fetchImpl: fetchIn, trial: async () => true, gpuInfo: async () => null, rules: r2, places: p2, store: s2, home: d('home'), search,
+      pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }),
+      launch: async ({ args, cwd, env }) => spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }) });
+    made.push(m2); await m2.load(); return m2;
+  };
+  return { lm, d, again, hub };
 }
 const fakeSearch = (list, { files = list, fail = null } = {}) => ({ search: async () => { if (fail) throw fail; return list; }, files: async () => files });
 
@@ -233,6 +245,7 @@ test('template rules: a plain readable template is allowed (tools only after the
   assert.equal(templateVerdict(T('{{ "".__class__.__mro__ }}'), 'unknown').note, 'Chat only: unusual template.');
   assert.equal(templateVerdict(T('{% import "x" as y %}'), 'unknown').note, 'Chat only: unusual template.');
   assert.equal(templateVerdict(T('{{ os.system("x") }}'), 'unknown').note, 'Chat only: unusual template.');
+  assert.deepEqual(templateVerdict(T('You are a helpful assistant. Open the request. {{ message.content }} Use self.'), 'unknown'), { chatOnly: false, note: null }, 'plain words around the code are not judged');
   assert.equal(templateVerdict({}, 'none').note, 'Chat only: template not read.');
   assert.equal(templateVerdict(T(''), 'unknown').note, 'Chat only: template not read.');
   assert.deepEqual(templateVerdict(T('{{ http://x }}'), 'known'), { chatOnly: false, note: null }, 'one Bunny recorded is used as it is');
@@ -251,4 +264,56 @@ test('a searched file with an odd or missing template stays chat only for good: 
     await assert.rejects(lm.startToolCheck(o.id, { makeTools: () => ({}), runToolCheck: async () => ({}) }), (e) => e.code === 'place.chatOnly');
     await assert.rejects(lm.setFileTools(o.id, true), (e) => e.code === 'place.chatOnly');
   }
+});
+
+test('restart: a searched download that was paused comes back as paused with Resume and Cancel; Resume finishes it, Cancel removes the half file', async (t) => {
+  const r = result();
+  let gate; const wait = new Promise((res) => { gate = res; });
+  const { lm, again, hub, d } = await service(t, { search: fakeSearch([r]) });
+  const slow = async (url, init) => {
+    const res = await hub(url, init);
+    if (new URL(url).hostname !== 'us.aws.cdn.hf.co') return res;
+    const from = init?.headers?.range ? Number(/bytes=(\d+)-/.exec(init.headers.range)[1]) : 0;
+    if (from) return res;
+    return { ...res, body: (async function* () { let first = true; for await (const c of res.body) { yield c.subarray(0, 100); if (first) { first = false; await wait; } break; } })() };
+  };
+  const first = await again(slow);
+  await first.setUp(); await first.searchModels('x').catch(() => {});
+  const key = (await first.searchModels('x')).results[0].key;
+  await first.downloadFound(key, { confirmed: true });
+  await until(async () => (await first.status()).found[0]?.done > 0);
+  await first.pause((await first.status()).found[0].id);
+  gate();
+  await until(async () => (await readFileTree(join(d('drive'), 'Bunny models'))).some((f) => f.endsWith('.part.json'))); // the stopped download has left its note beside the half file
+  // "restart": a new service over the same folders
+  const second = await again(hub);
+  const rows = (await second.status()).found;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].state, 'paused');
+  assert.ok(rows[0].done > 0, 'the half file is counted');
+  await second.resume(rows[0].id);
+  const own = await until(async () => (await second.placesView()).own[0]);
+  assert.equal(own.found.uploader, 'someone');
+  assert.deepEqual((await second.status()).found, []);
+  void d; void lm;
+});
+
+test('a changed runtime program or check version turns the tools off until the check has run again', async (t) => {
+  const { lm, again, hub } = await service(t, { search: fakeSearch([result()]) });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => (await lm.placesView()).own[0]);
+  await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: async () => ({ passed: true, finished: true, done: 31, total: 31, failures: [], state: {} }) });
+  await until(async () => (await lm.placesView()).own[0].check?.state === 'passed');
+  assert.equal((await lm.pickerModels()).find((m) => m.id === `own:${own.id}`).toolsOk, true);
+  // the same runtime keeps the pass; a new pinned tag turns tools off and says why
+  const same = await again();
+  assert.equal((await same.placesView()).own[0].check.state, 'passed');
+  const NEWPINS = JSON.parse(JSON.stringify(PINS)); NEWPINS['llama-server'].tag = 'b99999';
+  const other = await again(hub, NEWPINS);
+  const view = (await other.placesView()).own[0];
+  assert.equal(view.check.state, 'unfinished');
+  assert.equal(view.toolsOn, false);
+  assert.match(view.check.note, /tools are off/);
+  assert.equal((await other.pickerModels()).find((m) => m.id === `own:${own.id}`).toolsOk, false);
 });

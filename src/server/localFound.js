@@ -10,6 +10,10 @@ const GB = 1024 ** 3;
 /** Until the file's header is read, the cache per token is guessed on the generous side. */
 export const GUESS_KV_BYTES = 131072;
 
+/** The key a saved check result is good for: the file, its chat templates, the runtime program and the version of the check. Any change means the check must run again. */
+export const CHECK_VERSION = 1;
+export const checkKeyOf = (rec, tag) => JSON.stringify([rec.sha256, Object.values(rec.templates ?? {}).join(','), tag, CHECK_VERSION]);
+
 export const foundKey = (r) => createHash('sha256').update(`${r.repo}@${r.revision}/${r.file}`).digest('hex').slice(0, 16);
 export const foundId = (key) => `found-${key}`;
 export const isFoundId = (id) => /^found-[0-9a-f]{16}$/.test(String(id));
@@ -19,7 +23,7 @@ export const foundName = (r) => cleanLabel(String(r.file).replace(/\.gguf$/i, ''
 
 /** What the downloader needs (it checks every field again). */
 export function foundEntry(r) {
-  return { id: foundId(foundKey(r)), name: foundName(r), publisher: r.uploader, repo: r.repo, revision: r.revision, file: r.file, size: r.size, sha256: r.sha256, licence: r.licence ?? null, gated: false };
+  return { id: foundId(foundKey(r)), name: foundName(r), publisher: r.uploader, repo: r.repo, revision: r.revision, file: r.file, size: r.size, sha256: r.sha256, licence: r.licence ?? null, gated: r.gated === false ? false : true }; // taken from the listing; anything but an explicit false is refused by the downloader
 }
 
 /** How it would run here: an estimate until the header is read. */
@@ -61,7 +65,8 @@ export function foundWarning(r) {
  * One with a link in it, or anything that is not plain chat formatting (access to the machinery of the template language): "Chat only: unusual template", for good.
  * No template, or one too big or broken to read: the plain format and chat only, "template not read". No override, and never a template from another file.
  */
-const ODD = /https?:\/\/|\/\/[a-z0-9.-]+\.[a-z]{2,}|__|\{%-?\s*(import|include|extends|from)\b|\b(import|include|extends|eval|exec|getattr|setattr|open|os|sys|subprocess|globals|locals|lipsum|cycler|joiner|request|config|self)\b\s*[.(\[]/i;
+const LINK = /https?:\/\/|\/\/[a-z0-9.-]+\.[a-z]{2,}/i;
+const ODD = /__|\{%-?\s*(import|include|extends|from)\b|\b(import|include|extends|eval|exec|getattr|setattr|open|os|sys|subprocess|globals|locals|lipsum|cycler|joiner|request|config|self)\b\s*[.(\[]/i;
 export function templateVerdict(templates, kind) {
   const list = Object.values(templates ?? {});
   if (!list.length || kind === 'none') return { chatOnly: true, note: 'Chat only: template not read.' };
@@ -69,7 +74,9 @@ export function templateVerdict(templates, kind) {
   for (const t of list) {
     const text = String(t?.text ?? '');
     if (!text) return { chatOnly: true, note: 'Chat only: template not read.' };
-    if (ODD.test(text)) return { chatOnly: true, note: 'Chat only: unusual template.' };
+    // a link anywhere is odd; the rest is judged only inside {{ }} and {% %}, never in the plain words around them
+    const code = (text.match(/\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}/g) ?? []).join('\n');
+    if (LINK.test(text) || ODD.test(code)) return { chatOnly: true, note: 'Chat only: unusual template.' };
   }
   return { chatOnly: false, note: null };
 }

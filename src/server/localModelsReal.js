@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { GB, chooseContext } from './localFit.js';
 import { createLocalLog } from './localLog.js';
 import { downloadWarning } from './localWarning.js';
-import { foundKey, foundEntry, foundWarning, foundFit, shapeResult, orderResults, isFoundId } from './localFound.js';
+import { checkKeyOf, foundKey, foundEntry, foundWarning, foundFit, shapeResult, orderResults, isFoundId } from './localFound.js';
 import { LOCAL_ARCHITECTURES } from './localArchitectures.js';
 import { fetchHop } from './download.js';
 import { downloadModel, modelDir, MODEL_HOSTS, DownloadError } from './localDownload.js';
@@ -145,6 +145,7 @@ export function createRealLocalModels({
 
   async function status(tries = 0) {
     await load();
+    await restoreFound();
     const snap = state; // set-up, Remove and a reload replace `state`; a read that straddles one is made again (at most 3 reads), so the PC line and `installed` come from the same moment
     const hw = await hardware();
     const running = runner.running();
@@ -218,11 +219,13 @@ export function createRealLocalModels({
     const from = await stat(`${modelFile(e)}.part`).then((s) => s.size, () => 0);
     const dl = { ctl, done: from, from, startedAt: clock(), error: null, paused: false };
     downloads.set(id, dl);
+    if (isFoundId(id)) await placesImpl.setPartial(id, e);
     downloadModel({
       dataDir, root: rootNow, writeManifest: false, entry: e, fetchImpl, hosts: hubHosts, signal: ctl.signal,
       freeBytes: async () => { try { return await freeOf(rootNow); } catch { throw new DownloadError('local.noSpace', "Bunny can't tell how much space is free on this drive, so it won't start the download."); } },
       onProgress: (p) => { dl.done = p.done; },
-    }).then(async (r) => { if (isFoundId(id)) await finishFound(id, e, r.path); else await storeImpl.record(id, await realpath(r.path), e.sha256); downloads.delete(id); }).catch((err) => {
+    }).then(async (r) => { if (isFoundId(id)) await finishFound(id, e, r.path); else await storeImpl.record(id, await realpath(r.path), e.sha256); downloads.delete(id); if (isFoundId(id)) await placesImpl.setPartial(id, null); }).catch(async (err) => {
+      if (isFoundId(id) && ['local.hash', 'local.tooBig', 'place.refused', 'local.gated', 'local.notGguf'].includes(err.code)) await placesImpl.setPartial(id, null).catch(() => {}); // the file is gone: nothing to carry on
       if (dl.paused && err.code === 'local.cancelled') return; // Pause keeps the .part file
       dl.error = err instanceof DownloadError || err instanceof PlaceError ? err.message : (err.message ?? 'The download failed.');
       if (err.code === 'local.cancelled') downloads.delete(id);
@@ -292,15 +295,16 @@ export function createRealLocalModels({
   // ---- the tool check at first use (spec section 16): runs in the model program, in the background, in a folder Bunny makes and deletes; the tools and the cases are localToolCheck.js
   const checks = new Map(); // own id -> { ctl }
   const CAP_MS = 5 * 60_000;
-  async function startToolCheck(id, { makeTools, runToolCheck, version = 1, tmpRoot = join(dataDir, 'tmp-check'), signal = null } = {}) {
+  async function startToolCheck(id, { makeTools, runToolCheck, tmpRoot = join(dataDir, 'tmp-check'), signal = null } = {}) {
     await load();
+    await staleChecks();
     const rec = await placesImpl.ownRecord(id);
     if (!rec) throw new LocalError('place.unknownEntry', 'That model is not in the list.', 404);
     if (!rec.found) throw new LocalError('local.bad', 'Only a file found by searching is checked here.', 409);
     if (rec.chatOnly) throw new LocalError('place.chatOnly', rec.chatOnly, 409);
     if (checks.size) throw new LocalError('local.busy', 'A check is already running. Wait for it, or cancel it.', 409);
     // the saved result is keyed by everything that could change it; any other key means run again
-    const keyOf = JSON.stringify([rec.sha256, Object.values(rec.templates ?? {}).join(','), pin.tag, version]);
+    const keyOf = checkKeyOf(rec, pin.tag);
     if (rec.check && rec.check.key === keyOf && (rec.check.state === 'passed' || rec.check.state === 'chat-only')) return { started: false, state: rec.check.state };
     const ctl = new AbortController();
     checks.set(id, { ctl });
@@ -332,6 +336,31 @@ export function createRealLocalModels({
     })();
     return { started: true };
   }
+  /**
+   * A saved check is good only for the same file, templates, runtime program and check version. After any change the tools go off until the check has run again;
+   * the row says so. Run before anything reads the tools state.
+   */
+  async function staleChecks() {
+    for (const o of await placesImpl.ownList()) {
+      if (!o.found || (!o.toolsOn && !o.check)) continue;
+      const rec = await placesImpl.ownRecord(o.id);
+      if (rec?.check && rec.check.state !== 'running' && rec.check.key !== checkKeyOf(rec, pin.tag)) {
+        await placesImpl.setCheck(o.id, { state: 'unfinished', done: 0, total: 31, key: null, note: 'Bunny local was updated, so tools are off. Check again.' }, { toolsOn: false });
+      }
+    }
+  }
+  /** After a restart a searched download that had started is shown as paused, with Resume and Cancel: nothing is left half-done and out of sight. */
+  let restored = false;
+  async function restoreFound() {
+    if (restored) return; restored = true;
+    await refreshRoot();
+    for (const [id, e] of Object.entries(await placesImpl.partials())) {
+      if (!isFoundId(id) || downloads.has(id)) continue;
+      foundEntries.set(id, e);
+      const from = rootNow ? await stat(`${modelFile(e)}.part`).then((s) => s.size, () => 0) : 0;
+      downloads.set(id, { ctl: new AbortController(), done: from, from, startedAt: clock(), error: null, paused: true });
+    }
+  }
   async function cancelToolCheck(id) { checks.get(id)?.ctl.abort(); return placesView(); }
   async function pause(id) { await load(); need(id); const d = downloads.get(id); if (d && !d.paused) { d.paused = true; d.ctl.abort(); } return status(); }
   async function resume(id) { await load(); need(id); downloads.delete(id); return download(id, { useDefault: true, confirmed: true }); } // a paused download goes on where it was started
@@ -339,6 +368,7 @@ export function createRealLocalModels({
     await load(); const e = need(id); await refreshRoot();
     const d = downloads.get(id); d?.ctl.abort(); downloads.delete(id);
     if (modelFile(e)) { await rm(`${modelFile(e)}.part`, { force: true }); await rm(`${modelFile(e)}.part.json`, { force: true }); }
+    if (isFoundId(id)) await placesImpl.setPartial(id, null);
     return status();
   }
   async function remove(id) {
@@ -362,6 +392,7 @@ export function createRealLocalModels({
   /** Who may start: the window and the person's typed Quick ask question (decided by the caller); anyone else only gets a model that already runs (LM-13, LM-14, LM-18). */
   async function ensure(id, { who = 'window' } = {}) {
     await load();
+    await staleChecks();
     const ownId = String(id).startsWith('own:') ? String(id).slice(4) : null;
     const e = ownId ? null : need(id);
     const running = runner.running();
@@ -448,6 +479,7 @@ export function createRealLocalModels({
   }
 
   async function pickerModels() {
+    await staleChecks();
     await load();
     if (!state.installed) return [];
     const hw = await hardware();
@@ -477,6 +509,7 @@ export function createRealLocalModels({
 
   /** The window's own view of the places: paths included. Never sent to a device (the route is window-only, LF-1, LF-13). */
   async function placesView() {
+    await staleChecks();
     await load(); const ok = await refreshRoot();
     const c = storeImpl.custom();
     const free = await (async () => { try { return await freeOf(rootNow ?? defaultRoot); } catch { return null; } })();

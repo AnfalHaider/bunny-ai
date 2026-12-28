@@ -70,7 +70,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
 
   function schedule() {
     clearTimeout(timer);
-    const busy = status && (status.setup || status.models.some((m) => m.state === 'downloading'));
+    const busy = status && (status.setup || status.models.some((m) => m.state === 'downloading') || (status.found ?? []).some((f) => f.state === 'downloading'));
     if (busy) timer = setTimeout(refresh, 500);
   }
   async function refresh() {
@@ -179,6 +179,16 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     if (s.running) host.append(el('div', { class: 'lm-running-line' }, el('small', { class: 'desc', textContent: `Stops by itself after ${IDLE_LABEL[s.runtime.idleMinutes].toLowerCase()} idle` }), button('Stop now', () => act('/stop'), 'btn')));
     host.append(el('div', { class: 'lm-sub', textContent: 'Models' }));
     host.append(el('div', { class: 'group lm-group lm-models' }, ...s.models.map(modelRow)));
+    // a searched download that is running, paused (also after a restart) or has stopped: the same plain row and buttons as a listed model
+    for (const f of status.found ?? []) {
+      const id = { id: f.id };
+      const acts = f.state === 'downloading' ? [button('Pause', () => act('/pause', 'POST', id), 'btn'), button('Cancel', () => act('/cancel', 'POST', id), 'btn')]
+        : [button(f.state === 'error' ? 'Try again' : 'Resume', () => act('/resume', 'POST', id), 'btn btn-primary'), button('Cancel', () => act('/cancel', 'POST', id), 'btn')];
+      host.append(el('div', { class: 'group lm-group' }, el('div', { class: 'lm-model', 'data-found-download': f.id }, el('div', { class: 'lm-head' }, el('div', { class: 'lm-l' }, el('b', { textContent: f.name }),
+        el('div', { class: 'lm-meta' }, el('span', { class: 'tag', textContent: gb(f.size) }), el('span', { class: 'tag nt', textContent: 'Not tested by Bunny' }))), el('div', { class: 'lm-acts' }, ...acts)),
+        el('div', { class: 'lm-prog', role: 'progressbar', 'aria-valuenow': Math.round((f.done / f.size) * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, el('i', { style: `width:${Math.round((f.done / f.size) * 100)}%` })),
+        f.error ? el('small', { class: 'lm-err', textContent: f.error }) : el('small', { class: 'desc', textContent: `${f.state === 'paused' ? 'Paused at ' : ''}${gb(f.done)} of ${gb(f.size)}${f.state === 'paused' ? '. Picks up where it stopped.' : ''}` }))));
+    }
     if (!places.loaded()) { // no places view (test mode, or a page that is not the window): the one plain row, with no path
       const dl = typeof window !== 'undefined' ? (window.bunnyDesktop ?? window.parent?.bunnyDesktop) : null;
       host.append(el('div', { class: 'group lm-group' }, row('Where models are kept', "Bunny's own folder", el('span', { class: 'tag', textContent: s.usedBytes ? `${gb(s.usedBytes)} used` : 'Nothing downloaded yet' }),
