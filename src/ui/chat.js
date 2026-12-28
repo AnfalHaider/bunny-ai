@@ -612,6 +612,7 @@ function openPicker(host, trigger) {
     if (!matches.length) {
       list.append(element('div', { className: 'picker-empty', textContent: say('chat.noModelMatches') }));
       addShowAll();
+      addManage();
       active = 0;
       highlight();
       return;
