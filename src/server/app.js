@@ -27,6 +27,7 @@ import { createLocalModels, LocalError, QUICK_ASK_STARTING } from './localModels
 import { createRealLocalModels } from './localModelsReal.js';
 import { fetchHop } from './download.js';
 import { createLocalSearch } from './localSearch.js';
+import { CHECK_VERSION, runToolCheck } from './localToolCheck.js';
 import { LOCAL_ARCHITECTURES } from './localArchitectures.js';
 import { trackLocalCalls } from './localCalls.js';
 import { findProvider } from '../providers/catalog.js';
@@ -289,6 +290,7 @@ export function readFileUrlIn(workspace, url) {
   return workspace.readFileUrl(String(url).trim());
 }
 
+const CHECK_TOOLS = new Set(['list_files', 'read_file', 'search_files', 'find_files', 'write_file', 'edit_file', 'multi_edit', 'append_file']);
 const FOLDER_MAX_TOKENS = 16_384; // the reply limit of a folder chat when the person set none (thinking included)
 
 export async function createApp({ speechFetch = null, localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, stallWaivers = 3, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
@@ -1053,6 +1055,32 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
         return sendJson(res, 200, await localModels.searchModels(str(body.text), { signal: gone.signal }));
       } catch (err) {
         if (gone.signal.aborted) return;
+        if (err instanceof LocalError) return sendJson(res, err.status, { code: err.code, message: err.message });
+        throw err;
+      }
+    }
+    // The tool check of a searched model (spec section 16) uses the real file tools, bound to the folder the check makes, and nothing else: no command, browser, network, memory or settings tool.
+    const checkTools = (folder) => {
+      const definitions = workspaceToolDefinitions().filter((d) => CHECK_TOOLS.has(d.function.name));
+      const ws = createWorkspace(folder, { protect: [dataDir], allow: [folder] }); // the folder lies in Bunny's data folder; everything else there stays protected
+      return {
+        definitions,
+        run: (name, args) => { if (!CHECK_TOOLS.has(name)) throw new Error('No such tool.'); return ws.run(name, args); },
+      };
+    };
+    const checkMatch = path.match(/^\/api\/local-models\/(check|check-cancel)$/);
+    if (checkMatch && method === 'POST') {
+      if (req.bunnyRemote || req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
+      if (windowOnly(req, res)) return;
+      try {
+        if (typeof localModels.startToolCheck !== 'function') return sendJson(res, 404, { code: 'local.notAvailable', message: 'Only with the real Bunny local.' });
+        const body = await readBody(req);
+        const id = typeof body.id === 'string' ? body.id : '';
+        if (checkMatch[1] === 'check-cancel') return sendJson(res, 200, await localModels.cancelToolCheck(id));
+        // the saved result is for these tools: a change to them runs the check again
+        const version = `${CHECK_VERSION}-${createHash('sha256').update(JSON.stringify(checkTools(dataDir).definitions)).digest('hex').slice(0, 16)}`;
+        return sendJson(res, 200, await localModels.startToolCheck(id, { makeTools: checkTools, runToolCheck, version }));
+      } catch (err) {
         if (err instanceof LocalError) return sendJson(res, err.status, { code: err.code, message: err.message });
         throw err;
       }
