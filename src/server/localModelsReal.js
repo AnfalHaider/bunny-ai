@@ -6,19 +6,21 @@
  * the list shown is what is on disk (LM-3), the program is never set up from an allow list that is not complete (SP-2).
  */
 import { freemem, totalmem } from 'node:os';
-import { lstat, readFile, realpath, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { GB, chooseContext } from './localFit.js';
 import { createLocalLog } from './localLog.js';
 import { downloadWarning } from './localWarning.js';
+import { foundKey, foundEntry, foundFit, shapeResult, orderResults, isFoundId } from './localFound.js';
+import { LOCAL_ARCHITECTURES } from './localArchitectures.js';
 import { fetchHop } from './download.js';
 import { downloadModel, modelDir, MODEL_HOSTS, DownloadError } from './localDownload.js';
 import { createFolderRules, FolderError } from './localFolderRules.js';
 import { createPlaces, PlaceError } from './localPlaces.js';
 import { createStore, entryDir } from './localStore.js';
-import { GgufError } from './ggufHeader.js';
+import { GgufError, readGguf } from './ggufHeader.js';
 import { checkRuntimePins, downloadRuntimeZip, installFromZip, loadRuntimePins, verifyRuntime, RuntimeError } from './localRuntimeInstall.js';
 import { createLocalRuntime, helperLaunch, RuntimeStartError, SSD_AVAILABLE } from './localRuntime.js';
 import { createTrial, detectGpu, smallestCard } from './localHardware.js';
@@ -37,7 +39,7 @@ export const chooseBackend = ({ vendor = null, useGpu = true, vulkanRecorded = V
 
 export function createRealLocalModels({
   dataDir, list = loadLocalList(), pins = loadRuntimePins(), fetchImpl = fetchHop, launch = null, helper = null, runtime = null,
-  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, allowIncompletePins = false, clock = Date.now,
+  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, search = null, allowIncompletePins = false, clock = Date.now,
 } = {}) {
   const file = join(dataDir, 'local-models.json');
   const pin = pins['llama-server'];
@@ -55,7 +57,9 @@ export function createRealLocalModels({
   const tryProgram = trial ?? createTrial({ launch: launcher, dataDir, kill: killTree });
   let freeVramAt = 0; let freeVramNow = null;
 
-  const entry = (id) => list.find((m) => m.id === id) ?? null;
+  const foundSeen = new Map(); // key -> the last listing's result, for this session only
+  const foundEntries = new Map(); // id -> entry made from a result: what a download of a found file is made from
+  const entry = (id) => list.find((m) => m.id === id) ?? foundEntries.get(id) ?? null;
   const need = (id) => { const e = entry(id); if (!e) throw new LocalError('local.unknownModel', "That model is not on Bunny's list.", 404); return e; };
   const runtimeDir = () => join(dataDir, 'runtimes', 'llama.cpp', `${pin.tag}-${state.backend}`);
   const defaultRoot = join(dataDir, 'models');
@@ -154,6 +158,7 @@ export function createRealLocalModels({
       running: running ? { id: running.modelId, name: entry(running.modelId)?.name, usedBytes: Math.round((entry(running.modelId)?.size ?? 0) * 1.25), lastUsed: running.lastUsed } : null,
       pc: { totalRam: hw.totalRam, freeRam: hw.freeRam, vram: hw.vram, freeVram: hw.freeVram, freeDisk: hw.freeDisk ?? null, gpuName: hw.gpuName },
       models,
+      found: [...downloads].filter(([id]) => isFoundId(id)).map(([id, d]) => ({ id, name: entry(id)?.name ?? '', size: entry(id)?.size ?? 0, state: d.error ? 'error' : d.paused ? 'paused' : 'downloading', done: d.done, error: d.error })),
       usedBytes: models.reduce((n, m) => n + (m.state === 'ready' ? m.size : 0), 0),
       error: lastError, alerts: await alerts(), raised: [], removal: lastRemoval ? { removed: lastRemoval.removed, left: lastRemoval.left.length, missing: lastRemoval.missing.length } : null,
     };
@@ -202,12 +207,12 @@ export function createRealLocalModels({
     if (moving) throw new LocalError('place.busy', 'Wait for the move to finish or cancel it.', 409);
     if (!(await refreshRoot())) throw new LocalError('place.unavailable', "The download folder isn't available. Plug in the drive or choose another folder.", 409);
     // SP-7: a file that was not made by the model's maker is warned about once, when Download is pressed; the answer is the person's own Download on the card (Resume asks nothing)
-    if (downloadWarning(e) && confirmed !== true) throw new LocalError('local.confirm', 'Read the warning, then press Download.', 409);
+    if ((downloadWarning(e) || isFoundId(id)) && confirmed !== true) throw new LocalError('local.confirm', 'Read the warning, then press Download.', 409);
     // B2: with no folder chosen, a download never goes to Bunny's own folder (drive C:) unless the person said so
     if (!storeImpl.custom() && useDefault !== true) throw new LocalError('place.chooseFolder', "Choose where to save this model. Bunny's own folder is on drive C:.", 409);
     const hw = await hardware();
-    const v = await view(e, hw, true);
-    if (!v.canDownload) throw new LocalError('local.tooBig', 'Too big for this PC.');
+    const canDownload = isFoundId(id) ? foundFit(foundSeen.get(id.slice(6)) ?? e, hw, { useGpu: state.useGpu }).canDownload : (await view(e, hw, true)).canDownload;
+    if (!canDownload) throw new LocalError('local.tooBig', 'Too big for this PC.');
     if (downloads.has(id) && !downloads.get(id).paused) return status();
     const ctl = new AbortController();
     const from = await stat(`${modelFile(e)}.part`).then((s) => s.size, () => 0);
@@ -217,13 +222,116 @@ export function createRealLocalModels({
       dataDir, root: rootNow, writeManifest: false, entry: e, fetchImpl, hosts: hubHosts, signal: ctl.signal,
       freeBytes: async () => { try { return await freeOf(rootNow); } catch { throw new DownloadError('local.noSpace', "Bunny can't tell how much space is free on this drive, so it won't start the download."); } },
       onProgress: (p) => { dl.done = p.done; },
-    }).then(async (r) => { await storeImpl.record(id, await realpath(r.path), e.sha256); downloads.delete(id); }, (err) => {
+    }).then(async (r) => { if (isFoundId(id)) await finishFound(id, e, r.path); else await storeImpl.record(id, await realpath(r.path), e.sha256); downloads.delete(id); }).catch((err) => {
       if (dl.paused && err.code === 'local.cancelled') return; // Pause keeps the .part file
       dl.error = err instanceof DownloadError || err instanceof PlaceError ? err.message : (err.message ?? 'The download failed.');
       if (err.code === 'local.cancelled') downloads.delete(id);
     });
     return status();
   }
+  /**
+   * A found file has arrived and matched its pins. Before it is ever opened by the model program its header is read, capped, in full: magic, an architecture on the runtime's own list,
+   * sizes and offsets inside the file, known tensor types. A file that is refused is deleted. Then it is kept as a file of the person's own, with its pins (not as a list entry).
+   */
+  async function finishFound(id, e, path) {
+    const real = await realpath(path);
+    let facts;
+    try {
+      facts = await readGguf(real, { mode: 'full', name: e.file });
+      if (!LOCAL_ARCHITECTURES.has(facts.architecture)) throw new GgufError('architecture', "Bunny's program can't run this kind of model.");
+    } catch (err) {
+      await rm(real, { force: true }); await rm(`${real}.part.json`, { force: true });
+      throw new PlaceError('place.refused', `${err.message ?? 'This file was refused.'} The file was deleted.`, 422);
+    }
+    const seen = foundSeen.get(id.slice(6));
+    await placesImpl.addFound({ real, name: e.name, facts, found: { repo: e.repo, revision: e.revision, sha256: e.sha256, uploader: e.publisher, original: seen?.baseModel ?? null, licence: e.licence ?? null } });
+    await refreshReady();
+  }
+  // ---- search (spec section 16): window only; the searching itself is localSearch.js, given in as `search`
+  const searchNote = (err) => (err?.code === 'search.offline' ? 'offline' : err?.code === 'search.busy' ? 'busy' : null);
+  function remember(results) { for (const r of results) { foundSeen.set(foundKey(r), r); foundEntries.set(`found-${foundKey(r)}`, foundEntry(r)); } }
+  async function shape(results) {
+    const hw = await hardware();
+    return orderResults(results.map((r) => ({ ...shapeResult(r, hw, { useGpu: state.useGpu }), warningNeeded: true })));
+  }
+  async function searchModels(text, { signal } = {}) {
+    await load();
+    if (!search) throw new LocalError('local.notAvailable', 'Searching is not part of this version.', 404);
+    let found;
+    try { found = await search.search(text, { signal }); } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) throw err;
+      const note = searchNote(err);
+      if (note) return { results: [], note };
+      throw new LocalError(err?.code ?? 'search.bad', err?.message ?? 'The search did not work.', 502);
+    }
+    remember(found);
+    const results = await shape(found);
+    return { results, note: results.length && results.every((r) => r.tooBig) ? 'nothing-fits' : null };
+  }
+  async function otherSizes(key, { signal } = {}) {
+    await load();
+    const seen = foundSeen.get(String(key));
+    if (!search || !seen) throw new LocalError('local.unknownModel', 'That result is out of date. Search again.', 404);
+    let files;
+    try { files = await search.files(seen.repo, { signal }); } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) throw err;
+      const note = searchNote(err);
+      if (note) return { results: [], note };
+      throw new LocalError(err?.code ?? 'search.bad', err?.message ?? 'The listing did not work.', 502);
+    }
+    remember(files);
+    return { results: await shape(files), note: null };
+  }
+  /** Download a found file: the same downloader, pins from the listing, the warning first, the folder asked. Returns the status like download(). */
+  async function downloadFound(key, opts = {}) {
+    await load();
+    const seen = foundSeen.get(String(key));
+    if (!seen) throw new LocalError('local.unknownModel', 'That result is out of date. Search again.', 404);
+    return download(`found-${foundKey(seen)}`, opts);
+  }
+  // ---- the tool check at first use (spec section 16): runs in the model program, in the background, in a folder Bunny makes and deletes; the tools and the cases are localToolCheck.js
+  const checks = new Map(); // own id -> { ctl }
+  const CAP_MS = 5 * 60_000;
+  async function startToolCheck(id, { makeTools, runToolCheck, version = 1, tmpRoot = join(dataDir, 'tmp-check'), signal = null } = {}) {
+    await load();
+    const rec = await placesImpl.ownRecord(id);
+    if (!rec) throw new LocalError('place.unknownEntry', 'That model is not in the list.', 404);
+    if (!rec.found) throw new LocalError('local.bad', 'Only a file found by searching is checked here.', 409);
+    if (checks.size) throw new LocalError('local.busy', 'A check is already running. Wait for it, or cancel it.', 409);
+    // the saved result is keyed by everything that could change it; any other key means run again
+    const keyOf = JSON.stringify([rec.sha256, Object.values(rec.templates ?? {}).join(','), pin.tag, version]);
+    if (rec.check && rec.check.key === keyOf && (rec.check.state === 'passed' || rec.check.state === 'chat-only')) return { started: false, state: rec.check.state };
+    const ctl = new AbortController();
+    checks.set(id, { ctl });
+    const stopOnOuter = () => ctl.abort();
+    signal?.addEventListener('abort', stopOnOuter, { once: true });
+    await mkdir(tmpRoot, { recursive: true });
+    const keep = rec.check?.key === keyOf ? rec.check.resume ?? null : null;
+    (async () => {
+      let out = null;
+      try {
+        await placesImpl.setCheck(id, { state: 'running', done: keep?.results?.length ?? 0, total: 31, key: keyOf, resume: keep });
+        await ensure('own:' + id, { who: 'window' });
+        if (ctl.signal.aborted) throw new LocalError('local.cancelled', 'The check was cancelled.', 409);
+        const ep = runner.endpoint();
+        if (!ep) throw new LocalError('local.notRunning', 'The model did not start.', 409);
+        out = await runToolCheck({
+          endpoint: { url: ep.baseUrl, key: ep.apiKey }, makeTools, tmpRoot, state: keep, signal: ctl.signal, capMs: CAP_MS,
+          onProgress: (p) => { const done = typeof p === 'number' ? p : p?.done; if (Number.isFinite(done)) void placesImpl.setCheck(id, { state: 'running', done, total: 31, key: keyOf, resume: keep }); },
+        });
+        checks.delete(id); // the slot is free before the result can be seen
+        if (out.passed) await placesImpl.setCheck(id, { state: 'passed', done: out.done, total: out.total, key: keyOf }, { toolsOn: true });
+        else if (out.finished) await placesImpl.setCheck(id, { state: 'chat-only', done: out.done, total: out.total, key: keyOf, note: 'Chat only: this model did not pass a tool check.' }, { toolsOn: false });
+        else await placesImpl.setCheck(id, { state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, note: 'The check did not finish. It carries on next time.' });
+      } catch (err) {
+        const cancelled = ctl.signal.aborted;
+        checks.delete(id);
+        await placesImpl.setCheck(id, { state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, note: cancelled ? 'The check was cancelled. It carries on next time.' : 'The check could not run.' }).catch(() => {});
+      } finally { checks.delete(id); signal?.removeEventListener('abort', stopOnOuter); await refreshReady().catch(() => {}); }
+    })();
+    return { started: true };
+  }
+  async function cancelToolCheck(id) { checks.get(id)?.ctl.abort(); return placesView(); }
   async function pause(id) { await load(); need(id); const d = downloads.get(id); if (d && !d.paused) { d.paused = true; d.ctl.abort(); } return status(); }
   async function resume(id) { await load(); need(id); downloads.delete(id); return download(id, { useDefault: true, confirmed: true }); } // a paused download goes on where it was started
   async function cancel(id) {
@@ -400,7 +508,16 @@ export function createRealLocalModels({
     addLmStudioBack: guard(async () => { await placesImpl.addLmStudioBack(); return placesView(); }),
     inspectFile: guard((args) => placesImpl.inspect(args)),
     addFile: guard(async (token) => { const o = await placesImpl.add(token); await refreshReady(); return { added: o, places: await placesView() }; }),
-    removeFile: guard(async (id) => { if (runner.running()?.modelId === 'own:' + id) await runner.stop(); await placesImpl.removeOwn(id); await refreshReady(); return placesView(); }),
+    removeFile: guard(async (id) => {
+      if (runner.running()?.modelId === 'own:' + id) await runner.stop();
+      checks.get(id)?.ctl.abort();
+      const rec = await placesImpl.ownRecord(id);
+      await placesImpl.removeOwn(id);
+      // a file Bunny downloaded by search goes with its entry (exactly that file, if it is still the plain file it was); a file the person brought is never touched
+      if (rec?.found && rec.real) { const info = await lstat(rec.real).catch(() => null); if (info?.isFile() && !info.isSymbolicLink()) await rm(rec.real, { force: true }).catch(() => {}); }
+      await refreshReady(); return placesView();
+    }),
+    searchModels: guard(searchModels), otherSizes: guard(otherSizes), downloadFound: guard(downloadFound), startToolCheck: guard(startToolCheck), cancelToolCheck: guard(cancelToolCheck),
     setFileTools: guard(async (id, on) => { await placesImpl.setTools(id, on); await refreshReady(); return placesView(); }),
     protectedPaths: () => storeImpl.protectedPaths(),
     status, setUp, cancelSetup, download, pause, resume, cancel, remove, settings, stopNow, ensure, removeAll, pickerModels, load, view,

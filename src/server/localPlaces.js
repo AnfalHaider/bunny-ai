@@ -249,8 +249,38 @@ export function createPlaces({
     st.own.push(rec); await save();
     return publicOwn(rec);
   }
+  /**
+   * A file found by searching and downloaded by Bunny with its pins (commit, sha256, size): kept as a file of the person's own, not as a list entry.
+   * The header was read in full by the caller; the sha256 is the one Hugging Face listed and the download already matched it, so the file is not read again here.
+   */
+  async function addFound({ real, name, facts, found }) {
+    await load();
+    const key = await statKey(real);
+    const same = st.own.find((o) => o.dev === key.dev && o.ino === key.ino);
+    if (same) return publicOwn(same);
+    const rec = {
+      id: idOf('own', key.dev, key.ino), name: cleanLabel(name, 120), real, ...key, source: 'found', folderId: null, sha256: found.sha256, found,
+      architecture: facts.architecture, fileType: facts.fileType, license: facts.license ?? null,
+      templates: Object.fromEntries(Object.entries(facts.templates).map(([k, v]) => [k, v.sha256])), format: formatOf(facts.templates).kind,
+      contextLength: facts.contextLength, kvBytesPerToken: kvBytes(facts), toolsOn: false, addedAt: clock(),
+    };
+    st.own.push(rec); await save();
+    return publicOwn(rec);
+  }
+  /** The result of the tool check for a file: `check` is what the screen shows; `toolsOn` follows a pass only. */
+  async function setCheck(id, check, { toolsOn = null } = {}) {
+    await load();
+    const o = st.own.find((x) => x.id === id);
+    if (!o) return null;
+    o.check = check ? { ...check } : null;
+    if (toolsOn !== null) o.toolsOn = toolsOn === true;
+    await save();
+    return publicOwn(o);
+  }
+  const ownRecord = async (id) => { await load(); return st.own.find((x) => x.id === id) ?? null; };
   const kvBytes = (f) => (f.blockCount && f.embeddingLength && f.headCount && f.headCountKv ? Math.round(2 * f.blockCount * (f.embeddingLength / f.headCount) * f.headCountKv * 2) : 131072);
-  const publicOwn = (o) => ({ id: o.id, name: o.name, size: o.size, architecture: o.architecture, quant: fileTypeName(o.fileType), format: o.format, toolsOn: o.toolsOn, kvBytesPerToken: o.kvBytesPerToken, contextLength: o.contextLength, sha256: o.sha256 ?? null, damaged: o.damaged ?? null });
+  const publicOwn = (o) => ({ id: o.id, name: o.name, size: o.size, architecture: o.architecture, quant: fileTypeName(o.fileType), format: o.format, toolsOn: o.toolsOn, kvBytesPerToken: o.kvBytesPerToken, contextLength: o.contextLength, sha256: o.sha256 ?? null, damaged: o.damaged ?? null,
+    found: o.found ? { repo: o.found.repo, revision: o.found.revision, uploader: o.found.uploader, original: o.found.original ?? null, licence: o.found.licence ?? null } : null, check: o.check ? { state: o.check.state, done: o.check.done ?? 0, total: o.check.total ?? 31, note: o.check.note ?? null } : null });
   async function removeAllOwn() { await load(); st.own = []; await save(); }
   async function removeOwn(id) { await load(); const n = st.own.length; st.own = st.own.filter((o) => o.id !== id); if (st.own.length !== n) { await save(); return true; } return false; }
   async function setTools(id, on) { await load(); const o = st.own.find((x) => x.id === id); if (!o) throw new PlaceError('place.unknownEntry', 'That model is not in the list.', 404); o.toolsOn = on === true; await save(); return publicOwn(o); }
@@ -283,11 +313,12 @@ export function createPlaces({
     if (!o.sha256 || !same) {
       let facts; try { facts = await readHeader(ok.real, { mode: 'full', name: o.name }); } catch (e) { throw new PlaceError('place.changed', `${o.name} changed since you added it and Bunny can't run it any more. ${e.message ?? ''}`.trim()); }
       const scanned = await runScan(ok.real, facts);
+      if (o.found && scanned.sha256 !== o.found.sha256) throw new PlaceError('place.changed', `${o.name} changed after Bunny downloaded it: it no longer matches the fingerprint Hugging Face listed. Delete it and download it again.`, 409); // a searched file keeps its pin
       if (scanned.damaged) { o.damaged = damagedWords(scanned.zeroBytes); o.sha256 = scanned.sha256; await save(); throw new PlaceError('place.damaged', o.damaged, 422); }
       o.sha256 = scanned.sha256; delete o.damaged; await save();
     }
     return { real: o.real, rec: o, tools: o.toolsOn === true && o.format !== 'none' };
   }
 
-  return { load, folders, addModelFolder, removeModelFolder, addLmStudioBack, lmStudio, inspect, add, removeOwn, removeAllOwn, setTools, ownList, verifyForStart, checkState, cancelCheck, listings, state: () => st, save, statKey, walk, isInside };
+  return { load, folders, addModelFolder, removeModelFolder, addLmStudioBack, lmStudio, inspect, add, removeOwn, removeAllOwn, setTools, ownList, verifyForStart, addFound, setCheck, ownRecord, checkState, cancelCheck, listings, state: () => st, save, statKey, walk, isInside };
 }

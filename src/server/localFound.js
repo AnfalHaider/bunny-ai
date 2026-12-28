@@ -1,0 +1,57 @@
+/**
+ * Files found by searching Hugging Face (spec section 16): the shapes the screen reads, the download entry made from a listing, the fit estimate and the one warning.
+ * Pure functions: no disk, no network. A found file is NOT a list entry: it is downloaded with its pins and kept as a file of the person's own.
+ */
+import { createHash } from 'node:crypto';
+import { chooseContext } from './localFit.js';
+import { cleanLabel } from './ggufHeader.js';
+
+const GB = 1024 ** 3;
+/** Until the file's header is read, the cache per token is guessed on the generous side. */
+export const GUESS_KV_BYTES = 131072;
+
+export const foundKey = (r) => createHash('sha256').update(`${r.repo}@${r.revision}/${r.file}`).digest('hex').slice(0, 16);
+export const foundId = (key) => `found-${key}`;
+export const isFoundId = (id) => /^found-[0-9a-f]{16}$/.test(String(id));
+
+/** A name for the row: the file's own name without .gguf, plain text. */
+export const foundName = (r) => cleanLabel(String(r.file).replace(/\.gguf$/i, ''), 80);
+
+/** What the downloader needs (it checks every field again). */
+export function foundEntry(r) {
+  return { id: foundId(foundKey(r)), name: foundName(r), publisher: r.uploader, repo: r.repo, revision: r.revision, file: r.file, size: r.size, sha256: r.sha256, licence: r.licence ?? null, gated: false };
+}
+
+/** How it would run here: an estimate until the header is read. */
+export function foundFit(r, hw, { useGpu = true } = {}) {
+  const model = { id: foundId(foundKey(r)), name: foundName(r), size: r.size, kvBytesPerToken: GUESS_KV_BYTES, nativeCtx: r.contextLength ?? 8192, tools: false };
+  const c = chooseContext(model, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, gpu: Boolean(hw.gpu && useGpu) });
+  return { fit: c.fit.result, fitText: c.fit.text, canDownload: c.fit.canDownload, tooBig: c.fit.result === 'too-big', ctx: c.ctx };
+}
+
+/** What the screen shows for one result: nothing from Hugging Face is HTML, all of it is plain text. */
+export function shapeResult(r, hw, opts) {
+  const f = foundFit(r, hw, opts);
+  return {
+    key: foundKey(r), name: foundName(r), uploader: cleanLabel(r.uploader, 60), original: r.baseModel ?? null,
+    size: r.size, licence: r.licence ?? 'No licence named', ...f, uncensored: r.uncensoredHint === true,
+    toolsNote: 'Not tested by Bunny. Chat only until a check on this PC passes.',
+  };
+}
+
+/** Best first for this PC: what fits, then what is slow, then what is too big (marked). */
+export const orderResults = (shaped) => [...shaped].sort((a, b) => Number(a.tooBig) - Number(b.tooBig));
+
+/** Security's warning for a searched file: every one, on Download; Resume does not ask again; it does not depend on the Uncensored tag. */
+export function foundWarning(r) {
+  const uploader = cleanLabel(r.uploader, 60);
+  return {
+    title: `This file comes from ${uploader}, not checked by Bunny.`,
+    bullets: [
+      'Bunny has not looked at this file. It checks only that the download is what Hugging Face listed.',
+      "It may give harmful or false answers, and its maker's safety limits may be gone. With tools on it can act on your files when you ask, or when a page or a file tells it to. Your permission mode applies.",
+      'Bunny cannot see inside the file. A harmful one could take over the program that runs it, which can read your files and use the internet. Only download from people you trust.',
+    ],
+    line: `${r.file} · ${(r.size / GB).toFixed(1)} GB · huggingface.co`,
+  };
+}
