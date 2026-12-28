@@ -82,7 +82,7 @@ export async function* streamChat({
   fake = false, tools = null, runTool = null, maxTokens = 4096, auth = null, stallMs, waitSeconds: waitSetting, onThinkingRefused = null,
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
-  onReplyEnd = null, onFinish = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
+  onReplyEnd = null, onFinish = null, onCutOff = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
   onShrink = null, onRetry = null, onOutOfRoom = null, onPictureFailed = null, onPictureAnswered = null, scale = undefined, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
 }) {
   if (fake) {
@@ -205,7 +205,7 @@ export async function* streamChat({
       }
       if (refused) throw refused;
     }
-    let { text, toolCalls, finish, aborted, shown } = first;
+    let { text, toolCalls, finish, aborted, shown, unended } = first;
     if (!aborted || shown) pictureSettle(); // a picture cut out by an outer retry (tools, thinking) that was then answered
     if (aborted) return; // stopped: what arrived is kept, nothing more is asked
 
@@ -213,7 +213,7 @@ export async function* streamChat({
     // nothing to show. Once, ask again with more room before giving up.
     if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length' && !signal?.aborted) {
       const roomier = { ...body, max_tokens: Math.min(32_000, (body.max_tokens || 4096) * 4) };
-      ({ text, toolCalls, finish, shown } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }));
+      ({ text, toolCalls, finish, shown, unended } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }));
       if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length') {
         // After steps were taken, the person gets words, not only an error: one more try, told to take one step, with less thinking where the provider's field is documented.
         const room = toolRound > 0 && !outOfRoomUsed && typeof onOutOfRoom === 'function' ? onOutOfRoom() : null;
@@ -230,7 +230,7 @@ export async function* streamChat({
           for (const key of THINKING_KEYS) delete less[key];
           again = yield* ask();
         }
-        ({ text, toolCalls, finish, shown } = again);
+        ({ text, toolCalls, finish, shown, unended } = again);
         if (again.aborted) return;
         if (!String(text ?? '').trim() && !toolCalls.length) {
           yield `\n\nThe model ran out of room while thinking and could not finish this reply. ${room.files.length ? `Files saved so far: ${files}.` : 'No files were saved.'} Send "continue" to carry on, or raise Max tokens or pick another model.`;
@@ -258,16 +258,16 @@ export async function* streamChat({
 
     if (offerTools && hadNative && shown < String(text ?? '').length) { const held = stripPlanJson(String(text).slice(shown), { jsonAsked: askedForJson(conversation), fenced: inFence(text, shown) }); if (held.trim() && !held.includes('<') && !/^\s*[\w.-]+\s*\{/.test(held)) yield held; } // real tool calls came in the same round: the words held back are still the person's
 
-    // A call cut off by the reply limit is never run: half a write_file would overwrite a file with half its content.
+    // A call cut off by the reply limit, or by a stream that just closed, is never run: half a write_file would overwrite a file with half its content.
     // The model is told, and asked to send it again in smaller pieces.
-    if (offerTools && toolCalls.length && finish === 'length') {
+    if (offerTools && toolCalls.length && (finish === 'length' || unended)) {
       const writtenOut = toolCalls.some((c) => String(c.id).startsWith('text_call_'));
       const brokenJson = toolCalls.some((c) => { try { JSON.parse(c.function.arguments || '{}'); return false; } catch { return true; } });
       if (writtenOut || brokenJson) {
         cutOffCalls += 1;
-        if (cutOffCalls > 3) throw new ConnectError('chat.tooLong', 'The model kept running out of room in the middle of a tool call. Raise Max tokens in Settings, or pick another model.');
+        if (cutOffCalls > 3) throw outOfRoomInACall();
         conversation.push({ role: 'assistant', content: stripToolMarkup(text) || '(cut off)' },
-          { role: 'user', content: 'Your last reply hit the length limit in the middle of a tool call, so that call was NOT run. Send it again in smaller pieces: '
+          { role: 'user', content: `Your last reply ${finish === 'length' ? 'hit the length limit' : 'was cut off'} in the middle of a tool call, so that call was NOT run. Send it again in smaller pieces: `
             + 'for a big file, write it in several steps (create it with the first part, then add the rest with append_file or edit_file), and keep each call short.' });
         continue;
       }
@@ -280,6 +280,17 @@ export async function* streamChat({
         if (finish === 'content_filter') throw new ConnectError('chat.refused', 'The model declined to answer.');
         throw new ConnectError('chat.empty', 'The model sent back an empty reply. Try again, or pick another model.');
       }
+      // A round with words and no tool call that was cut off (at the limit, or the stream just closed) is not the end. The caller says what happens: go on, or add one line.
+      const cut = typeof onCutOff === 'function' && !toolCalls.length && (finish === 'length' || unended) && String(text ?? '').trim() && !signal?.aborted
+        ? onCutOff({ finish, unended, tools: offerTools }) : null;
+      if (cut?.again) {
+        cutOffCalls += 1; // shared with cut-off tool calls: three in a row, started again by a round whose calls ran
+        if (cutOffCalls > 3) throw outOfRoomInACall();
+        conversation.push({ role: 'assistant', content: stripToolMarkup(text) || '(cut off)' }, { role: 'user', content: CUT_OFF_NOTE });
+        yield '\n\n';
+        continue;
+      }
+      if (cut?.line) yield `\n\n${cut.line}`;
       // W6-3: a reply that stops to ask permission for work already asked for is turned into "carry on".
       if (offerTools && String(text ?? '').trim() && !signal?.aborted && typeof onReplyEnd === 'function') {
         const ended = onReplyEnd({ text, round }); // v0.1.20 P0: a string (a nudge) as before, or { nudge, note }: the nudge goes back to the model, the note is added to the visible reply
@@ -293,7 +304,7 @@ export async function* streamChat({
         }
       }
       if (pictureFailed && !signal?.aborted) yield pictureEnd(); // the reply always says the picture was not seen
-      if (typeof onFinish === 'function' && !signal?.aborted) onFinish({ finish, round }); // POLISH: how the last reply ended ('length' = it stopped at the token limit)
+      if (typeof onFinish === 'function' && !signal?.aborted) onFinish({ finish, unended, round }); // POLISH: how the last reply ended ('length' = it stopped at the token limit)
       return;
     }
 
@@ -380,9 +391,13 @@ export async function* streamChat({
     };
     if (maxTokens) body.max_tokens = maxTokens;
     if (extraBody) Object.assign(body, extraBody);
-    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, ...pictureHook }); // N1: a busy provider does not lose the closing report
+    const last = yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, ...pictureHook }); // N1: a busy provider does not lose the closing report
+    if (typeof onFinish === 'function' && !signal?.aborted) onFinish({ finish: last.finish, unended: last.unended });
   }
 }
+
+const CUT_OFF_NOTE = 'Your last answer was cut off before a tool was called. Do the next step now; write a long file in parts: write_file, then append_file.';
+const outOfRoomInACall = () => new ConnectError('chat.tooLong', 'The model kept running out of room in the middle of a tool call. Raise Max tokens in Settings, or pick another model.');
 
 /**
  * Keep a long conversation within a size (characters). Newest messages stay whole; older tool results are cut to a short
@@ -701,8 +716,8 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
       } finally {
         clearTimeout(timer);
       }
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      if (done && !buffer.trim()) break;
+      buffer += done ? `${decoder.decode()}\n` : decoder.decode(value, { stream: true }); // a last line with no line break is read too
 
       let newline;
       while ((newline = buffer.indexOf('\n')) !== -1) {
@@ -718,6 +733,14 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
           parsed = JSON.parse(payload);
         } catch {
           continue; // keep-alive or a comment frame
+        }
+        if (parsed?.error) { // a provider that fails in mid-stream says so in a frame: an error, never a finished reply
+          const said = typeof parsed.error === 'string' ? parsed.error : String(parsed.error.message ?? '');
+          const failed = new ConnectError('chat.http', `The provider sent an error${said ? `: ${said.slice(0, 300)}` : ''}`);
+          const status = Number(parsed.error.status ?? parsed.error.code);
+          if (status >= 400 && status <= 599) failed.status = status;
+          reader.cancel().catch(() => {});
+          throw failed;
         }
         const delta = parsed?.choices?.[0]?.delta;
         if (parsed?.choices?.[0]?.finish_reason) finish = parsed.choices[0].finish_reason;
@@ -758,7 +781,7 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
     reader?.releaseLock?.();
   }
 
-  return { text, toolCalls: finishCalls(toolCalls), finish, shown };
+  return { text, toolCalls: finishCalls(toolCalls), finish, shown, unended: !finish }; // here the stream just closed: no [DONE]
 }
 
 /**

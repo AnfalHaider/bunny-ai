@@ -286,6 +286,8 @@ export function readFileUrlIn(workspace, url) {
   return workspace.readFileUrl(String(url).trim());
 }
 
+const FOLDER_MAX_TOKENS = 16_384; // the reply limit of a folder chat when the person set none (thinking included)
+
 export async function createApp({ speechFetch = null, localModels: localModelsOption = null, pcOptions = {}, electronData = '', toolInstaller: toolInstallerOverride = null, installSource: installSourceOverride = null, waitNudgeMs = 3 * 60_000, dataDir, fake = process.env.BUNNY_FAKE_UPSTREAM === '1', secretStore, probe, discover, apiToken, localGuard = true, networkProbe = probeNetwork, folderPickerOnly = false, stallWaivers = 3, lanAddress: lanAddressOverride = null, lanInterfaces: lanInterfacesOverride = null, lanDefaultAlias: lanDefaultAliasOverride = undefined, networkProfile: networkProfileOverride = null, computer: computerOverride = null, readScreen: readScreenOverride = null } = {}) { // computer, readScreen: test seams (a scripted screen); nothing reaches them from the network
   // what the network is called (Windows: its name and Private/Public); a test that names its own local address is not asked of Windows
   const networkProfile = networkProfileOverride ?? (lanAddressOverride ? async () => null : networkProfileOf);
@@ -5149,7 +5151,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       const closeThinking = () => { if (thinkingSince) { thinkingMs += Date.now() - thinkingSince; thinkingSince = 0; } };
       let lowRoom = false; // POLISH: the credit left only covers a smaller reply, so this one was asked for less room
       let ranShort = false; // ...and it stopped at that limit
-      let maxTokens = Math.min(64_000, Math.round((Number(settings.maxTokens) || 4096) * EFFORT.tokens));
+      const usualTokens = Math.min(64_000, Math.round((Number(settings.maxTokens) || 4096) * EFFORT.tokens));
+      // A folder chat writes files. With no Max tokens of the person's own it asks for more room, so a page is not cut off half-way.
+      const roomy = !Number(settings.maxTokens) && Boolean(workspace);
+      let maxTokens = roomy ? FOLDER_MAX_TOKENS : usualTokens;
+      // How the last round ended, for the log and the lab trace: one word, never the reply.
+      const noteFinish = (finish, unended) => { const how = unended ? 'stream-closed' : String(finish ?? 'none').replace(/[^\w-]/g, '').slice(0, 20); console.log(`reply: round ended: ${how}`); trace('finish', '', how); };
       const apiKey = await providerKey(providerId);
 
       // Two things can be wrong with a first attempt, and both are worth one
@@ -5192,14 +5199,16 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         send('notice', { text: `Search this PC is on, for finding files only. File names and folders it finds go to the model${cloud ? ` (to ${String(provider?.name ?? providerId ?? 'the provider').replace(/[^\w .-]/g, ' ').slice(0, 40)}, a cloud model)` : ''}. Turn it off in Settings › Capabilities.` });
         await saveSettings({ pcSearchNoticeShown: true });
       };
-      if (noToolsAsked) toolDefinitions.splice(0, toolDefinitions.length); // v0.1.21: asked for an answer with no tools: nothing is sent, however many places added tools above
+      // F3: a local model that Bunny marks chat only (the screen says so: its context is under 16384, or an own file whose tools box is not ticked) is sent no tools
+      const chatOnly = providerId === 'bunny-local' && (await registry.models(providerId).catch(() => [])).find((m) => m.id === model)?.toolsOk === false;
+      if (noToolsAsked || chatOnly) toolDefinitions.splice(0, toolDefinitions.length); // v0.1.21: asked for an answer with no tools: nothing is sent, however many places added tools above
       const fullTools = req.bunnyRemote ? toolDefinitions.filter((d) => !remoteToolBlocked(d.function.name)) : toolDefinitions; // the live list: a tool added mid-reply (Code mode granted) is offered in the next round
       const coreOnly = fullTools.filter((d) => !toolIndex.has(d.function.name) && d.function.name !== 'find_tools');
       const quickTools = [...appToolDefinitions(['read']).filter((d) => QUICK_ASK_TOOLS.includes(d.function.name))]; // Quick ask: look-ups only
       const refusedLevel = textOnly ? undefined : toolsRefused.get(refusalKey);
       if (refusedLevel) history.splice(Math.max(0, history.findIndex((m) => m.role === 'system' && String(m.content).includes('You are Bunny AI')) + 1), 0, { role: 'system', content: refusedLevel === 'all' ? 'Your tools were turned off for this model, so answer without them and say what you could not do.' : "This model refused the connectors' tools, so only Bunny's own tools are on; say so if the task needs a connector." });
       const NO_TOOLS_NOTE = 'No tools are available in this reply (this model does not accept them), so you cannot search the web, read pages or use connectors, whatever was said before. If asked, say so plainly; never claim you did.';
-      if (refusedLevel === 'all') history.unshift({ role: 'system', content: NO_TOOLS_NOTE });
+      if (refusedLevel === 'all' || chatOnly) history.unshift({ role: 'system', content: NO_TOOLS_NOTE });
       if (pictureHeldBack) send('notice', { text: 'The picture could not be sent, so Bunny went on without it.' }); // a later message inside the block: told again, never a silent loss
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         try {
@@ -5213,12 +5222,21 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // The stand-in upstream (tests) answers for built-in providers; a custom one is reached for real.
             fake: fake && !provider.custom,
             signal: controller.signal,
-            tools: textOnly ? quickTools : refusedLevel === 'all' ? null : refusedLevel === 'connectors' ? coreOnly : fullTools,
-            coreTools: textOnly || refusedLevel || coreOnly.length === fullTools.length ? null : coreOnly,
+            tools: chatOnly ? null : textOnly ? quickTools : refusedLevel === 'all' ? null : refusedLevel === 'connectors' ? coreOnly : fullTools,
+            coreTools: chatOnly || textOnly || refusedLevel || coreOnly.length === fullTools.length ? null : coreOnly,
             noToolsNote: NO_TOOLS_NOTE,
             runTool,
             maxTokens,
-            onFinish: ({ finish }) => { if (finish === 'length') ranShort = true; },
+            onFinish: ({ finish, unended }) => { if (finish === 'length') ranShort = true; noteFinish(finish, unended); },
+            // A round with words and no tool call that was cut off: with a folder and tools the work goes on; otherwise the person is told in one line.
+            onCutOff: ({ finish, unended, tools }) => {
+              noteFinish(finish, unended);
+              if (workspace && tools) { send('notice', { text: 'The answer was cut off before a step was taken, so Bunny asked the model to go on.' }); return { again: true }; }
+              if (finish !== 'length') return null;
+              ranShort = true;
+              if (lowRoom) return null; // low credit: the reply is already marked as a short answer
+              return { line: 'This answer was cut off at the length limit.' };
+            },
             maxToolRounds: () => maxToolRounds,
             // W6-2: out of steps in Code mode is not the end: keep going, up to the cap set in Settings, and say so.
             extendRounds: (round) => {
@@ -5461,6 +5479,12 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           if (attempt === 1 && !stepsTaken.length && !assembled.trim() && smaller) {
             maxTokens = smaller;
             lowRoom = true;
+            continue;
+          }
+
+          // A model that takes less than the larger folder limit refuses it: asked once more with the usual one.
+          if (attempt === 1 && roomy && maxTokens > usualTokens && !stepsTaken.length && !assembled.trim() && err.status === 400 && /max_?(completion_|output_)?tokens/i.test(err.message)) {
+            maxTokens = usualTokens;
             continue;
           }
 

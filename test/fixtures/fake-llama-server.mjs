@@ -1,7 +1,7 @@
 // A stand-in for llama-server.exe (BUNNY_FAKE_LOCAL tests). It checks the argv the way the real one would refuse it, reads the key file ONCE at start, answers /health with no key,
 // everything else only with the key, and streams a short chat answer. The model "file" says how to misbehave: a first line of OOM (fail to allocate), EXIT (end at once), SLOW:<ms>.
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, appendFileSync } from 'node:fs';
 
 const argv = process.argv.slice(2);
 const flag = (name) => { const i = argv.indexOf(name); return i < 0 ? null : argv[i + 1]; };
@@ -23,6 +23,7 @@ const server = createServer((req, res) => {
   if (req.headers.authorization !== `Bearer ${key}`) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"Invalid API Key"}'); return; }
   if (req.url === '/v1/models') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"fake"}]}'); return; }
   if (req.url.startsWith('/v1/chat/completions')) {
+    if (process.env.FAKE_LLAMA_BODIES) { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { try { appendFileSync(process.env.FAKE_LLAMA_BODIES, `${b}\n`); } catch { /* a test aid only */ } }); } // a test aid: the request bodies, one per line
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'hello from the stand-in' } }] })}\n\ndata: [DONE]\n\n`);
     res.end();
