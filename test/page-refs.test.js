@@ -69,6 +69,16 @@ test('no markdown, address or odd space is repeated', (t) => {
   assert.deepEqual(names(root, 'index.html'), []);
 });
 
+test('other capital letters than the file has are named', (t) => {
+  const root = folder(t, { 'index.html': '<img src="Pictures/a.png"><img src="pictures/b.PNG"><img src="pictures/a.png"><img src="pictures/photo (1).png">', 'pictures/a.png': '', 'pictures/b.png': '' });
+  const capitals = (ref) => `\`index.html\` names \`${ref}\` with capital letters that differ from the file; most web servers will not find it.`;
+  const found = names(root, 'index.html');
+  assert.ok(found.includes(missing('index.html', 'pictures/photo (1).png')), found.join('|'));
+  // where the disk tells capitals apart, the two are simply not there
+  assert.deepEqual(found.slice(0, 2), process.platform === 'linux' ? [missing('index.html', 'Pictures/a.png'), missing('index.html', 'pictures/b.PNG')] : [capitals('Pictures/a.png'), capitals('pictures/b.PNG')]);
+  assert.equal(found.length, 3);
+});
+
 test('a very long list of names does not stop the check', (t) => {
   const root = folder(t, { 'index.html': `<img srcset="${'a.png 1x,'.repeat(100_000)}">`, 's.css': 'a{b:url(c.png)}'.repeat(60_000) });
   assert.deepEqual(names(root, 'index.html', 's.css'), [missing('index.html', 'a.png'), missing('s.css', 'c.png')]);

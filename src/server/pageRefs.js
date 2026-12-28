@@ -2,7 +2,7 @@
  * Files a saved page or style sheet names but the folder does not have. Reads only files: nothing is run or fetched, so what scripts load, outside addresses and script errors are not seen.
  * Silent for web addresses, data:, #, root paths, template marks and any project with a package.json (a build may make or move the files).
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const PAGES = new Set(['.html', '.htm', '.css']);
@@ -84,7 +84,7 @@ function referencesIn(text, isCss) {
  * A name that may be said back. The words come from a file, so only a short name made of file-name characters (no markdown, no address, no other kinds of space),
  * of few words, ending in an extension. It is always shown as code.
  */
-const sayable = (path) => path.length <= 100 && /^[\p{L}\p{M}\p{N}._/@+, ~-]*\.[A-Za-z0-9]{1,8}$/u.test(path) && !path.includes('//') && path.split(' ').length <= 4 && path.split(/[ ._/@+,~-]+/).length <= 10;
+const sayable = (path) => path.length <= 100 && /^[\p{L}\p{M}\p{N}._/@+, ~()-]*\.[A-Za-z0-9]{1,8}$/u.test(path) && !path.includes('//') && path.split(' ').length <= 4 && path.split(/[ ._/@+,~()-]+/).length <= 10;
 
 /** The local file an address names, without its query and fragment, or '' for one that is not checked. */
 function localPath(ref) {
@@ -100,6 +100,20 @@ const under = (base, target) => { const r = relative(base, target); return !isAb
 /** The folders from this one up to the work folder, nearest first. */
 function upTo(root, dir) { const out = [dir]; while (out.at(-1) !== root && under(root, dirname(out.at(-1)))) out.push(dirname(out.at(-1))); return out; }
 
+/** Is a file or folder on the way to this one named with other capital letters on the disk? Windows opens it anyway; most web servers do not. */
+function otherCapitals(from, ref, listing) {
+  let dir = from;
+  for (const part of ref.split(/[\\/]/)) {
+    if (!part || part === '.') continue;
+    if (part === '..') { dir = dirname(dir); continue; }
+    if (!listing.has(dir)) { try { listing.set(dir, readdirSync(dir)); } catch { return false; } }
+    const names = listing.get(dir);
+    if (!names.includes(part) && names.some((n) => n.toLowerCase() === part.toLowerCase())) return true;
+    dir = join(dir, part);
+  }
+  return false;
+}
+
 /**
  * @param {string} root the work folder
  * @param {string[]} written the paths the reply saved
@@ -109,6 +123,7 @@ function upTo(root, dir) { const out = [dir]; while (out.at(-1) !== root && unde
 export function pageRefs(root, written, maySay = () => true) {
   const base = resolve(root);
   const out = [];
+  const listing = new Map();
   const files = [...new Set(written.map((p) => resolve(base, String(p))))].filter((f) => PAGES.has(extname(f).toLowerCase()) && under(base, f)).slice(-MAX_FILES);
   for (const file of files) {
     const name = relative(base, file).split(sep).join('/');
@@ -126,6 +141,7 @@ export function pageRefs(root, written, maySay = () => true) {
       const target = resolve(dirname(file), ref);
       if (site && !under(site, target)) out.push(`${shown} names \`${ref}\`, which is above the folder that holds index.html: it works here and breaks when that folder is published alone.`);
       else if (!under(base, target) || !existsSync(target)) out.push(`${shown} names \`${ref}\`, which is not in the folder.`);
+      else if (otherCapitals(dirname(file), ref, listing)) out.push(`${shown} names \`${ref}\` with capital letters that differ from the file; most web servers will not find it.`);
       if (out.length >= MAX_NAMES) return out;
     }
   }

@@ -93,6 +93,23 @@ test('the lower field goes only to a documented provider, host and model', () =>
   assert.equal(lessThinkingBody('nvidia', nvidia, 'another-model'), null);
 });
 
+test('on the one extra try, any 400 drops the thinking field', async () => {
+  const bodies = [];
+  const call = { delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'look', arguments: '{}' } }] } };
+  const empty = { delta: {}, finish_reason: 'length' };
+  const sse = (choice) => new Response(`data: ${JSON.stringify({ choices: [choice] })}\n\ndata: [DONE]\n\n`, { status: 200 });
+  const fetchImpl = async (_u, init) => {
+    bodies.push(JSON.parse(init.body));
+    const n = bodies.length;
+    return n === 4 ? new Response('{"error":{"message":"Bad request"}}', { status: 400 }) : sse([call, empty, empty, null, { delta: { content: 'ok' } }][n - 1]);
+  };
+  let out = '';
+  for await (const d of streamChat({ baseUrl: 'http://x', model: 'm', messages: [{ role: 'user', content: 'hi' }], fetchImpl, tools: [{ type: 'function', function: { name: 'look', parameters: {} } }], runTool: async () => 'seen', onOutOfRoom: () => ({ files: [], lessBody: { reasoning_effort: 'low' } }) })) out += d;
+  assert.match(out, /ok/);
+  assert.equal(bodies[3].reasoning_effort, 'low');
+  assert.equal(bodies[4].reasoning_effort, undefined);
+});
+
 test('with no documented field, the extra try sends no thinking field', async () => {
   const bodies = [];
   const frames = [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'look', arguments: '{}' } }] } }, { delta: {}, finish_reason: 'length' }, { delta: {}, finish_reason: 'length' }, { delta: { content: 'ok' } }];

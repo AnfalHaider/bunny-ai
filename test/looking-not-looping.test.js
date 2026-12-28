@@ -35,6 +35,12 @@ test('screenshots of a page that changed are not a repeat; of one that did not, 
   assert.equal(same.told, 1);
 });
 
+test('a page that animates: the same look six times in a row asks', async () => {
+  const shot = (n) => ({ content: 'A screenshot of the page.', images: [`data:image/png;base64,${n}`] });
+  assert.deepEqual((await run('browser_screenshot', 5, shot)).asked, []);
+  assert.deepEqual((await run('browser_screenshot', 6, shot)).asked, ['repeat']);
+});
+
 test('other tools are judged as before: the same call three times asks', async () => {
   assert.deepEqual((await run('look', 3, (n) => `answer ${n}`)).asked, ['repeat']);
 });

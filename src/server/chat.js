@@ -121,7 +121,7 @@ export async function* streamChat({
   let cutOffCalls = 0;
   const failedCalls = new Set(); // RT4 (item 4): calls that already failed in this reply
   let outOfRoomUsed = false;
-  let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let lastSeen = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
+  let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let lastSeen = ''; let looks = 0; let lastLook = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
   const seenCalls = new Set();
   const recentSteps = []; // the last 10 calls with their answers
   for (let round = 0; ; round += 1) {
@@ -149,7 +149,7 @@ export async function* streamChat({
         if (!go) break;
         if (said) conversation.push({ role: 'user', content: said });
         if (kind === 'tokens') inputTokens = 0;
-        repeats = 0; sinceNew = 0; lastSig = ''; lastSeen = '';
+        repeats = 0; sinceNew = 0; lastSig = ''; lastSeen = ''; looks = 0; lastLook = '';
       }
     }
     inputTokens += Math.ceil(conversation.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content ?? '').length) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0) / 4);
@@ -222,7 +222,8 @@ export async function* streamChat({
         const ask = () => streamRound({ baseUrl, headers, body: less, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }, { onRetry, retryWaits, sleep, ...pictureHook });
         let again;
         try { again = yield* ask(); } catch (err) {
-          if (signal?.aborted || !refusesThinking(err, less)) throw err;
+          const sent = THINKING_KEYS.some((key) => key in less);
+          if (signal?.aborted || !(refusesThinking(err, less) || (sent && err?.status === 400))) throw err; // for this one try any 400 drops the thinking fields: its words may not name them
           for (const key of THINKING_KEYS) delete less[key];
           again = yield* ask();
         }
@@ -325,10 +326,15 @@ export async function* streamChat({
       // RT4 (item 4): the second identical failing call gets a plain push to change course, before the third-repeat card is ever shown
       const callSig = `${call.function.name}|${call.function.arguments}`;
       // A look (screenshot, scroll) is the same step only when what it saw is the same too: the words (they give the scroll position) and the picture.
-      const seen = /(?:^|_)(?:screenshot|scroll)$/.test(call.function.name)
+      const look = /(?:^|_)(?:screenshot|scroll)$/.test(call.function.name);
+      const seen = look
         ? `${callSig}|${createHash('sha1').update(`${result}\n${pictures.slice(shownBefore).map((p) => p.url).join('\n')}`).digest('hex')}` : callSig;
       repeats = seen === lastSeen ? repeats + 1 : 1;
       lastSeen = seen; lastSig = callSig;
+      // A page that animates looks new every time: the same look six times in a row counts as going round, whatever it showed.
+      looks = !look ? 0 : callSig === lastLook ? looks + 1 : 1;
+      lastLook = callSig;
+      if (looks >= 6) repeats = Math.max(repeats, 3);
       if (!seenCalls.has(seen)) { seenCalls.add(seen); fresh = true; }
       if (isToolFailure(result)) {
         if (failedCalls.has(callSig)) result = `${result}\n\nThe same call has failed twice. Do something different, or say plainly why you cannot.`;
