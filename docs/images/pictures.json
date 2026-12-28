@@ -36,7 +36,7 @@
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
-    "alt": "A card asking to switch to Code mode so Bunny can read the project folder",
+    "alt": "A card saying Bunny needs a folder, with the reason and the buttons Choose a folder and Not now",
     "usedBy": [
       "README.md"
     ]
@@ -195,7 +195,7 @@
     "theme": "light",
     "scale": 1,
     "capture": "viewport",
-    "alt": "A preview server started by Bunny, with its own tab and live output in the Terminal pane",
+    "alt": "A preview server started by Bunny, with its own tab and live output in the Workbench",
     "usedBy": [
       "README.md"
     ]

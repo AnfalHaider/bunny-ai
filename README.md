@@ -65,7 +65,7 @@ I'm not tied to one company. Pick any model (I know 23 providers, plus anything 
 | Typing "continue" every few minutes | Keep going on long jobs, show "Still working · step 140", and ask only when I truly need you |
 | A model that stalls halfway | Move the job to the next model |
 | Not knowing what the AI is allowed to do | Follow a permission mode and your Deny / Ask / Allow rules, and say which rule stopped a step |
-| Changes you didn't want | Put every file a reply changed back with one **Undo** button |
+| Changes you didn't want | Put every file a reply changed back with one **Undo file changes** button |
 | A wall of code in the middle of a chat | Fold long code, with **Show all**, **Copy** and **Save as artifact** |
 | Wanting a quick answer without opening the full app | Pop up **Quick ask**, a light floating bar, with sources under each answer |
 
@@ -81,13 +81,13 @@ These are things you can type today. What I do is described from how I really be
 **You see:** the app next to the chat, plus a version list.
 
 ### 2. "Fix the failing tests in this project"
-**You say (in Code mode, with your folder chosen):** *The tests in this project fail. Find out why and fix it.*
+**You say (in a chat with your folder chosen):** *The tests in this project fail. Find out why and fix it.*
 **I do:** Read the project, search it (regular expressions and file patterns), show my plan as a checklist that ticks off as I go, edit the files, run your tests and keep going until they pass or I need you to decide something. In **Manual** mode I ask before each edit and command; in **Accept edits** I make the edits and still ask before commands.
-**You see:** a ticking checklist, the test output, and an **Undo** button on every reply that changed files.
+**You see:** a ticking checklist, the test output, and an **Undo file changes** button on every reply that changed files.
 
 <p align="center"><img src="docs/images/plan-undo.png" alt="A checklist ticked off step by step, tests passing, and an Undo button" width="900" /></p>
 
-**How I work on a job (0.1.19):** from three steps I make a plan where each step is to do, doing or done, and exactly one is "doing", shown in bold. After my last change I run your project's own check (tests, build, lint, or a look at the result) before I say it is done; if I changed files and have not checked, I am nudged once and I say so plainly on a line starting "Not checked:". I end a Code job with three short paragraphs: **Changed**, **Checked** (the command and what it showed) and **Left**. When a tool fails I get the error with a next step, and if the same call fails twice I am told to do something different before I ask you. If you click No on something, I am told plainly what you declined, not to do it and not to get the same result another way, and to carry on with the rest of the job or ask you. Whether I am finished comes from my task list (steps still open, no question waiting for you), not from how my last sentence is worded, so it works in any language. A long job with steps still open is not stopped by the "no new progress" card (up to three times in a reply), but the spending card (tokens) is never waived by my own task list; when there is a card it is in plain words ("running for 40 minutes, 120 steps") and you can say "keep going, and don't ask again for this job" (that lasts for the message you said it in). When you give me a large or unclear request I ask up to three questions first, one at a time with a recommended choice, and write the plan to `.bunny/plan.md` for your go. I will not overwrite a file I have not read in this chat, or one that changed since I read it: I read it first. After a chat is compacted, my summary still lists the steps, the files I changed, the last failing command, what is still open and the rules you gave me. A rewind puts back the files I changed with my file tools; changes made by commands I ran (installs, builds, scripts) are not undone, and the rewind panel says so.
+**How I work on a job (0.1.19):** from three steps I make a plan where each step is to do, doing or done, and exactly one is "doing", shown in bold. After my last change I run your project's own check (tests, build, lint, or a look at the result) before I say it is done; if I changed files and have not checked, I am nudged once and I say so plainly on a line starting "Not checked:". I end a job in a folder with three short paragraphs: **Changed**, **Checked** (the command and what it showed) and **Left**. When a tool fails I get the error with a next step, and if the same call fails twice I am told to do something different before I ask you. If you click No on something, I am told plainly what you declined, not to do it and not to get the same result another way, and to carry on with the rest of the job or ask you. Whether I am finished comes from my task list (steps still open, no question waiting for you), not from how my last sentence is worded, so it works in any language. A long job with steps still open is not stopped by the "no new progress" card (up to three times in a reply), but the spending card (tokens) is never waived by my own task list; when there is a card it is in plain words ("running for 40 minutes, 120 steps") and you can say "keep going, and don't ask again for this job" (that lasts for the message you said it in). When you give me a large or unclear request I ask up to three questions first, one at a time with a recommended choice, and write the plan to `.bunny/plan.md` for your go. I will not overwrite a file I have not read in this chat, or one that changed since I read it: I read it first. After a chat is compacted, my summary still lists the steps, the files I changed, the last failing command, what is still open and the rules you gave me. A rewind puts back the files I changed with my file tools; changes made by commands I ran (installs, builds, scripts) are not undone, and the rewind panel says so.
 
 <p align="center"><img src="docs/images/task-doing.png" alt="A plan with one step in bold as the one being done now, and a reply ending in Changed, Checked and Left paragraphs" width="900" /></p>
 
@@ -145,10 +145,10 @@ Search this PC is for chats only. The Quick ask bar does not search your files: 
 
 ### 10. "Run the dev server and check the page"
 **You say:** *Start the dev server, open the page and tell me if the header looks broken.*
-**I do:** Start the program, read its output, open the page in my browser, and stop it when I'm done. It gets its own tab in the **Terminal** pane with live output and a Stop button. When I close, the programs I started close with me.
+**I do:** Start the program, read its output, open the page in my browser, and stop it when I'm done. It gets its own tab under **Terminal** in the **Workbench**, with live output and a Stop button. When I close, the programs I started close with me.
 **You see:** the terminal tab, the page, and my verdict.
 
-<p align="center"><img src="docs/images/terminal.png" alt="A preview server started by Bunny, with its own tab and live output in the Terminal pane" width="900" /></p>
+<p align="center"><img src="docs/images/terminal.png" alt="A preview server started by Bunny, with its own tab and live output in the Workbench" width="900" /></p>
 
 ### 11. "Use Bunny from my phone"
 **You do:** Turn on **Allow other devices to open Bunny**, open the address on your phone and sign in. In my window, give that device a level: **Chats** (the default) or **Everything**.
@@ -204,12 +204,12 @@ While I work, one little line at the bottom of my reply shows me hopping along (
 Apps, games and landing pages open as **artifacts** beside the chat, each in its own sandbox, and every change is kept as a new version. **Artifacts** in the sidebar shows them all in one place, with search.
 
 ### Real coding, with a plan and an undo button
-In Code mode I read your project, search it (regular expressions, file patterns, context lines), edit files (one change, every match, or several at once), run your tests and show my plan as a checklist. Every reply that changed files gets an **Undo** button that puts them back exactly as they were. Changes made by commands I ran are not undone, and I say so.
+With a folder chosen I read your project, search it (regular expressions, file patterns, context lines), edit files (one change, every match, or several at once), run your tests and show my plan as a checklist. Every reply that changed files gets an **Undo file changes** button that puts them back exactly as they were. Changes made by commands I ran are not undone, and I say so.
 
 ### I ask for what I need. Nicely.
-When a job needs something I don't have yet (switching to Code mode, controlling the desktop, building a new tool, finding a plugin) I say so with one card. One click and I carry on in the same reply.
+When a job needs something I don't have yet (a folder to work in, controlling the desktop, building a new tool, finding a plugin) I say so with one card. One click and I carry on in the same reply.
 
-<p align="center"><img src="docs/images/capability.png" alt="A card asking to switch to Code mode so Bunny can read the project folder" width="820" /></p>
+<p align="center"><img src="docs/images/capability.png" alt="A card saying Bunny needs a folder, with the reason and the buttons Choose a folder and Not now" width="820" /></p>
 
 ### I bring friends, and I run your servers
 **Helper agents** work in parallel and report back. Programs that keep running (a dev server, a watcher) get their own Terminal tab.
