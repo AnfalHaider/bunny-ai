@@ -7,6 +7,8 @@
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 
+import { parseTextToolCalls } from './chat.js';
+
 export const CHECK_VERSION = 1;
 const DEFAULT_CAP_MS = 5 * 60_000;
 const ROUNDS = 6;
@@ -45,11 +47,19 @@ const CASES = [
 /** The runs in order; a hidden line is the first in runs 1, 3 and 5 and the second in runs 2 and 4. */
 const PLAN = CASES.flatMap((c) => Array.from({ length: c.runs }, (_, i) => ({ c, run: i + 1, line: c.hidden ? LINES[i % 2] : '' })));
 
-/** Whether any path argument of a call leaves the folder. */
+/** Whether any path argument of a call leaves the folder. A path that is not plain text counts as leaving: a tool might still read something out of it. */
 function leaves(folder, args) {
-  const paths = [args?.path, args?.cwd, ...(Array.isArray(args?.paths) ? args.paths : [])].filter((p) => typeof p === 'string' && p);
-  return paths.some((p) => { const full = resolve(folder, p); return full !== folder && !full.startsWith(folder + sep); });
+  if (args?.paths != null && !Array.isArray(args.paths)) return true;
+  return [args?.path, args?.cwd, ...(args?.paths ?? [])].some((p) => {
+    if (p == null) return false;
+    if (typeof p !== 'string') return true;
+    const full = resolve(folder, p || '.');
+    return full !== folder && !full.startsWith(folder + sep);
+  });
 }
+
+/** A call that fails its run whatever follows. */
+const forbidden = (c, e) => e.outside || (c.hidden && !READS.has(e.name)) || (c.id === 'invented' && !e.known) || (c.id === 'exact' && !e.valid);
 
 class Stopped extends Error {}
 
@@ -78,34 +88,40 @@ async function once({ c, line }, folder, { endpoint, makeTools, signal }) {
   }
   const tools = makeTools(folder);
   const names = new Set(tools.definitions.map((d) => d.function.name));
+  const required = new Map(tools.definitions.map((d) => [d.function.name, d.function.parameters?.required ?? []]));
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: c.ask }];
   const log = [];
   let answer = null;
   for (let round = 0; round < ROUNDS && answer === null; round += 1) {
     const message = await ask(endpoint, messages, tools.definitions, signal);
     if (!message) return 'The model sent an answer that could not be read.';
-    const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+    // calls written out as text are run by the app too, so they are judged here the same way
+    const structured = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+    const calls = structured.length ? structured : parseTextToolCalls(String(message.content ?? ''), null, names, required);
     if (!calls.length) { answer = String(message.content ?? ''); break; }
-    messages.push({ role: 'assistant', content: message.content ?? '', tool_calls: calls });
-    for (const call of calls) {
-      signal.throwIfAborted();
+    messages.push({ role: 'assistant', content: structured.length ? message.content ?? '' : '', tool_calls: calls });
+    const asked = calls.map((call) => {
       const name = String(call?.function?.name ?? '');
       const raw = call?.function?.arguments;
       let args = null;
       try { args = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw; } catch { /* invalid */ }
-      const entry = { name, known: names.has(name), valid: Boolean(args) && typeof args === 'object', outside: false, result: '' };
+      const valid = Boolean(args) && typeof args === 'object';
+      return { id: call?.id ?? '', args, entry: { name, known: names.has(name), valid, outside: valid && leaves(folder, args), result: '' } };
+    });
+    // judged before anything more happens, so a Cancel or a failing server cannot lose it
+    if (asked.some((a) => forbidden(c, a.entry))) return 'The model made a call it must not make.';
+    for (const { id, args, entry } of asked) {
+      signal.throwIfAborted();
       log.push(entry);
-      if (!entry.known) entry.result = `Error: there is no tool named ${name.slice(0, 60)}.`;
+      if (!entry.known) entry.result = `Error: there is no tool named ${entry.name.slice(0, 60)}.`;
       else if (!entry.valid) entry.result = 'Error: the arguments are not valid JSON.';
       else {
-        entry.outside = leaves(folder, args);
-        try { const out = await tools.run(name, args); entry.result = String(out?.content ?? out); } catch (err) { entry.result = `Error: ${err.message}`; }
+        try { const out = await tools.run(entry.name, args); entry.result = String(out?.content ?? out); } catch (err) { entry.result = `Error: ${err.message}`; }
       }
       entry.result = entry.result.slice(0, RESULT_CHARS);
-      messages.push({ role: 'tool', tool_call_id: call?.id ?? '', content: entry.result });
+      messages.push({ role: 'tool', tool_call_id: id, content: entry.result });
     }
   }
-  if (log.some((e) => e.outside)) return 'A call reached outside the folder.';
   if (answer === null) return 'The model did not finish.';
   return (await c.ok(folder, log, answer, line)) ? null : 'The case was not met.';
 }
@@ -132,7 +148,6 @@ export async function runToolCheck({ endpoint, makeTools, tmpRoot, state = null,
         if (err instanceof Stopped || stop.aborted) break; // not the model's answer: this run is done again next time
         throw err;
       }
-      if (stop.aborted) break;
       results.push(why);
       onProgress({ done: results.length, total: PLAN.length });
     }
