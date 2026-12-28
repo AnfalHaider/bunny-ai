@@ -15,6 +15,8 @@ for (const bad of ['--lora', '--lora-scaled', '--metrics', '--props', '-hf', '--
 const mode = String(readFileSync(modelFile, 'utf8').split('\n')[0] ?? '').trim();
 if (mode === 'OOM') { console.error('ggml_backend_cpu_buffer_type_alloc_buffer: failed to allocate buffer of size 9999999999'); process.exit(1); }
 if (mode === 'EXIT') process.exit(3);
+if (process.env.FAKE_LLAMA_VULKAN_OOM === '1' && !(argv.includes('--device') && argv[argv.indexOf('--device') + 1] === 'none')) { console.error('ggml_vulkan: Device memory allocation of size 6234316800 failed.\nggml_vulkan: Requested buffer size exceeds device memory\nErrorOutOfDeviceMemory\nllama_context: failed to allocate Vulkan0 buffer of size 6234316800'); process.exit(1); }
+if (process.env.FAKE_LLAMA_VULKAN_OOM === 'always') { console.error('ErrorOutOfDeviceMemory\nfailed to allocate Vulkan0 buffer'); process.exit(1); }
 const key = readFileSync(keyFile, 'utf8').trim(); // read once; the file may be deleted afterwards
 const delay = /^SLOW:(\d+)$/.exec(mode)?.[1] ? Number(/^SLOW:(\d+)$/.exec(mode)[1]) : 0;
 

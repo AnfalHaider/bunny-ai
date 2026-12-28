@@ -25,6 +25,7 @@ export const FIT_TEXT = {
 
 /** Windows must be able to promise (commit) the memory a model program writes to; weights that are only mapped from the file do not count. */
 export const COMMIT_WORDS = "Windows can't reserve enough memory for this model, though some RAM looks free. Close other apps or restart the PC, then try again.";
+export const NO_CARD_WORDS = "This model doesn't fit beside the graphics card, so it runs in memory only.";
 export const COMMIT_FIXED = 2 * GB; // the prompt cache (1 GiB) and the buffers (1 GiB)
 export const commitNeed = ({ size, kvBytesPerToken = 0 }, ctx, pc) => {
   const vram = pc.gpu && Number.isFinite(pc.freeVram) ? Math.max(0, pc.freeVram) : 0;

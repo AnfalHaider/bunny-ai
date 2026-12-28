@@ -218,12 +218,14 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
       // not ready: end it, read why, and (for a port that was taken) try again with another port
       await kill(proc.pid);
       unregisterRuntimePort(p);
-      lastErr = plainReason(proc.stderr());
+      lastErr = { ...plainReason(proc.stderr()), vulkan: /ErrorOutOfDeviceMemory|failed to allocate Vulkan\d+ buffer/i.test(String(proc.stderr() ?? '')) };
       if (exitedEarly === null) lastErr = { code: 'local.timeout', message: 'The model took too long to start.' };
       if (!/address already in use|bind|EADDRINUSE/i.test(proc.stderr())) break;
     }
     await dropKey(file);
-    throw new RuntimeStartError(lastErr?.code ?? 'local.exited', lastErr?.message ?? 'The model runtime stopped before it was ready.');
+    const startError = new RuntimeStartError(lastErr?.code ?? 'local.exited', lastErr?.message ?? 'The model runtime stopped before it was ready.');
+    startError.vulkan = lastErr?.vulkan === true; // the graphics card's own memory ran out (not the PC's)
+    throw startError;
   }
 
   /** Single flight: two callers asking at once share one start. A different model stops the running one first. */
