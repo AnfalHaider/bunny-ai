@@ -6,11 +6,13 @@
  * the list shown is what is on disk (LM-3), the program is never set up from an allow list that is not complete (SP-2).
  */
 import { freemem, totalmem } from 'node:os';
-import { readFile, realpath, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { lstat, readFile, realpath, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { GB, chooseContext } from './localFit.js';
+import { createLocalLog } from './localLog.js';
+import { downloadWarning } from './localWarning.js';
 import { fetchHop } from './download.js';
 import { downloadModel, modelDir, MODEL_HOSTS, DownloadError } from './localDownload.js';
 import { createFolderRules, FolderError } from './localFolderRules.js';
@@ -18,8 +20,8 @@ import { createPlaces, PlaceError } from './localPlaces.js';
 import { createStore, entryDir } from './localStore.js';
 import { GgufError } from './ggufHeader.js';
 import { checkRuntimePins, downloadRuntimeZip, installFromZip, loadRuntimePins, verifyRuntime, RuntimeError } from './localRuntimeInstall.js';
-import { createLocalRuntime, helperLaunch, RuntimeStartError } from './localRuntime.js';
-import { createTrial, detectGpu } from './localHardware.js';
+import { createLocalRuntime, helperLaunch, RuntimeStartError, SSD_AVAILABLE } from './localRuntime.js';
+import { createTrial, detectGpu, smallestCard } from './localHardware.js';
 import { killTree } from './process.js';
 import { createRunnerHelper } from './localRunnerHelper.js';
 import { loadLocalList } from '../providers/localList.js';
@@ -30,25 +32,25 @@ const PROVIDER_ID = 'bunny-local';
 export const VULKAN_PROVEN = ['nvidia']; // the one card actually run (2026-11-26); Intel stays on the CPU build until an Intel run is recorded
 /** Security B3: the Vulkan build without ggml-rpc.dll was run on one PC (Low helper, LM-2 argv, one chat, the Vulkan device); with this false every PC gets the CPU build. */
 export const VULKAN_RECORDED = true; // run 2026-11-26: docs/spikes/local-models/vulkan-run-2026-11-26.md
-/** The smallest graphics card in a --list-devices answer (it runs out of room first), or null. */
-export const smallestCard = (devices) => [...devices].filter((d) => d.totalBytes > 0).sort((a, b) => a.totalBytes - b.totalBytes)[0] ?? null;
+export { smallestCard }; // the smallest separate graphics card of a --list-devices answer; an integrated chip is never counted (section 14)
 export const chooseBackend = ({ vendor = null, useGpu = true, vulkanRecorded = VULKAN_RECORDED } = {}) => (vulkanRecorded && useGpu && VULKAN_PROVEN.includes(String(vendor ?? '').toLowerCase()) ? 'vulkan' : 'cpu');
 
 export function createRealLocalModels({
   dataDir, list = loadLocalList(), pins = loadRuntimePins(), fetchImpl = fetchHop, launch = null, helper = null, runtime = null,
-  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, allowIncompletePins = false, clock = Date.now,
+  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, allowIncompletePins = false, clock = Date.now,
 } = {}) {
   const file = join(dataDir, 'local-models.json');
   const pin = pins['llama-server'];
   const hubHosts = MODEL_HOSTS;
-  let state = { installed: false, backend: 'cpu', useGpu: true, idleMinutes: 10 };
+  let state = { installed: false, backend: 'cpu', useGpu: true, idleMinutes: 10, keepResponsive: true, ssdStreaming: false };
   let loaded = false;
   let setup = null; // { step, ctl }
   let lastError = null;
   let lastRemoval = null;
   const downloads = new Map(); // id -> { ctl, done, startedAt, error, paused }
   const launcher = launch ?? helperLaunch(helper ?? createRunnerHelper({ dataDir }));
-  const runner = runtime ?? createLocalRuntime({ dataDir, launch: launcher });
+  const log = createLocalLog({ dataDir });
+  const runner = runtime ?? createLocalRuntime({ dataDir, launch: launcher, onEvent: (ev) => log.add(ev) });
   /** `--version` must end with 0 (and on Vulkan `--list-devices` gives the card's memory): the same Low, job-bound launch as a model run. */
   const tryProgram = trial ?? createTrial({ launch: launcher, dataDir, kill: killTree });
   let freeVramAt = 0; let freeVramNow = null;
@@ -57,10 +59,12 @@ export function createRealLocalModels({
   const need = (id) => { const e = entry(id); if (!e) throw new LocalError('local.unknownModel', "That model is not on Bunny's list.", 404); return e; };
   const runtimeDir = () => join(dataDir, 'runtimes', 'llama.cpp', `${pin.tag}-${state.backend}`);
   const defaultRoot = join(dataDir, 'models');
+  const freeOf = freeSpace ?? (async (path) => { const sf = await statfs(path); return Number(sf.bavail) * Number(sf.bsize); });
   let rootNow = defaultRoot; // where a download would go right now (null: the chosen folder is not available)
   const modelFile = (e) => (rootNow ? join(entryDir(rootNow, e), e.file) : null);
   const hardware = pc ?? (async () => {
-    let freeDisk = 0; try { const s = await statfs(dataDir); freeDisk = Number(s.bavail) * Number(s.bsize); } catch { /* unknown: none */ }
+    // B2: the free space is that of the drive downloads go to (the chosen folder), not the data drive; unreadable is null, and a download is then refused
+    let freeDisk = null; try { freeDisk = await freeOf(rootNow ?? defaultRoot); } catch { /* unknown */ }
     const card = state.gpu ?? null;
     const useCard = Boolean(state.installed && state.backend === 'vulkan' && card?.vram > 0);
     // the free graphics memory is asked of the program at most every 30 s, and not while a model runs (the number would only be the model's own)
@@ -84,6 +88,8 @@ export function createRealLocalModels({
     if (loaded) return;
     loaded = true;
     try { state = { ...state, ...JSON.parse(await readFile(file, 'utf8')) }; } catch { /* the first run has no file */ }
+    state.ssdStreaming = SSD_AVAILABLE && state.ssdStreaming === true; // an older or hand-edited "true" reads as off, and is saved as off
+    state.keepResponsive = state.keepResponsive !== false;
     runner.setIdleMinutes(state.idleMinutes);
     await runner.sweepKeys(); // a crash may have left a key file: it is useless, and goes
   }
@@ -115,7 +121,7 @@ export function createRealLocalModels({
     const status = manifest ? 'ready' : dl ? (dl.paused ? 'paused' : 'downloading') : part > 0 ? 'paused' : 'none';
     const avail = hw.freeRam + (hw.gpu && state.useGpu ? (hw.freeVram ?? 0) : 0);
     return {
-      id: e.id, name: e.name, publisher: e.publisher, licence: e.licence, size: e.size,
+      id: e.id, name: e.name, publisher: e.publisher, licence: e.licence, size: e.size, uncensored: e.uncensored === true, warning: downloadWarning(e),
       fit: fit.fit.result, fitText: fit.fit.text, canDownload: fit.fit.canDownload && Boolean(program), ctx: fit.ctx, tools: fit.tools, toolsNote: fit.toolsNote,
       notFound, state: status, done: status === 'paused' && !dl ? part : done, error: dl?.error ?? null, changedOnHub: false,
       needFreeDisk: e.size + 2 * GB, needBytes: fit.fit.result === 'too-big' ? Math.max(fit.fit.need, avail + 0.1 * GB) : fit.fit.need, availBytes: avail,
@@ -144,9 +150,9 @@ export function createRealLocalModels({
       fake: false,
       program: { ...PROGRAM, sizeMB: Math.round(pin.files[chooseBackend({ vendor: null })].size / 1e6), licence: pin.licence, signed: pin.signed === true, tag: pin.tag, available: program },
       installed: state.installed, setup: setup ? { step: setup.step } : null,
-      runtime: state.installed ? { backend: state.backend, useGpu: state.useGpu, idleMinutes: state.idleMinutes, idleChoices: IDLE_CHOICES } : null,
+      runtime: state.installed ? { backend: state.backend, useGpu: state.useGpu, keepResponsive: state.keepResponsive !== false, ssd: { on: false, available: SSD_AVAILABLE }, idleMinutes: state.idleMinutes, idleChoices: IDLE_CHOICES } : null,
       running: running ? { id: running.modelId, name: entry(running.modelId)?.name, usedBytes: Math.round((entry(running.modelId)?.size ?? 0) * 1.25), lastUsed: running.lastUsed } : null,
-      pc: { totalRam: hw.totalRam, freeRam: hw.freeRam, vram: hw.vram, freeVram: hw.freeVram, freeDisk: hw.freeDisk, gpuName: hw.gpuName },
+      pc: { totalRam: hw.totalRam, freeRam: hw.freeRam, vram: hw.vram, freeVram: hw.freeVram, freeDisk: hw.freeDisk ?? null, gpuName: hw.gpuName },
       models,
       usedBytes: models.reduce((n, m) => n + (m.state === 'ready' ? m.size : 0), 0),
       error: lastError, alerts: await alerts(), raised: [], removal: lastRemoval ? { removed: lastRemoval.removed, left: lastRemoval.left.length, missing: lastRemoval.missing.length } : null,
@@ -189,12 +195,16 @@ export function createRealLocalModels({
   }
   async function cancelSetup() { setup?.ctl.abort(); setup = null; return status(); }
 
-  async function download(id) {
+  async function download(id, { useDefault = false, confirmed = false } = {}) {
     await load();
     const e = need(id);
     if (!state.installed) throw new LocalError('local.notSetUp', 'Set up Bunny local first.');
     if (moving) throw new LocalError('place.busy', 'Wait for the move to finish or cancel it.', 409);
     if (!(await refreshRoot())) throw new LocalError('place.unavailable', "The download folder isn't available. Plug in the drive or choose another folder.", 409);
+    // SP-7: a file that was not made by the model's maker is warned about once, when Download is pressed; the answer is the person's own Download on the card (Resume asks nothing)
+    if (downloadWarning(e) && confirmed !== true) throw new LocalError('local.confirm', 'Read the warning, then press Download.', 409);
+    // B2: with no folder chosen, a download never goes to Bunny's own folder (drive C:) unless the person said so
+    if (!storeImpl.custom() && useDefault !== true) throw new LocalError('place.chooseFolder', "Choose where to save this model. Bunny's own folder is on drive C:.", 409);
     const hw = await hardware();
     const v = await view(e, hw, true);
     if (!v.canDownload) throw new LocalError('local.tooBig', 'Too big for this PC.');
@@ -205,7 +215,7 @@ export function createRealLocalModels({
     downloads.set(id, dl);
     downloadModel({
       dataDir, root: rootNow, writeManifest: false, entry: e, fetchImpl, hosts: hubHosts, signal: ctl.signal,
-      freeBytes: async () => { try { const sf = await statfs(rootNow); return Number(sf.bavail) * Number(sf.bsize); } catch { return (await hardware()).freeDisk || Infinity; } },
+      freeBytes: async () => { try { return await freeOf(rootNow); } catch { throw new DownloadError('local.noSpace', "Bunny can't tell how much space is free on this drive, so it won't start the download."); } },
       onProgress: (p) => { dl.done = p.done; },
     }).then(async (r) => { await storeImpl.record(id, await realpath(r.path), e.sha256); downloads.delete(id); }, (err) => {
       if (dl.paused && err.code === 'local.cancelled') return; // Pause keeps the .part file
@@ -215,7 +225,7 @@ export function createRealLocalModels({
     return status();
   }
   async function pause(id) { await load(); need(id); const d = downloads.get(id); if (d && !d.paused) { d.paused = true; d.ctl.abort(); } return status(); }
-  async function resume(id) { await load(); need(id); downloads.delete(id); return download(id); }
+  async function resume(id) { await load(); need(id); downloads.delete(id); return download(id, { useDefault: true, confirmed: true }); } // a paused download goes on where it was started
   async function cancel(id) {
     await load(); const e = need(id); await refreshRoot();
     const d = downloads.get(id); d?.ctl.abort(); downloads.delete(id);
@@ -231,7 +241,9 @@ export function createRealLocalModels({
   }
   async function settings(patch = {}) {
     await load();
-    if (Object.hasOwn(patch, 'useGpu')) { if (typeof patch.useGpu !== 'boolean') throw new LocalError('local.bad', 'Use graphics card is on or off.'); state.useGpu = patch.useGpu; }
+    if (Object.hasOwn(patch, 'useGpu')) { if (typeof patch.useGpu !== 'boolean') throw new LocalError('local.bad', 'Use graphics card is on or off.'); const changed = state.useGpu !== patch.useGpu; state.useGpu = patch.useGpu; if (changed) await runner.stop(); } // a changed card setting stops the runtime: the next message starts it with the new setting
+    if (Object.hasOwn(patch, 'keepResponsive')) { if (typeof patch.keepResponsive !== 'boolean') throw new LocalError('local.bad', 'Keep my PC responsive is on or off.'); const changed = state.keepResponsive !== patch.keepResponsive; state.keepResponsive = patch.keepResponsive; if (changed) await runner.stop(); }
+    if (Object.hasOwn(patch, 'ssdStreaming')) { if (patch.ssdStreaming === true && !SSD_AVAILABLE) throw new LocalError('local.ssdLater', 'SSD streaming comes in the next update.', 409); if (typeof patch.ssdStreaming !== 'boolean') throw new LocalError('local.bad', 'SSD streaming is on or off.'); state.ssdStreaming = SSD_AVAILABLE && patch.ssdStreaming; }
     if (Object.hasOwn(patch, 'idleMinutes')) { if (!IDLE_CHOICES.includes(patch.idleMinutes)) throw new LocalError('local.bad', 'Choose 5, 10, 30 or 60 minutes, or only when Bunny closes.'); state.idleMinutes = patch.idleMinutes; runner.setIdleMinutes(patch.idleMinutes); }
     await save();
     return status();
@@ -259,17 +271,57 @@ export function createRealLocalModels({
       if (v.state !== 'ok') throw new LocalError(v.state === 'notFound' ? 'local.notFound' : 'local.fileChanged', v.message, 409);
       file = v.real;
     }
+    // the model asked for is the one that runs (its file is checked above): it is kept. The free memory now is mostly what the model itself holds, so the context is not worked out again.
+    if (running?.modelId === id) { runner.touch(); return running; }
     const hw = await hardware();
     const fit = chooseContext(target, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
-    if (fit.fit.result === 'too-big') throw new LocalError('local.memory', `Not enough memory to load ${target.name}. This PC has about ${(hw.freeRam / GB).toFixed(1)} GB free and the model needs about ${(fit.fit.need / GB).toFixed(1)} GB. Close other apps or choose a smaller model.`, 409);
+    if (fit.fit.result === 'too-big') { log.add({ kind: 'start-failed', model: id, size: target.size, ctx: fit.ctx, gpu: Boolean(hw.gpu && state.useGpu), fit: fit.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, code: 'local.memory' }); throw new LocalError('local.memory', `Not enough memory to load ${target.name}. This PC has about ${(hw.freeRam / GB).toFixed(1)} GB free and the model needs about ${(fit.fit.need / GB).toFixed(1)} GB. Close other apps or choose a smaller model.`, 409) }
+    const facts = { model: id, size: target.size, ctx: fit.ctx, gpu: Boolean(hw.gpu && state.useGpu), fit: fit.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null };
+    const began = Date.now();
     try {
       // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
-      return await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', chatTemplate });
+      const started = await runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: fit.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && fit.fit.result === 'fits-gpu', deviceNone: state.backend === 'vulkan' && (!state.useGpu || (state.gpu && !state.gpu.vram)), responsive: state.keepResponsive !== false, ssdStreaming: state.ssdStreaming, chatTemplate }); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
+      if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
+      return started;
     } catch (err) {
+      log.add({ kind: 'start-failed', ...facts, ms: Date.now() - began, code: err?.code });
       if (err instanceof RuntimeStartError) throw new LocalError(err.code, err.code === 'local.missing' ? "Bunny local isn't set up on this PC. The program that runs models isn't installed (it may have been removed)." : err.code === 'local.changed' ? "Bunny local's program changed on disk. Bunny won't start it, in case something else altered it. Set it up again to get a fresh, checked copy." : err.message, 409);
       throw err;
     }
   }
+
+  /**
+   * B2: the download folder was changed or cleared while a download was paused. Its half-written files stay behind in the old folder and nothing will finish them, so they go:
+   * only `<file>.part` and `<file>.part.json`, directly in the exact folder of a listed model, each judged by its real path; nothing is searched for, no folder is entered,
+   * and a link, a folder or any other file with such a name is left alone. The paused entries are forgotten.
+   */
+  async function dropPartFiles(oldRoot) {
+    for (const [id, d] of [...downloads]) if (d.paused) downloads.delete(id);
+    if (!oldRoot) return;
+    let rootReal; try { rootReal = await realpath(oldRoot); } catch { return; }
+    const inside = (child, parent) => { const c = child.toLowerCase(); const p = parent.toLowerCase(); return c === p || c.startsWith(p.endsWith('\\') ? p : `${p}\\`); };
+    for (const e of list) {
+      let dir; try { dir = entryDir(oldRoot, e); } catch { continue; }
+      let dirReal; try { dirReal = await realpath(dir); } catch { continue; }
+      if (!inside(dirReal, rootReal)) continue;
+      for (const suffix of ['.part', '.part.json']) {
+        const name = `${e.file}${suffix}`;
+        const path = join(dir, name);
+        const info = await lstat(path).catch(() => null);
+        if (!info || info.isSymbolicLink() || !info.isFile()) continue;
+        const real = await realpath(path).catch(() => null);
+        if (!real || real.toLowerCase() !== join(dirReal, name).toLowerCase()) continue;
+        await rm(path, { force: true }).catch(() => {});
+      }
+    }
+  }
+  const changingFolder = (change) => async (...args) => {
+    const oldRoot = await storeImpl.root().catch(() => null);
+    const out = await change(...args);
+    const newRoot = await storeImpl.root().catch(() => null);
+    if (oldRoot && oldRoot !== newRoot) await dropPartFiles(oldRoot);
+    return out;
+  };
 
   async function removeAll() {
     await load();
@@ -278,7 +330,8 @@ export function createRealLocalModels({
     downloads.clear(); setup?.ctl.abort(); setup = null;
     await rm(join(dataDir, 'runtimes'), { recursive: true, force: true }); // the program, the helper, the key folder and everything under it (inside the data folder)
     lastRemoval = await storeImpl.removeAllRecorded(); // LF-24: recorded downloads wherever they are, only those that still match
-    await rm(join(dataDir, 'models', '.cache'), { recursive: true, force: true }); // the cache lives in the data folder
+    await rm(join(dataDir, 'models', '.cache'), { recursive: true, force: true }); // the old cache, in the data folder
+    if (rootNow && rootNow !== defaultRoot) await rm(join(rootNow, '.cache'), { recursive: true, force: true }); // and the one in the chosen folder: that folder, nothing above it
     await rm(join(dataDir, 'models'), { recursive: false, force: true }).catch(() => {}); // empty, or left alone: never a tree
     await placesImpl.removeAllOwn();
     state = { ...state, installed: false }; await save();
@@ -293,7 +346,7 @@ export function createRealLocalModels({
     for (const e of list) {
       if (!(await onDisk(e))) continue;
       const v = await view(e, hw, true);
-      out.push({ id: e.id, displayName: e.name, ownedBy: e.publisher, contextLength: v.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: e.size, toolsOk: v.tools, fit: v.fit, fitText: v.fitText, note: v.tools ? 'uses tools' : 'chat only' });
+      out.push({ id: e.id, displayName: e.name, ownedBy: e.publisher, contextLength: v.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: e.size, toolsOk: v.tools, fit: v.fit, fitText: v.fitText, note: v.tools ? 'uses tools' : 'chat only', ...(e.uncensored === true ? { uncensored: true } : {}) });
     }
     for (const o of await placesImpl.ownList()) { // the person's own files: tagged so they are never mistaken for ones Bunny checked
       const f = chooseContext({ id: 'own:' + o.id, name: o.name, size: o.size, kvBytesPerToken: o.kvBytesPerToken, nativeCtx: o.contextLength ?? 8192, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
@@ -317,11 +370,11 @@ export function createRealLocalModels({
   async function placesView() {
     await load(); const ok = await refreshRoot();
     const c = storeImpl.custom();
-    const free = await (async () => { try { const sf = await statfs(rootNow ?? dataDir); return Number(sf.bavail) * Number(sf.bsize); } catch { return null; } })();
+    const free = await (async () => { try { return await freeOf(rootNow ?? defaultRoot); } catch { return null; } })();
     return {
       download: { custom: Boolean(c), where: c ? c.real : null, root: ok ? rootNow : null, cloud: Boolean(c?.cloud), available: ok, message: ok ? null : "The download folder isn't available. Plug in the drive or choose another folder.", defaultRoot, freeBytes: free },
       downloads: Object.fromEntries(Object.entries(placesImpl.state().downloads).map(([id, r]) => [id, { where: r.real }])),
-      folders: await placesImpl.folders(), own: await placesImpl.ownList(), busy: busy(),
+      folders: await placesImpl.folders(), own: await placesImpl.ownList(), busy: busy(), checking: placesImpl.checkState(),
       move: moving ? { done: moving.done, total: moving.total } : null, lastMove, removal: lastRemoval,
     };
   }
@@ -339,9 +392,9 @@ export function createRealLocalModels({
   const ready = { value: false };
   async function refreshReady() { ready.value = (await pickerModels()).length > 0; }
   return {
-    placesView: guard(placesView), startMove: guard(startMove), cancelMove: async () => { moving?.ctl.abort(); return placesView(); },
-    chooseDownloadFolder: guard(async (path) => { await storeImpl.setDownloadFolder(path, { busy: busy() }); await refreshRoot(); return placesView(); }),
-    useDefaultDownloadFolder: guard(async () => { await storeImpl.clearDownloadFolder({ busy: busy() }); await refreshRoot(); return placesView(); }),
+    placesView: guard(placesView), cancelCheck: async () => { placesImpl.cancelCheck(); return placesView(); }, startMove: guard(startMove), cancelMove: async () => { moving?.ctl.abort(); return placesView(); },
+    chooseDownloadFolder: guard(changingFolder(async (path) => { await storeImpl.setDownloadFolder(path, { busy: busy() }); await refreshRoot(); return placesView(); })),
+    useDefaultDownloadFolder: guard(changingFolder(async () => { await storeImpl.clearDownloadFolder({ busy: busy() }); await refreshRoot(); return placesView(); })),
     addModelFolder: guard(async (path) => { await placesImpl.addModelFolder(path); return placesView(); }),
     removeModelFolder: guard(async (id) => { await placesImpl.removeModelFolder(id); return placesView(); }),
     addLmStudioBack: guard(async () => { await placesImpl.addLmStudioBack(); return placesView(); }),
@@ -357,6 +410,8 @@ export function createRealLocalModels({
     refreshReady,
     baseUrl: () => runner.endpoint()?.baseUrl ?? '',
     /** T1, T2, T3: for the code that calls a model by address. */
+    /** A failed call to the model (F5): the facts only. */
+    logCall: ({ model, status, code } = {}) => log.add({ kind: 'call-failed', model, status, code }),
     ownsAddress: (url) => { const b = runner.endpoint()?.baseUrl; return Boolean(b) && String(url ?? '').startsWith(b); },
     runningModelId: () => runner.running()?.modelId ?? null,
     beginCall: () => runner.begin(),

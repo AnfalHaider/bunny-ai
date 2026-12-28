@@ -13,6 +13,23 @@ import { runtimeEnv } from './localRuntime.js';
 const KNOWN = [['nvidia', 'NVIDIA'], ['intel', 'Intel'], ['amd', 'AMD'], ['advanced micro', 'AMD'], ['ati', 'AMD'], ['qualcomm', 'Qualcomm']];
 const VIRTUAL = /microsoft basic|remote display|virtual|vmware|hyper-v|parsec|citrix|displaylink/i;
 
+/**
+ * Names of graphics chips that are part of the processor and share the computer's memory (so their "memory" is not room of their own): Intel UHD, HD and Iris Graphics, Arc(TM) Graphics
+ * with no model number, AMD Radeon(TM) Graphics and Radeon 780M-style names. A name that is new to this list is taken for a card; the exact answer is the driver's own, not asked here.
+ */
+export const isIntegratedName = (name) => {
+  const n = String(name ?? '');
+  if (/\bIntel\b.*\b(UHD|HD|Iris)\b.*\bGraphics\b/i.test(n)) return true;
+  if (/\bIntel\b.*\bArc\(TM\)\s+Graphics\b/i.test(n) || /^Arc\(TM\)\s+Graphics$/i.test(n.replace(/^Intel\(R\)\s*/i, ''))) return true;
+  if (/\bRadeon\(TM\)\s+Graphics\b/i.test(n) || /\bRadeon(\(TM\))?\s+\d{3,4}M\s+Graphics\b/i.test(n)) return true;
+  return false;
+};
+
+/** The graphics cards in a --list-devices answer: the integrated chips left out. */
+export const separateCards = (devices) => [...(devices ?? [])].filter((d) => d.totalBytes > 0 && !isIntegratedName(d.name));
+/** The smallest separate card (it runs out of room first), or null: with only an integrated chip there is no card memory to count. */
+export const smallestCard = (devices) => separateCards(devices).sort((a, b) => a.totalBytes - b.totalBytes)[0] ?? null;
+
 /** The JSON of Get-CimInstance Win32_VideoController (one object or a list) -> { vendor, name } of the best real card, or null. */
 export function parseVideoControllers(raw) {
   let rows; try { rows = JSON.parse(String(raw ?? '')); } catch { return null; }
@@ -23,7 +40,7 @@ export function parseVideoControllers(raw) {
     return { vendor, name: String(r?.Name ?? '').trim(), virtual: VIRTUAL.test(String(r?.Name ?? '')) };
   }).filter((c) => c.name && !c.virtual);
   // a separate NVIDIA/AMD card is preferred to the processor's own graphics
-  const rank = (c) => (c.vendor === 'NVIDIA' ? 3 : c.vendor === 'AMD' ? 2 : c.vendor === 'Intel' ? 1 : 0);
+  const rank = (c) => (isIntegratedName(c.name) ? 0 : c.vendor === 'NVIDIA' ? 4 : c.vendor === 'AMD' ? 3 : c.vendor === 'Intel' ? 2 : 1); // an integrated chip is never preferred to a separate card, whoever makes either
   const best = cards.sort((a, b) => rank(b) - rank(a))[0];
   return best ? { vendor: best.vendor, name: best.name } : null;
 }

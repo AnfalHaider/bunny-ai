@@ -78,7 +78,7 @@ test('set up from the stand-in GitHub, download a model from the stand-in Huggin
   const s1 = await until(async () => { const s = await lm.status(); return s.installed ? s : null; });
   assert.equal(s1.runtime.backend, 'cpu');
   assert.equal(existsSync(join(dir, 'runtimes', 'llama.cpp', 'b12760-cpu', 'ggml-rpc.dll')), false, 'SP-2: the RPC files were never written');
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   const s2 = await until(async () => { const s = await lm.status(); return s.models[0].state === 'ready' ? s : null; });
   assert.equal(s2.models[0].fingerprint, sha(MODEL).slice(0, 12));
   assert.deepEqual((await lm.pickerModels()).map((m) => m.displayName), ['Tiny 1B']);
@@ -98,7 +98,7 @@ test('set up from the stand-in GitHub, download a model from the stand-in Huggin
   assert.equal(lm.runner.running(), null, 'a device never started it');
   await lm.remove('tiny');
   assert.equal((await lm.status()).models[0].state, 'none');
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   await until(async () => (await lm.status()).models[0].state === 'ready');
   await lm.removeAll();
   assert.equal(existsSync(join(dir, 'models', 'Acme__Tiny-GGUF')), false);
@@ -110,7 +110,7 @@ test('LM-14 and LM-18: only the window starts it; a scheduled run, a helper, a d
   const { lm } = await service(t);
   await lm.setUp();
   await until(async () => (await lm.status()).installed);
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   await until(async () => (await lm.status()).models[0].state === 'ready');
   for (const who of ['device', 'scheduled', 'helper', 'textOnly']) {
     await assert.rejects(lm.ensure('tiny', { who }), (e) => e.code === 'local.notRunning', who);
@@ -124,7 +124,7 @@ test('a start refuses, with the drawn words, when the program changed or is gone
   const { dir, lm } = await service(t);
   await lm.setUp();
   await until(async () => (await lm.status()).installed);
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   await until(async () => (await lm.status()).models[0].state === 'ready');
   await writeFile(join(dir, 'runtimes', 'llama.cpp', 'b12760-cpu', 'ggml.dll'), 'tampered');
   assert.deepEqual((await lm.status()).alerts.map((a) => a.kind), ['changed']);
@@ -139,14 +139,14 @@ test('a model too big for this PC is refused before anything is fetched', async 
   await lm.setUp();
   await until(async () => (await lm.status()).installed);
   assert.equal((await lm.status()).models[0].fit, 'too-big');
-  await assert.rejects(lm.download('tiny'), (e) => e.code === 'local.tooBig');
+  await assert.rejects(lm.download('tiny', { useDefault: true }), (e) => e.code === 'local.tooBig');
 });
 
 test('the saved settings never hold an address or a key', async (t) => {
   const { dir, lm } = await service(t);
   await lm.setUp();
   await until(async () => (await lm.status()).installed);
-  await lm.download('tiny');
+  await lm.download('tiny', { useDefault: true });
   await until(async () => (await lm.status()).models[0].state === 'ready');
   await lm.ensure('tiny', { who: 'window' });
   const key = lm.apiKey();
@@ -174,4 +174,75 @@ test('a program that fails its trial is not kept as installed, and the person is
   const s = await until(async () => { const x = await lm.status(); return x.error ? x : null; });
   assert.equal(s.installed, false);
   assert.match(s.error, /didn't start on this PC/);
+});
+
+test('F2: a model that is running keeps running when the next message finds less free memory; changing "Use graphics card" stops it so the next message applies it', async (t) => {
+  const mem = { free: 12 * GB };
+  const { lm } = await service(t, { pc: async () => ({ totalRam: 16 * GB, freeRam: mem.free, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }) });
+  await lm.setUp();
+  await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true });
+  await until(async () => (await lm.status()).models[0].state === 'ready');
+  const first = await lm.ensure('tiny', { who: 'window' });
+  mem.free = 0.2 * GB; // the model itself is now holding the memory: far less is free than at the first message
+  const second = await lm.ensure('tiny', { who: 'window' });
+  assert.equal(second.pid, first.pid, 'the same process, not restarted');
+  assert.equal(second.startedAt, first.startedAt);
+  await lm.settings({ useGpu: false });
+  assert.equal(lm.runner.running()?.pid ?? null, null, 'the card setting changed: the runtime is stopped');
+  mem.free = 12 * GB;
+  const third = await lm.ensure('tiny', { who: 'window' });
+  assert.notEqual(third.pid, first.pid, 'the next message starts it with the new setting');
+  await lm.settings({ idleMinutes: 30 });
+  assert.equal(lm.runner.running()?.pid, third.pid, 'another setting leaves it running');
+  // a model that is not running still needs the memory it asks for
+  await lm.stopNow();
+  mem.free = 0.2 * GB;
+  await assert.rejects(lm.ensure('tiny', { who: 'window' }), (e) => e.code === 'local.memory');
+});
+
+test('S14: a laptop with an integrated chip and a 4 GB card counts the card only; a card Windows saw but the list lacks starts with --device none; a chip alone counts no card memory', async (t) => {
+  const MiB = 1024 * 1024;
+  const run = async (devices, gpuInfo) => {
+    const launched = [];
+    const trial = async () => ({ ok: true, devices });
+    const { lm } = await service(t, { gpuInfo, vulkanRecorded: true, trial, pc: null, launch: async ({ args, cwd, env }) => { launched.push(args); return spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }); } });
+    await lm.setUp();
+    const s = await until(async () => { const x = await lm.status(); return x.installed ? x : null; });
+    await lm.download('tiny', { useDefault: true });
+    await until(async () => (await lm.status()).models[0].state === 'ready');
+    await lm.ensure('tiny', { who: 'window' });
+    return { s, args: launched.at(-1) };
+  };
+  const nv = async () => ({ vendor: 'NVIDIA', name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU' });
+  const both = await run([{ name: 'Intel(R) UHD Graphics', totalBytes: 8192 * MiB, freeBytes: 8000 * MiB }, { name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU', totalBytes: 4096 * MiB, freeBytes: 3500 * MiB }], nv);
+  assert.equal(both.s.pc.vram, 4096 * MiB, 'the card, not the chip');
+  assert.ok(!both.args.includes('--device'));
+  const missing = await run([{ name: 'Intel(R) UHD Graphics', totalBytes: 8192 * MiB, freeBytes: null }], nv);
+  assert.equal(missing.s.pc.vram ?? null, null, 'no card memory counts');
+  const at = missing.args.indexOf('--device');
+  assert.ok(at >= 0 && missing.args[at + 1] === 'none', 'the model does not land on the integrated chip unannounced');
+});
+
+test('S4: SSD streaming is off in this build: a request for it is refused, and a state file saying true loads as off and is saved as off', async (t) => {
+  const { dir, lm } = await service(t);
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await assert.rejects(lm.settings({ ssdStreaming: true }), (e) => e.code === 'local.ssdLater' && /next update/.test(e.message));
+  const s = await lm.settings({ ssdStreaming: false });
+  assert.deepEqual(s.runtime.ssd, { on: false, available: false });
+  const saved = JSON.parse(await readFile(join(dir, 'local-models.json'), 'utf8'));
+  saved.ssdStreaming = true; await writeFile(join(dir, 'local-models.json'), JSON.stringify(saved));
+  await lm.stopAll();
+  const again = createRealLocalModels({ dataDir: dir, list: LIST, pins: PINS, fetchImpl: hub, trial: async () => true, gpuInfo: async () => null, pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }) });
+  await again.load(); await again.settings({});
+  assert.equal(JSON.parse(await readFile(join(dir, 'local-models.json'), 'utf8')).ssdStreaming, false);
+  await again.stopAll();
+});
+
+test('S2b: Keep my PC responsive is on by default, can be turned off, and only a true or false is accepted', async (t) => {
+  const { lm } = await service(t);
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  assert.equal((await lm.status()).runtime.keepResponsive, true);
+  assert.equal((await lm.settings({ keepResponsive: false })).runtime.keepResponsive, false);
+  await assert.rejects(lm.settings({ keepResponsive: 'no' }), (e) => e.code === 'local.bad');
 });

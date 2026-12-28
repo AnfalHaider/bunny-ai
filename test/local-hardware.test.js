@@ -80,3 +80,29 @@ test('the trial runs in the program\'s folder, for a path built with join (backs
   assert.deepEqual(seen, [dirname(exe), dirname(exe), dirname(exe)]);
   assert.notEqual(seen[0], exe, 'the working folder is never the exe itself');
 });
+
+// section 14: laptops with two graphics processors: an integrated chip is never counted as the card
+import { isIntegratedName, smallestCard as smallest } from '../src/server/localHardware.js';
+const dev = (name, mib) => ({ name, totalBytes: mib * 1024 * 1024, freeBytes: null });
+
+test('S14: integrated-looking names are recognised; separate cards are not', () => {
+  for (const n of ['Intel(R) UHD Graphics', 'Intel(R) HD Graphics 620', 'Intel(R) Iris(R) Xe Graphics', 'Intel(R) Iris(R) Plus Graphics', 'Intel(R) Arc(TM) Graphics', 'AMD Radeon(TM) Graphics', 'AMD Radeon 780M Graphics', 'AMD Radeon(TM) 680M Graphics']) assert.equal(isIntegratedName(n), true, n);
+  for (const n of ['NVIDIA GeForce RTX 3050 Ti Laptop GPU', 'Intel(R) Arc(TM) A380 Graphics', 'Intel(R) Arc(TM) B580 Graphics', 'AMD Radeon RX 6600', 'AMD Radeon(TM) RX 7600 XT', 'AMD Radeon PRO W7800']) assert.equal(isIntegratedName(n), false, n);
+});
+
+test('S14: the card counted is the smallest separate card; a chip is left out', () => {
+  assert.equal(smallest([dev('Intel(R) UHD Graphics', 8192), dev('NVIDIA GeForce RTX 3050 Ti Laptop GPU', 4096)]).totalBytes, 4096 * MiB, 'the 3050-like 4 GB card, not the chip');
+  assert.equal(smallest([dev('Intel(R) UHD Graphics', 2048), dev('NVIDIA GeForce RTX 3050 Ti Laptop GPU', 4096)]).totalBytes, 4096 * MiB, 'a chip reporting less does not win');
+  assert.equal(smallest([dev('Intel(R) UHD Graphics', 8192)]), null, 'a chip alone: no card memory counts');
+  assert.equal(smallest([dev('NVIDIA GeForce RTX 3060', 12288), dev('NVIDIA GeForce RTX 3050', 6144)]).totalBytes, 6144 * MiB, 'two separate cards: the smaller');
+  assert.equal(smallest([dev('AMD Radeon RX 6600', 8192), dev('AMD Radeon(TM) Graphics', 512)]).totalBytes, 8192 * MiB, 'AMD card plus AMD chip');
+  assert.equal(smallest([]), null);
+});
+
+test('S14: Windows list: an integrated chip ranks after a separate card, whoever makes either', () => {
+  const raw = (rows) => JSON.stringify(rows);
+  assert.deepEqual(parseVideoControllers(raw([{ Name: 'Intel(R) UHD Graphics', AdapterCompatibility: 'Intel Corporation' }, { Name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU', AdapterCompatibility: 'NVIDIA' }])), { vendor: 'NVIDIA', name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU' });
+  assert.deepEqual(parseVideoControllers(raw([{ Name: 'AMD Radeon(TM) Graphics', AdapterCompatibility: 'Advanced Micro Devices, Inc.' }, { Name: 'AMD Radeon RX 6600M', AdapterCompatibility: 'Advanced Micro Devices, Inc.' }])), { vendor: 'AMD', name: 'AMD Radeon RX 6600M' });
+  assert.deepEqual(parseVideoControllers(raw([{ Name: 'AMD Radeon RX 6600M', AdapterCompatibility: 'Advanced Micro Devices, Inc.' }, { Name: 'AMD Radeon(TM) Graphics', AdapterCompatibility: 'Advanced Micro Devices, Inc.' }])), { vendor: 'AMD', name: 'AMD Radeon RX 6600M' });
+  assert.deepEqual(parseVideoControllers(raw([{ Name: 'Intel(R) Arc(TM) A380 Graphics', AdapterCompatibility: 'Intel Corporation' }, { Name: 'Intel(R) UHD Graphics', AdapterCompatibility: 'Intel Corporation' }])), { vendor: 'Intel', name: 'Intel(R) Arc(TM) A380 Graphics' });
+});

@@ -58,10 +58,13 @@ export function chooseContext(model, pc) {
   const options = CONTEXTS.filter((c) => c <= native);
   if (!options.length) options.push(Math.min(native, 8192));
   const fits = options.map((ctx) => ({ ctx, fit: fitFor(model, ctx, pc) }));
-  // the biggest context that fits comfortably; else the smallest one that is not too big (tight, slow); else the smallest (too big)
-  const pick = fits.find((o) => o.fit.result === 'fits' || o.fit.result === 'fits-gpu')
-    ?? [...fits].reverse().find((o) => o.fit.result !== 'too-big')
-    ?? fits[fits.length - 1];
+  // Bunny's instructions and tools need 16384 or more: the biggest of those that fits comfortably; else 16384 if it is not too big (tight, slow); else what it did before: the biggest comfortable one,
+  // else the smallest one that is not too big, else the smallest (too big)
+  const comfortable = (o) => o.fit.result === 'fits' || o.fit.result === 'fits-gpu';
+  const loadable = (o) => o.fit.result !== 'too-big';
+  const roomy = fits.filter((o) => o.ctx >= TOOLS_MIN_CTX);
+  const pick = roomy.find(comfortable) ?? [...roomy].reverse().find(loadable)
+    ?? fits.find(comfortable) ?? [...fits].reverse().find(loadable) ?? fits[fits.length - 1];
   const tools = model.tools === true && pick.ctx >= TOOLS_MIN_CTX && pick.fit.result !== 'too-big';
   return { ...pick, tools, toolsNote: model.tools === true && pick.ctx < TOOLS_MIN_CTX ? 'Not enough memory for tools on this PC' : null };
 }

@@ -28,17 +28,54 @@ export const IDLE_CHOICES = [5, 10, 30, 60, 0];
 /** Flags that must never be on the command line. Matched on the flag name (before any "="). */
 export const FORBIDDEN_FLAGS = ['-hf', '--hf-repo', '-hff', '--hf-file', '-hft', '--hf-token', '--tools', '--agent', '--ui-agent', '--mcp', '--mcp-config', '--allow-unauthenticated-tools', '--rpc', '--metrics', '--props',
   '--lora', '--lora-scaled', '--lora-init-without-apply', '--models-dir', '--models-preset', '--api-key', '--webui', '--ui', '--path', '--media-path', '--ssl-key-file', '--ssl-cert-file',
-  '--chat-template-file', '--mmproj', '--mmproj-url', '-mm', '-mmu', '-md', '--model-draft', '--slot-save-path']; // LF-9: for a file Bunny did not download, none of these is ever passed
+  '--chat-template-file', '--mmproj', '--mmproj-url', '-mm', '-mmu', '-md', '--model-draft', '--slot-save-path',
+  '-dev', '-cram', '--parallel', '--threads', // other spellings of flags whose value is checked: refused, so no value goes unchecked
+  '--mcp-servers-config', '--mcp-servers-json', '--tools-runtime', '--ui-mcp-proxy']; // LF-9: for a file Bunny did not download, none of these is ever passed
+
+/** Flags whose value is checked, by position: the value that follows must pass. */
+const WHOLE = (lo, hi) => (v) => /^\d{1,4}$/.test(v) && Number(v) >= lo && Number(v) <= hi;
+export const VALUE_RULES = Object.freeze({
+  '--prio': (v) => v === '-1' || v === '0', // 1 to 3 would raise the priority, up to real time
+  '--device': (v) => v === 'none',
+  '--cache-ram': WHOLE(0, 8192),
+  '-np': WHOLE(1, 4),
+  '--poll': WHOLE(0, 100),
+  '-t': WHOLE(1, 256),
+});
 
 /** The exact argv for one start (LM-10). */
-export function buildArgv({ model, port, keyFile, ctx, gpu = false, verbosity = LOG_VERBOSITY, chatTemplate = null }) {
-  return ['-m', model, '--host', '127.0.0.1', '--port', String(port), '--api-key-file', keyFile, '--no-ui', '--no-slots', '-c', String(ctx), '--jinja', '--log-verbosity', String(verbosity), ...(gpu ? ['-ngl', '99'] : []), ...(chatTemplate === 'chatml' ? ['--chat-template', 'chatml'] : [])]; // LF-4: only the runner's own plain format, and only for a file with no chat format
+/** Streaming from the SSD comes in the next update: nothing in this build turns it on, whatever a file or a request says. */
+export const SSD_AVAILABLE = false;
+
+/** Every memory flag of a start, in one place (section 4). In this build `ssdStreaming` changes nothing. */
+export function memoryArgs({ deviceNone = false, ssdStreaming = false } = {}) { // eslint-disable-line no-unused-vars
+  return ['--cache-ram', '1024', ...(deviceNone ? ['--device', 'none'] : [])];
+}
+/** "Keep my PC responsive": below-normal priority and no polling. */
+export const responsiveArgs = (on = true) => (on === false ? [] : ['--prio', '-1', '--poll', '0']);
+
+export function buildArgv({ model, port, keyFile, ctx, gpu = false, deviceNone = false, ssdStreaming = false, responsive = true, verbosity = LOG_VERBOSITY, chatTemplate = null }) {
+  return ['-m', model, '--host', '127.0.0.1', '--port', String(port), '--api-key-file', keyFile, '--no-ui', '--no-slots', '-c', String(ctx), '--jinja', '--log-verbosity', String(verbosity), ...memoryArgs({ deviceNone, ssdStreaming }), '-np', '1', ...responsiveArgs(responsive), ...(gpu ? ['-ngl', '99'] : []), ...(chatTemplate === 'chatml' ? ['--chat-template', 'chatml'] : [])]; // LF-4: only the runner's own plain format, and only for a file with no chat format
 }
 
 /** Throws unless the argv is exactly what LM-10 allows. */
 export function checkArgv(argv) {
-  const flags = argv.filter((a) => /^-/.test(a)).map((a) => a.split('=')[0]);
-  for (const f of flags) if (FORBIDDEN_FLAGS.includes(f)) throw new Error(`The model runtime was about to start with ${f}, which Bunny never uses.`);
+  // read by position: the value of a checked flag is looked at where it stands (a value such as -1 begins with a dash and is not a flag name)
+  const flags = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = String(argv[i]);
+    if (!/^-/.test(a)) continue;
+    const name = a.split('=')[0];
+    if (FORBIDDEN_FLAGS.includes(name)) throw new Error(`The model runtime was about to start with ${name}, which Bunny never uses.`);
+    if (Object.hasOwn(VALUE_RULES, name)) {
+      if (a.includes('=')) throw new Error(`The model runtime was about to start with ${name} written with "=", which Bunny never uses.`);
+      const value = argv[i + 1];
+      if (value === undefined || (/^-/.test(String(value)) && !/^-\d+$/.test(String(value)))) throw new Error(`The model runtime's ${name} has no value.`);
+      if (!VALUE_RULES[name](String(value))) throw new Error(`The model runtime was about to start with ${name} ${String(value).slice(0, 20)}, a value Bunny never uses.`);
+      i += 1;
+    }
+    flags.push(name);
+  }
   for (const need of ['-m', '--host', '--port', '--api-key-file', '--no-ui', '--no-slots', '-c', '--jinja']) if (!flags.includes(need)) throw new Error(`The model runtime's command line has no ${need}.`);
   const ct = argv.indexOf('--chat-template');
   if (ct >= 0 && argv[ct + 1] !== 'chatml') throw new Error('The model runtime may only be given its own plain chat format.');
@@ -47,8 +84,8 @@ export function checkArgv(argv) {
 }
 
 /** The environment of the runtime: nothing of Bunny's, two variables of its own. */
-export function runtimeEnv({ dataDir, base = process.env }) {
-  return { ...minimalEnv(base), NoDefaultCurrentDirectoryInExePath: '1', HF_HUB_OFFLINE: '1', LLAMA_CACHE: join(dataDir, 'models', '.cache') };
+export function runtimeEnv({ dataDir, base = process.env, cacheDir = null }) {
+  return { ...minimalEnv(base), NoDefaultCurrentDirectoryInExePath: '1', HF_HUB_OFFLINE: '1', LLAMA_CACHE: cacheDir ?? join(dataDir, 'models', '.cache') }; // B2: the cache lives in the download folder, so nothing new appears on the data drive
 }
 
 /** What the last lines of stderr mean, in plain words: never the raw text (LM-9). */
@@ -114,7 +151,7 @@ export class RuntimeStartError extends Error {
  * @param {(args:{file:string,args:string[],cwd:string,env:object})=>Promise<{pid:number,exited:Promise<number>,stderr:()=>string}>} o.launch
  * @param {(url:string, key:string)=>Promise<number>} [o.health]  GET /health, resolves the status (0 when nothing answers)
  */
-export function createLocalRuntime({ dataDir, launch, health = httpHealth, port = pickPort, lan = lanReachable, lockKey = icacls, kill = killTree, healthWaitMs = HEALTH_WAIT_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), clock = Date.now, idle = { set: setTimeout, clear: clearTimeout } }) {
+export function createLocalRuntime({ dataDir, launch, health = httpHealth, port = pickPort, lan = lanReachable, lockKey = icacls, kill = killTree, healthWaitMs = HEALTH_WAIT_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), clock = Date.now, idle = { set: setTimeout, clear: clearTimeout }, onEvent = () => {} }) {
   const runDir = join(dataDir, 'runtimes', 'run');
   const modelsDir = join(dataDir, 'models');
   let current = null; // { pid, port, key, modelId, ctx, gpu, startedAt, lastUsed, exited }
@@ -142,7 +179,7 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
     idleTimer.unref?.();
   }
 
-  async function startOne({ runtimeDir, modelFile, modelId, ctx, gpu, chatTemplate = null }) {
+  async function startOne({ runtimeDir, modelFile, modelId, ctx, gpu, deviceNone = false, ssdStreaming = false, responsive = true, cacheDir = null, chatTemplate = null }) {
     const ok = await verifyRuntime(runtimeDir);
     if (!ok.ok) throw new RuntimeStartError(ok.missing ? 'local.missing' : 'local.changed', ok.missing ? "Bunny local isn't set up on this PC." : "Bunny local's program changed on disk.");
     await mkdir(runDir, { recursive: true });
@@ -156,11 +193,11 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
     let lastErr = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const p = await port();
-      const argv = checkArgv(buildArgv({ model: modelFile, port: p, keyFile: file, ctx, gpu, chatTemplate }));
+      const argv = checkArgv(buildArgv({ model: modelFile, port: p, keyFile: file, ctx, gpu, deviceNone, ssdStreaming, responsive, chatTemplate }));
       registerRuntimePort(p); // from here on nothing a model, a page or a device names may reach this port
       let proc;
       // LF-7: the working folder is Bunny's runtime folder, never a model's folder
-      try { proc = await launch({ file: ok.exe, args: argv, cwd: runtimeDir, env: runtimeEnv({ dataDir }) }); } catch (err) { unregisterRuntimePort(p); await dropKey(file); throw err; }
+      try { proc = await launch({ file: ok.exe, args: argv, cwd: runtimeDir, env: runtimeEnv({ dataDir, cacheDir }) }); } catch (err) { unregisterRuntimePort(p); await dropKey(file); throw err; }
       let exitedEarly = null;
       proc.exited.then((code) => { exitedEarly = code; });
       const until = clock() + healthWaitMs;
@@ -173,8 +210,8 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
       if (status === 200) {
         await dropKey(file); // SP-5: the server read the key once, at start: the file has done its job
         if (await lan(p)) { await kill(proc.pid); unregisterRuntimePort(p); throw new RuntimeStartError('local.lan', 'The model runtime answered on the network, so Bunny stopped it.'); }
-        current = { pid: proc.pid, port: p, key, modelId, ctx, gpu, chatTemplate, startedAt: clock(), lastUsed: clock(), exited: proc.exited };
-        proc.exited.then(() => { if (current?.pid === proc.pid) { unregisterRuntimePort(p); current = null; idle.clear(idleTimer); } });
+        current = { pid: proc.pid, port: p, key, modelId, ctx, gpu, deviceNone, responsive, chatTemplate, startedAt: clock(), lastUsed: clock(), exited: proc.exited };
+        proc.exited.then(() => { if (current?.pid === proc.pid) { const gone = current; unregisterRuntimePort(p); current = null; idle.clear(idleTimer); try { onEvent({ kind: 'exited', model: gone.modelId, ctx: gone.ctx, gpu: gone.gpu }); } catch { /* a note only */ } } }); // it stopped by itself (a stop by Bunny clears `current` first)
         armIdle();
         return current;
       }
@@ -191,7 +228,7 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
 
   /** Single flight: two callers asking at once share one start. A different model stops the running one first. */
   async function ensure(opts) {
-    if (current && current.modelId === opts.modelId && current.ctx === opts.ctx && current.gpu === opts.gpu && (current.chatTemplate ?? null) === (opts.chatTemplate ?? null)) { current.lastUsed = clock(); armIdle(); return current; }
+    if (current && current.modelId === opts.modelId && current.ctx === opts.ctx && current.gpu === opts.gpu && Boolean(current.deviceNone) === Boolean(opts.deviceNone) && (current.responsive !== false) === (opts.responsive !== false) && (current.chatTemplate ?? null) === (opts.chatTemplate ?? null)) { current.lastUsed = clock(); armIdle(); return current; }
     if (starting) { await starting.catch(() => {}); if (current?.modelId === opts.modelId) return current; }
     starting = (async () => { if (current) { await waitForCalls(); await stop(); } return startOne(opts); })(); // a switch waits for the reply that is streaming (LM-9)
     try { return await starting; } finally { starting = null; }

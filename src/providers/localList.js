@@ -6,6 +6,17 @@ export function loadLocalList(file = fileURLToPath(new URL('./localModels.json',
   return JSON.parse(readFileSync(file, 'utf8')).models;
 }
 
+/**
+ * SP-7 (Security, 2026-12-29): who may publish a listed file: the model's maker, ggml-org (llama.cpp's own organisation), or a named third party, one entry at a time.
+ * A name is added here only after Security has reviewed the entry that needs it. Lower case; the repository's owner on the host.
+ */
+export const GGML_ORG = 'ggml-org';
+export const NAMED_UPLOADERS = Object.freeze([]);
+
+export const repoOwner = (m) => String(m?.repo ?? '').split('/')[0].toLowerCase();
+/** A file that someone other than the model's maker prepared (ggml-org's own files count as a third party's here only for the wording; they carry no warning). */
+export const isThirdParty = (m) => Boolean(m?.baseModel?.repo) && repoOwner(m) !== String(m.baseModel.repo).split('/')[0].toLowerCase();
+
 /** Problems with a list (empty = fine). Used by the gate and the tests. */
 export function checkLocalList(list, { sourcesText = null, forSigning = false } = {}) {
   const problems = [];
@@ -26,6 +37,21 @@ export function checkLocalList(list, { sourcesText = null, forSigning = false } 
     if (!(Number(m.kvBytesPerToken) > 0) || !(Number(m.nativeCtx) > 0)) say('no cache size per token or native context (read from the model, never guessed)');
     if (m.tools === true && !/S-LM2/.test(String(m.toolsProof ?? ''))) say('tools is true without a recorded S-LM2 result');
     if (sourcesText !== null && !(String(sourcesText).includes(m.sha256) && String(sourcesText).includes(m.revision))) say('is not in localModels.sources.md');
+    // SP-7 2026-12-29: files that are uncensored, or prepared by someone other than the maker
+    const uncensored = m.uncensored === true; const third = isThirdParty(m);
+    if (uncensored || third || m.uploader || m.baseModel) {
+      const b = m.baseModel;
+      if (!b || !b.name || !b.maker || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(String(b.repo ?? ''))) say('its base model is not recorded (name, maker, repo)');
+      else if (!['apache-2.0', 'mit'].includes(b.licence)) say(`the base model's licence ${b.licence} is not apache-2.0 or mit`);
+      if (third && repoOwner(m) !== GGML_ORG) {
+        if (!NAMED_UPLOADERS.includes(repoOwner(m))) say(`${repoOwner(m)} is not a named uploader (a new one needs Security's review)`);
+        if (String(m.uploader ?? '').toLowerCase() !== repoOwner(m)) say('the uploader is not the owner of the repo');
+        if (m.publisher !== m.uploader) say('the publisher shown must be the uploader');
+      }
+      if (uncensored && !/\(uncensored\)/i.test(String(m.name))) say('an uncensored entry says so in its name');
+      if (uncensored && repoOwner(m) === GGML_ORG) say('an uncensored entry is a third party\'s file');
+      if ((uncensored || third) && (m.default === true || m.recommended === true || m.auto === true || m.fallback === true)) say('it is never the default, never recommended, never chosen by Auto or as a fallback');
+    }
     if (m.template?.status === 'read' && !/^[0-9a-f]{64}$/.test(String(m.template.sha256))) say('its chat template is marked read but has no sha256');
     if (sourcesText !== null && m.template?.status === 'read' && !String(sourcesText).includes(m.template.sha256)) say('its chat template sha256 is not in localModels.sources.md');
     if (forSigning && m.template?.status !== 'read') say('its chat template has not been read (PENDING in localModels.sources.md)');
