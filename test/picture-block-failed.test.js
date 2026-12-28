@@ -23,6 +23,13 @@ test('a second failing message in a row holds every later picture back for ten m
   assert.equal(blocks.get(...where), null);
 });
 
+test('a second failure on an earlier message (edited, or asked again) holds back from that one on', () => {
+  const blocks = createPictureBlocks();
+  blocks.set(...where, 4);
+  blocks.set(...where, 2);
+  assert.deepEqual(modes(blocks, 0, 2, 4), ['quiet', 'marked', 'marked']);
+});
+
 test('an answered picture request starts the count again, and the failed message stays marked', () => {
   const blocks = createPictureBlocks();
   blocks.set(...where, 4);

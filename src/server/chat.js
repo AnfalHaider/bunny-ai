@@ -102,7 +102,7 @@ export async function* streamChat({
   }
 
   const sender = createPictureSender({ baseUrl, scale }); // large pictures are made smaller on the way out, where the address asks for it
-  sender.firstByteMs = stallMs ?? waitLimits(waitSetting).slowFirstMs;
+  sender.waitFor = (sentMessages) => stallMs ?? firstByteLimit(model, waitSetting, sentMessages); // judged on what is really sent
   // The conversation grows as tools are used, so it is copied rather than
   // mutated in place.
   const conversation = messages.map((m) => ({ ...m }));
@@ -647,7 +647,7 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
       pictures.last = { pictures: urls.length, kb: Math.round(urls.reduce((n, u) => n + u.length, 0) / 1000) };
     }
   }
-  const firstTimer = setTimeout(() => { stalled = true; stallController.abort(); }, pictures?.carried ? Math.max(firstByteMs, pictures.firstByteMs) : firstByteMs);
+  const firstTimer = setTimeout(() => { stalled = true; stallController.abort(); }, pictures ? pictures.waitFor(sent.messages) : firstByteMs);
   try {
     res = await fetchImpl(`${baseUrl}/chat/completions`, {
       method: 'POST',

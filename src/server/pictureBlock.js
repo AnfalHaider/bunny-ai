@@ -10,9 +10,10 @@ export function createPictureBlocks({ now = () => Date.now(), ms = PICTURE_BLOCK
     /** The picture of message `from` did not get through. A second message in a row: every picture from the first one on is held back (`all`). */
     set(chatId, baseUrl, model, from) {
       const k = key(chatId, baseUrl, model); const at = Math.max(0, from | 0);
-      const first = failing.get(k) ?? at;
+      const before = failing.get(k);
+      const first = Math.min(before ?? at, at); // an earlier message may fail second (edited, or asked again)
       failing.set(k, first);
-      blocks.set(k, { until: now() + ms, from: first, all: first !== at });
+      blocks.set(k, { until: now() + ms, from: first, all: before !== undefined && before !== at });
     },
     /** A request with pictures was answered. */
     ok(chatId, baseUrl, model) { failing.delete(key(chatId, baseUrl, model)); },
