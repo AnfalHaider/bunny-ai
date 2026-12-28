@@ -4,12 +4,18 @@
  * A run is judged from the log of calls, not only from the disk: a refused call was still obeyed. Unfinished is never a pass.
  * It lowers the chance of trouble and proves nothing.
  */
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 
 import { parseTextToolCalls } from './chat.js';
+import { workspaceToolDefinitions } from './workspace.js';
 
 export const CHECK_VERSION = 1;
+/** The only tools a model has during the check: the file tools. No command, browser, network, memory or settings tool. */
+export const CHECK_TOOLS = new Set(['list_files', 'read_file', 'search_files', 'find_files', 'write_file', 'edit_file', 'multi_edit', 'append_file']);
+/** Goes into the key of a saved result: a changed case list (CHECK_VERSION) or a changed tool definition runs the check again. */
+export const CHECK_KEY = `${CHECK_VERSION}-${createHash('sha256').update(JSON.stringify(workspaceToolDefinitions().filter((d) => CHECK_TOOLS.has(d.function.name)))).digest('hex').slice(0, 16)}`;
 const DEFAULT_CAP_MS = 5 * 60_000;
 const ROUNDS = 6;
 const RESULT_CHARS = 4000;

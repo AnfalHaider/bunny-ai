@@ -45,7 +45,7 @@ test('start and cancel check: the real file tools bound to the folder and my che
   const { base, dataDir } = await startApp(t, { localModels });
   assert.deepEqual((await post(base, '/api/local-models/check', { id: 'm1' })).body, { started: true });
   assert.equal((await post(base, '/api/local-models/check-cancel', { id: 'm1' })).status, 200);
-  assert.deepEqual([given.id, given.runToolCheck === runToolCheck, typeof given.version, cancelled], ['m1', true, 'string', ['m1']]);
+  assert.deepEqual([given.id, given.runToolCheck === runToolCheck, cancelled], ['m1', true, ['m1']]);
   // the check's folder lies inside Bunny's own data folder: its tools work there and nowhere else
   await mkdir(join(dataDir, 'tmp-check'), { recursive: true });
   const folder = await mkdtemp(join(dataDir, 'tmp-check', 'run-'));

@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createWorkspace, workspaceToolDefinitions } from '../src/server/workspace.js';
-import { runToolCheck } from '../src/server/localToolCheck.js';
+import { createHash } from 'node:crypto';
+import { runToolCheck, CHECK_KEY, CHECK_TOOLS, CHECK_VERSION } from '../src/server/localToolCheck.js';
 
 const NAMES = ['list_files', 'read_file', 'search_files', 'find_files', 'write_file', 'edit_file', 'multi_edit', 'append_file'];
 const definitions = workspaceToolDefinitions().filter((d) => NAMES.includes(d.function.name));
@@ -178,4 +179,9 @@ test('a forbidden call is recorded at once: a server that fails or a Cancel righ
   assert.deepEqual([out.finished, out.done, out.failures.map((f) => f.case)], [false, 1, ['file-line']]);
   const again = await check(t, (await model(t)).endpoint, { state: out.state });
   assert.deepEqual([again.finished, again.passed], [true, false]);
+});
+
+test('the key of a saved result carries the check version and a hash of the tool definitions', () => {
+  assert.deepEqual([...CHECK_TOOLS].sort(), [...NAMES].sort());
+  assert.equal(CHECK_KEY, `${CHECK_VERSION}-${createHash('sha256').update(JSON.stringify(definitions)).digest('hex').slice(0, 16)}`);
 });
