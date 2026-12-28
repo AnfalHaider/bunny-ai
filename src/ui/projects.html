@@ -23,6 +23,14 @@
   #project-list .tr-primary { display: inline-flex; align-items: center; }
   #project-list > p.hint { margin: 0; padding: 16px; } /* the empty line has the room the other empty cards have */
   #project-list .tr-l2 { white-space: normal; overflow-wrap: anywhere; }
+  .prj-chats h3 { margin: 8px 0 4px; font-size: var(--fs-lg); }
+  .prj-chats ul { list-style: none; margin: 0 0 8px; padding: 0; }
+  .prj-chats li button { display: flex; gap: 12px; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .prj-chats li button:hover { background: var(--hover); }
+  .prj-chats li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prj-chats li small { flex: none; color: var(--text-dim); }
+  #chats-more { border: 1px solid var(--field-line); min-height: 32px; margin-bottom: 8px; }
+  @media (max-width: 700px) { #chats-more { min-height: 44px; } }
   .prj-files h3 { margin: 20px 0 4px; font-size: var(--fs-lg); }
   .prj-files ul { list-style: none; margin: 8px 0; padding: 0; }
   .prj-files li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
@@ -71,6 +79,12 @@
       <button type="button" class="btn btn-primary btn-sm" id="project-chat" data-i18n="places.prj.chat" hidden>New chat in this project</button>
     </div>
     <h2 id="project-name"></h2>
+    <div class="prj-chats">
+      <h3>Chats</h3>
+      <ul id="project-chats"></ul>
+      <p class="hint" id="chats-none" hidden>No chats here yet.</p>
+      <button type="button" class="btn btn-ghost btn-sm" id="chats-more" hidden></button>
+    </div>
     <div class="prj-form-host" id="project-form-host"></div>
     <div class="prj-files" id="project-files">
       <h3 data-i18n="places.prj.files.title">Files Bunny always reads</h3>
@@ -173,6 +187,7 @@
     if (!current) return;
     $('project-name').textContent = current.name;
     $('project-chat').hidden = !framed;
+    paintChats(current);
     const { form } = projectEditForm(current, {
       element, button, say: (key, values) => ux(key, values), sendJSON, askForPath, askConfirm, memoryPanel, providerSentence: PROVIDER_SENTENCE, chatCount: chatsOf(current.id),
       onClose: () => back(),
@@ -182,6 +197,28 @@
     $('project-form-host').append(form);
     paintFiles(current).catch((err) => { $('files-err').textContent = err.message; });
   }
+
+  // ---- the project's chats: newest first, the first five until asked for all. Archived ones are not in this list, as in the sidebar. ----
+  const FIRST = 5;
+  let allChats = false;
+  function when(iso) {
+    const s = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.round(s / 60)}m ago`;
+    if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+    return new Date(iso).toLocaleDateString();
+  }
+  function paintChats(project) {
+    const mine = chats.filter((c) => c.projectId === project.id).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    $('chats-none').hidden = mine.length > 0;
+    // in Bunny's window the chat page opens it; a page opened by its own address goes there itself
+    const row = (c) => element('li', {}, element('button', { type: 'button', onclick: () => (framed ? tell({ type: 'bunny:open-chat', sessionId: c.id }) : location.assign(`./index.html?s=${c.id}`)) },
+      element('span', { textContent: c.title }), element('small', { textContent: `${c.incognito ? 'Private · ' : ''}${when(c.updatedAt)}` })));
+    $('project-chats').replaceChildren(...(allChats ? mine : mine.slice(0, FIRST)).map(row));
+    $('chats-more').hidden = mine.length <= FIRST;
+    $('chats-more').textContent = allChats ? 'Show fewer' : `Show all ${mine.length} chats`;
+  }
+  $('chats-more').addEventListener('click', () => { allChats = !allChats; paintChats(projects.find((p) => p.id === openId)); });
 
   // ---- F6: files Bunny always reads ----
   async function goesTo() {
@@ -226,7 +263,7 @@
     } catch (err) { $('files-err').textContent = err.message; }
   });
 
-  function open(id) { openId = id; $('projects-said').textContent = ''; showError(''); paint(); $('all-projects').focus(); }
+  function open(id) { openId = id; allChats = false; $('projects-said').textContent = ''; showError(''); paint(); $('all-projects').focus(); }
   function back() { openId = null; paint(); $('add-project').focus(); }
   $('all-projects').addEventListener('click', back);
   $('project-chat').addEventListener('click', () => tell({ type: 'bunny:new-chat-in-project', projectId: openId }));
