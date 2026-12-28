@@ -110,3 +110,25 @@ for (const size of SIZES) {
     });
   });
 }
+
+// Design 11-code-chat-folder: a card that appears above the box (the trust question) must not hide the end of the reply: a thread that was at its end stays at its end.
+test('a card that appears above the box does not cover the last of the reply', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/');
+  await expect(page.locator('#input')).toBeFocused();
+  await page.evaluate(() => {
+    const host = document.getElementById('messages');
+    for (let i = 0; i < 12; i += 1) { const m = document.createElement('div'); m.className = 'msg assistant'; m.textContent = `Reply line ${i} `.repeat(12); host.append(m); }
+    const t = document.getElementById('main'); t.scrollTop = t.scrollHeight;
+  });
+  await page.waitForTimeout(200);
+  await page.evaluate(() => { const c = document.createElement('div'); c.id = 'fake-card'; c.style.cssText = 'height:260px;background:#eee'; document.querySelector('.dock').prepend(c); });
+  await page.waitForTimeout(400);
+  const gap = await page.evaluate(() => {
+    const last = document.getElementById('messages').lastElementChild.getBoundingClientRect();
+    return document.getElementById('fake-card').getBoundingClientRect().top - last.bottom;
+  });
+  const dock = await page.evaluate(() => document.querySelector('.dock').getBoundingClientRect().bottom);
+  expect(dock, 'the card and the box are whole on the screen').toBeLessThanOrEqual(780 + 1);
+  expect(gap, 'the last line of the reply ends above the card').toBeGreaterThanOrEqual(-1);
+});

@@ -3960,6 +3960,14 @@ function bindErrorToast() {
 function bindAutoPickers() {
   bindErrorToast();
   initFitPopups(); // every menu and sheet ends inside the free space and scrolls inside itself
+  // a card that appears above the box (trust, permission, question) shrinks the thread: a thread that was at its end stays at its end, so the card never hides the last of the reply
+  const scroller = $('thread')?.parentElement; // the scrolling column (the dock sticks to its bottom)
+  const dockEl = document.querySelector('.dock');
+  if (scroller && dockEl && window.ResizeObserver) {
+    let atEnd = true;
+    scroller.addEventListener('scroll', () => { atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48; }, { passive: true });
+    new ResizeObserver(() => { if (atEnd) scroller.scrollTop = scroller.scrollHeight; }).observe(dockEl);
+  }
   state.jobChoice = localStorage.getItem('bunny.job') ?? 'auto';
   state.modelAuto = localStorage.getItem('bunny.modelAuto') !== '0';
   const buttonEl = $('job-button');
