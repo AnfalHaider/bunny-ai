@@ -144,7 +144,8 @@ export function pageScript(action, args) {
     }
     return { facts: out };
   }
-  // Scrolls through the page once (at most about 3 seconds), so that what appears only when scrolled to has had its chance, and puts the page back where it was. Fixed code.
+  // Scrolls through the page once (at most about 3 seconds), so that what appears only when scrolled to has had its chance, and puts the page back where it was. At every step what is visible in the
+  // window is noted (in a set of the page script's own world), so that a scene that follows the scroll and is hidden again at the top is not taken for stuck. Fixed code.
   if (action === 'walk') {
     return (async () => {
       const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -152,11 +153,28 @@ export function pageScript(action, args) {
       const screen = Math.max(200, Number(innerHeight) || 800);
       const total = Math.max(Number(document.documentElement?.scrollHeight) || 0, Number(document.body?.scrollHeight) || 0);
       const began = Date.now();
+      const seen = new WeakSet();
+      globalThis.__bunnySeen = seen;
+      const note = () => {
+        let list = [];
+        try { list = Array.from(document.querySelectorAll('body *')).slice(0, 1500); } catch { return; }
+        for (const e of list) {
+          if (Date.now() - began > 2800) return;
+          try {
+            const r = e.getBoundingClientRect();
+            if (!(r.width >= 2 && r.height >= 2) || r.bottom <= 0 || r.top >= screen) continue;
+            let opacity = 1;
+            for (let n = e, i = 0; n && i < 60; n = n.parentElement, i += 1) { const s = getComputedStyle(n); const o = Number(s.opacity); if (Number.isFinite(o)) opacity *= o; if (s.display === 'none' || s.visibility === 'hidden') { opacity = 0; break; } }
+            if (opacity >= 0.3) seen.add(e);
+          } catch { /* an element that cannot be measured is skipped */ }
+        }
+      };
       let y = 0; let steps = 0;
       try {
         while (y < total && steps < 40 && Date.now() - began < 3000) {
           window.scrollTo({ top: y, left: 0, behavior: 'instant' });
           await pause(110);
+          note();
           y += Math.floor(screen * 0.8); steps += 1;
         }
       } finally { window.scrollTo({ top: startY, left: startX, behavior: 'instant' }); }
@@ -165,11 +183,15 @@ export function pageScript(action, args) {
     })();
   }
 
-  // Text, pictures and fields that are on the screen but stay invisible (opacity near 0 through all of their parents) although nothing is animating them: a page whose sections wait for a script
-  // or an animation that never comes. `whole: false` looks only at what is in the window now (what is further down may only appear when scrolled to); `whole: true` is for after the page was walked.
-  // When unsure, nothing is said: closed menus, dialogs, tabs and tooltips, sliders, text for screen readers only, and anything still fading are left out. At most 2 flat lines of 200 characters.
+  // Text, pictures and fields that are on the screen but stay invisible (opacity near 0 through all of their parents) although nothing is making them appear: a page whose sections wait for a script
+  // or an animation that never comes. `whole: false` looks only at what is in the window now (what is further down may only appear when scrolled to); `whole: true` is for after the page was walked,
+  // and leaves out whatever was visible at some step of the walk. When unsure, nothing is said: closed menus, dialogs, tabs and tooltips, sliders, text for screen readers, drawn checkboxes and switches,
+  // fixed bars, captions inside links and figures (they may show on hover), and anything with an opacity animation or transition that has not finished are left out. At most 2 flat lines of 200 characters.
+  // A time budget (args.budget, 1500 ms) keeps a very large page from taking long: what was found so far is given, with "Not everything was checked."
   if (action === 'unseen') {
     const out = [];
+    const began = Date.now();
+    const budget = Number(args.budget) > 0 ? Number(args.budget) : 1500;
     const flat = (t, n) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
     const token = (t, n) => String(t ?? '').replace(/[^\w-]/g, '').slice(0, n);
     const rectOf = (e) => { try { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, r.right, r.bottom].every(Number.isFinite) ? r : null; } catch { return null; } };
@@ -180,66 +202,82 @@ export function pageScript(action, args) {
       return `${token(e.tagName, 12).toLowerCase()}${id ? `#${id}` : ''}${c ? `.${c}` : ''}`;
     };
     const whole = args.whole === true;
+    const seen = whole ? globalThis.__bunnySeen : null;
     const screenW = Number(document.documentElement?.clientWidth) || Number(innerWidth) || 0;
     const screenH = Math.max(200, Number(innerHeight) || 800);
     const offsetY = Number(scrollY) || 0;
     const total = Math.max(Number(document.documentElement?.scrollHeight) || 0, Number(document.body?.scrollHeight) || 0);
     const LEAVE = /(menu|dropdown|modal|popup|popover|tooltip|drawer|overlay|tab-?pane|tabpanel|carousel|slide|swiper|toast|lightbox|sr-only|visually-?hidden|screen-?reader)/i;
     const LEAVE_ROLES = ['menu', 'menubar', 'listbox', 'tooltip', 'dialog', 'alertdialog', 'tabpanel', 'combobox'];
-    // animations that are not finished: whatever they act on is not stuck
-    let animated = [];
-    try { animated = (document.getAnimations?.() ?? []).filter((a) => a?.playState !== 'finished').slice(0, 300).map((a) => a?.effect?.target).filter(Boolean); } catch { animated = []; }
-    const inside = (e, box) => { for (let n = e, i = 0; n && i < 60; n = n.parentElement, i += 1) if (n === box) return true; return false; };
+    // once per look: the elements that an animation or transition acting on opacity has not finished with (one that cannot be told is counted: unsure means silence)
+    const appearing = new Set();
+    try {
+      for (const a of (document.getAnimations?.() ?? []).slice(0, 2000)) {
+        if (!a || a.playState === 'finished' || !a.effect?.target) continue;
+        let acts = true;
+        try { const frames = a.effect.getKeyframes?.(); if (Array.isArray(frames)) acts = frames.some((f) => f && Object.prototype.hasOwnProperty.call(f, 'opacity')); } catch { acts = true; }
+        if (acts) appearing.add(a.effect.target);
+      }
+    } catch { /* no animation list */ }
     const reason = (e) => { // the highest box that is itself near invisible, or why this element is left alone ('leave')
-      let opacity = 1; let culprit = null; let leave = animated.some((t) => inside(e, t)); // asked once per element: an unfinished animation on it or on a parent
+      let opacity = 1; let culprit = null; let culpritAt = -1; let wrapperAt = -1; let leave = false;
       for (let n = e, i = 0; n && i < 60; n = n.parentElement, i += 1) {
         const s = styleOf(n);
         if (!s) return { leave: true };
-        if (s.display === 'none' || s.visibility === 'hidden') return { leave: true };
+        if (s.display === 'none' || s.visibility === 'hidden' || s.position === 'fixed') return { leave: true };
         const o = Number(s.opacity); const own = Number.isFinite(o) ? o : 1;
         opacity *= own;
-        if (own < 0.05) culprit = n;
+        if (own < 0.05) { culprit = n; culpritAt = i; }
+        const tag = String(n.tagName).toUpperCase();
+        if (tag === 'A' || tag === 'BUTTON' || tag === 'FIGURE' || tag === 'LABEL' || tag === 'SUMMARY') wrapperAt = i; // a caption in a link or figure may be there for hover
         const cls = typeof n.className === 'string' ? n.className : n.className?.baseVal;
         const role = String(n.getAttribute?.('role') ?? '').toLowerCase();
         if (n.getAttribute?.('hidden') !== null && n.getAttribute?.('hidden') !== undefined) leave = true;
         if (String(n.getAttribute?.('aria-hidden') ?? '') === 'true' || n.getAttribute?.('inert') !== null && n.getAttribute?.('inert') !== undefined || n.getAttribute?.('popover') !== null && n.getAttribute?.('popover') !== undefined) leave = true;
-        if (LEAVE_ROLES.includes(role) || (String(n.tagName).toUpperCase() === 'DIALOG' && n.getAttribute?.('open') === null) || LEAVE.test(String(cls ?? '')) || LEAVE.test(String(n.id ?? ''))) leave = true;
+        if (LEAVE_ROLES.includes(role) || (tag === 'DIALOG' && n.getAttribute?.('open') === null) || LEAVE.test(String(cls ?? '')) || LEAVE.test(String(n.id ?? ''))) leave = true;
         if (/^(auto|scroll|hidden|clip)$/.test(String(s.overflowX)) || /^(auto|scroll|hidden|clip)$/.test(String(s.overflowY))) { // a box that clips: what lies outside it (a slider's other items) is not on the screen
           const br = rectOf(n); const er = rectOf(e);
           if (br && er && n !== e && (er.right <= br.left || er.left >= br.right || er.bottom <= br.top || er.top >= br.bottom)) leave = true;
         }
+        if (appearing.has(n)) leave = true;
       }
+      if (culprit && wrapperAt > culpritAt) leave = true;
       return { opacity, culprit, leave };
     };
-    const hiddenBoxes = []; const seen = new Set(); let elements = 0;
+    const hiddenBoxes = []; const boxes = new Set(); let elements = 0; let partial = false;
     const visibleSpans = [];
     let list = [];
     try { list = Array.from(document.querySelectorAll('body *')).slice(0, 1500); } catch { list = []; }
-    for (const e of list) {
+    for (let k = 0; k < list.length; k += 1) {
+      if (k % 25 === 24 && Date.now() - began > budget) { partial = true; break; }
+      const e = list[k];
       const tag = String(e.tagName).toUpperCase();
       let own = false;
       for (const n of e.childNodes ?? []) if (n.nodeType === 3 && String(n.textContent ?? '').trim()) { own = true; break; }
       const kind = own || ['IMG', 'INPUT', 'TEXTAREA', 'SELECT'].includes(tag);
       const r = rectOf(e);
       if (!kind || !r || r.width < 2 || r.height < 2) continue;
-      if (tag === 'INPUT' && String(e.getAttribute?.('type') ?? '').toLowerCase() === 'hidden') continue;
+      if (tag === 'INPUT' && /^(hidden|checkbox|radio|file|range)$/i.test(String(e.getAttribute?.('type') ?? ''))) continue; // drawn controls sit on a see-through real one
       const s = styleOf(e);
       if (!s || s.position === 'fixed') continue;
       const top = r.top + offsetY; const bottom = r.bottom + offsetY;
       const v = reason(e);
       if (v.leave) continue;
       if (v.opacity >= 0.05) { visibleSpans.push([top, bottom]); continue; }
+      if (seen && seen.has(e)) { visibleSpans.push([top, bottom]); continue; } // it was visible at some step of the walk (a scene that follows the scroll)
       if (r.right <= 0 || r.left >= screenW) continue; // off to the side: a slider, a menu pushed out of the way
       if (/rect\(\s*0(px)?[ ,]+0(px)?[ ,]+0(px)?[ ,]+0(px)?\s*\)/.test(String(s.clip)) || /inset\(\s*(50|100)%/.test(String(s.clipPath))) continue; // text for screen readers
       if (!whole && (r.bottom <= 0 || r.top >= screenH)) continue; // further down it may only appear when it is scrolled to
       elements += 1;
       const box = v.culprit ?? e;
-      if (!seen.has(box)) { seen.add(box); hiddenBoxes.push({ name: nameOf(box), top, bottom }); }
+      if (!boxes.has(box)) { boxes.add(box); hiddenBoxes.push({ name: nameOf(box), top, bottom }); }
     }
     if (hiddenBoxes.length && elements >= 1) {
       const names = [...new Set(hiddenBoxes.map((b) => b.name))];
-      out.push(flat(`${elements} ${elements === 1 ? 'piece' : 'pieces'} of text, pictures or fields in ${hiddenBoxes.length} ${hiddenBoxes.length === 1 ? 'box' : 'boxes'} stay invisible although on the screen (opacity near 0, nothing animating them): ${names.slice(0, 5).join(', ')}${names.length > 5 ? ' and more' : ''}.`, 200));
-      if (whole && total > screenH * 2) {
+      const tail = partial ? ' Not everything was checked.' : '';
+      const head = `${elements} ${elements === 1 ? 'piece' : 'pieces'} of text, pictures or fields in ${hiddenBoxes.length} ${hiddenBoxes.length === 1 ? 'box' : 'boxes'} stay invisible although on the screen (opacity near 0, nothing making them appear): ${names.slice(0, 5).join(', ')}${names.length > 5 ? ' and more' : ''}.`;
+      out.push(flat(head, 200 - tail.length) + tail);
+      if (whole && !partial && total > screenH * 2) {
         // stretches of two or more screens with nothing visible in them, that also hold something invisible
         const screens = Math.ceil(total / screenH);
         const empty = [];

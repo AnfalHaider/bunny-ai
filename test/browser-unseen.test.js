@@ -7,14 +7,14 @@ import assert from 'node:assert/strict';
 import { pageScript } from '../electron/browserAgent.js';
 import { browserResultText, pageUnseenText } from '../src/server/browserTools.js';
 
-function el(tag, { parent = null, rect = [0, 0, 300, 100], opacity = 1, text = '', attrs = {}, className = '', id = '', display = 'block', visibility = 'visible', overflow = 'visible', clip = 'auto', clipPath = 'none', position = 'static' } = {}) {
+function el(tag, { parent = null, rect = [0, 0, 300, 100], opacity = 1, text = '', attrs = {}, className = '', id = '', display = 'block', visibility = 'visible', overflow = 'visible', clip = 'auto', clipPath = 'none', position = 'static', docTop, opacityFn } = {}) {
   const [left, top, width, height] = rect;
   return {
     tagName: tag.toUpperCase(), className, id, parentElement: parent,
     getAttribute: (k) => (k in attrs ? attrs[k] : null),
-    getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }),
+    getBoundingClientRect: () => { const t = docTop === undefined ? top : docTop - (globalThis.scrollY || 0); return { left, top: t, width, height, right: left + width, bottom: t + height }; },
     childNodes: text ? [{ nodeType: 3, textContent: text }] : [],
-    style: { opacity: String(opacity), display, visibility, overflowX: overflow, overflowY: overflow, clip, clipPath, position },
+    get style() { return { opacity: String(opacityFn ? opacityFn(globalThis.scrollY || 0) : opacity), display, visibility, overflowX: overflow, overflowY: overflow, clip, clipPath, position }; },
   };
 }
 
@@ -23,12 +23,12 @@ function onPage(list, { width = 390, innerHeight = 800, scrollHeight = 800, scro
   const fake = {
     document: { querySelectorAll: () => list, documentElement: { clientWidth: width, scrollHeight }, body: { scrollHeight }, getAnimations: () => animations },
     getComputedStyle: (e) => e.style,
-    window: { scrollTo: (o) => calls.push(o) },
+    window: { scrollTo: (o) => { calls.push(o); globalThis.scrollY = o.top; } },
     innerWidth: width, innerHeight, scrollX: 0, scrollY,
   };
   const saved = {};
   for (const k of Object.keys(fake)) { saved[k] = globalThis[k]; globalThis[k] = fake[k]; }
-  const done = () => { for (const k of Object.keys(fake)) { if (saved[k] === undefined) delete globalThis[k]; else globalThis[k] = saved[k]; } };
+  const done = () => { delete globalThis.__bunnySeen; for (const k of Object.keys(fake)) { if (saved[k] === undefined) delete globalThis[k]; else globalThis[k] = saved[k]; } };
   let out;
   try { out = fn(calls); } catch (err) { done(); throw err; }
   if (out && typeof out.then === 'function') return out.finally(done);
@@ -165,4 +165,85 @@ test('many running animations on a long page are checked quickly (once per eleme
   const started = Date.now();
   assert.deepEqual(unseen(list, { animations }), []);
   assert.ok(Date.now() - started < 1500, `took ${Date.now() - started} ms`);
+});
+
+test('endless animations that do not touch opacity (a float, a glow) do not excuse a section stuck at 0; one that acts on opacity does', () => {
+  const b = body();
+  const wrap = el('div', { parent: b, className: 'floaty', rect: [0, 100, 390, 300] });
+  const sec = el('section', { parent: wrap, className: 'reveal', opacity: 0, rect: [0, 100, 390, 90] });
+  const kid = el('p', { parent: sec, text: 'Stuck', rect: [0, 100, 200, 20] });
+  const float = { playState: 'running', effect: { target: wrap, getKeyframes: () => [{ transform: 'translateY(0)' }, { transform: 'translateY(8px)' }] } };
+  assert.match(unseen([wrap, sec, kid], { animations: [float] })[0], /section\.reveal/);
+  const fade = { playState: 'running', effect: { target: sec, getKeyframes: () => [{ opacity: '0' }, { opacity: '1' }] } };
+  assert.deepEqual(unseen([wrap, sec, kid], { animations: [fade] }), []);
+  const fadeParent = { playState: 'running', effect: { target: wrap, getKeyframes: () => [{ opacity: '0' }, { opacity: '1' }] } };
+  assert.deepEqual(unseen([wrap, sec, kid], { animations: [fadeParent] }), []);
+});
+
+test('thousands of elements and hundreds of running animations are checked within the budget, and a stuck section is still named', () => {
+  const b = body();
+  const list = []; const animations = [];
+  const stuck = el('section', { parent: b, className: 'reveal', opacity: 0, rect: [0, 10, 390, 90] });
+  list.push(stuck, el('p', { parent: stuck, text: 'Stuck', rect: [0, 10, 200, 20] }));
+  for (let i = 0; i < 1400; i += 1) { const d = el('div', { parent: b }); list.push(el('p', { parent: d, text: `line ${i}`, rect: [0, (i % 8) * 90, 300, 20] })); }
+  for (let i = 0; i < 600; i += 1) animations.push({ playState: 'running', effect: { target: el('div', { parent: b, className: `a${i}` }), getKeyframes: () => [{ transform: 'none' }] } });
+  const started = Date.now();
+  const got = unseen(list, { animations });
+  assert.ok(Date.now() - started < 1500, `took ${Date.now() - started} ms`);
+  assert.match(got[0], /section\.reveal/);
+  assert.doesNotMatch(got[0], /Not everything/);
+});
+
+test('when the budget runs out, what was found so far is given with "Not everything was checked."', () => {
+  const b = body();
+  const stuck = el('section', { parent: b, className: 'reveal', opacity: 0, rect: [0, 10, 390, 90] });
+  const list = [stuck, el('p', { parent: stuck, text: 'Stuck', rect: [0, 10, 200, 20] })];
+  for (let i = 0; i < 400; i += 1) list.push(el('p', { parent: b, text: `line ${i}`, rect: [0, 200 + (i % 5) * 90, 300, 20] }));
+  const realNow = Date.now; let t = 0;
+  Date.now = () => { t += 700; return t; }; // every look at the clock is 0.7 s later: the budget (1.5 s) is gone after a few
+  try {
+    const got = onPage(list, {}, () => pageScript('unseen', { whole: false }).unseen);
+    assert.equal(got.length, 1);
+    assert.match(got[0], /section\.reveal/);
+    assert.match(got[0], /Not everything was checked\.$/);
+    assert.ok(got[0].length <= 200);
+  } finally { Date.now = realNow; }
+});
+
+test('a scene that follows the scroll (visible only while in view) is not reported after the walk; one never seen is', async () => {
+  const b = body();
+  const scene = el('section', { parent: b, className: 'scene', docTop: 1500, rect: [0, 0, 390, 300], opacityFn: (y) => (y >= 1000 && y <= 2000 ? 1 : 0) });
+  const sceneText = el('p', { parent: scene, text: 'Follows the scroll', docTop: 1500, rect: [0, 0, 200, 20] });
+  const stuck = el('section', { parent: b, className: 'stuck', docTop: 2100, rect: [0, 0, 390, 300], opacity: 0 });
+  const stuckText = el('p', { parent: stuck, text: 'Never shown', docTop: 2100, rect: [0, 0, 200, 20] });
+  const list = [scene, sceneText, stuck, stuckText];
+  const without = onPage(list, { scrollHeight: 2600 }, () => pageScript('unseen', { whole: true }).unseen);
+  assert.match(without[0], /section\.scene.*section\.stuck|section\.stuck.*section\.scene/, 'without a walk both look stuck');
+  const got = await onPage(list, { scrollHeight: 2600 }, async () => { await pageScript('walk', {}); return pageScript('unseen', { whole: true }).unseen; });
+  assert.equal(got.length >= 1, true);
+  assert.match(got[0], /section\.stuck/);
+  assert.doesNotMatch(got[0], /section\.scene/);
+});
+
+test('false alarm: a see-through real checkbox, radio, file or range input under a drawn control', () => {
+  const b = body();
+  for (const type of ['checkbox', 'radio', 'file', 'range']) assert.deepEqual(unseen([el('input', { parent: b, opacity: 0, attrs: { type }, rect: [0, 50, 20, 20] })]), [], type);
+  assert.equal(unseen([el('input', { parent: b, opacity: 0, attrs: { type: 'text' }, rect: [0, 50, 200, 30] })]).length, 1, 'a text field that is invisible is still told');
+});
+
+test('false alarm: inside a fixed bar (back to top, sticky header) that is faded', () => {
+  const b = body();
+  const bar = el('div', { parent: b, position: 'fixed', opacity: 0, rect: [0, 700, 390, 60] });
+  assert.deepEqual(unseen([bar, el('a', { parent: bar, text: 'Top', rect: [0, 700, 80, 20] })]), []);
+});
+
+test('false alarm: a caption inside a link, button or figure at 0 (it may show on hover); the same box on its own is told', () => {
+  const b = body();
+  for (const tag of ['a', 'button', 'figure']) {
+    const wrap = el(tag, { parent: b, rect: [0, 100, 300, 200] });
+    const cap = el('div', { parent: wrap, className: 'caption', opacity: 0, rect: [0, 250, 300, 40] });
+    assert.deepEqual(unseen([wrap, cap, el('span', { parent: cap, text: 'Name of the work', rect: [0, 250, 100, 20] })]), [], tag);
+  }
+  const plain = el('div', { parent: b, className: 'caption', opacity: 0, rect: [0, 250, 300, 40] });
+  assert.equal(unseen([plain, el('span', { parent: plain, text: 'Name of the work', rect: [0, 250, 100, 20] })]).length, 1);
 });
