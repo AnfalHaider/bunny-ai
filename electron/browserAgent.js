@@ -191,7 +191,7 @@ export function pageScript(action, args) {
     try { animated = (document.getAnimations?.() ?? []).filter((a) => a?.playState !== 'finished').slice(0, 300).map((a) => a?.effect?.target).filter(Boolean); } catch { animated = []; }
     const inside = (e, box) => { for (let n = e, i = 0; n && i < 60; n = n.parentElement, i += 1) if (n === box) return true; return false; };
     const reason = (e) => { // the highest box that is itself near invisible, or why this element is left alone ('leave')
-      let opacity = 1; let culprit = null; let leave = false;
+      let opacity = 1; let culprit = null; let leave = animated.some((t) => inside(e, t)); // asked once per element: an unfinished animation on it or on a parent
       for (let n = e, i = 0; n && i < 60; n = n.parentElement, i += 1) {
         const s = styleOf(n);
         if (!s) return { leave: true };
@@ -208,7 +208,6 @@ export function pageScript(action, args) {
           const br = rectOf(n); const er = rectOf(e);
           if (br && er && n !== e && (er.right <= br.left || er.left >= br.right || er.bottom <= br.top || er.top >= br.bottom)) leave = true;
         }
-        if (animated.some((t) => inside(e, t))) leave = true;
       }
       return { opacity, culprit, leave };
     };

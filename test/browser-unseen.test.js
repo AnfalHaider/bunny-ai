@@ -156,3 +156,13 @@ test('the text for the model: a marked block of page data, cut and scrubbed agai
   assert.match(browserResultText({ note: 'Screenshot taken and shown in the chat.', image: 'data:image/png;base64,AA', unseen: ['1 piece in 1 box stay invisible: p.x'] }), /\| 1 piece in 1 box/);
   assert.match(browserResultText({ note: 'n', page: { title: 't', url: 'https://example.test/', text: 'body', elements: [] }, unseen: ['1 piece in 1 box stay invisible: p.x'] }), /\| 1 piece in 1 box/);
 });
+
+test('many running animations on a long page are checked quickly (once per element, not once per parent)', () => {
+  const b = body();
+  const list = []; const animations = [];
+  for (let i = 0; i < 1500; i += 1) list.push(el('p', { parent: b, text: `line ${i}`, rect: [0, (i % 8) * 90, 300, 20] }));
+  for (let i = 0; i < 300; i += 1) animations.push({ playState: 'running', effect: { target: el('div', { parent: b }) } });
+  const started = Date.now();
+  assert.deepEqual(unseen(list, { animations }), []);
+  assert.ok(Date.now() - started < 1500, `took ${Date.now() - started} ms`);
+});
