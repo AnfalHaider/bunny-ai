@@ -51,7 +51,8 @@ public static class BunnyModelRun {
     // 1. the job: when its last handle closes (this process ends, however it ends), Windows kills every process in it
     IntPtr job = CreateJobObject(IntPtr.Zero, null);
     if (job == IntPtr.Zero) return Fail("CreateJobObject " + Marshal.GetLastWin32Error());
-    EXTENDED_LIMIT limit = new EXTENDED_LIMIT(); limit.Basic.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    EXTENDED_LIMIT limit = new EXTENDED_LIMIT(); limit.Basic.LimitFlags = 0x2000 | 0x8; // KILL_ON_JOB_CLOSE | ACTIVE_PROCESS
+    limit.Basic.ActiveProcessLimit = 2; // this helper and the server: nothing else can be started
     if (!SetInformationJobObject(job, 9, ref limit, Marshal.SizeOf(typeof(EXTENDED_LIMIT)))) return Fail("SetInformationJobObject " + Marshal.GetLastWin32Error());
     if (!AssignProcessToJobObject(job, GetCurrentProcess())) return Fail("AssignProcessToJobObject " + Marshal.GetLastWin32Error());
     // 2. a handle on Bunny's process to wait for (SYNCHRONIZE)

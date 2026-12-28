@@ -66,3 +66,41 @@ setInterval(() => {}, 1000);
   const gone = await wait(() => !alive(Number(serverPid)) && !alive(helperPid), 20000);
   assert.equal(gone, true, 'the server and the helper both ended with Bunny');
 });
+
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+
+test('the helper source is pinned: a change to it shows here and is read by Security', () => {
+  assert.equal(createHash('sha256').update(RUNNER_SOURCE).digest('hex'), '8ad7ea2e8bddb4ad4c5ed2e9d0b866c4e2315cb7a862a23b24eef0bf7487eeb5');
+});
+
+test('the job allows two processes: this helper and the server; nothing else can be started', () => {
+  assert.match(RUNNER_SOURCE, /LimitFlags = 0x2000 \| 0x8;/);
+  assert.match(RUNNER_SOURCE, /limit\.Basic\.ActiveProcessLimit = 2;/);
+});
+
+/** Runs a command line through the helper (as the model runtime is run) and returns what it printed. */
+async function through(t, commandLine) {
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-limit-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const helper = createRunnerHelper({ dataDir: dir });
+  const built = await helper.use();
+  assert.equal(built.ok, true, built.why);
+  const wrap = await helper.wrap({ cwd: dir, commandLine, bunnyPid: process.pid });
+  assert.equal(wrap.ok, true);
+  const r = spawnSync(wrap.file, wrap.args, { encoding: 'utf8', timeout: 60000, windowsHide: true });
+  return { out: String(r.stdout), err: String(r.stderr), code: r.status };
+}
+const CMD = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe');
+
+test('the second process runs: the server itself starts and answers', { skip: !win && 'Windows only', timeout: 120000 }, async (t) => {
+  const got = await through(t, `"${CMD}" /d /c echo ALIVE`);
+  assert.match(got.out, /ALIVE/);
+  assert.equal(got.code, 0);
+});
+
+test('a third process is refused: the server cannot start another program', { skip: !win && 'Windows only', timeout: 120000 }, async (t) => {
+  const got = await through(t, `"${CMD}" /d /c ""${CMD}" /d /c exit 0 && echo CHILD-RAN || echo CHILD-REFUSED"`);
+  assert.doesNotMatch(got.out, /CHILD-RAN/, `${got.out} ${got.err}`);
+  assert.match(got.out, /CHILD-REFUSED/, `${got.out} ${got.err}`);
+});
