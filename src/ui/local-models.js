@@ -23,7 +23,6 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
   let host = root;
   let status = null;
   let removing = false;
-  let adding = false;
   let notice = '';
   let open = false;
   let timer = null;
@@ -154,9 +153,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
       row('Stop after idle', 'Frees memory when you stop chatting', idle)));
     if (s.running) host.append(el('div', { class: 'lm-running-line' }, el('small', { class: 'desc', textContent: `Stops by itself after ${IDLE_LABEL[s.runtime.idleMinutes].toLowerCase()} idle` }), button('Stop now', () => act('/stop'), 'btn')));
     host.append(el('div', { class: 'lm-sub', textContent: 'Models' }));
-    host.append(el('div', { class: 'group lm-group lm-models' }, ...s.models.map(modelRow),
-      row("A model that isn't on this list", "Only from a publisher you trust. Gated models and private logins aren't supported", button('Add by name…', () => { adding = !adding; paint(); }, 'btn'))));
-    if (adding) host.append(addCard());
+    host.append(el('div', { class: 'group lm-group lm-models' }, ...s.models.map(modelRow)));
     if (!places.loaded()) { // no places view (test mode, or a page that is not the window): the one plain row, with no path
       const dl = typeof window !== 'undefined' ? (window.bunnyDesktop ?? window.parent?.bunnyDesktop) : null;
       host.append(el('div', { class: 'group lm-group' }, row('Where models are kept', "Bunny's own folder", el('span', { class: 'tag', textContent: s.usedBytes ? `${gb(s.usedBytes)} used` : 'Nothing downloaded yet' }),
@@ -165,14 +162,6 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     host.append(places.el);
     host.append(el('div', { class: 'desc lm-foot', textContent: 'Chats with a local model stay on this PC. Downloads talk only to Hugging Face and GitHub. Only this window can set up, download, add, start, stop or delete: not a phone, not another PC, and not Bunny itself.' }));
     host.append(el('div', { class: 'group lm-group lm-remove-row' }, row('Remove Bunny local', 'Deletes the program, every downloaded model and the cache', button('Remove…', () => { removing = true; paint(); }, 'btn btn-danger'))));
-  }
-
-  function addCard() {
-    return el('div', { class: 'lm-card warn', 'data-card': 'not-on-list' },
-      el('b', { textContent: "Add a model that isn't on Bunny's list?" }),
-      el('div', { class: 'desc', textContent: "Not on Bunny's list. A model file can carry an attack on the program that loads it, and its chat template is code Bunny has not read. Add one only from a publisher you trust." }),
-      el('div', { class: 'desc', textContent: 'Adding a model by its repository name is not part of this version. Bunny shows this card so you can see how it will work: the repository, the exact version, the file, its size and fingerprint, and the licence tag come first.' }),
-      el('div', { class: 'lm-acts' }, button("Don't add", () => { adding = false; paint(); }, 'btn btn-primary'), button('Add anyway', () => {}, 'btn', { disabled: true, title: 'Not available in this version' })));
   }
 
   function removeCard() {
