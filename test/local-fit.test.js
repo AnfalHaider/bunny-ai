@@ -76,3 +76,25 @@ test('F1: when 16384 is too big the small context stays, with no tools and the r
   assert.equal(got.tools, false);
   assert.equal(got.toolsNote, 'Not enough memory for tools on this PC');
 });
+
+import { fitFor as fitForCommit, chooseContext as chooseCommit, commitNeed, COMMIT_WORDS } from '../src/server/localFit.js';
+test('commit rule: plenty of RAM but too little free commit is "too big" with the Windows words; unreadable commit skips the rule; weights that are only mapped are not counted', () => {
+  const G = 1024 ** 3;
+  const model = { size: 8 * G, kvBytesPerToken: 100_000, nativeCtx: 32768, tools: true };
+  const pc = { freeRam: 14.6 * G, freeVram: null, gpu: false };
+  // 16384 x 100000 B = 1.5 GiB cache + 2 GiB fixed = 3.5 GiB: fits in 8 GiB of commit although the whole file is bigger than the commit
+  assert.ok(Math.abs(commitNeed(model, 16384, pc) - (16384 * 100_000 + 2 * G)) < 1);
+  assert.equal(fitForCommit(model, 16384, { ...pc, freeCommit: 8 * G }).reason, undefined);
+  // 2 GiB of commit left: not offered, with the words
+  const short = fitForCommit(model, 16384, { ...pc, freeCommit: 2 * G });
+  assert.equal(short.result, 'too-big'); assert.equal(short.reason, 'commit'); assert.equal(short.text, COMMIT_WORDS); assert.equal(short.canDownload, false);
+  // unreadable: skipped
+  assert.notEqual(fitForCommit(model, 16384, { ...pc, freeCommit: null }).result, 'too-big');
+  // a smaller context step is tried: 8192 x 100000 + 2 GiB = 2.8 GiB fits in 3 GiB
+  const c = chooseCommit(model, { ...pc, freeCommit: 3 * G });
+  assert.equal(c.ctx, 8192); assert.equal(c.fit.result === 'too-big', false);
+  // the card's share counts: the part of the model put on the card is committed too
+  assert.ok(commitNeed(model, 16384, { ...pc, gpu: true, freeVram: 6 * G }) - commitNeed(model, 16384, pc) === 6 * G);
+  // the RAM rule is unchanged when commit is plentiful
+  assert.equal(fitForCommit({ size: 20 * G, kvBytesPerToken: 1000 }, 8192, { ...pc, freeCommit: 100 * G }).result, 'too-big');
+});

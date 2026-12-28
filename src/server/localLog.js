@@ -14,7 +14,7 @@ const whole = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) 
 const gb = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? `${(Number(v) / GB).toFixed(1)}GB` : null);
 const FIELDS = [
   ['model', (v) => token(v)], ['size', whole], ['ctx', whole], ['gpu', (v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : null)],
-  ['fit', (v) => token(v, 20)], ['freeRam', gb, 'ram'], ['freeVram', gb, 'vram'], ['ms', whole], ['code', (v) => token(v, 40)],
+  ['fit', (v) => token(v, 20)], ['freeRam', gb, 'ram'], ['freeVram', gb, 'vram'], ['freeCommit', gb, 'commit'], ['commitNeed', gb, 'commitneed'], ['ms', whole], ['code', (v) => token(v, 40)],
   ['status', (v) => (Number.isInteger(Number(v)) && Number(v) >= 100 && Number(v) <= 599 ? String(Number(v)) : null)],
 ];
 

@@ -23,6 +23,14 @@ export const FIT_TEXT = {
   'too-big': 'Too big for this PC',
 };
 
+/** Windows must be able to promise (commit) the memory a model program writes to; weights that are only mapped from the file do not count. */
+export const COMMIT_WORDS = "Windows can't reserve enough memory for this model, though some RAM looks free. Close other apps or restart the PC, then try again.";
+export const COMMIT_FIXED = 2 * GB; // the prompt cache (1 GiB) and the buffers (1 GiB)
+export const commitNeed = ({ size, kvBytesPerToken = 0 }, ctx, pc) => {
+  const vram = pc.gpu && Number.isFinite(pc.freeVram) ? Math.max(0, pc.freeVram) : 0;
+  return Number(kvBytesPerToken) * ctx + COMMIT_FIXED + (pc.gpu ? Math.min(Number(size), vram) : 0);
+};
+
 export const needBytes = ({ size, kvBytesPerToken = 0 }, ctx) => Number(size) + Number(kvBytesPerToken) * ctx + OVERHEAD;
 
 /**
@@ -45,7 +53,12 @@ export function fitFor(model, ctx, pc) {
   } else if (need <= FITS_FACTOR * ram) result = 'fits';
   else if (need <= TIGHT_FACTOR * ram) result = 'tight';
   else result = 'too-big';
-  return { result, need, text: FIT_TEXT[result], canDownload: result !== 'too-big' };
+  // the second rule: Windows' free commit. Unreadable: the rule is skipped.
+  const freeCommit = Number.isFinite(pc.freeCommit) ? Math.max(0, pc.freeCommit) : null;
+  const cNeed = commitNeed(model, ctx, pc);
+  const commit = { need: cNeed, free: freeCommit };
+  if (freeCommit !== null && result !== 'too-big' && cNeed > freeCommit) return { result: 'too-big', need, text: COMMIT_WORDS, canDownload: false, reason: 'commit', commit };
+  return { result, need, text: FIT_TEXT[result], canDownload: result !== 'too-big', commit };
 }
 
 /**

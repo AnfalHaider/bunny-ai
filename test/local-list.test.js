@@ -81,3 +81,13 @@ test('S9: with the uploader named (as a test of the rule only) an uncensored ent
     assert.ok(problems(third({ repo: 'ggml-org/Qwen3-4B-GGUF', uploader: 'ggml-org', publisher: 'ggml-org' })).some((p) => /third party's file/.test(p)));
   } finally { assert.deepEqual([...NAMED_UPLOADERS], orig); }
 });
+
+test('S9: every entry must record its base model: an entry from another owner with no base model is refused, so it can never slip past the third-party warning', () => {
+  const l = JSON.parse(JSON.stringify(loadLocalList()));
+  assert.deepEqual(problems(l), [], 'the shipped list records its base models');
+  const other = JSON.parse(JSON.stringify(l[0]));
+  other.id = 'other-x'; other.repo = 'someone/Qwen3-4B-X-GGUF'; delete other.baseModel; // another owner, nothing recorded
+  assert.ok(problems([...l, other]).some((p) => /base model is not recorded/.test(p)));
+  const same = JSON.parse(JSON.stringify(l[0])); same.id = 'same-x'; delete same.baseModel;
+  assert.ok(problems([...l, same]).some((p) => /base model is not recorded/.test(p)), 'a maker\'s own entry records it too');
+});

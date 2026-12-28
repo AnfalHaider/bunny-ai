@@ -106,3 +106,13 @@ test('S14: Windows list: an integrated chip ranks after a separate card, whoever
   assert.deepEqual(parseVideoControllers(raw([{ Name: 'AMD Radeon RX 6600M', AdapterCompatibility: 'Advanced Micro Devices, Inc.' }, { Name: 'AMD Radeon(TM) Graphics', AdapterCompatibility: 'Advanced Micro Devices, Inc.' }])), { vendor: 'AMD', name: 'AMD Radeon RX 6600M' });
   assert.deepEqual(parseVideoControllers(raw([{ Name: 'Intel(R) Arc(TM) A380 Graphics', AdapterCompatibility: 'Intel Corporation' }, { Name: 'Intel(R) UHD Graphics', AdapterCompatibility: 'Intel Corporation' }])), { vendor: 'Intel', name: 'Intel(R) Arc(TM) A380 Graphics' });
 });
+
+import { readFreeCommit } from '../src/server/localHardware.js';
+test('free commit: Win32_OperatingSystem.FreeVirtualMemory (KB) read as bytes; anything unreadable is null', async () => {
+  const run = (out, ok = true) => async () => ({ ok, stdout: out });
+  assert.equal(await readFreeCommit({ run: run('8388608\r\n'), powershell: 'ps' }), 8388608 * 1024);
+  assert.equal(await readFreeCommit({ run: run('not a number'), powershell: 'ps' }), null);
+  assert.equal(await readFreeCommit({ run: run('', false), powershell: 'ps' }), null);
+  assert.equal(await readFreeCommit({ run: run('-5'), powershell: 'ps' }), null);
+  assert.equal(await readFreeCommit({ run: run('1'), powershell: null }), null);
+});

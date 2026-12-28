@@ -39,10 +39,11 @@ export function checkLocalList(list, { sourcesText = null, forSigning = false } 
     if (sourcesText !== null && !(String(sourcesText).includes(m.sha256) && String(sourcesText).includes(m.revision))) say('is not in localModels.sources.md');
     // SP-7 2026-12-29: files that are uncensored, or prepared by someone other than the maker
     const uncensored = m.uncensored === true; const third = isThirdParty(m);
-    if (uncensored || third || m.uploader || m.baseModel) {
-      const b = m.baseModel;
-      if (!b || !b.name || !b.maker || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(String(b.repo ?? ''))) say('its base model is not recorded (name, maker, repo)');
-      else if (!['apache-2.0', 'mit'].includes(b.licence)) say(`the base model's licence ${b.licence} is not apache-2.0 or mit`);
+    // Security 2026-12-29: every entry records its base model, so that "made by someone else" is always judged from the record and never skipped
+    const b = m.baseModel;
+    if (!b || !b.name || !b.maker || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(String(b.repo ?? ''))) say('its base model is not recorded (name, maker, repo)');
+    if (uncensored || third || m.uploader) {
+      if (b && b.name && b.maker && b.repo && !['apache-2.0', 'mit'].includes(b.licence)) say(`the base model's licence ${b.licence} is not apache-2.0 or mit`);
       if (third && repoOwner(m) !== GGML_ORG) {
         if (!NAMED_UPLOADERS.includes(repoOwner(m))) say(`${repoOwner(m)} is not a named uploader (a new one needs Security's review)`);
         if (String(m.uploader ?? '').toLowerCase() !== repoOwner(m)) say('the uploader is not the owner of the repo');

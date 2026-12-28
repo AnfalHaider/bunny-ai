@@ -22,7 +22,7 @@ const inside = (child, parent) => { const c = String(child).replace(/\//g, '\\')
  * @param {(text:string)=>void} o.say              a plain message under the card
  * @param {(m: number)=>string} [o.fmt]
  */
-export function mountPlaces({ getPlaces, post, bridge, say, models = () => [], onLoaded = () => {} }) {
+export function mountPlaces({ getPlaces, post, postRoot = null, bridge, say, models = () => [], onLoaded = () => {} }) {
   const host = el('div', { class: 'lm-places' });
   let view = null; let card = null; let showTemplate = false; let trusted = false; let confirmRemove = null; let timer = null; let leftKey = null; let busy = false; let result = '';
   const KEY = 'bunny.local.leave';
@@ -37,7 +37,7 @@ export function mountPlaces({ getPlaces, post, bridge, say, models = () => [], o
     if (!view?.download) view = null; // the stand-in answers { available: false }: no places view, the page shows its plain row
     paint(); schedule(); onLoaded();
   }
-  function schedule() { clearTimeout(timer); if (view?.move) timer = setTimeout(refresh, 600); }
+  function schedule() { clearTimeout(timer); if (view?.move || (view?.own ?? []).some((o) => o.check?.state === 'running')) timer = setTimeout(refresh, 600); }
   // F6: adding a file reads all of it once; while it does, the line says how far it is and Cancel stops it
   let checkingPct = null;
   async function addChecked(token) {
@@ -46,7 +46,10 @@ export function mountPlaces({ getPlaces, post, bridge, say, models = () => [], o
     try { await call('add-file', { token }); } finally { clearInterval(poll); checkingPct = null; paint(); }
   }
   async function call(path, body) {
-    try { take(await post(path, body)); say(''); } catch (err) { say(err.message ?? 'That did not work.'); }
+    try {
+      if (path.startsWith('/') && postRoot) { await postRoot(path.slice(1), body); view = await getPlaces(); } else take(await post(path, body));
+      say('');
+    } catch (err) { say(err.message ?? 'That did not work.'); }
     paint(); schedule();
   }
   async function dialog(run, after) {
@@ -91,8 +94,33 @@ export function mountPlaces({ getPlaces, post, bridge, say, models = () => [], o
     return wrap;
   }
 
+  /** A file found by searching: what the person is told about where it came from, and the tool check (a pass turns tools on; nothing else does). */
+  function foundLines(o) {
+    const c = o.check; const out = [];
+    if (o.found.original) out.push(el('small', { class: 'desc', textContent: `Original: ${o.found.original} (as the uploader says)` }));
+    if (c?.state === 'running') out.push(el('div', { class: 'lm-prog', role: 'progressbar', 'aria-valuenow': Math.round((c.done / c.total) * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, el('i', { style: `width:${Math.round((c.done / c.total) * 100)}%` })),
+      el('small', { class: 'desc', textContent: `Checking tools… (${c.done} of ${c.total}) · chat works now` }));
+    else if (c?.state === 'passed') out.push(el('small', { class: 'desc', textContent: `Passed a check on this PC · fingerprint ${String(o.sha256 ?? '').slice(0, 6)}. A model that passes can still be fooled.` }));
+    else if (c?.state === 'chat-only') out.push(el('small', { class: 'lm-err', textContent: c.note ?? 'Chat only: this model did not pass a tool check.' }));
+    else if (c?.state === 'unfinished') out.push(el('small', { class: 'desc', textContent: c.note ?? 'The check did not finish. It carries on next time.' }));
+    else out.push(el('small', { class: o.chatOnly ? 'lm-err' : 'desc', textContent: o.chatOnly ?? 'Not tested by Bunny. Chat only until a check on this PC passes.' }));
+    return out;
+  }
+  function foundActs(o) {
+    const c = o.check; const acts = [];
+    if (o.chatOnly) { /* never checked: the template rules it out */ }
+    else if (c?.state === 'running') acts.push(button('Cancel', () => call('/check-cancel', { id: o.id }), 'btn'));
+    else if (c?.state !== 'passed' && c?.state !== 'chat-only') acts.push(button(c?.state === 'unfinished' ? 'Carry on the check' : 'Check tools', () => call('/check', { id: o.id }), 'btn', { 'aria-label': `Check tools with ${o.name}` }));
+    acts.push(button('Delete', () => call('remove-file', { id: o.id }), 'btn btn-danger', { 'aria-label': `Delete ${o.name}` }));
+    return acts;
+  }
   function ownGroup(v) {
-    const rows = v.own.map((o) => el('div', { class: 'lm-model', 'data-own': o.id },
+    const rows = v.own.map((o) => o.found ? el('div', { class: 'lm-model', 'data-own': o.id },
+      el('div', { class: 'lm-head' }, el('div', { class: 'lm-l' }, el('b', { textContent: o.name }),
+        el('div', { class: 'lm-meta' }, el('span', { class: 'tag lm-ready', textContent: 'Ready' }), el('span', { class: 'tag', textContent: gb(o.size) }), el('span', { class: 'tag', textContent: `by ${o.found.uploader}` }), el('span', { class: 'tag', textContent: o.found.licence ?? 'No licence named' }),
+          el('span', { class: 'tag nt', textContent: 'Not tested by Bunny' }), el('span', { class: 'tag', textContent: o.check?.state === 'passed' ? 'Uses tools' : 'Chat only' }))),
+        el('div', { class: 'lm-acts' }, ...foundActs(o))),
+      ...foundLines(o)) : el('div', { class: 'lm-model', 'data-own': o.id },
       el('div', { class: 'lm-head' }, el('div', { class: 'lm-l' }, el('b', { textContent: o.name }),
         el('div', { class: 'lm-meta' }, o.damaged ? el('span', { class: 'lm-fit big', textContent: 'Damaged' }) : null, el('span', { class: 'tag', textContent: gb(o.size) }), el('span', { class: 'tag', textContent: 'Your file' }), el('span', { class: 'tag', textContent: "Not on Bunny's list" }), el('span', { class: 'tag', textContent: o.toolsOn && o.format !== 'none' ? 'Tools on' : 'Tools off' }))),
         el('div', { class: 'lm-acts' }, button('Remove from list', () => call('remove-file', { id: o.id }), 'btn', { 'aria-label': `Remove ${o.name} from the list` }))),
