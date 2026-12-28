@@ -121,6 +121,7 @@ export function scrubPageLine(text, max = 200) {
   let s = String(text ?? '');
   s = s.replace(/\b((?:https?|wss?|ftp):\/\/[^\s"'<>()?#]+)[?#][^\s"'<>()]*?(?=[:,;.]?(?:\s|$|["'<>()]))/gi, '$1'); // an address with a query or a fragment
   s = s.replace(/([\w./~%-]+\.(?:js|mjs|css|map|json|html?|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp[34]|webm|pdf))[?#][^\s"'<>()]*?(?=[:,;.]?(?:\s|$|["'<>()]))/gi, '$1'); // a file name or path with one
+  s = s.replace(/((?:\/|\b[\w.-]+\/)[\w~%./-]*[\w~%-])[?#][^\s"'<>()]*?(?=[:,;.]?(?:\s|$|["'<>()]))/g, '$1'); // a path with a slash in it, with a query or a fragment, whatever it ends in
   s = s.replace(/\s+/g, ' ').trim();
   // a key printed in quotes, as a page's own console prints an object ("password": "..."), is not caught by the shared patterns: its value is hidden here
   s = s.replace(/(["']?(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|authorization|session[_-]?id)["']?\s*[:=]\s*["']?)[^\s"',}]{4,}/gi, '$1[hidden]');

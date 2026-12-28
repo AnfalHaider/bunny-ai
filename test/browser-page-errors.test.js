@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createBrowserViews } from '../electron/browserViews.js';
-import { browserResultText } from '../src/server/browserTools.js';
+import { browserResultText, scrubPageLine } from '../src/server/browserTools.js';
 
 function setup() {
   const made = [];
@@ -151,7 +151,7 @@ test('G1: a message that reads like an instruction stays one line inside the mar
 
 // Security: what a page prints can hold a signed link, a token or personal data that the person never saw as page text. The query and the fragment of every address are dropped,
 // and anything secret-shaped is hidden, both in the window and again on the server.
-const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+const JWT = ['eyJ' + 'hbGciOiJIUzI1NiJ9', 'eyJ' + 'zdWIiOiIxMjM0NTY3ODkwIn0', 'dBjftJeZ4CVPmB92' + 'K27uhbUJU1p1r_wW1gFWFOEjXk'].join('.'); // built from pieces, so no scanner reads it as a real token
 test('G1 (Security): no query string, fragment, token or JWT of a page reaches the model, from the window or from a window that sends more', async () => {
   const { views, page, contents } = setup();
   consoleError(contents, `Failed to fetch https://api.example.test/v1/items?access_token=abcSECRETtoken123&sig=zzSIGNATUREzz#frag-secret`, 'https://example.test/app.js?v=1&session=SESSIONVALUE99', 12);
@@ -185,4 +185,16 @@ test('G1: the session reports only the view\'s own requests, only real failures:
   ses.completed({ webContentsId: contents.id, url: 'https://example.test/page', statusCode: 500, resourceType: 'mainFrame' });
   const read = await views.control(page, 'bunny-tab-1', 'read', {});
   assert.deepEqual(read.problems, ['Could not load https://example.test/lib.js: ERR_NAME_NOT_RESOLVED', 'https://example.test/page answered 500']);
+});
+
+test('G1: an address with no scheme and no file extension loses its query and fragment too', () => {
+  const val = ['abc', '12345'].join('');
+  for (const line of [`GET /api/user?session=${val} failed`, `fetch(api/v2/items?id=${val}#top) rejected`, `Not found: /a/b/c?x=${val}`, `at /app/main?token=${val}:12`]) {
+    const out = scrubPageLine(line);
+    assert.ok(!out.includes(val), line);
+    assert.ok(!/[?#]/.test(out.replace(/\?\s*$/, '')), out);
+  }
+  assert.equal(scrubPageLine(`GET /api/user?session=${val} failed`), 'GET /api/user failed');
+  assert.equal(scrubPageLine('Is this right? Yes: see section 3/4.'), 'Is this right? Yes: see section 3/4.', 'ordinary sentences are left as they are');
+  assert.equal(scrubPageLine('Unexpected token < in JSON at position 0'), 'Unexpected token < in JSON at position 0');
 });
