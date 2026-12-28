@@ -6,12 +6,12 @@ import { resetProfile, connectAnthropic } from './helpers.js';
 
 const SIZES = [['1400', 1400, 900], ['360', 360, 780]];
 
-/** The page is really in front: the backdrop is shown and what sits at the middle of the screen and near both sides belongs to it, not to a drawer or a pane under it. */
+/** The page is really in front: the backdrop is shown and what sits at the middle of the screen and near both sides (the left edge of the page, beside the sidebar from 761 px) belongs to it, not to a drawer or a pane under it. */
 async function expectPageInFront(page, file) {
   await expect(page.locator('#settings-backdrop')).toBeVisible();
   await expect(page.locator('#settings-frame')).toBeVisible();
   await expect(page.locator('#settings-frame')).toHaveAttribute('src', new RegExp(`${file}\\.html`));
-  const covered = await page.evaluate(() => [[innerWidth / 2, innerHeight / 2], [12, innerHeight / 2], [innerWidth - 12, innerHeight / 2]].map(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('#settings-backdrop'))));
+  const covered = await page.evaluate(() => [[innerWidth / 2, innerHeight / 2], [(document.querySelector('.sidebar')?.getBoundingClientRect().right > 0 && innerWidth > 760 ? document.querySelector('.sidebar').getBoundingClientRect().right : 0) + 12, innerHeight / 2], [innerWidth - 12, innerHeight / 2]].map(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('#settings-backdrop'))));
   expect(covered, 'what is on screen at the middle and both sides is the page').toEqual([true, true, true]);
 }
 

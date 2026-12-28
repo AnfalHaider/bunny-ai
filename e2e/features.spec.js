@@ -189,11 +189,14 @@ test('the model picker is driven from the keyboard', async ({ page }) => {
   await search.press('ArrowUp');
   await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
 
-  // End jumps to the last one.
+  // End jumps to the last row, which is Manage models; one up is the last model.
   await search.press('End');
   await expect(options.last()).toHaveAttribute('aria-selected', 'true');
-  const lastModel = await options.last().getAttribute('data-model');
-  const lastName = ((await options.last().locator('.model-name').first().textContent()) ?? '').replace('★', '').trim();
+  await expect(options.last()).toHaveText('Manage models');
+  await search.press('ArrowUp');
+  const lastRow = page.locator('.picker-panel [role="option"][aria-selected="true"]');
+  const lastModel = await lastRow.getAttribute('data-model');
+  const lastName = ((await lastRow.locator('.model-name').first().textContent()) ?? '').replace('★', '').trim();
 
   // Enter takes the highlighted model.
   await search.press('Enter');

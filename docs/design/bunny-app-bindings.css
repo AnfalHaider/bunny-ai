@@ -2110,3 +2110,31 @@ textarea.bad, input.bad { border-color: var(--bad); }
 .sidebar[data-scrolls] .sidebar-foot::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 24px; background: linear-gradient(to top, var(--bg-sidebar), transparent); pointer-events: none; }
 /* the trust card's question block is only a wrapper: its buttons belong to the card's own scrolling area, so they can stay at the card's bottom */
 #fr-trust-card .fr-q { display: contents; }
+
+/* PLACES: a place page has no section list and no "Settings" heading; beside the sidebar it is a page, not a window (chat.js adds .is-place from 761 px) */
+.settings-window[data-kind="page"] { grid-template-columns: minmax(0, 1fr); }
+.settings-window[data-kind="page"] .settings-nav, .settings-window[data-kind="page"] .settings-head h2 { display: none; }
+.settings-window[data-kind="page"] .settings-head .settings-section-name { display: block; flex: 1; }
+.settings-window[data-kind="page"] .settings-body { grid-column: 1; }
+@media (max-width: 639px) { .settings-window[data-kind="page"] .settings-back { font-size: 0; } }
+.settings-backdrop.is-place { position: fixed; top: 0; right: 0; bottom: 0; left: var(--place-left, var(--sidebar-w)); z-index: 20; display: flex; padding: 0; background: var(--surface); } /* under the menus, which may reach over it from the sidebar */
+body:has(.settings-backdrop.is-place:not([hidden])) .pane { visibility: hidden; } /* a narrow window floats the workbench above; it comes back when the page closes */
+.settings-backdrop.is-place[hidden] { display: none; }
+.is-place .settings-window:focus { outline: none; }
+html.embedded main.page:has(.place-head) { max-width: calc(940px + 2 * var(--sp-12)); margin-inline: auto; }
+@media (min-width: 1000px) { /* Settings: the list and its section make the 940 px together; the head keeps the whole width, so the X stays in the page's corner */
+  .is-place .settings-window[data-kind="settings"] { grid-template-columns: minmax(0, 1fr) 240px minmax(0, 700px) minmax(0, 1fr); }
+  .is-place .settings-window[data-kind="settings"] .settings-head { grid-column: 1 / -1; }
+  .is-place .settings-window[data-kind="settings"] .settings-nav { grid-column: 2; }
+  .is-place .settings-window[data-kind="settings"] .settings-body { grid-column: 3; }
+}
+.is-place .settings-window { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; animation: none; }
+.is-place .settings-window[data-kind="page"] .settings-head { justify-content: flex-end; padding: var(--sp-3) var(--sp-6) 0; border: 0; }
+.is-place .settings-window[data-kind="page"] .settings-head .settings-section-name { visibility: hidden; } /* the page's own title is the only heading */
+@media (max-width: 760px) { .settings-backdrop.is-place { left: 0; } }
+.sidebar .nav-row[aria-current="page"], #settings-open[aria-current="page"] { background: var(--hover); font-weight: var(--fw-semibold); }
+
+#main-chat { flex: none; white-space: nowrap; min-height: 36px; }
+#main-chat[hidden] { display: none; }
+.toolbar > #main-chat:not([hidden]) { display: inline-flex; align-items: center; } /* a phone keeps it on the bar */
+@media (max-width: 700px) { #main-chat { min-height: 44px; } }

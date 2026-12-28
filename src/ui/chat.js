@@ -3644,7 +3644,7 @@ async function compactChat() {
     await refreshSession();
     renderContext(result.after);
     const line = `Freed space: ${result.before.used.toLocaleString()} → ${result.after.used.toLocaleString()} tokens`;
-    $('status').textContent = line;
+    $('status').textContent = `Compacted: ${result.before.used.toLocaleString()} → ${result.after.used.toLocaleString()} tokens`;
     if (said) said.textContent = line;
     setTimeout(() => { $('status').textContent = ''; }, 4000);
   } catch (err) {
