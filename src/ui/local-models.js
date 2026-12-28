@@ -106,6 +106,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     else if (m.state === 'ready') lines.push(el('small', { class: 'desc', textContent: `Checked · fingerprint ${m.fingerprint}` }));
     else if (m.fit === 'too-big') lines.push(el('small', { class: 'desc', textContent: `Too big for this PC: needs about ${gb(m.needBytes)} free, ${gb(m.availBytes)} is available` }));
     else if (m.fit === 'slow' || m.fit === 'tight' || m.fit === 'fits-gpu') lines.push(el('small', { class: 'desc', textContent: m.fitText }));
+    if (m.uncensored && m.madeFrom) lines.push(el('small', { class: 'desc', textContent: `Made from ${m.madeFrom.name} by ${m.madeFrom.maker}. Safety limits removed by ${m.publisher}.` }));
     if (m.toolsNote) lines.push(el('small', { class: 'desc', textContent: m.toolsNote }));
     if (warnFor === m.id && m.warning) lines.push(warnCard(m));
     else if (chooseFor === m.id) lines.push(chooseCard());

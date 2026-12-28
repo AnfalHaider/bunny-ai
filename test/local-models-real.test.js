@@ -43,6 +43,7 @@ async function service(t, extra = {}) {
     dataDir: dir, list: LIST, pins: PINS, fetchImpl: hub, trial: async () => true, gpuInfo: async () => null,
     pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }),
     launch: async ({ args, cwd, env }) => spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }),
+    readCommit: async () => null, // the real PC's free commit would make these tests depend on what else is running
     ...extra,
   });
   t.after(async () => { await lm.stopAll(); await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); });
