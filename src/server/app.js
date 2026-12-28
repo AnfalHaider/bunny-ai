@@ -125,7 +125,7 @@ import { declinedText, toolErrorText } from './chat.js'; // RT4 (items 4, 10)
 import { workRecord } from './workRecord.js'; // RT4 (item 5)
 import { namedOutputs, missingOutputs } from './namedOutputs.js';
 import { pageRefs } from './pageRefs.js';
-import { CANNOT_RUN, NAMED_TOOLS, fitToTools } from './toolWords.js';
+import { NAMED_TOOLS, dontAskToRun, fitToTools, runWords } from './toolWords.js';
 import { dropRepeatedParagraphs } from './repeatedText.js';
 import { checkWorthAsking } from './checkNeeded.js';
 import { alreadyHave, stillCan, unreadClaim } from './capabilityHelp.js';
@@ -3374,7 +3374,7 @@ export async function createApp({ speechFetch = null, localModels: localModelsOp
       // The words follow the tools: a tool a rule denies is not named in anything Bunny says to the model (PG-2 takes it out of the list further down).
       const deniedTools = new Set(NAMED_TOOLS.filter((n) => checkToolName(activeRules().filter((r) => r.kind === 'tool'), n)?.effect === 'deny'));
       const fit = (text) => fitToTools(text, deniedTools);
-      const codeTextFor = (canRun) => modeTexts.code.replace('%RUN%', canRun ? (deniedTools.has('run_command') ? CANNOT_RUN : RUN_TEXT) : PLAN_TEXT);
+      const codeTextFor = (canRun) => modeTexts.code.replace('%RUN%', canRun ? runWords(RUN_TEXT, deniedTools) : PLAN_TEXT);
       const modeText = workMode === 'code' ? (workspace ? codeTextFor(permissionMode !== 'plan') : NO_FOLDER_TEXT) : modeTexts[workMode];
       const folderText = workspace
         ? `Workspace folder: ${workspace.root}. All file paths are relative to it. Permission mode: ${permissionMode}`
@@ -4399,12 +4399,7 @@ ${parsed.prompt ?? ''}`; // W33-1: the prompt it will run is on the card
               // After three of them in one reply the card is shown (a real choice may look like this).
               if (asksToRunCommands(q) && runAskRefusals < 3) {
                 runAskRefusals += 1;
-                result = workspace
-                  ? (permissionMode === 'plan'
-                    ? 'Do not ask the person to run commands. This chat is in Plan mode: write the commands as part of your plan, and if they should be run now, call request_capability with leave_plan_mode.'
-                    : 'Do not ask the person to run commands: you have run_command and start_process, so run them yourself.')
-                  : 'Do not ask the person to run commands. You have no folder to run them in yet: call request_capability with code_mode.';
-                result = deniedTools.has('run_command') ? CANNOT_RUN : fit(result);
+                result = dontAskToRun({ folder: Boolean(workspace), plan: permissionMode === 'plan' }, deniedTools);
                 shown = 'Not asked';
                 break;
               }
@@ -5320,7 +5315,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
                 checkNudged = true;
                 return lastCheckFailed && checkSeq > editSeq
                   ? 'Your last check failed. If fixing it is part of what was asked and allowed, fix the cause and run it again. If the failures are what you were asked to report, or you may not change the code, report them as they are. Never change a test or an expected result to make a failing check pass. Or say plainly in a line starting "Not checked:" that you could not, and why.'
-                  : deniedTools.has('run_command') ? 'You changed files after your last check. Check them by reading them, or by looking if you have a browser tool, or say plainly in a line starting "Not checked:" that you could not, and why.'
+                  : deniedTools.has('run_command') && deniedTools.has('start_process') ? 'You changed files after your last check. Check them by reading them, or by looking if you have a browser tool, or say plainly in a line starting "Not checked:" that you could not, and why.'
                     : 'You changed files after your last check. Run the project\'s check now (its tests, build, or a look at the result), or say plainly in a line starting "Not checked:" that you could not, and why.';
               }
               // RT3: a Code reply that hands the job back by asking for pasted data, with nothing saved in the folder, is sent back once: try the pages, then save what was found.

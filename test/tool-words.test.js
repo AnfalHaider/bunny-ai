@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fitToTools, NAMED_TOOLS } from '../src/server/toolWords.js';
+import { CANNOT_RUN, dontAskToRun, fitToTools, NAMED_TOOLS } from '../src/server/toolWords.js';
 import { startApp, post } from './helpers.js';
 
 const j = { 'content-type': 'application/json' };
@@ -61,11 +61,36 @@ for (const tool of NAMED_TOOLS) {
   });
 }
 
-test('with run_command denied the model is told to check by reading, after an edit too', async (t) => {
-  const requests = await firstRequests(t, { deny: ['run_command'], script: [{ name: 'write_file', args: { path: 'a.js', content: 'const a = 1;\n' } }, 'Done.', 'Done.\nNot checked: cannot run.'] });
+test('with both ways to run denied the model is told to check by reading, after an edit too', async (t) => {
+  const requests = await firstRequests(t, { deny: ['run_command', 'start_process'], script: [{ name: 'write_file', args: { path: 'a.js', content: 'const a = 1;\n' } }, 'Done.', 'Done.\nNot checked: cannot run.'] });
   const all = said(requests);
   assert.match(all, /You cannot run commands in this chat\. Check by reading the files/);
   assert.doesNotMatch(all, /Run the project's check now \(its tests, build/);
+});
+
+test('with only run_command denied the model is told to use start_process', async (t) => {
+  const all = said(await firstRequests(t, { deny: ['run_command'] }));
+  assert.match(all, /You run commands yourself with start_process: never ask/);
+  assert.doesNotMatch(all, /You cannot run commands/);
+});
+
+test('the answer to "please run this" is never empty and never names a denied tool', () => {
+  const tools = ['run_command', 'start_process', 'request_capability'];
+  for (let set = 0; set < 8; set += 1) {
+    const denied = new Set(tools.filter((_, i) => set & (1 << i)));
+    for (const where of [{ folder: true, plan: false }, { folder: true, plan: true }, { folder: false, plan: false }]) {
+      const text = dontAskToRun(where, denied);
+      assert.ok(text.length > 30, `${[...denied]} ${JSON.stringify(where)}`);
+      for (const name of denied) assert.ok(!text.includes(name), `${name} in: ${text}`);
+    }
+  }
+  assert.equal(dontAskToRun({ folder: true, plan: false }, new Set()), 'Do not ask the person to run commands: you have run_command and start_process, so run them yourself.');
+  assert.equal(dontAskToRun({ folder: true, plan: false }, new Set(['run_command', 'start_process'])), CANNOT_RUN);
+});
+
+test('without request_capability, "do not work around it" stays', () => {
+  const usual = 'When you need something you do not have, do not work around it: call request_capability so the person can give it to you (code_mode for files, commands and programs; computer_use to control this computer; new_tool for anything else) straight away, without asking in words first. Next.';
+  assert.equal(fitToTools(usual, new Set(['request_capability'])), 'When you need something you do not have, do not work around it. Next.');
 });
 
 test('a sentence is dropped whole and the line breaks stay', () => {
