@@ -40,7 +40,7 @@ export const chooseBackend = ({ vendor = null, useGpu = true, vulkanRecorded = V
 
 export function createRealLocalModels({
   dataDir, list = loadLocalList(), pins = loadRuntimePins(), fetchImpl = fetchHop, launch = null, helper = null, runtime = null,
-  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, search = null, allowIncompletePins = false, clock = Date.now,
+  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, search = null, toolCheck = null, autoCheckDelayMs = 3000, allowIncompletePins = false, clock = Date.now,
 } = {}) {
   const file = join(dataDir, 'local-models.json');
   const pin = pins['llama-server'];
@@ -254,8 +254,9 @@ export function createRealLocalModels({
       throw new PlaceError('place.refused', `${err.message ?? 'This file was refused.'} The file was deleted.`, 422);
     }
     const seen = foundSeen.get(id.slice(6));
-    await placesImpl.addFound({ real, name: e.name, facts, found: { repo: e.repo, revision: e.revision, sha256: e.sha256, uploader: e.publisher, original: seen?.baseModel ?? null, licence: e.licence ?? null } });
+    const made = await placesImpl.addFound({ real, name: e.name, facts, found: { repo: e.repo, revision: e.revision, sha256: e.sha256, uploader: e.publisher, original: seen?.baseModel ?? null, licence: e.licence ?? null } });
     await refreshReady();
+    if (made?.id) queueAutoCheck(made.id); // its checks have passed: the tool check starts by itself when nothing local is answering
   }
   // ---- search (spec section 16): window only; the searching itself is localSearch.js, given in as `search`
   const searchNote = (err) => (err?.code === 'search.offline' ? 'offline' : err?.code === 'search.busy' ? 'busy' : null);
@@ -302,8 +303,9 @@ export function createRealLocalModels({
   // ---- the tool check at first use (spec section 16): runs in the model program, in the background, in a folder Bunny makes and deletes; the tools and the cases are localToolCheck.js
   const checks = new Map(); // own id -> { ctl }
   const CAP_MS = 5 * 60_000;
-  async function startToolCheck(id, { makeTools, runToolCheck, tmpRoot = join(dataDir, 'tmp-check'), signal = null } = {}) {
+  async function startToolCheck(id, { makeTools = toolCheck?.makeTools, runToolCheck = toolCheck?.runToolCheck, tmpRoot = join(dataDir, 'tmp-check'), signal = null } = {}) {
     await load();
+    if (typeof makeTools !== 'function' || typeof runToolCheck !== 'function') throw new LocalError('local.notAvailable', 'The tool check is not part of this version.', 404);
     await staleChecks();
     const rec = await placesImpl.ownRecord(id);
     if (!rec) throw new LocalError('place.unknownEntry', 'That model is not in the list.', 404);
@@ -314,7 +316,9 @@ export function createRealLocalModels({
     const keyOf = checkKeyOf(rec, pin.tag);
     if (rec.check && rec.check.key === keyOf && (rec.check.state === 'passed' || rec.check.state === 'chat-only')) return { started: false, state: rec.check.state };
     const ctl = new AbortController();
-    checks.set(id, { ctl });
+    const mine = { ctl, preempted: false, userCancelled: false };
+    checks.set(id, mine);
+    const endCall = runner.begin(); // the idle stop waits while the check runs
     const stopOnOuter = () => ctl.abort();
     signal?.addEventListener('abort', stopOnOuter, { once: true });
     await mkdir(tmpRoot, { recursive: true });
@@ -323,7 +327,7 @@ export function createRealLocalModels({
       let out = null;
       try {
         await placesImpl.setCheck(id, { state: 'running', done: keep?.results?.length ?? 0, total: 31, key: keyOf, resume: keep });
-        await ensure('own:' + id, { who: 'window' });
+        await ensure('own:' + id, { who: 'window', forCheck: true });
         if (ctl.signal.aborted) throw new LocalError('local.cancelled', 'The check was cancelled.', 409);
         const ep = runner.endpoint();
         if (!ep) throw new LocalError('local.notRunning', 'The model did not start.', 409);
@@ -338,8 +342,8 @@ export function createRealLocalModels({
       } catch (err) {
         const cancelled = ctl.signal.aborted;
         checks.delete(id);
-        await placesImpl.setCheck(id, { state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, note: cancelled ? 'The check was cancelled. It carries on next time.' : 'The check could not run.' }).catch(() => {});
-      } finally { checks.delete(id); signal?.removeEventListener('abort', stopOnOuter); await refreshReady().catch(() => {}); }
+        await placesImpl.setCheck(id, { state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, ...(mine.userCancelled ? { userCancelled: true } : {}), note: mine.preempted ? 'Paused for your chat. It carries on afterwards.' : cancelled ? 'The check was cancelled.' : 'The check could not run.' }).catch(() => {});
+      } finally { endCall(); checks.delete(id); signal?.removeEventListener('abort', stopOnOuter); await refreshReady().catch(() => {}); if (mine.preempted) queueAutoCheck(id); }
     })();
     return { started: true };
   }
@@ -368,7 +372,28 @@ export function createRealLocalModels({
       downloads.set(id, { ctl: new AbortController(), done: from, from, startedAt: clock(), error: null, paused: true });
     }
   }
-  async function cancelToolCheck(id) { checks.get(id)?.ctl.abort(); return placesView(); }
+  async function cancelToolCheck(id) { const c = checks.get(id); if (c) { c.userCancelled = true; c.ctl.abort(); } autoQueue.delete(id); return placesView(); } // a check the person stopped does not start again by itself
+
+  // ---- the check starts by itself after a download (and again after a runtime change or a chat that came first): in the background, one at a time, only when nothing local is
+  // answering and no other local model is running, and never for a model that does not fit now. Cancel stops it for good (until the person asks again).
+  const autoQueue = new Set(); let autoTimer = null;
+  function queueAutoCheck(id) { if (!toolCheck) return; autoQueue.add(id); armAuto(); }
+  function armAuto() { if (autoTimer || !autoQueue.size) return; autoTimer = setTimeout(() => { autoTimer = null; void tickAuto(); }, autoCheckDelayMs); autoTimer.unref?.(); }
+  async function tickAuto() {
+    try {
+      for (const id of [...autoQueue]) {
+        const rec = await placesImpl.ownRecord(id);
+        if (!rec || !rec.found || rec.chatOnly || rec.check?.userCancelled || rec.check?.state === 'passed' || rec.check?.state === 'chat-only') { autoQueue.delete(id); continue; }
+        if (checks.size || runner.inflight() > 0 || (runner.running() && runner.running().modelId !== `own:${id}`) || moving) continue; // wait
+        const hw = await hardware();
+        const fit = chooseContext({ id: `own:${id}`, name: rec.name, size: rec.size, kvBytesPerToken: rec.kvBytesPerToken, nativeCtx: rec.contextLength ?? 8192, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
+        autoQueue.delete(id);
+        if (fit.fit.result === 'too-big') { await placesImpl.setCheck(id, { state: 'unfinished', done: 0, total: 31, key: checkKeyOf(rec, pin.tag), note: 'Not checked yet: this model does not fit in memory right now. Check tools when it does.' }); continue; }
+        await startToolCheck(id).catch(() => {});
+        break;
+      }
+    } finally { armAuto(); }
+  }
   async function pause(id) { await load(); need(id); const d = downloads.get(id); if (d && !d.paused) { d.paused = true; d.ctl.abort(); } return status(); }
   async function resume(id) { await load(); need(id); downloads.delete(id); return download(id, { useDefault: true, confirmed: true }); } // a paused download goes on where it was started
   async function cancel(id) {
@@ -397,8 +422,13 @@ export function createRealLocalModels({
   async function stopNow() { await load(); await runner.stop(); return status(); }
 
   /** Who may start: the window and the person's typed Quick ask question (decided by the caller); anyone else only gets a model that already runs (LM-13, LM-14, LM-18). */
-  async function ensure(id, { who = 'window' } = {}) {
+  async function ensure(id, { who = 'window', forCheck = false } = {}) {
     await load();
+    // a chat message comes first: a check that is running stops (it carries on or starts again afterwards)
+    if (!forCheck && who === 'window' && checks.size) {
+      for (const c of checks.values()) { c.preempted = true; c.ctl.abort(); }
+      for (let i = 0; i < 100 && checks.size; i += 1) await new Promise((r) => setTimeout(r, 100));
+    }
     await staleChecks();
     const ownId = String(id).startsWith('own:') ? String(id).slice(4) : null;
     const e = ownId ? null : need(id);

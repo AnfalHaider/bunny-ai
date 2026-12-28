@@ -35,7 +35,7 @@ const GOOD = makeGguf({ arch: 'llama', contextLength: 32768 });
 const ODD = makeGguf({ arch: 'not-a-real-arch-name' });
 const result = (over = {}) => ({ repo: 'someone/Found-GGUF', uploader: 'someone', revision: 'b'.repeat(40), file: 'Found-Q4_K_M.gguf', size: GOOD.length, sha256: sha(GOOD), licence: 'apache-2.0', gated: false, baseModel: 'Acme/Found', architecture: 'llama', contextLength: 8192, uncensoredHint: false, ...over });
 
-async function service(t, { search, files = {}, pcOver = {} } = {}) {
+async function service(t, { search, files = {}, pcOver = {}, toolCheck = null } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'bunny-fd-')));
   const d = (...p) => join(root, ...p);
   for (const p of ['data', 'app', 'home', 'win', 'drive']) await mkdir(d(p), { recursive: true });
@@ -52,7 +52,7 @@ async function service(t, { search, files = {}, pcOver = {} } = {}) {
     return { status: from ? 206 : 200, headers: {}, body: stream(body.subarray(from)) };
   };
   const build = (pinsIn = PINS, fetchIn = hub) => createRealLocalModels({
-    dataDir: d('data'), list: [], pins: pinsIn, fetchImpl: fetchIn, trial: async () => true, gpuInfo: async () => null, rules, places, store, home: d('home'), search,
+    dataDir: d('data'), list: [], pins: pinsIn, fetchImpl: fetchIn, trial: async () => true, gpuInfo: async () => null, rules, places, store, home: d('home'), search, toolCheck, autoCheckDelayMs: 40,
     pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null, ...pcOver }),
     launch: async ({ args, cwd, env }) => spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }),
   });
@@ -349,4 +349,89 @@ test('a saved pass is good only for the same check and tool definitions: a pass 
   assert.equal((await lm.pickerModels()).find((m) => m.id === `own:${own.id}`).toolsOk, false);
   assert.deepEqual(await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: pass }), { started: true });
   await until(async () => runs === 2);
+});
+
+// ---- the tool check starts by itself after a download
+const PASS = { passed: true, finished: true, done: 31, total: 31, failures: [], state: {} };
+const waiting = (log) => ({ signal }) => { log.push('start'); return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('stopped')))); };
+const checkOf = async (lm) => (await lm.placesView()).own[0]?.check;
+
+test('after a download whose checks passed, the tool check starts by itself and the model gets its tools when it passes', async (t) => {
+  const calls = [];
+  const { lm } = await service(t, { search: fakeSearch([result()]), toolCheck: { makeTools: () => ({}), runToolCheck: async () => { calls.push(1); return PASS; } } });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const o = await until(async () => { const x = (await lm.placesView()).own[0]; return x?.check?.state === 'passed' ? x : null; });
+  assert.equal(o.toolsOn, true); assert.equal(calls.length, 1);
+});
+
+test('without the tool check wired in, nothing starts by itself (the button still works with its own functions)', async (t) => {
+  const { lm } = await service(t, { search: fakeSearch([result()]) });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => (await lm.placesView()).own[0]);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(own.check ?? (await checkOf(lm)) ?? null, null);
+});
+
+test('the automatic check waits while a local reply is running, and starts when it ends', async (t) => {
+  const calls = [];
+  const { lm } = await service(t, { search: fakeSearch([result()]), toolCheck: { makeTools: () => ({}), runToolCheck: async () => { calls.push(1); return PASS; } } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  const end = lm.beginCall();
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  await until(async () => (await lm.placesView()).own[0]);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(calls.length, 0, 'a reply is running: the check waits');
+  end();
+  await until(async () => (await checkOf(lm))?.state === 'passed');
+  assert.equal(calls.length, 1);
+});
+
+test('Cancel stops the automatic check and it does not start again by itself; the button starts it again', async (t) => {
+  const log = [];
+  const { lm } = await service(t, { search: fakeSearch([result()]), toolCheck: { makeTools: () => ({}), runToolCheck: waiting(log) } });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => (await lm.placesView()).own[0]);
+  await until(async () => log.length === 1);
+  await lm.cancelToolCheck(own.id);
+  await until(async () => (await checkOf(lm))?.state === 'unfinished');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(log.length, 1, 'no second start by itself');
+  assert.equal((await checkOf(lm)).state, 'unfinished');
+  await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: async () => PASS });
+  await until(async () => (await checkOf(lm))?.state === 'passed');
+});
+
+test('a chat message comes first: the running check stops, the chat is served, and the check starts again afterwards', async (t) => {
+  let n = 0; const log = [];
+  const { lm } = await service(t, { search: fakeSearch([result()]), toolCheck: { makeTools: () => ({}), runToolCheck: (o) => (++n === 1 ? waiting(log)(o) : Promise.resolve(PASS)) } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => (await lm.placesView()).own[0]);
+  await until(async () => (await checkOf(lm))?.state === 'running');
+  await until(async () => log.length === 1);
+  await lm.ensure(`own:${own.id}`, { who: 'window' }); // the person sends a message
+  assert.ok((await lm.status()).running, 'the chat is served');
+  await until(async () => (await checkOf(lm))?.state === 'passed');
+  assert.equal(n, 2, 'the check started again after the chat');
+});
+
+test('a model that does not fit now is not checked by itself; the row says so and keeps the button', async (t) => {
+  const calls = [];
+  const pcOver = {};
+  const { lm } = await service(t, { search: fakeSearch([result()]), pcOver, toolCheck: { makeTools: () => ({}), runToolCheck: async () => { calls.push(1); return PASS; } } });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  const end = lm.beginCall(); // a reply is running, so the check waits
+  await lm.downloadFound(key, { confirmed: true });
+  await until(async () => (await lm.placesView()).own[0]);
+  Object.assign(pcOver, { freeRam: 1024 * 1024, totalRam: 2 * 1024 * 1024 }); // the PC has no room any more when the check could start
+  end();
+  const c = await until(async () => (await checkOf(lm)));
+  assert.equal(calls.length, 0);
+  assert.match(c.note ?? '', /does not fit in memory right now/);
 });
