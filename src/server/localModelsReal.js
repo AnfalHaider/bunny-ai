@@ -508,6 +508,10 @@ export function createRealLocalModels({
     const factsFor = (f, on, extra = {}) => ({ model: id, size: target.size, ctx: f.ctx, gpu: on, fit: f.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, commitNeed: f.fit.commit?.need ?? null, ...extra });
     const fit = chooseContext(target, pcNow(cardOn));
     if (fit.fit.result === 'too-big') { log.add({ kind: 'start-failed', ...factsFor(fit, cardOn), code: 'local.memory' }); throw memoryError(fit, cardOn); }
+    // a model whose measured need on the card is more than the card has free starts in memory only, straight away: no failed attempt first, and it is remembered for this session
+    const forcedNone = fit.cardOff === true;
+    if (forcedNone) noCardModels.add(id);
+    const noCardNow = noCard || forcedNone;
     const cardOff = state.backend === 'vulkan' && (!state.useGpu || (state.gpu && !state.gpu.vram)); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
     const launch = (f, on, none) => runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: f.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && on && f.fit.result === 'fits-gpu', deviceNone: none || cardOff, responsive: state.keepResponsive !== false, ssdStreaming: state.ssdStreaming, chatTemplate });
     const translate2 = (err, facts) => {
@@ -520,13 +524,13 @@ export function createRealLocalModels({
     const began = Date.now();
     try {
       // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
-      const started = await launch(fit, cardOn, noCard);
+      const started = await launch(fit, cardOn && !forcedNone, noCardNow);
       if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
       return started;
     } catch (err) {
       log.add({ kind: 'start-failed', ...facts, ms: Date.now() - began, code: err?.code });
       // the graphics card's own working memory was too small for this model (Vulkan said so): one more start, in memory only, and the model is remembered for this session
-      if (err instanceof RuntimeStartError && err.vulkan === true && state.backend === 'vulkan' && !noCard && !cardOff) {
+      if (err instanceof RuntimeStartError && err.vulkan === true && state.backend === 'vulkan' && !noCardNow && !cardOff) {
         const fit2 = chooseContext(target, pcNow(false));
         if (fit2.fit.result === 'too-big') { log.add({ kind: 'start-failed', ...factsFor(fit2, false), code: 'local.memory', retry: 'no-card' }); throw memoryError(fit2, false); }
         const facts2 = factsFor(fit2, false, { retry: 'no-card' }); const began2 = Date.now();

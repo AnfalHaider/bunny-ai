@@ -305,3 +305,30 @@ test('nothing stays held when the check folder cannot be made: the idle stop is 
   await lm.startToolCheck('tiny'); // not "a check is already running"
   await until(async () => (await lm.status()).models[0].check?.state === 'passed');
 });
+
+test('an entry with a measured card need starts straight in memory when the card has less free; a roomy card behaves as before; an entry without the figure is unchanged', async (t) => {
+  const MiB = 1024 * 1024;
+  const run = async (entry, freeMiB) => {
+    const launched = [];
+    const trial = async () => ({ ok: true, devices: [{ name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU', totalBytes: 24576 * MiB, freeBytes: freeMiB * MiB }] });
+    const { lm } = await service(t, { list: [entry], gpuInfo: async () => ({ vendor: 'NVIDIA', name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU' }), vulkanRecorded: true, trial, pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: 24576 * MiB, freeVram: freeMiB * MiB, gpu: true, freeDisk: 100 * GB, gpuName: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU' }),
+      launch: async ({ args, cwd, env }) => { launched.push(args); return spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }); } });
+    await lm.setUp(); await until(async () => (await lm.status()).installed);
+    await lm.download(entry.id, { useDefault: true }); await until(async () => (await lm.status()).models[0].state === 'ready');
+    const row = (await lm.status()).models[0];
+    await lm.ensure(entry.id, { who: 'window' });
+    return { launched, row, running: (await lm.status()).running };
+  };
+  const withNeed = { ...LIST[0], cardNeedBytes: MODEL.length + 6 * GB };
+  const small = await run(withNeed, 4096); // 4 GB free is less than the 6 GiB the card buffer needs
+  assert.equal(small.launched.length, 1, 'one start, no failed card attempt first');
+  const at = small.launched[0].indexOf('--device');
+  assert.ok(at >= 0 && small.launched[0][at + 1] === 'none');
+  assert.equal(small.running.note, "This model doesn't fit beside the graphics card, so it runs in memory only.");
+  assert.notEqual(small.row.fit, 'slow', 'the row does not say "partly on your graphics card"');
+  const roomy = await run(withNeed, 20480);
+  assert.ok(!roomy.launched[0].includes('--device'));
+  assert.equal(roomy.running.note ?? null, null);
+  const plain = await run(LIST[0], 4096);
+  assert.ok(!plain.launched[0].includes('--device'), 'an entry without the figure behaves as before');
+});

@@ -28,6 +28,8 @@ export function checkLocalList(list, { sourcesText = null, forSigning = false } 
     if (ids.has(m.id)) say('listed twice'); ids.add(m.id);
     if (!['apache-2.0', 'mit'].includes(m.licence)) say(`licence ${m.licence} is not apache-2.0 or mit`);
     if (m.gated !== false) say('gated is not false');
+    // optional measured figures (frozen list only): a number in a sane range, or absent
+    for (const [k, lo, hi] of [['commitFixedBytes', 2 * 1024 ** 3, 32 * 1024 ** 3], ['cardNeedBytes', 0, 64 * 1024 ** 3]]) if (m[k] !== undefined && !(typeof m[k] === 'number' && Number.isFinite(m[k]) && m[k] >= lo && m[k] <= hi)) say(`${k} is not a number between ${lo} and ${hi}`);
     if (!/^[0-9a-f]{40}$/.test(String(m.revision))) say('revision is not a 40-hex commit');
     if (!/^[0-9a-f]{64}$/.test(String(m.sha256))) say('no sha256');
     if (!(Number(m.size) > 0)) say('no size');
