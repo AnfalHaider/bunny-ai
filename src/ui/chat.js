@@ -3631,16 +3631,20 @@ function syncFreeSpace(running = Boolean(state.streaming)) {
   const b = $('free-space');
   if (!b) return;
   b.disabled = !state.sessionId || !state.messages.length || running || Boolean(state.compacting);
+  const said = $('free-space-said');
+  if (said && said.dataset.sid !== (state.sessionId ?? '')) { said.textContent = ''; said.dataset.sid = ''; } // what it said belongs to the chat it was said in
   b.title = !state.sessionId || !state.messages.length ? 'Nothing to free yet' : running ? 'Wait until the reply ends' : 'Summarise the older messages to free space';
 }
 
 async function compactChat() {
   if (!state.sessionId) { $('error').textContent = 'Start a chat before compacting.'; return; }
   const said = $('free-space-said');
+  const sid = state.sessionId;
   try {
     state.compacting = true; syncFreeSpace();
-    if (said) said.textContent = 'Working…';
-    const result = await sendJSON(`/api/sessions/${state.sessionId}/compact`, 'POST');
+    if (said) { said.textContent = 'Working…'; said.dataset.sid = sid; }
+    const result = await sendJSON(`/api/sessions/${sid}/compact`, 'POST');
+    if (state.sessionId !== sid) return; // another chat was opened meanwhile: its numbers are not painted on that one
     await refreshSession();
     renderContext(result.after);
     const line = `Freed space: ${result.before.used.toLocaleString()} → ${result.after.used.toLocaleString()} tokens`;

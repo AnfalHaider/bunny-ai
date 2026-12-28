@@ -49,4 +49,16 @@ for (const [name, width, height] of [['1400', 1400, 900], ['360', 360, 780]]) {
     await expect(page.locator('#send')).toBeVisible();
     await expect(page.locator('#free-space')).toBeEnabled();
   });
+
+  test(`${name}: what Free up space said stays with its chat`, async ({ page, request }) => {
+    await resetProfile(request);
+    await page.setViewportSize({ width, height });
+    await connectAndChat(page, 'a short question');
+    await openOverview(page, phone);
+    await page.locator('#free-space').click();
+    await expect(page.locator('#free-space-said')).toContainText('Freed space', { timeout: 15_000 });
+    const other = await (await request.post('/api/sessions', { data: { title: 'another chat' } })).json();
+    await page.goto(`/?s=${other.id}`);
+    await expect(page.locator('#free-space-said')).toHaveText('');
+  });
 }
