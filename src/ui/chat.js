@@ -4738,7 +4738,11 @@ const PALETTE_COMMANDS = [
   { name: 'Export this chat', hint: 'Save the transcript as Markdown, JSON or PDF', run: () => exportChooser() },
   { name: 'Toggle artifacts', hint: 'Show or hide the artifact panel', run: () => { if (!uncover()) toggleArtifacts(); else if (!state.artifactOpen) openView('artifacts'); } },
   { name: 'Import a chat', hint: 'Bring in a transcript from another tool', run: () => openImport() },
-  { name: 'Archived chats', hint: 'Show the chats you archived', run: () => { if (!state.archivedView) $('archived-toggle')?.click(); } },
+  { name: 'Archived chats', hint: 'Show the chats you archived', run: () => {
+    if (!state.archivedView) $('archived-toggle')?.click();
+    // narrow: the archived chats are in the drawer, so it opens on a later tick (the outside-click handler would close it again), also when the view was already on
+    if ($('sidebar-toggle')?.offsetParent) setTimeout(() => { $('app')?.classList.add('sidebar-open'); $('sidebar-toggle')?.setAttribute('aria-expanded', 'true'); }, 60);
+  } },
   { name: 'Settings', hint: 'Open settings', run: () => openSettings('profile') },
   { name: 'Schedules', hint: 'Things Bunny does on its own', run: () => openSettings('automation') },
   { name: 'Tools', hint: 'Connectors, skills and plugins', run: () => openSettings('customize') },

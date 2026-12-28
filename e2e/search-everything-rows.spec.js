@@ -38,13 +38,26 @@ for (const [name, width, height] of [['1400', 1400, 900], ['360', 360, 780]]) {
       await expect(page.locator('#settings-frame')).toHaveAttribute('src', /providers\.html/);
     });
 
-    test('Archived chats shows the archived chats', async ({ page }) => {
+    test('Archived chats shows the archived chats, and the drawer is open to see them on a phone', async ({ page, request }) => {
+      const old = await (await request.post('/api/sessions', { data: { title: 'Old orchard notes' } })).json();
+      await request.patch(`/api/sessions/${old.id}`, { data: { archived: true } });
       await page.goto('/');
       await open(page);
       await page.locator('#palette-input').fill('archived');
       await expect(page.locator('.palette-item .palette-name', { hasText: /^Archived chats$/ })).toHaveCount(1);
       await page.locator('.palette-item', { hasText: /^Archived chats/ }).click();
       await expect(page.locator('#archived-toggle')).toHaveAttribute('aria-pressed', 'true');
+      if (width < 640) await expect(page.locator('#app')).toHaveClass(/sidebar-open/); // a wide window always shows the sidebar
+      await expect(page.locator('.session-link', { hasText: 'Old orchard notes' })).toBeVisible();
+      // asked again with the view already on: the list is still there to see
+      if (width < 640) {
+        await page.locator('#sidebar-close').click();
+        await open(page);
+        await page.locator('#palette-input').fill('archived');
+        await page.locator('.palette-item', { hasText: /^Archived chats/ }).click();
+        await expect(page.locator('#app')).toHaveClass(/sidebar-open/);
+        await expect(page.locator('.session-link', { hasText: 'Old orchard notes' })).toBeVisible();
+      }
     });
 
     test('Quick ask settings is there in the desktop window only, and opens the Desktop settings', async ({ page }) => {
