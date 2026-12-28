@@ -72,7 +72,7 @@ async function service(t, { search, files = {}, pcOver = {} } = {}) {
       launch: async ({ args, cwd, env }) => spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }) });
     made.push(m2); await m2.load(); return m2;
   };
-  return { lm, d, again, hub };
+  return { lm, d, again, hub, places };
 }
 const fakeSearch = (list, { files = list, fail = null } = {}) => ({ search: async () => { if (fail) throw fail; return list; }, files: async () => files });
 
@@ -328,19 +328,24 @@ test('a start refused because Windows has too little free commit says so, and th
   assert.match(log, /commit=1\.0GB/);
 });
 
-test('the check version (cases and tool definitions) is part of what a saved pass is good for: a new version switches tools off and runs the check again; the same version is not run twice', async (t) => {
-  const { lm } = await service(t, { search: fakeSearch([result()]) });
+test('a saved pass is good only for the same check and tool definitions: a pass saved under another key turns tools off and the check runs again', async (t) => {
+  const { lm, places } = await service(t, { search: fakeSearch([result()]) });
   const key = (await lm.searchModels('x')).results[0].key;
   await lm.downloadFound(key, { confirmed: true });
   const own = await until(async () => (await lm.placesView()).own[0]);
   let runs = 0;
   const pass = async () => { runs += 1; return { passed: true, finished: true, done: 31, total: 31, failures: [], state: {} }; };
-  const settled = () => until(async () => { const o = (await lm.placesView()).own[0]; return o.check?.state === 'passed' ? o : null; });
-  await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: pass, version: '1-aaaa' }); await settled();
-  assert.deepEqual(await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: pass, version: '1-aaaa' }), { started: false, state: 'passed' });
+  await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: pass });
+  await until(async () => (await lm.placesView()).own[0].check?.state === 'passed');
+  assert.deepEqual(await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: pass }), { started: false, state: 'passed' });
   assert.equal(runs, 1);
-  assert.deepEqual(await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: pass, version: '1-bbbb' }), { started: true });
+  // the saved pass was made under another check key (the check or its tool definitions changed since)
+  const rec = await places.ownRecord(own.id);
+  await places.setCheck(own.id, { ...rec.check, key: JSON.stringify(['other']) });
+  const view = (await lm.placesView()).own[0];
+  assert.equal(view.toolsOn, false);
+  assert.equal(view.check.state, 'unfinished');
+  assert.equal((await lm.pickerModels()).find((m) => m.id === `own:${own.id}`).toolsOk, false);
+  assert.deepEqual(await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: pass }), { started: true });
   await until(async () => runs === 2);
-  await settled();
-  assert.equal(runs, 2);
 });
