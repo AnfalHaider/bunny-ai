@@ -1950,6 +1950,10 @@ textarea.bad, input.bad { border-color: var(--bad); }
   .main.is-empty .greeting { font-size: 24px; margin: 0 0 var(--sp-3); }
   .main.is-empty .dock { margin-top: var(--sp-3); padding-bottom: var(--sp-3); }
 }
+/* a phone with the keyboard open (about 330 px high): the greeting, with a long name, would wrap to five lines and push the box past the bottom edge; it gets smaller and keeps two lines (the full text stays in its label) */
+@media (max-height: 420px) {
+  .main.is-empty .greeting { font-size: 20px; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+}
 /* the account menu has more rows now (Import, Archived): on a short screen it scrolls inside the window instead of running off the top */
 @media (max-height: 460px) { .account-menu { max-height: calc(100dvh - 76px); overflow-y: auto; } }
 
