@@ -9,6 +9,7 @@
  * inside the same stream, so the person sees one continuous reply.
  */
 
+import { createPictureSender } from './pictureFit.js';
 import { createHash } from 'node:crypto';
 import { ConnectError } from '../providers/errors.js';
 import { clip } from './clip.js';
@@ -82,7 +83,7 @@ export async function* streamChat({
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
   onReplyEnd = null, onFinish = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
-  onShrink = null, onRetry = null, onOutOfRoom = null, onPictureFailed = null, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
+  onShrink = null, onRetry = null, onOutOfRoom = null, onPictureFailed = null, scale = undefined, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
 }) {
   if (fake) {
     // PV-3: with tools offered and a [[call tool {json}]] line in the person's message, the stand-in calls those tools through the real loop
@@ -100,6 +101,7 @@ export async function* streamChat({
     if (auth?.extra) Object.assign(headers, auth.extra);
   }
 
+  const sender = createPictureSender({ baseUrl, scale }); // large pictures are made smaller on the way out, where the address asks for it
   // The conversation grows as tools are used, so it is copied rather than
   // mutated in place.
   const conversation = messages.map((m) => ({ ...m }));
@@ -164,7 +166,7 @@ export async function* streamChat({
     let first;
     try {
       first = yield* streamRound({
-        baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
+        baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
       }, round > 0 || typeof onRetry === 'function' || pictureHook ? { onRetry, retryWaits, sleep, ...pictureHook } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
     } catch (err) {
       // Two kinds of refusal can come back on the first request, each answered once: PV-1 (the tools) and W4-13b (the thinking field). Either, or both in turn.
@@ -195,7 +197,7 @@ export async function* streamChat({
         } else throw refused;
         try {
           first = yield* streamRound({
-            baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
+            baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
           });
           refused = null;
         } catch (next) { refused = next; }
@@ -210,7 +212,7 @@ export async function* streamChat({
     // nothing to show. Once, ask again with more room before giving up.
     if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length' && !signal?.aborted) {
       const roomier = { ...body, max_tokens: Math.min(32_000, (body.max_tokens || 4096) * 4) };
-      ({ text, toolCalls, finish, shown } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }));
+      ({ text, toolCalls, finish, shown } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }));
       if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length') {
         // After steps were taken, the person gets words, not only an error: one more try, told to take one step, with less thinking where the provider's field is documented.
         const room = toolRound > 0 && !outOfRoomUsed && typeof onOutOfRoom === 'function' ? onOutOfRoom() : null;
@@ -219,7 +221,7 @@ export async function* streamChat({
         const files = room.files.slice(0, 20).join(', ') || 'none';
         const less = { ...roomier, messages: mergeSameRole([...conversation, { role: 'user', content: `Your last answer ran out of room while thinking. Do not plan again: take the next single step, or say what is done and what is left. Files saved so far: ${files}.` }]) };
         if (room.lessBody) { for (const key of THINKING_KEYS) delete less[key]; Object.assign(less, room.lessBody); }
-        const ask = () => streamRound({ baseUrl, headers, body: less, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }, { onRetry, retryWaits, sleep, ...pictureHook });
+        const ask = () => streamRound({ baseUrl, headers, body: less, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }, { onRetry, retryWaits, sleep, ...pictureHook });
         let again;
         try { again = yield* ask(); } catch (err) {
           const sent = THINKING_KEYS.some((key) => key in less);
@@ -377,7 +379,7 @@ export async function* streamChat({
     };
     if (maxTokens) body.max_tokens = maxTokens;
     if (extraBody) Object.assign(body, extraBody);
-    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, ...pictureHook }); // N1: a busy provider does not lose the closing report
+    yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, ...pictureHook }); // N1: a busy provider does not lose the closing report
   }
 }
 
@@ -616,7 +618,7 @@ async function* streamRound(args, retry = null) {
   }
 }
 
-async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, firstByteMs = DEFAULT_STALL_MS, gapMs = DEFAULT_GAP_MS, onThinking = null, hideMarkup = false, bareNames = null }) {
+async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, firstByteMs = DEFAULT_STALL_MS, gapMs = DEFAULT_GAP_MS, onThinking = null, hideMarkup = false, bareNames = null, pictures = null }) {
   // The provider can accept the request and then never send a byte. Without a
   // watchdog the chat spins forever, so silence longer than stallMs is an
   // error, not a wait. The person's own stop signal still cuts in first.
@@ -630,13 +632,14 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
   let res;
   // The same watchdog covers the wait for the first answer: without it a provider
   // that takes the request and never replies holds the chat for five minutes.
+  const sent = pictures && Array.isArray(body.messages) ? { ...body, messages: await pictures.fit(body.messages) } : body;
   const firstTimer = setTimeout(() => { stalled = true; stallController.abort(); }, firstByteMs);
   try {
     res = await fetchImpl(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers,
       signal: stallController.signal,
-      body: JSON.stringify(body),
+      body: JSON.stringify(sent),
     });
   } catch (err) {
     if (stalled) throw new ConnectError('chat.stalled', 'The provider did not answer in time');
