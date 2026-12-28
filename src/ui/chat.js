@@ -585,6 +585,14 @@ function openPicker(host, trigger) {
     list.append(more);
   };
 
+  // the menu's last row, as drawn: the Models page
+  const addManage = () => {
+    const manage = button('Manage models', { className: 'picker-item picker-manage', role: 'option', 'aria-selected': 'false' });
+    manage.id = 'model-manage';
+    manage.addEventListener('click', () => { closePicker(); openSettings('providers'); });
+    list.append(manage);
+  };
+
   const paint = (query) => {
     const q = query.trim().toLowerCase();
     list.replaceChildren();
@@ -604,6 +612,7 @@ function openPicker(host, trigger) {
     if (!matches.length) {
       list.append(element('div', { className: 'picker-empty', textContent: say('chat.noModelMatches') }));
       addShowAll();
+      addManage();
       active = 0;
       highlight();
       return;
@@ -656,6 +665,7 @@ function openPicker(host, trigger) {
       else list.append(element('div', { className: 'picker-empty', textContent: 'No models downloaded yet' }));
       if (!q && !filtered) addGetMore();
     }
+    addManage();
     active = 0;
     highlight();
   };
@@ -5001,7 +5011,7 @@ async function boot() {
     if ((e.ctrlKey || e.metaKey) && e.key === '/') { e.preventDefault(); openShortcuts(document); }
     if ((e.ctrlKey || e.metaKey) && e.key === ',') {
       e.preventDefault();
-      if ($('settings-backdrop').hidden) openSettings('profile'); else closeSettings();
+      if ($('settings-backdrop').hidden) openSettings('appearance'); else closeSettings(); // as the gear does
     }
     if (e.key === 'Escape' && !$('settings-backdrop').hidden) closeSettings();
     if (e.key === 'Escape' && !$('palette-backdrop').hidden) closePalette();

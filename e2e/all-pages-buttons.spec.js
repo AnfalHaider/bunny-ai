@@ -87,3 +87,39 @@ for (const [name, width, height] of SIZES) {
     });
   });
 }
+
+// On a phone the drawer's rows take the page to the front and the drawer is closed behind it.
+for (const [row, file] of [['#nav-projects', 'projects'], ['#artifacts-toggle', 'artifacts'], ['#nav-schedules', 'automation'], ['#nav-tools', 'customize'], ['#nav-models', 'providers']]) {
+  test(`360: tapping ${row} in the drawer shows its page and closes the drawer`, async ({ page, request }) => {
+    await resetProfile(request);
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto('/');
+    await page.locator('#sidebar-toggle').click();
+    await expect(page.locator('#app')).toHaveClass(/sidebar-open/);
+    await page.locator(row).click();
+    await expectPageInFront(page, file);
+    await expect(page.locator('#app')).not.toHaveClass(/sidebar-open/);
+    await page.locator('#settings-close').click();
+    await expect(page.locator('#input')).toBeVisible();
+  });
+}
+
+for (const [name, width, height] of SIZES) {
+  test(`${name}: the model menu ends with Manage models, which opens the Models page; Ctrl+comma opens Settings on Look and feel`, async ({ page, request }) => {
+    await resetProfile(request);
+    await page.setViewportSize({ width, height });
+    await connectAnthropic(page);
+    await page.goto('/');
+    await page.locator('#picker-button').click();
+    const last = page.locator('.picker-panel .picker-item').last();
+    await expect(last).toHaveText('Manage models');
+    await last.click();
+    await expectPageInFront(page, 'providers');
+    await page.locator('#settings-close').click();
+    await page.keyboard.press('Control+,');
+    await expect(page.locator('#settings-backdrop')).toBeVisible();
+    await expect(page.locator('#settings-frame')).toHaveAttribute('src', /section=appearance/);
+    await page.keyboard.press('Control+,');
+    await expect(page.locator('#settings-backdrop')).toBeHidden();
+  });
+}
