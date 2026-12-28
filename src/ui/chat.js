@@ -4636,8 +4636,8 @@ const PALETTE_COMMANDS = [
   { name: 'Export this chat', hint: 'Save the transcript as Markdown, JSON or PDF', run: () => exportChooser() },
   { name: 'Toggle artifacts', hint: 'Show or hide the artifact panel', run: () => toggleArtifacts() },
   { name: 'Import a chat', hint: 'Bring in a transcript from another tool', run: () => openImport() },
+  { name: 'Archived chats', hint: 'Show the chats you archived', run: () => { if (!state.archivedView) $('archived-toggle')?.click(); } },
   { name: 'Settings', hint: 'Open settings', run: () => openSettings('profile') },
-  { name: 'Providers', hint: 'Open the providers screen', run: () => openSettings('providers') },
   { name: 'Schedules', hint: 'Things Bunny does on its own', run: () => openSettings('automation') },
   { name: 'Tools', hint: 'Connectors, skills and plugins', run: () => openSettings('customize') },
   { name: 'Models', hint: 'Connected providers and their models', run: () => openSettings('providers') },
@@ -4647,7 +4647,7 @@ const PALETTE_COMMANDS = [
   { name: 'Permissions', hint: 'What Bunny may do without asking', run: () => openSettings('permissions') },
   { name: 'How Bunny works', hint: 'Code, plans and limits', run: () => openSettings('code') },
   { name: 'Abilities', hint: 'Computer use, search and building tools', run: () => openSettings('capabilities') },
-  { name: 'Desktop and Quick ask', hint: 'The window, start-up and Quick ask', run: () => openSettings('desktop') },
+  { name: 'Quick ask settings', hint: 'The Quick ask shortcut, the window and start-up', windowOnly: true, run: () => openSettings('desktop') },
   { name: 'Phone and browser', hint: 'Other devices that may use Bunny', run: () => openSettings('devices') },
   { name: 'Usage and data', hint: 'Use, exports and deleting data', run: () => openSettings('usage') },
   { name: 'About Bunny AI', hint: 'Version and updates', run: () => openSettings('about') },
@@ -4694,26 +4694,31 @@ function renderPalette(query) {
   const q = query.trim().toLowerCase();
   host.replaceChildren();
 
-  const commands = PALETTE_COMMANDS.filter((c) => !q || c.name.toLowerCase().includes(q));
+  const commands = PALETTE_COMMANDS.filter((c) => (!c.windowOnly || window.bunnyDesktop) && (!q || c.name.toLowerCase().includes(q)));
+  // before anything is typed, the latest few chats; once typed, the chats whose title matches
   const chats = q
     ? state.sessions.filter((s) => s.title.toLowerCase().includes(q)).slice(0, 5)
-    : [];
+    : state.sessions.filter((s) => !s.archived).slice(0, 5);
 
-  for (const c of commands) {
-    const item = button('', { className: 'palette-item', role: 'option' });
-    item.append(element('span', { className: 'palette-name', textContent: c.name }),
-      element('span', { className: 'palette-hint', textContent: c.hint }));
-    item.addEventListener('click', () => { closePalette(); c.run(); });
-    host.append(item);
-  }
-
-  for (const s of chats) {
-    const item = button('', { className: 'palette-item', role: 'option' });
-    item.append(element('span', { className: 'palette-name', textContent: s.title }),
-      element('span', { className: 'palette-hint', textContent: 'chat' }));
-    item.addEventListener('click', () => { closePalette(); goToChat(s.id); });
-    host.append(item);
-  }
+  const addCommands = () => {
+    for (const c of commands) {
+      const item = button('', { className: 'palette-item', role: 'option' });
+      item.append(element('span', { className: 'palette-name', textContent: c.name }),
+        element('span', { className: 'palette-hint', textContent: c.hint }));
+      item.addEventListener('click', () => { closePalette(); c.run(); });
+      host.append(item);
+    }
+  };
+  const addChats = () => {
+    for (const s of chats) {
+      const item = button('', { className: 'palette-item', role: 'option' });
+      item.append(element('span', { className: 'palette-name', textContent: s.title }),
+        element('span', { className: 'palette-hint', textContent: q ? 'chat' : 'recent chat' }));
+      item.addEventListener('click', () => { closePalette(); goToChat(s.id); });
+      host.append(item);
+    }
+  };
+  if (q) { addCommands(); addChats(); } else { addChats(); addCommands(); } // nothing typed: the latest chats first
 
   if (!host.children.length) {
     host.append(element('div', { className: 'picker-empty', textContent: 'Nothing matches.' }));
