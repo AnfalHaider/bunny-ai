@@ -3981,12 +3981,17 @@ function bindAutoPickers() {
   if (threadEl && dockEl && window.ResizeObserver) {
     // What the thread looked like at the last plain scroll (one that did not change its height): a resize that follows is judged by THAT, never by the geometry the resize itself made.
     let snap = { sh: 0, st: 0, ch: 0 };
-    const take = () => { snap = { sh: threadEl.scrollHeight, st: threadEl.scrollTop, ch: threadEl.clientHeight }; };
+    // A permission or question that waits for an answer while the reply runs (its buttons still work): the follower never takes the chat to the end past it. It ends with the answer, Stop or the reply's end.
+    const waitingCard = () => (state.streaming ? [...document.querySelectorAll('#messages .live-permission')].find((c) => c.querySelector('.permission-actions button:not([disabled])') || (c.classList.contains('question-card') && c.querySelector('.question-text, .question-choice'))) : null);
+    const seen = (c) => { const r = c.getBoundingClientRect(); const t = threadEl.getBoundingClientRect(); return r.bottom > t.top + 4 && r.top < t.bottom - 4; };
+    const take = () => { const w = waitingCard(); snap = { sh: threadEl.scrollHeight, st: threadEl.scrollTop, ch: threadEl.clientHeight, cardSeen: w ? seen(w) : false }; };
     take();
     threadEl.addEventListener('scroll', () => { if (threadEl.clientHeight === snap.ch) take(); }, { passive: true });
     const follow = () => {
       if (threadEl.clientHeight === snap.ch) return;
       const wasAtEnd = snap.sh - snap.st - snap.ch < 48;
+      const waiting = waitingCard();
+      if (waiting) { if (snap.cardSeen) waiting.scrollIntoView({ block: 'nearest' }); take(); return; } // in view before: stays in view; otherwise the follower does nothing
       if (wasAtEnd && document.querySelector('#messages .msg') && getComputedStyle(threadEl).overflowY !== 'visible') threadEl.scrollTop = threadEl.scrollHeight;
       take();
     };

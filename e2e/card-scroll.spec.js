@@ -86,7 +86,16 @@ for (const [width, height] of SIZES) {
       await page.goto(`/?s=${made.id}`);
       await page.locator('#input').fill('run it');
       await page.locator('#send').click();
-      await checkCard(page, '.live-permission:not(.question-card)', { long: true, mayFit: true });
+      // a permission card stands in the chat, which scrolls: no height limit, no inner scroll, the command stands above its buttons
+      const card = page.locator('.live-permission:not(.question-card)').first();
+      await expect(card).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(500);
+      const m = await card.evaluate((c) => { const code = c.querySelector('pre.code'); const act = c.querySelector('.permission-actions'); return { maxH: getComputedStyle(c).maxHeight, inner: c.scrollHeight - c.clientHeight, codeBottom: code?.getBoundingClientRect().bottom, actTop: act.getBoundingClientRect().top, hasCode: Boolean(code), sticky: getComputedStyle(act).position }; });
+      expect(m.maxH, 'no height limit in the chat').toBe('none');
+      expect(m.inner, 'no inner scroll').toBeLessThanOrEqual(2);
+      expect(m.hasCode, 'the command is shown').toBe(true);
+      expect(m.codeBottom, 'the command stands above its buttons').toBeLessThanOrEqual(m.actTop + 1);
+      expect(m.sticky, 'buttons are in the card\'s flow').not.toBe('sticky');
     });
 
     test('the folder card with a long reason', async ({ page, request }) => {
