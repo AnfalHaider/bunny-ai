@@ -327,3 +327,20 @@ test('a start refused because Windows has too little free commit says so, and th
   const log = await until(async () => { const t2 = await readFile(join(d('data'), 'logs', 'local-model.log'), 'utf8').catch(() => ''); return /commit=/.test(t2) ? t2 : null; });
   assert.match(log, /commit=1\.0GB/);
 });
+
+test('the check version (cases and tool definitions) is part of what a saved pass is good for: a new version switches tools off and runs the check again; the same version is not run twice', async (t) => {
+  const { lm } = await service(t, { search: fakeSearch([result()]) });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => (await lm.placesView()).own[0]);
+  let runs = 0;
+  const pass = async () => { runs += 1; return { passed: true, finished: true, done: 31, total: 31, failures: [], state: {} }; };
+  const settled = () => until(async () => { const o = (await lm.placesView()).own[0]; return o.check?.state === 'passed' ? o : null; });
+  await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: pass, version: '1-aaaa' }); await settled();
+  assert.deepEqual(await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: pass, version: '1-aaaa' }), { started: false, state: 'passed' });
+  assert.equal(runs, 1);
+  assert.deepEqual(await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: pass, version: '1-bbbb' }), { started: true });
+  await until(async () => runs === 2);
+  await settled();
+  assert.equal(runs, 2);
+});
