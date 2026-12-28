@@ -21,7 +21,7 @@ function build(sizesMiB, zero = []) {
   const file = makeGguf({ tensors, alignment: 32 });
   const dataStart = file.length - sizesMiB.reduce((a, m) => a + m * MiB, 0);
   file.fill(7, dataStart);
-  for (const [a, b] of zero) file.fill(0, dataStart + a * MiB, dataStart + b * MiB);
+  for (const [a, b] of zero) file.fill(0, dataStart + Math.round(a * MiB), dataStart + Math.round(b * MiB));
   return file;
 }
 async function scanOf(t, buf) {
@@ -88,3 +88,31 @@ test('F6: progress is reported, and a cancel stops the read', async (t) => {
 });
 
 test('F6: the limit is 32 MiB', () => { assert.equal(ZERO_RUN_LIMIT, 32 * MiB); });
+
+test('F6: a gap over many whole tensors is refused, by the size of the whole gap', async (t) => {
+  const { got } = await scanOf(t, build([10, 10, 10, 10, 10, 10, 10, 10, 10, 10], [[0, 100]]));
+  assert.equal(got.damaged, true);
+  assert.ok(Math.abs(got.zeroBytes - 100 * MiB) <= 64, `${got.zeroBytes}`);
+});
+
+test('F6: one whole zero tensor with under 1 MiB of zeros around it is accepted', async (t) => {
+  const { got } = await scanOf(t, build([4, 40, 4], [[3.75, 44.25]])); // the tensor plus 0.25 MiB each side
+  assert.equal(got.damaged, false);
+});
+
+test('F6: one whole zero tensor plus 1 MiB or more of extra zeros is refused', async (t) => {
+  const { got } = await scanOf(t, build([4, 40, 4], [[3, 44]])); // 1 MiB of the tensor before it
+  assert.equal(got.damaged, true);
+  assert.ok(Math.abs(got.zeroBytes - 41 * MiB) <= 64, `${got.zeroBytes}`);
+});
+
+test('F6: a gap over two whole tensors is refused', async (t) => {
+  const { got } = await scanOf(t, build([4, 20, 20, 4], [[4, 44]]));
+  assert.equal(got.damaged, true);
+});
+
+test('F6: two 40 MiB zero tensors side by side are refused', async (t) => {
+  const { got } = await scanOf(t, build([4, 40, 40, 4], [[4, 84]]));
+  assert.equal(got.damaged, true);
+  assert.ok(Math.abs(got.zeroBytes - 80 * MiB) <= 64, `${got.zeroBytes}`);
+});

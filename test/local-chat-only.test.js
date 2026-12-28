@@ -93,3 +93,18 @@ test('F3: with room for 16384 or more the same model gets its tools', async (t) 
   const sent = await bodies();
   assert.ok(sent.some((b) => Array.isArray(b.tools) && b.tools.length > 0), 'tools were sent');
 });
+
+test('F3 fails closed: when the list lookup for a local model fails, or the model is not in it, no tools are sent', async (t) => {
+  const { base, localModels, bodies } = await world(t, 12 * GB); // room for tools: they would be sent if the lookup worked
+  const real = localModels.pickerModels.bind(localModels);
+  let failing = false;
+  localModels.pickerModels = async (...a) => { if (failing) throw new Error('the list could not be read'); return real(...a); };
+  const made = await post(base, '/api/sessions', { title: 'local', providerId: 'bunny-local', model: 'small' });
+  failing = true;
+  const res = await fetch(`${base}/api/sessions/${made.body.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'hello', mode: 'ask' }) });
+  await res.text();
+  failing = false;
+  const sent = await bodies();
+  assert.ok(sent.length >= 1, 'the model was still asked: a lookup that fails does not stop the chat');
+  for (const body of sent) assert.ok(!body.tools || body.tools.length === 0, `no tools: ${JSON.stringify(body.tools)?.slice(0, 80)}`);
+});
