@@ -6,7 +6,7 @@ import { startApp, post } from './helpers.js';
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 /** One chat with browser control on; the "window" (this test) answers the screenshot request with a picture. */
-async function screenshotChat(t, { vision, image = PNG, statuses = null }) {
+async function screenshotChat(t, { vision, image = PNG, statuses = null, asks = null, extra = {} }) {
   const seen = [];
   const server = createServer((req, res) => {
     let raw = '';
@@ -42,7 +42,8 @@ async function screenshotChat(t, { vision, image = PNG, statuses = null }) {
       const ask = JSON.parse(m[1]);
       if (answered.has(ask.id)) continue;
       answered.add(ask.id);
-      const sent = await post(base, `/api/sessions/${session.id}/browser/${ask.id}`, { note: 'Screenshot taken.', image });
+      asks?.push(ask);
+      const sent = await post(base, `/api/sessions/${session.id}/browser/${ask.id}`, { note: 'Screenshot taken.', image, ...extra });
       statuses?.push(sent.status);
     }
   }
@@ -88,4 +89,35 @@ test('a screenshot over 12 MB is refused at once and the waiting chat is told in
   assert.ok(Date.now() - started < 20_000, 'no 90 second wait');
   assert.match(seen[1].messages.find((m) => m.role === 'tool').content, /is too large .over 12 MB. to send. Take a smaller capture/);
   assert.ok(!JSON.stringify(seen[1].messages).includes('image_url'));
+});
+
+// G4: a model that cannot see the picture is sent the page's measured facts with it; a model that can see is not asked for them.
+test('a model that cannot see: the window is asked for facts, and they reach the model as a marked block of page data', async (t) => {
+  const asks = [];
+  const seen = await screenshotChat(t, { vision: false, asks, extra: { facts: ['The page is wider than the screen: 620 px of content in 390 px. Boxes sticking out: div.hero.'] } });
+  assert.equal(asks[0].action, 'screenshot');
+  assert.equal(asks[0].args.facts, true);
+  const tool = seen[1].messages.find((m) => m.role === 'tool').content;
+  assert.match(tool, /cannot see pictures: work from the text/);
+  assert.match(tool, /page data/i);
+  assert.match(tool, /\| The page is wider than the screen: 620 px/);
+});
+
+test('a model that can see gets the picture and no facts request', async (t) => {
+  const asks = [];
+  const seen = await screenshotChat(t, { vision: true, asks });
+  assert.equal(asks[0].args.facts, undefined);
+  assert.doesNotMatch(seen[1].messages.find((m) => m.role === 'tool').content, /measured on the page/);
+});
+
+test('what stays invisible on the screen is asked for from every model and reaches the model as marked page data; the other facts only for a model that cannot see', async (t) => {
+  for (const vision of [true, false]) {
+    const asks = [];
+    const seen = await screenshotChat(t, { vision, asks, extra: { unseen: ['2 pieces of text, pictures or fields in 2 boxes stay invisible although on the screen (opacity near 0, nothing animating them): section.reveal.'] } });
+    assert.equal(asks[0].args.unseen, true, `vision ${vision}`);
+    assert.equal(asks[0].args.facts, vision ? undefined : true);
+    const tool = seen[1].messages.find((m) => m.role === 'tool').content;
+    assert.match(tool, /page data/i);
+    assert.match(tool, /\| 2 pieces of text, pictures or fields in 2 boxes stay invisible/);
+  }
 });

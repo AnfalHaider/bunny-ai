@@ -15,6 +15,7 @@ import { controlView } from './browserAgent.js';
 import { pixelDifference, fitBitmap, sideBySide, describeScore } from './pageCompare.js';
 import { isBunnyOwn, isRuntimeAddress, isReservedAddressResolved } from '../src/server/ownAddress.js';
 import { isLocalHost } from '../src/server/capture.js';
+import { scrubPageLine, screenshotFull } from '../src/server/browserTools.js';
 import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isPrivateAddress } from '../src/server/download.js';
@@ -83,6 +84,10 @@ export function keepSessionCookies(ses, { days = SESSION_COOKIE_DAYS, now = () =
 }
 const TAB = /^bunny-tab-\d+$/;
 const MAX_VIEWS = 12;
+const MAX_PROBLEMS = 20; // G1: what a page reports about itself, kept since its last load: at most this many lines of this many characters
+const PROBLEM_CHARS = 200;
+const FULL_PAGE_CAP = 6000; // G2: the tallest whole-page picture, in page pixels
+const FULL_PICTURE_BYTES = 4.5 * 1024 * 1024; // a picture bigger than this (as base64, about 3.4 MB of picture) is taken again at half size: some providers allow about 5 MB an image, and the answer to the server may not pass 12 MB
 const ISOLATED_WORLD = 1999; // the page cannot redefine the functions the model's actions use
 
 /** Only http and https may be loaded or navigated to: never file:, javascript:, data:, blob:, chrome:, devtools:, view-source: ... */
@@ -131,7 +136,7 @@ export function senderAllowed(event, isOwn, windowOf) {
  * @param {(sender: object) => object | null} o.getWindow  the Bunny window of a page (has contentView, getContentBounds)
  * @param {() => string | number | null} o.getOwnPort  the port of Bunny's own server
  */
-export function createBrowserViews({ WebContentsView, session, getWindow, getOwnPort = () => null, siteAllows = () => true, BrowserWindow = null, nativeImage = null, resolveName = (host) => lookup(host, { all: true }) }) {
+export function createBrowserViews({ WebContentsView, session, getWindow, getOwnPort = () => null, siteAllows = () => true, BrowserWindow = null, nativeImage = null, resolveName = (host) => lookup(host, { all: true }), debuggerTimeoutMs = 15_000 }) {
   const views = new Map(); // tab name -> { view, owner, window, visible }
   const watched = new WeakSet(); // pages already watched for leaving
   let partitionReady = false;
@@ -153,6 +158,17 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     ses.webRequest?.onBeforeRequest(async (details, callback) => {
       if (!requestAllowed(details, ownPort()) || !siteAllows(details)) { callback({ cancel: true }); return; }
       callback({ cancel: await isReservedAddressResolved(details.url) }); // LM-17: a name that resolves to this PC's loopback, at Bunny's or the runtime's port, is refused too
+    });
+    // G1: a script, picture or style sheet that did not load (a refused connection, a name that does not resolve) or that answered with an error status never reaches the page's console, so the panel's own
+    // session reports it. Matched to the view by its web contents; an aborted request (the page moved on) is not a failure.
+    const viewOf = (id) => [...views.values()].find((e) => e.view.webContents?.id === id);
+    ses.webRequest?.onErrorOccurred?.((details) => {
+      if (!details || details.error === 'net::ERR_ABORTED' || details.error === 'net::ERR_BLOCKED_BY_CLIENT' || !loadable(String(details.url ?? ''), ownPort())) return; // Bunny's own refusals and its own addresses are not the page's news
+      viewOf(details.webContentsId)?.note?.(`Could not load ${String(details.url ?? '')}: ${String(details.error ?? 'failed').replace(/^net::/, '')}`);
+    });
+    ses.webRequest?.onCompleted?.((details) => {
+      if (!details || !(details.statusCode >= 400) || !loadable(String(details.url ?? ''), ownPort())) return;
+      viewOf(details.webContentsId)?.note?.(`${String(details.url ?? '')} answered ${Number(details.statusCode)}${details.resourceType && details.resourceType !== 'mainFrame' ? ` (${String(details.resourceType).slice(0, 20)})` : ''}`);
     });
     // No silent downloads: stopped, and the panel says so (the model can use download_file).
     ses.on?.('will-download', (event, item, contents) => {
@@ -188,6 +204,28 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
 
   function wire(entry, tab) {
     const contents = entry.view.webContents;
+    // G1: the page's own errors (a thrown error, a script or picture that did not load, a frame that failed) are kept for the model's next read or screenshot. They are the page's words: one flat line each, cut, never run.
+    entry.problems = [];
+    const note = (text) => {
+      const line = scrubPageLine(text, PROBLEM_CHARS); // no query or fragment of an address, nothing secret-shaped
+      if (line && entry.problems.length < MAX_PROBLEMS && !entry.problems.includes(line)) entry.problems.push(line);
+    };
+    entry.note = note;
+    // Electron gives one event object (level 'error', message, lineNumber, sourceId); older builds gave (event, level 3, message, line, sourceId)
+    contents.on('console-message', (event, level, message, lineNumber, sourceId) => {
+      const modern = typeof event?.message === 'string';
+      const isError = modern ? event.level === 'error' : Number(level) === 3;
+      if (!isError) return;
+      const at = scrubPageLine(String((modern ? event.sourceId : sourceId) ?? ''), 400); // the address without its query, before the tail is taken
+      const row = modern ? event.lineNumber : lineNumber;
+      note(`${modern ? event.message : message}${at ? ` (${at.slice(-80)}${row ? `:${row}` : ''})` : ''}`);
+    });
+    // a new page has committed (not a download, an empty answer or a blocked address, which never commit; not the error page shown for a page that failed): what the last one said is over
+    contents.on('did-navigate', (_event, url, code) => {
+      if (/^chrome-error:/i.test(String(url ?? ''))) return;
+      entry.problems.length = 0;
+      if (Number(code) >= 400) note(`${String(url ?? '')} answered ${Number(code)}`); // the page's own answer, noted after the old page's lines are gone
+    });
     // A page that wants a new window gets a new tab in the panel (when the address is fine), never a new app window.
     contents.setWindowOpenHandler(({ url }) => {
       if (loadable(url, ownPort())) emit(entry, tab, { event: 'new-tab', url });
@@ -207,6 +245,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     contents.on('did-stop-loading', () => emit(entry, tab, { event: 'loading', loading: false }));
     // -3 is "aborted": the page moved on before it finished, which is not a failure.
     contents.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+      if (code !== -3) note(`Could not load ${String(url ?? '').slice(0, 120)}: ${description}`);
       if (isMainFrame && code !== -3) emit(entry, tab, { event: 'failed', url: String(url ?? ''), code, description: String(description ?? '') });
     });
     contents.on('select-bluetooth-device', (event, _devices, callback) => { event.preventDefault?.(); callback?.(''); });
@@ -309,12 +348,84 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     return { ok: false, error: 'Unknown command.' };
   }
 
+  /**
+   * G2: the whole page as one picture. The page is laid out at the width asked for (its own size, not the panel's), photographed from the top to the bottom (at most FULL_PAGE_CAP pixels), and put back.
+   * The commands are fixed; the model sends only true or false. When the debugger cannot be attached (developer tools are open) the ordinary screenshot is taken and the answer says so.
+   */
+  const within = (promise, what) => {
+    let timer;
+    return Promise.race([Promise.resolve(promise), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} took more than ${Math.round(debuggerTimeoutMs / 1000)} seconds`)), debuggerTimeoutMs); })]).finally(() => clearTimeout(timer));
+  };
+  /** A picture taken in the page, given up on when the page does not answer (a stuck one must not hold the pictures after it). */
+  const shot = async (contents, tab, args) => {
+    try { return await within(controlView(contents, tab, 'screenshot', args, ISOLATED_WORLD), 'Taking the picture'); } catch (err) { return { error: `The picture could not be taken: ${String(err?.message ?? err).slice(0, 160)}` }; }
+  };
+  async function fullPage(entry, tab, args) {
+    const contents = entry.view.webContents;
+    const wanted = Number(args?.width);
+    if (wanted && ![390, 768, 1280].includes(wanted)) return { error: 'width must be 390, 768 or 1280.' };
+    const bounds = typeof entry.view.getBounds === 'function' ? entry.view.getBounds() : { width: 1000, height: 800 };
+    const width = wanted || Math.min(1280, Math.max(320, Number(bounds.width) || 1000));
+    const viewHeight = Math.max(400, Number(bounds.height) || 800);
+    const dbg = contents.debugger;
+    let attached = false;
+    try {
+      dbg.attach('1.3');
+      attached = true;
+    } catch {
+      const plain = await shot(contents, tab, { ...args, width: undefined, full: undefined });
+      return plain?.note ? { ...plain, note: `${plain.note} (the whole page could not be taken: developer tools are using the page)` } : plain;
+    }
+    try {
+      // mobile: false on purpose: the page is laid out exactly `width` wide (a page with no viewport tag would otherwise be laid out at 980 and scaled)
+      await within(dbg.sendCommand('Emulation.setDeviceMetricsOverride', { width, height: viewHeight, deviceScaleFactor: 1, mobile: false }), 'Setting the page width');
+      await new Promise((r) => setTimeout(r, 400)); // the page lays out again
+      // what only appears when scrolled to has its chance: the page is walked once (a time limit of its own, then the old place is back) before it is looked at and photographed
+      let walked = false;
+      let unseen = [];
+      if (args?.unseen === true) {
+        try { walked = (await within(controlView(contents, tab, 'walk', {}, ISOLATED_WORLD), 'Scrolling through the page'))?.walked === true; } catch { walked = false; }
+        try { unseen = (await within(controlView(contents, tab, 'unseen', { whole: true }, ISOLATED_WORLD), 'Looking at the page'))?.unseen ?? []; } catch { unseen = []; }
+      }
+      // measured after the walk: what was revealed may have changed the page's height
+      const metrics = await within(dbg.sendCommand('Page.getLayoutMetrics'), 'Measuring the page');
+      const total = Math.max(1, Math.ceil(Number(metrics?.cssContentSize?.height ?? metrics?.contentSize?.height) || viewHeight));
+      // G4: the facts are measured at this width, as for the width pictures
+      let facts = [];
+      if (args?.facts === true) { try { facts = (await within(controlView(contents, tab, 'facts', {}, ISOLATED_WORLD), 'Measuring the facts'))?.facts ?? []; } catch { facts = []; } }
+      const height = Math.min(total, FULL_PAGE_CAP);
+      const take = async (scale) => (await within(dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip: { x: 0, y: 0, width, height, scale } }), 'Taking the picture')).data;
+      let data = String(await take(1));
+      let half = false;
+      if (data.length > FULL_PICTURE_BYTES) { data = String(await take(0.5)); half = true; }
+      const cut = total > FULL_PAGE_CAP ? `, cut at ${FULL_PAGE_CAP} of ${total} px (scroll down and take another picture for the rest)` : '';
+      return { image: `data:image/png;base64,${data}`, note: `Screenshot taken and shown in the chat. Full page: ${width} x ${height} px${cut}${half ? ', shown at half size because the picture was very large' : ''}${walked ? '. The page was scrolled through once before the picture, so that what appears on scrolling could show' : ''}.`, ...(facts.length ? { facts } : {}), ...(unseen.length ? { unseen } : {}) };
+    } catch (err) {
+      return { error: `The whole page could not be taken: ${String(err?.message ?? err).slice(0, 160)}` };
+    } finally {
+      // the size is put back without waiting for the page to answer (a page that hangs must not hold the debugger), and detaching drops the override in any case
+      try { Promise.resolve(dbg.sendCommand('Emulation.clearDeviceMetricsOverride')).catch(() => {}); } catch { /* the view is gone */ }
+      if (attached) { try { dbg.detach(); } catch { /* already detached */ } }
+    }
+  }
+
   /** The model working a page: the same actions as for a frame (read, click, type, scroll, screenshot), run in a world of their own. */
   async function control(sender, tab, action, args) {
     const entry = own(sender, tab);
     if (!entry) return null; // not a view: the caller falls back to the frame
+    if (action !== 'screenshot') return controlNow(entry, tab, action, args);
+    // one picture at a time per view: a width picture or a whole-page picture changes the page's size while it is taken, so a second one (another chat sharing the panel) waits its turn
+    const turn = (entry.queue ?? Promise.resolve()).catch(() => {}).then(() => controlNow(entry, tab, action, args));
+    entry.queue = turn.catch(() => {});
+    return turn;
+  }
+
+  async function controlNow(entry, tab, action, args) {
+    // G1: a read or a screenshot also carries what the page reported about itself (nothing is added when it reported nothing)
+    const withProblems = (out) => (out && !out.error && entry.problems?.length && (action === 'read' || action === 'screenshot') ? { ...out, problems: [...entry.problems] } : out);
+    if (action === 'screenshot' && screenshotFull(args)) return withProblems(await fullPage(entry, tab, args));
     const width = action === 'screenshot' ? Number(args?.width) : 0;
-    if (!width) return controlView(entry.view.webContents, tab, action, args, ISOLATED_WORLD);
+    if (!width) return withProblems(action === 'screenshot' ? await shot(entry.view.webContents, tab, args) : await controlView(entry.view.webContents, tab, action, args, ISOLATED_WORLD));
     // v0.1.20 piece E: the page at a phone, tablet or desktop width: the view's own size is emulated, photographed and put back (never left emulated, even on an error)
     if (![390, 768, 1280].includes(width)) return { error: 'width must be 390, 768 or 1280.' };
     const contents = entry.view.webContents;
@@ -323,8 +434,8 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     try {
       contents.enableDeviceEmulation?.({ screenPosition: width < 700 ? 'mobile' : 'desktop', screenSize: { width, height }, viewPosition: { x: 0, y: 0 }, viewSize: { width, height }, deviceScaleFactor: 0, scale: 1 });
       await new Promise((r) => setTimeout(r, 400)); // the page lays out again
-      const out = await controlView(contents, tab, action, { ...args, width: undefined }, ISOLATED_WORLD);
-      return out?.note ? { ...out, note: `${out.note} (page width ${width}px)` } : out;
+      const out = await shot(contents, tab, { ...args, width: undefined });
+      return withProblems(out?.note ? { ...out, note: `${out.note} (page width ${width}px)` } : out);
     } finally { try { contents.disableDeviceEmulation?.(); } catch { /* the view is gone */ } }
   }
 
