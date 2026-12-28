@@ -38,6 +38,13 @@ export function mountPlaces({ getPlaces, post, bridge, say, models = () => [], o
     paint(); schedule(); onLoaded();
   }
   function schedule() { clearTimeout(timer); if (view?.move) timer = setTimeout(refresh, 600); }
+  // F6: adding a file reads all of it once; while it does, the line says how far it is and Cancel stops it
+  let checkingPct = null;
+  async function addChecked(token) {
+    checkingPct = 0; paint();
+    const poll = setInterval(async () => { try { const v = await getPlaces(); checkingPct = v?.checking?.percent ?? checkingPct; paint(); } catch { /* the next one */ } }, 500);
+    try { await call('add-file', { token }); } finally { clearInterval(poll); checkingPct = null; paint(); }
+  }
   async function call(path, body) {
     try { take(await post(path, body)); say(''); } catch (err) { say(err.message ?? 'That did not work.'); }
     paint(); schedule();
@@ -87,9 +94,11 @@ export function mountPlaces({ getPlaces, post, bridge, say, models = () => [], o
   function ownGroup(v) {
     const rows = v.own.map((o) => el('div', { class: 'lm-model', 'data-own': o.id },
       el('div', { class: 'lm-head' }, el('div', { class: 'lm-l' }, el('b', { textContent: o.name }),
-        el('div', { class: 'lm-meta' }, el('span', { class: 'tag', textContent: gb(o.size) }), el('span', { class: 'tag', textContent: 'Your file' }), el('span', { class: 'tag', textContent: "Not on Bunny's list" }), el('span', { class: 'tag', textContent: o.toolsOn && o.format !== 'none' ? 'Tools on' : 'Tools off' }))),
+        el('div', { class: 'lm-meta' }, o.damaged ? el('span', { class: 'lm-fit big', textContent: 'Damaged' }) : null, el('span', { class: 'tag', textContent: gb(o.size) }), el('span', { class: 'tag', textContent: 'Your file' }), el('span', { class: 'tag', textContent: "Not on Bunny's list" }), el('span', { class: 'tag', textContent: o.toolsOn && o.format !== 'none' ? 'Tools on' : 'Tools off' }))),
         el('div', { class: 'lm-acts' }, button('Remove from list', () => call('remove-file', { id: o.id }), 'btn', { 'aria-label': `Remove ${o.name} from the list` }))),
+      o.damaged ? el('small', { class: 'lm-err', textContent: o.damaged }) : null,
       el('small', { class: 'desc', textContent: `The file stays where it is. ${o.real}` }),
+      o.sha256 ? el('small', { class: 'desc', textContent: `Fingerprint (sha256): ${o.sha256}. Compare it with the SHA256 shown on the file's page where you got it.` }) : null,
       o.format === 'none' ? el('small', { class: 'desc', textContent: 'This file has no chat format; Bunny uses a plain one, and tools stay off.' }) : el('label', { class: 'lm-tools' },
         el('input', { type: 'checkbox', checked: o.toolsOn, onchange: (e) => call('file-tools', { id: o.id, on: e.target.checked }), 'aria-label': `Use tools with ${o.name}` }), document.createTextNode(' Use tools with this model')),
       o.format !== 'none' && o.toolsOn ? el('small', { class: 'lm-warn', textContent: "Tools with a model Bunny hasn't checked may be called wrongly. Your permission mode still applies." }) : null));
@@ -117,7 +126,7 @@ export function mountPlaces({ getPlaces, post, bridge, say, models = () => [], o
     kids.push(el('div', { class: 'desc', textContent: c.trust }), el('div', { class: 'lm-note', textContent: 'Tools are off for this model. You can turn them on for it later.' }));
     kids.push(el('label', { class: 'lm-trust' }, el('input', { type: 'checkbox', checked: trusted, onchange: (e) => { trusted = e.target.checked; paint(); } }), document.createTextNode(' I trust where I got this file, and I may use it.')));
     kids.push(el('div', { class: 'lm-acts' }, button("Don't add", () => { card = null; paint(); }, 'btn btn-primary'),
-      button('Add', async () => { const t = c.token; card = null; await call('add-file', { token: t }); }, 'btn', { disabled: !trusted })));
+      button('Add', async () => { const t = c.token; card = null; await addChecked(t); }, 'btn', { disabled: !trusted })));
     return el('div', { class: 'lm-card warn', 'data-card': 'add-file' }, ...kids);
   }
 
@@ -149,6 +158,7 @@ export function mountPlaces({ getPlaces, post, bridge, say, models = () => [], o
     if (!view) return;
     host.append(downloadRow(view));
     if (result) host.append(el('div', { class: 'desc lm-result', role: 'status', textContent: result }));
+    if (checkingPct !== null) host.append(el('div', { class: 'desc lm-busy', role: 'status' }, document.createTextNode(`Checking the file… ${checkingPct} %  `), button('Cancel', () => call('check-cancel', {}), 'btn')));
     if (busy) host.append(el('div', { class: 'desc lm-busy', role: 'status', textContent: 'Choosing and checking the folder…' }));
     host.append(el('div', { class: 'lm-sub', textContent: 'From this PC' }), ownGroup(view));
     if (card) host.append(addCard());
