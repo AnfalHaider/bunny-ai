@@ -83,6 +83,8 @@ export function keepSessionCookies(ses, { days = SESSION_COOKIE_DAYS, now = () =
 }
 const TAB = /^bunny-tab-\d+$/;
 const MAX_VIEWS = 12;
+const MAX_PROBLEMS = 20; // G1: what a page reports about itself, kept since its last load: at most this many lines of this many characters
+const PROBLEM_CHARS = 200;
 const ISOLATED_WORLD = 1999; // the page cannot redefine the functions the model's actions use
 
 /** Only http and https may be loaded or navigated to: never file:, javascript:, data:, blob:, chrome:, devtools:, view-source: ... */
@@ -188,6 +190,26 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
 
   function wire(entry, tab) {
     const contents = entry.view.webContents;
+    // G1: the page's own errors (a thrown error, a script or picture that did not load, a frame that failed) are kept for the model's next read or screenshot. They are the page's words: one flat line each, cut, never run.
+    entry.problems = [];
+    const note = (text) => {
+      const line = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, PROBLEM_CHARS);
+      if (line && entry.problems.length < MAX_PROBLEMS && !entry.problems.includes(line)) entry.problems.push(line);
+    };
+    // Electron gives one event object (level 'error', message, lineNumber, sourceId); older builds gave (event, level 3, message, line, sourceId)
+    contents.on('console-message', (event, level, message, lineNumber, sourceId) => {
+      const modern = typeof event?.message === 'string';
+      const isError = modern ? event.level === 'error' : Number(level) === 3;
+      if (!isError) return;
+      const at = String((modern ? event.sourceId : sourceId) ?? '');
+      const row = modern ? event.lineNumber : lineNumber;
+      note(`${modern ? event.message : message}${at ? ` (${at.slice(-80)}${row ? `:${row}` : ''})` : ''}`);
+    });
+    contents.on('did-start-navigation', (event, url, inPlace, isMain) => {
+      const main = typeof event?.isMainFrame === 'boolean' ? event.isMainFrame : isMain;
+      const same = typeof event?.isSameDocument === 'boolean' ? event.isSameDocument : inPlace;
+      if (main && !same) entry.problems.length = 0; // a new page: what the last one said is over
+    });
     // A page that wants a new window gets a new tab in the panel (when the address is fine), never a new app window.
     contents.setWindowOpenHandler(({ url }) => {
       if (loadable(url, ownPort())) emit(entry, tab, { event: 'new-tab', url });
@@ -207,6 +229,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     contents.on('did-stop-loading', () => emit(entry, tab, { event: 'loading', loading: false }));
     // -3 is "aborted": the page moved on before it finished, which is not a failure.
     contents.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+      if (code !== -3) note(`Could not load ${String(url ?? '').slice(0, 120)}: ${description}`);
       if (isMainFrame && code !== -3) emit(entry, tab, { event: 'failed', url: String(url ?? ''), code, description: String(description ?? '') });
     });
     contents.on('select-bluetooth-device', (event, _devices, callback) => { event.preventDefault?.(); callback?.(''); });
@@ -314,7 +337,9 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     const entry = own(sender, tab);
     if (!entry) return null; // not a view: the caller falls back to the frame
     const width = action === 'screenshot' ? Number(args?.width) : 0;
-    if (!width) return controlView(entry.view.webContents, tab, action, args, ISOLATED_WORLD);
+    // G1: a read or a screenshot also carries what the page reported about itself (nothing is added when it reported nothing)
+    const withProblems = (out) => (out && !out.error && entry.problems?.length && (action === 'read' || action === 'screenshot') ? { ...out, problems: [...entry.problems] } : out);
+    if (!width) return withProblems(await controlView(entry.view.webContents, tab, action, args, ISOLATED_WORLD));
     // v0.1.20 piece E: the page at a phone, tablet or desktop width: the view's own size is emulated, photographed and put back (never left emulated, even on an error)
     if (![390, 768, 1280].includes(width)) return { error: 'width must be 390, 768 or 1280.' };
     const contents = entry.view.webContents;
@@ -324,7 +349,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       contents.enableDeviceEmulation?.({ screenPosition: width < 700 ? 'mobile' : 'desktop', screenSize: { width, height }, viewPosition: { x: 0, y: 0 }, viewSize: { width, height }, deviceScaleFactor: 0, scale: 1 });
       await new Promise((r) => setTimeout(r, 400)); // the page lays out again
       const out = await controlView(contents, tab, action, { ...args, width: undefined }, ISOLATED_WORLD);
-      return out?.note ? { ...out, note: `${out.note} (page width ${width}px)` } : out;
+      return withProblems(out?.note ? { ...out, note: `${out.note} (page width ${width}px)` } : out);
     } finally { try { contents.disableDeviceEmulation?.(); } catch { /* the view is gone */ } }
   }
 
