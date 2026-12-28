@@ -85,6 +85,8 @@ const TAB = /^bunny-tab-\d+$/;
 const MAX_VIEWS = 12;
 const MAX_PROBLEMS = 20; // G1: what a page reports about itself, kept since its last load: at most this many lines of this many characters
 const PROBLEM_CHARS = 200;
+const FULL_PAGE_CAP = 6000; // G2: the tallest whole-page picture, in page pixels
+const FULL_PICTURE_BYTES = 9 * 1024 * 1024; // a picture bigger than this (as base64) is taken again at half size: the answer to the server may not pass 12 MB
 const ISOLATED_WORLD = 1999; // the page cannot redefine the functions the model's actions use
 
 /** Only http and https may be loaded or navigated to: never file:, javascript:, data:, blob:, chrome:, devtools:, view-source: ... */
@@ -332,13 +334,54 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     return { ok: false, error: 'Unknown command.' };
   }
 
+  /**
+   * G2: the whole page as one picture. The page is laid out at the width asked for (its own size, not the panel's), photographed from the top to the bottom (at most FULL_PAGE_CAP pixels), and put back.
+   * The commands are fixed; the model sends only true or false. When the debugger cannot be attached (developer tools are open) the ordinary screenshot is taken and the answer says so.
+   */
+  async function fullPage(entry, tab, args) {
+    const contents = entry.view.webContents;
+    const wanted = Number(args?.width);
+    if (wanted && ![390, 768, 1280].includes(wanted)) return { error: 'width must be 390, 768 or 1280.' };
+    const bounds = typeof entry.view.getBounds === 'function' ? entry.view.getBounds() : { width: 1000, height: 800 };
+    const width = wanted || Math.min(1280, Math.max(320, Number(bounds.width) || 1000));
+    const viewHeight = Math.max(400, Number(bounds.height) || 800);
+    const dbg = contents.debugger;
+    let attached = false;
+    try {
+      dbg.attach('1.3');
+      attached = true;
+    } catch {
+      const plain = await controlView(contents, tab, 'screenshot', { ...args, width: undefined, full: undefined }, ISOLATED_WORLD);
+      return plain?.note ? { ...plain, note: `${plain.note} (the whole page could not be taken: developer tools are using the page)` } : plain;
+    }
+    try {
+      await dbg.sendCommand('Emulation.setDeviceMetricsOverride', { width, height: viewHeight, deviceScaleFactor: 1, mobile: width < 700 });
+      await new Promise((r) => setTimeout(r, 400)); // the page lays out again
+      const metrics = await dbg.sendCommand('Page.getLayoutMetrics');
+      const total = Math.max(1, Math.ceil(Number(metrics?.cssContentSize?.height ?? metrics?.contentSize?.height) || viewHeight));
+      const height = Math.min(total, FULL_PAGE_CAP);
+      const take = async (scale) => (await dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip: { x: 0, y: 0, width, height, scale } })).data;
+      let data = String(await take(1));
+      let half = false;
+      if (data.length > FULL_PICTURE_BYTES) { data = String(await take(0.5)); half = true; }
+      const cut = total > FULL_PAGE_CAP ? `, cut at ${FULL_PAGE_CAP} of ${total} px (scroll down and take another picture for the rest)` : '';
+      return { image: `data:image/png;base64,${data}`, note: `Screenshot taken and shown in the chat. Full page: ${width} x ${height} px${cut}${half ? ', shown at half size because the picture was very large' : ''}.` };
+    } catch (err) {
+      return { error: `The whole page could not be taken: ${String(err?.message ?? err).slice(0, 160)}` };
+    } finally {
+      try { await dbg.sendCommand('Emulation.clearDeviceMetricsOverride'); } catch { /* the view is gone */ }
+      if (attached) { try { dbg.detach(); } catch { /* already detached */ } }
+    }
+  }
+
   /** The model working a page: the same actions as for a frame (read, click, type, scroll, screenshot), run in a world of their own. */
   async function control(sender, tab, action, args) {
     const entry = own(sender, tab);
     if (!entry) return null; // not a view: the caller falls back to the frame
-    const width = action === 'screenshot' ? Number(args?.width) : 0;
     // G1: a read or a screenshot also carries what the page reported about itself (nothing is added when it reported nothing)
     const withProblems = (out) => (out && !out.error && entry.problems?.length && (action === 'read' || action === 'screenshot') ? { ...out, problems: [...entry.problems] } : out);
+    if (action === 'screenshot' && args?.full === true) return withProblems(await fullPage(entry, tab, args));
+    const width = action === 'screenshot' ? Number(args?.width) : 0;
     if (!width) return withProblems(await controlView(entry.view.webContents, tab, action, args, ISOLATED_WORLD));
     // v0.1.20 piece E: the page at a phone, tablet or desktop width: the view's own size is emulated, photographed and put back (never left emulated, even on an error)
     if (![390, 768, 1280].includes(width)) return { error: 'width must be 390, 768 or 1280.' };
