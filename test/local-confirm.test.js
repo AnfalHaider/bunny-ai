@@ -38,7 +38,9 @@ test('the warning card: Cancel is the filled button and Download is plain, on th
   assert.match(search, /button\('Download', \(\) => download\(r\.key\), 'btn'\), button\('Cancel', \(\) => \{ warnKey = null; paint\(\); \}, 'btn btn-primary'\)/);
   assert.match(search, /textContent: r\.tooBig \? 'Too big' : SHORT\[r\.fit\] \?\? 'Fits'/);
   assert.ok(!/textContent: r\.tooBig \? 'Too big' : r\.fitText/.test(search), 'the pill no longer carries the sentence');
-  assert.match(search, /`\$\{r\.fitText\} This is an estimate until the file is here\.`/);
+  assert.match(search, /`\$\{r\.fitText\.replace\(\/\[\.\\s\]\+\$\/, ''\)\}\. This is an estimate until the file is here\.`/);
+  const css = await read('../src/ui/app.css');
+  assert.match(css, /\.lm-warn-list \{[^}]*list-style: disc;[^}]*gap: 6px;[^}]*font-size: 13\.5px;/, 'the warning\'s points have their marks, a gap and the card\'s text size');
 });
 
 test('a listed row without a recorded tool result shows the check: progress, Cancel, Check tools, and "Checked on this PC"', async () => {

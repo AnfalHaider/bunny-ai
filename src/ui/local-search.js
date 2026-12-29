@@ -75,7 +75,7 @@ export function mountSearch({ post, bridge = null, hasFolder = () => false, onCh
     const acts = el('div', { class: 'lm-acts' }, started === r.key ? el('span', { class: 'tag lm-ready', textContent: 'Downloading: see the list above' }) : button('Download', () => { warnKey = r.key; chooseKey = null; paint(); }, 'btn btn-primary', { disabled: r.tooBig || !r.canDownload, 'aria-label': `Download ${r.name}` }));
     const lines = [];
     if (r.original) lines.push(el('small', { class: 'desc', textContent: `Original: ${r.original} (as the uploader says)` }));
-    if (r.fitText && !r.tooBig) lines.push(el('small', { class: 'desc', textContent: `${r.fitText} This is an estimate until the file is here.` }));
+    if (r.fitText && !r.tooBig) lines.push(el('small', { class: 'desc', textContent: `${r.fitText.replace(/[.\s]+$/, '')}. This is an estimate until the file is here.` }));
     if (warnKey === r.key && r.warning) lines.push(warnCard(r)); else if (chooseKey === r.key) lines.push(chooseCard(r));
     const s = sizes.get(r.key);
     const node = el('div', { class: `lm-model${r.tooBig ? ' dis' : ''}`, 'data-found': r.key }, el('div', { class: 'lm-head' }, el('div', { class: 'lm-l' }, el('b', { textContent: r.name }), meta), acts), ...lines);
