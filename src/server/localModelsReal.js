@@ -10,7 +10,7 @@ import { lstat, mkdir, readFile, realpath, rm, stat, statfs, writeFile } from 'n
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { GB, COMMIT_WORDS, NO_CARD_WORDS, chooseContext } from './localFit.js';
+import { GB, COMMIT_WORDS, NO_CARD_WORDS, chooseContext, FIRST_FOLDER_CHAT_TOKENS } from './localFit.js';
 import { createLocalLog } from './localLog.js';
 import { downloadWarning } from './localWarning.js';
 import { readFreeCommit } from './localHardware.js';
@@ -333,9 +333,12 @@ export function createRealLocalModels({
     };
   }
   // the most one person's press can set going by itself: 6 sittings or 30 minutes of checking, whichever comes first (kept in the record, so a restart does not reset it)
+  const SLOW_FIRST_ANSWER_S = 300;
   const MAX_SITTINGS = 6; const MAX_CHECK_MS = 30 * 60_000;
   const overBudget = (c) => (c?.budget?.sittings ?? 0) >= MAX_SITTINGS || (c?.budget?.ms ?? 0) >= MAX_CHECK_MS;
-  const SLOW_WORDS = 'This model is too slow on this PC for the tool check.';
+  // The first request of the check is judged: if the model's own reading speed says the first answer of a folder chat would take more than 5 minutes, the check stops there and tools stay off
+  // (the chat still works). `FIRST_FOLDER_CHAT_TOKENS` is what a chat in a folder sends first (the instructions, the tool definitions and the question), measured, in tokens.
+  const slowWords = (minutes) => `Too slow on this PC to use tools: the first answer would take about ${minutes} minutes. Chat still works.`;
   const STOPPED_WORDS = 'The check took too long on this PC and stopped. Press Check tools to try again.';
   async function startToolCheck(id, { makeTools = toolCheck?.makeTools, runToolCheck = toolCheck?.runToolCheck, tmpRoot = join(dataDir, 'tmp-check'), signal = null, auto = false } = {}) {
     await load();
@@ -351,11 +354,20 @@ export function createRealLocalModels({
     // the saved result is keyed by everything that could change it; any other key means run again
     const keyOf = tg.keyOf;
     if (tg.check && tg.check.key === keyOf && (tg.check.state === 'passed' || tg.check.state === 'chat-only')) return { started: false, state: tg.check.state };
-    if (auto && (overBudget(tg.check) || tg.check?.stopped)) return { started: false, state: 'stopped' };
+    if (auto && (overBudget(tg.check) || tg.check?.stopped || tg.check?.tooSlow)) return { started: false, state: 'stopped' };
     // a press by the person gives a new count; a start by itself carries the count on
     const budget = auto ? { sittings: tg.check?.budget?.sittings ?? 0, ms: tg.check?.budget?.ms ?? 0 } : { sittings: 0, ms: 0 };
     const ctl = new AbortController();
-    const mine = { ctl, preempted: false, userCancelled: false, requeue: false };
+    const mine = { ctl, preempted: false, userCancelled: false, requeue: false, tooSlow: 0 };
+    let judged = false;
+    const onTimings = (t) => { // the runner's own figures from one answer; an answer without them (or with a short prompt) is not judged, the next one is
+      if (judged || !t || typeof t !== 'object') return;
+      const n = Number(t.prompt_n); const speed = Number(t.prompt_per_second);
+      if (!(n >= 500) || !(speed > 0) || !Number.isFinite(speed)) return;
+      judged = true;
+      const seconds = FIRST_FOLDER_CHAT_TOKENS / speed;
+      if (seconds > SLOW_FIRST_ANSWER_S) { mine.tooSlow = Math.max(1, Math.round(seconds / 60)); ctl.abort(); }
+    };
     checks.set(id, mine);
     const endCall = runner.begin(); // the idle stop waits while the check runs
     const stopOnOuter = () => ctl.abort();
@@ -371,7 +383,7 @@ export function createRealLocalModels({
         const ep = runner.endpoint();
         if (!ep) throw new LocalError('local.notRunning', 'The model did not start.', 409);
         out = await runToolCheck({
-          endpoint: { url: ep.baseUrl, key: ep.apiKey }, makeTools, tmpRoot, state: keep, signal: ctl.signal, capMs: CAP_MS,
+          endpoint: { url: ep.baseUrl, key: ep.apiKey }, makeTools, tmpRoot, state: keep, signal: ctl.signal, capMs: CAP_MS, onTimings,
           onProgress: (p) => { const done = typeof p === 'number' ? p : p?.done; if (Number.isFinite(done)) void tg.setCheck({ state: 'running', done, total: 31, key: keyOf, resume: keep, budget }); },
         });
         checks.delete(id); // the slot is free before the result can be seen
@@ -384,11 +396,9 @@ export function createRealLocalModels({
           const counted = cap ? { sittings: budget.sittings + 1, ms: budget.ms + spent } : budget; // a pause for a chat or a cancel is not a sitting
           const progress = out.done > (keep?.results?.length ?? 0);
           const stopped = cap && overBudget({ budget: counted });
-          // at the pace of this sitting the check could not be done in the sittings that are left: it stops now, with its own words
-          const slow = cap && !stopped && progress && (out.total - out.done) > (MAX_SITTINGS - counted.sittings) * (out.done - (keep?.results?.length ?? 0));
-          mine.requeue = cap && progress && !mine.userCancelled && !stopped && !slow;
-          await tg.setCheck({ state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, budget: counted, ...(mine.userCancelled ? { userCancelled: true } : {}), ...(stopped || slow ? { stopped: true } : {}),
-            note: mine.userCancelled ? 'The check was cancelled.' : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : stopped ? STOPPED_WORDS : slow ? SLOW_WORDS : cap ? `The check took too long on this PC for one sitting (${out.done} of ${out.total} done). It carries on by itself.` : 'The check did not finish. It carries on next time.' });
+          mine.requeue = cap && progress && !mine.userCancelled && !stopped && !mine.tooSlow;
+          await tg.setCheck({ state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, budget: counted, ...(mine.userCancelled ? { userCancelled: true } : {}), ...(stopped ? { stopped: true } : {}), ...(mine.tooSlow ? { tooSlow: true } : {}),
+            note: mine.userCancelled ? 'The check was cancelled.' : mine.tooSlow ? slowWords(mine.tooSlow) : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : stopped ? STOPPED_WORDS : cap ? `The check took too long on this PC for one sitting (${out.done} of ${out.total} done). It carries on by itself.` : 'The check did not finish. It carries on next time.' });
         }
       } catch {
         const cancelled = ctl.signal.aborted;
@@ -435,7 +445,7 @@ export function createRealLocalModels({
     try {
       for (const id of [...autoQueue]) {
         const tg = await checkTarget(id);
-        if (!tg || !tg.ready || !tg.recordable || tg.chatOnly || tg.check?.userCancelled || tg.check?.stopped || tg.check?.state === 'passed' || tg.check?.state === 'chat-only' || overBudget(tg.check)) { autoQueue.delete(id); continue; }
+        if (!tg || !tg.ready || !tg.recordable || tg.chatOnly || tg.check?.userCancelled || tg.check?.stopped || tg.check?.tooSlow || tg.check?.state === 'passed' || tg.check?.state === 'chat-only' || overBudget(tg.check)) { autoQueue.delete(id); continue; }
         if (checks.size || runner.inflight() > 0 || (runner.running() && runner.running().modelId !== tg.ensureId) || moving) continue; // wait
         const hw = await hardware();
         const fit = chooseContext({ id: tg.ensureId, name: tg.name, size: tg.size, kvBytesPerToken: tg.kv, nativeCtx: tg.nativeCtx, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });

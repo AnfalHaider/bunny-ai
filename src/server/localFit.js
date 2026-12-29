@@ -13,6 +13,8 @@ export const FITS_FACTOR = 0.75;
 export const TIGHT_FACTOR = 0.95;
 export const CONTEXTS = [32768, 16384, 8192];
 export const TOOLS_MIN_CTX = 16384;
+/** What the first request of a chat in a folder holds, in tokens: the instructions, the tool definitions and the question (measured: 10,651 + 31,315 characters, at about 4 characters a token). */
+export const FIRST_FOLDER_CHAT_TOKENS = 10500;
 
 /** The words each result gets on the card. */
 export const FIT_TEXT = {
