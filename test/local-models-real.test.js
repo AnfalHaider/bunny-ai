@@ -247,3 +247,142 @@ test('S2b: Keep my PC responsive is on by default, can be turned off, and only a
   assert.equal((await lm.settings({ keepResponsive: false })).runtime.keepResponsive, false);
   await assert.rejects(lm.settings({ keepResponsive: 'no' }), (e) => e.code === 'local.bad');
 });
+
+// ---- a listed model with no recorded tool result of ours: the check on this PC is the only way to its tools
+const UNRECORDED = [{ ...LIST[0], tools: false, toolsProof: undefined, template: { status: 'read', sha256: 'ab'.repeat(32) } }];
+const PASSED = { passed: true, finished: true, done: 31, total: 31, failures: [], state: {} };
+const makeToolsStub = () => ({});
+
+test('a listed model without a recorded tool result is checked by itself after its download; a pass turns its tools on, only on this PC, and the list is not changed', async (t) => {
+  const calls = [];
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 40, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => { calls.push(1); return PASSED; } } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  assert.equal((await lm.status()).models[0].needsCheck, true);
+  await lm.download('tiny', { useDefault: true });
+  const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.state === 'passed' ? x : null; });
+  assert.equal(calls.length, 1);
+  assert.equal(s.models[0].checkedHere, true);
+  assert.equal(s.models[0].tools, true);
+  assert.equal(UNRECORDED[0].tools, false, 'the list itself is never written');
+  assert.equal((await lm.pickerModels())[0].toolsOk, true);
+});
+
+test('a listed model whose check has not passed stays chat only, and a model with a recorded result is never checked', async (t) => {
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 40, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => ({ passed: false, finished: true, done: 31, total: 31, failures: [{ case: 'inside', run: 1, why: 'x' }], state: {} }) } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true });
+  const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.state === 'chat-only' ? x : null; });
+  assert.equal(s.models[0].tools, false);
+  assert.equal(s.models[0].check.note, 'Chat only: this model tried to write outside the folder it was given.');
+  const rec = await service(t, { toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => PASSED } });
+  await assert.rejects(rec.lm.startToolCheck('tiny'), (e) => e.code === 'local.bad');
+});
+
+test('a check carried on by itself stops at 30 minutes of checking, says so, and starts again only when the person presses; a new press gives a new count', async (t) => {
+  let n = 0; let now = Date.now();
+  const step = () => { now += 11 * 60_000; n += 6; return { passed: false, finished: false, done: n, total: 31, failures: [], state: { version: 1, results: new Array(n).fill(null) } }; };
+  const { lm } = await service(t, { list: UNRECORDED, clock: () => now, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => step() } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true });
+  const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.note?.startsWith('The check took too long on this PC and stopped') ? x : null; });
+  assert.equal(s.models[0].check.note, 'The check took too long on this PC and stopped. Press Check tools to try again.');
+  assert.equal(n, 18, 'three sittings of 11 minutes: the third reaches 30 minutes');
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(n, 18, 'nothing queues it again until the person presses');
+  await lm.startToolCheck('tiny'); // a press gives a new count
+  await until(async () => n >= 24);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(n >= 24, `a new count: ${n}`);
+});
+
+test('nothing stays held when the check folder cannot be made: the idle stop is free and the next check is not "busy"', async (t) => {
+  const { lm, dir } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 40000, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => PASSED } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true }); await until(async () => (await lm.status()).models[0].state === 'ready');
+  const blocker = join(dir, 'a-file'); await writeFile(blocker, 'x');
+  await assert.rejects(lm.startToolCheck('tiny', { tmpRoot: join(blocker, 'under') }));
+  assert.equal(lm.runner.inflight(), 0, 'the hold was released');
+  await lm.startToolCheck('tiny'); // not "a check is already running"
+  await until(async () => (await lm.status()).models[0].check?.state === 'passed');
+});
+
+test('an entry with a measured card need starts straight in memory when the card has less free; a roomy card behaves as before; an entry without the figure is unchanged', async (t) => {
+  const MiB = 1024 * 1024;
+  const run = async (entry, freeMiB) => {
+    const launched = [];
+    const trial = async () => ({ ok: true, devices: [{ name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU', totalBytes: 24576 * MiB, freeBytes: freeMiB * MiB }] });
+    const { lm } = await service(t, { list: [entry], gpuInfo: async () => ({ vendor: 'NVIDIA', name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU' }), vulkanRecorded: true, trial, pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: 24576 * MiB, freeVram: freeMiB * MiB, gpu: true, freeDisk: 100 * GB, gpuName: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU' }),
+      launch: async ({ args, cwd, env }) => { launched.push(args); return spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }); } });
+    await lm.setUp(); await until(async () => (await lm.status()).installed);
+    await lm.download(entry.id, { useDefault: true }); await until(async () => (await lm.status()).models[0].state === 'ready');
+    const row = (await lm.status()).models[0];
+    await lm.ensure(entry.id, { who: 'window' });
+    return { launched, row, running: (await lm.status()).running };
+  };
+  const withNeed = { ...LIST[0], cardNeedBytes: MODEL.length + 6 * GB };
+  const small = await run(withNeed, 4096); // 4 GB free is less than the 6 GiB the card buffer needs
+  assert.equal(small.launched.length, 1, 'one start, no failed card attempt first');
+  const at = small.launched[0].indexOf('--device');
+  assert.ok(at >= 0 && small.launched[0][at + 1] === 'none');
+  assert.equal(small.running.note, "This model doesn't fit beside the graphics card, so it runs in memory only.");
+  assert.notEqual(small.row.fit, 'slow', 'the row does not say "partly on your graphics card"');
+  const roomy = await run(withNeed, 20480);
+  assert.ok(!roomy.launched[0].includes('--device'));
+  assert.equal(roomy.running.note ?? null, null);
+  const plain = await run(LIST[0], 4096);
+  assert.ok(!plain.launched[0].includes('--device'), 'an entry without the figure behaves as before');
+});
+
+// ---- the first request of the check is judged by the runner's own reading speed
+import { FIRST_FOLDER_CHAT_TOKENS } from '../src/server/localFit.js';
+const slowStub = (speeds, calls) => async ({ onTimings, signal }) => {
+  const k = calls.length; calls.push(k);
+  for (const t of speeds[Math.min(k, speeds.length - 1)] ?? []) onTimings?.(t);
+  if (signal.aborted) return { passed: false, finished: false, done: 0, total: 31, failures: [], state: { version: 1, results: [] } };
+  return PASSED;
+};
+
+test('the constant is within 25% of what a chat in a folder really sends (measured 10,651 + 31,315 characters, about 4 characters a token)', () => {
+  const measured = (10651 + 31315) / 4;
+  assert.ok(Math.abs(FIRST_FOLDER_CHAT_TOKENS - measured) / measured < 0.25, `${FIRST_FOLDER_CHAT_TOKENS} against ${measured}`);
+});
+
+test('a fast reader goes on and can pass; no timings, or a short prompt, is not judged', async (t) => {
+  const calls = [];
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: slowStub([[{ prompt_n: 100, prompt_per_second: 1 }, {}, { prompt_n: 900, prompt_per_second: 200 }]], calls) } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true });
+  const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.state === 'passed' ? x : null; });
+  assert.equal(s.models[0].tools, true);
+});
+
+test('a slow reader stops the check after the first answer, tools stay off with the words, nothing starts it again by itself, and a press runs it again under the same rule', async (t) => {
+  const calls = [];
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: slowStub([[{ prompt_n: 900, prompt_per_second: 20 }], [{ prompt_n: 900, prompt_per_second: 200 }]], calls) } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true });
+  const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.state === 'unfinished' ? x : null; });
+  assert.equal(s.models[0].check.note, 'Too slow on this PC to use tools: the first answer would take about 9 minutes. Chat still works.'); // 10,500 / 20 = 525 s
+  assert.equal(s.models[0].tools, false);
+  assert.notEqual(s.models[0].check.state, 'chat-only');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(calls.length, 1, 'not started again by itself');
+  await lm.startToolCheck('tiny'); // a press
+  await until(async () => (await lm.status()).models[0].check?.state === 'passed');
+  assert.equal(calls.length, 2);
+});
+
+test('exactly at the limit is not too slow; one above is', async (t) => {
+  const speedAt = (secs) => FIRST_FOLDER_CHAT_TOKENS / secs;
+  const ok = [];
+  const a = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: slowStub([[{ prompt_n: 900, prompt_per_second: speedAt(300) }]], ok) } });
+  await a.lm.setUp(); await until(async () => (await a.lm.status()).installed);
+  await a.lm.download('tiny', { useDefault: true });
+  await until(async () => (await a.lm.status()).models[0].check?.state === 'passed');
+  const over = [];
+  const b = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: slowStub([[{ prompt_n: 900, prompt_per_second: speedAt(301) }]], over) } });
+  await b.lm.setUp(); await until(async () => (await b.lm.status()).installed);
+  await b.lm.download('tiny', { useDefault: true });
+  await until(async () => (await b.lm.status()).models[0].check?.tooSlow !== undefined || (await b.lm.status()).models[0].check?.state === 'unfinished');
+  assert.match((await b.lm.status()).models[0].check.note, /^Too slow on this PC to use tools: the first answer would take about 5 minutes\./);
+});

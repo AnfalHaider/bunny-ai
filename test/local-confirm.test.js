@@ -40,3 +40,12 @@ test('the warning card: Cancel is the filled button and Download is plain, on th
   assert.ok(!/textContent: r\.tooBig \? 'Too big' : r\.fitText/.test(search), 'the pill no longer carries the sentence');
   assert.match(search, /`\$\{r\.fitText\} This is an estimate until the file is here\.`/);
 });
+
+test('a listed row without a recorded tool result shows the check: progress, Cancel, Check tools, and "Checked on this PC"', async () => {
+  const src = await read('../src/ui/local-models.js');
+  assert.match(src, /m\.needsCheck && m\.state === 'ready'/);
+  assert.match(src, /Checking tools… \(\$\{c\.done\} of \$\{c\.total\}\) · chat works now/);
+  assert.match(src, /checkCall\('\/check-cancel', m\.id\)/);
+  assert.match(src, /button\('Check tools', \(\) => checkCall\('\/check', m\.id\)/);
+  assert.match(src, /Checked on this PC\. A model that passes can still be fooled\./);
+});

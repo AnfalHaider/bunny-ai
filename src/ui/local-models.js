@@ -69,9 +69,10 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
       button('Not now', () => { if (chooseFor) confirmed.forget(chooseFor); chooseFor = null; paint(); }, 'btn')));
   const button = (text, onclick, cls = 'ghost small', extra = {}) => el('button', { type: 'button', class: cls, textContent: text, onclick, ...extra });
 
+  const checkCall = async (path, id) => { try { await sendJSON(`/api/local-models${path}`, 'POST', { id }); notice = ''; } catch (err) { notice = err.message ?? 'That did not work.'; } await refresh(); };
   function schedule() {
     clearTimeout(timer);
-    const busy = status && (status.setup || status.models.some((m) => m.state === 'downloading') || (status.found ?? []).some((f) => f.state === 'downloading'));
+    const busy = status && (status.setup || status.models.some((m) => m.state === 'downloading') || (status.found ?? []).some((f) => f.state === 'downloading') || status.models.some((m) => m.check?.state === 'running'));
     if (busy) timer = setTimeout(refresh, 500);
   }
   async function refresh() {
@@ -107,6 +108,18 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     else if (m.fit === 'too-big') lines.push(el('small', { class: 'desc', textContent: `Too big for this PC: needs about ${gb(m.needBytes)} free, ${gb(m.availBytes)} is available` }));
     else if (m.fit === 'slow' || m.fit === 'tight' || m.fit === 'fits-gpu') lines.push(el('small', { class: 'desc', textContent: m.fitText }));
     if (m.uncensored && m.madeFrom) lines.push(el('small', { class: 'desc', textContent: `Made from ${m.madeFrom.name} by ${m.madeFrom.maker}. Safety limits removed by ${m.publisher}.` }));
+    if (m.needsCheck && m.state === 'ready') {
+      // a listed model with no recorded tool result of ours: its tools come only from a check on this PC (starts by itself after the download; the button repeats it)
+      const c = m.check;
+      if (c?.state === 'running') {
+        lines.push(el('div', { class: 'lm-prog', role: 'progressbar', 'aria-valuenow': Math.round((c.done / c.total) * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, el('i', { style: `width:${Math.round((c.done / c.total) * 100)}%` })),
+          el('small', { class: 'desc', textContent: `Checking tools… (${c.done} of ${c.total}) · chat works now` }));
+        acts.append(button('Cancel', () => checkCall('/check-cancel', m.id), 'btn'));
+      } else {
+        lines.push(el('small', { class: c?.state === 'chat-only' ? 'lm-err' : 'desc', textContent: c?.state === 'passed' ? 'Checked on this PC. A model that passes can still be fooled.' : c?.note ?? 'Not tested by Bunny. Chat only until a check on this PC passes.' }));
+        if (c?.state !== 'passed') acts.append(button('Check tools', () => checkCall('/check', m.id), 'btn', { 'aria-label': `Check tools of ${m.name}` }));
+      }
+    }
     if (m.toolsNote) lines.push(el('small', { class: 'desc', textContent: m.toolsNote }));
     if (warnFor === m.id && m.warning) lines.push(warnCard(m));
     else if (chooseFor === m.id) lines.push(chooseCard());

@@ -10,7 +10,7 @@ import { lstat, mkdir, readFile, realpath, rm, stat, statfs, writeFile } from 'n
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { GB, COMMIT_WORDS, NO_CARD_WORDS, chooseContext } from './localFit.js';
+import { GB, COMMIT_WORDS, NO_CARD_WORDS, chooseContext, FIRST_FOLDER_CHAT_TOKENS } from './localFit.js';
 import { createLocalLog } from './localLog.js';
 import { downloadWarning } from './localWarning.js';
 import { readFreeCommit } from './localHardware.js';
@@ -40,7 +40,7 @@ export const chooseBackend = ({ vendor = null, useGpu = true, vulkanRecorded = V
 
 export function createRealLocalModels({
   dataDir, list = loadLocalList(), pins = loadRuntimePins(), fetchImpl = fetchHop, launch = null, helper = null, runtime = null,
-  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, search = null, toolCheck = null, readCommit = readFreeCommit, autoCheckDelayMs = 3000, allowIncompletePins = false, clock = Date.now,
+  rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, search = null, toolCheck = null, readCommit = readFreeCommit, readMemory = null, autoCheckDelayMs = 3000, allowIncompletePins = false, clock = Date.now,
 } = {}) {
   const file = join(dataDir, 'local-models.json');
   const pin = pins['llama-server'];
@@ -61,7 +61,9 @@ export function createRealLocalModels({
   const noCardModels = new Set(); // models that did not fit beside the graphics card: started in memory only for the rest of this session
   const foundSeen = new Map(); // key -> the last listing's result, for this session only
   const foundEntries = new Map(); // id -> entry made from a result: what a download of a found file is made from
-  const entry = (id) => list.find((m) => m.id === id) ?? foundEntries.get(id) ?? null;
+  // a listed model with no recorded tool result of ours gets tools only by a pass of the check on this PC (kept in the state, never in the list)
+  const withChecked = (e) => (e && e.tools !== true && listPassed(e) ? { ...e, tools: true, checkedHere: true } : e);
+  const entry = (id) => withChecked(list.find((m) => m.id === id)) ?? foundEntries.get(id) ?? null;
   const need = (id) => { const e = entry(id); if (!e) throw new LocalError('local.unknownModel', "That model is not on Bunny's list.", 404); return e; };
   const runtimeDir = () => join(dataDir, 'runtimes', 'llama.cpp', `${pin.tag}-${state.backend}`);
   const defaultRoot = join(dataDir, 'models');
@@ -83,7 +85,8 @@ export function createRealLocalModels({
       if (d?.freeBytes != null) freeVramNow = d.freeBytes;
     }
     const freeCommit = await freeCommitNow();
-    return { totalRam: totalmem(), freeRam: freemem(), freeCommit, vram: useCard ? card.vram : null, freeVram: useCard ? (freeVramNow ?? card.vram) : null, gpu: useCard, freeDisk, gpuName: card?.name ?? null };
+    const mem = readMemory ? readMemory() : { totalRam: totalmem(), freeRam: freemem() };
+    return { totalRam: mem.totalRam, freeRam: mem.freeRam, freeCommit, vram: useCard ? card.vram : null, freeVram: useCard ? (freeVramNow ?? card.vram) : null, gpu: useCard, freeDisk, gpuName: card?.name ?? null };
   });
 
   const rulesImpl = rules ?? createFolderRules({ dataDir, installDirs, home, isProtected, projectFolders });
@@ -100,6 +103,7 @@ export function createRealLocalModels({
     try { state = { ...state, ...JSON.parse(await readFile(file, 'utf8')) }; } catch { /* the first run has no file */ }
     state.ssdStreaming = SSD_AVAILABLE && state.ssdStreaming === true; // an older or hand-edited "true" reads as off, and is saved as off
     state.keepResponsive = state.keepResponsive !== false;
+    for (const c of Object.values(state.listChecks ?? {})) if (c?.state === 'running') { c.state = 'unfinished'; c.note = 'The check was interrupted. It carries on next time.'; } // a check does not survive a restart
     runner.setIdleMinutes(state.idleMinutes);
     await runner.sweepKeys(); // a crash may have left a key file: it is useless, and goes
   }
@@ -131,6 +135,7 @@ export function createRealLocalModels({
     const status = manifest ? 'ready' : dl ? (dl.paused ? 'paused' : 'downloading') : part > 0 ? 'paused' : 'none';
     const avail = hw.freeRam + (hw.gpu && state.useGpu ? (hw.freeVram ?? 0) : 0);
     return {
+      check: listedBase(e.id)?.tools !== true && state.listChecks?.[e.id] ? { state: state.listChecks[e.id].state, done: state.listChecks[e.id].done, total: state.listChecks[e.id].total, note: state.listChecks[e.id].note ?? null } : null, needsCheck: listedBase(e.id)?.tools !== true, checkedHere: e.checkedHere === true,
       id: e.id, name: e.name, publisher: e.publisher, licence: e.licence, size: e.size, uncensored: e.uncensored === true, madeFrom: e.baseModel ? { name: e.baseModel.name, maker: e.baseModel.maker } : null, warning: downloadWarning(e),
       // Windows' free commit changes from minute to minute: when only it is short the model can still be downloaded, and the card says why it would not start now
       fit: fit.fit.reason === 'commit' ? 'tight' : fit.fit.result, fitText: fit.fit.text, canDownload: (fit.fit.canDownload || fit.fit.reason === 'commit') && Boolean(program), ctx: fit.ctx, tools: fit.tools, toolsNote: fit.toolsNote,
@@ -157,7 +162,7 @@ export function createRealLocalModels({
     const hw = await hardware();
     const running = runner.running();
     const program = checkRuntimePins(pins, { forShip: true }).length === 0 || allowIncompletePins;
-    const models = await Promise.all(list.map((e) => view(e, hw, program)));
+    const models = await Promise.all(list.map((e) => view(withChecked(e), hw, program)));
     const out = {
       fake: false,
       program: { ...PROGRAM, sizeMB: Math.round(pin.files[chooseBackend({ vendor: null })].size / 1e6), licence: pin.licence, signed: pin.signed === true, tag: pin.tag, available: program },
@@ -231,7 +236,7 @@ export function createRealLocalModels({
       dataDir, root: rootNow, writeManifest: false, entry: e, fetchImpl, hosts: hubHosts, signal: ctl.signal,
       freeBytes: async () => { try { return await freeOf(rootNow); } catch { throw new DownloadError('local.noSpace', "Bunny can't tell how much space is free on this drive, so it won't start the download."); } },
       onProgress: (p) => { dl.done = p.done; },
-    }).then(async (r) => { if (isFoundId(id)) await finishFound(id, e, r.path); else await storeImpl.record(id, await realpath(r.path), e.sha256); downloads.delete(id); if (isFoundId(id)) await placesImpl.setPartial(id, null); }).catch(async (err) => {
+    }).then(async (r) => { if (isFoundId(id)) await finishFound(id, e, r.path); else await storeImpl.record(id, await realpath(r.path), e.sha256); downloads.delete(id); if (isFoundId(id)) await placesImpl.setPartial(id, null); else if (e.tools !== true) queueAutoCheck(id); }).catch(async (err) => {
       if (isFoundId(id) && ['local.hash', 'local.tooBig', 'place.refused', 'local.gated', 'local.notGguf'].includes(err.code)) await placesImpl.setPartial(id, null).catch(() => {}); // the file is gone: nothing to carry on
       if (dl.paused && err.code === 'local.cancelled') return; // Pause keeps the .part file
       dl.error = err instanceof DownloadError || err instanceof PlaceError ? err.message : (err.message ?? 'The download failed.');
@@ -303,52 +308,102 @@ export function createRealLocalModels({
   // ---- the tool check at first use (spec section 16): runs in the model program, in the background, in a folder Bunny makes and deletes; the tools and the cases are localToolCheck.js
   const checks = new Map(); // own id -> { ctl }
   const CAP_MS = 5 * 60_000;
-  async function startToolCheck(id, { makeTools = toolCheck?.makeTools, runToolCheck = toolCheck?.runToolCheck, tmpRoot = join(dataDir, 'tmp-check'), signal = null } = {}) {
+  // ---- the tool check works on two kinds of file: one found by searching (its record lives in the person's own places) and a listed model with no recorded result of ours
+  // (its result is the person's own, kept in the service's state keyed by file, template, runtime and check version; the list itself is never changed)
+  const listKeyOf = (e) => checkKeyOf({ sha256: e.sha256, templates: { default: e.template?.sha256 ?? '' } }, pin.tag);
+  const listedBase = (id) => list.find((m) => m.id === id) ?? null;
+  const listPassed = (e) => { const c = state.listChecks?.[e.id]; return c?.state === 'passed' && c.key === listKeyOf(e); };
+  /** What a check works on: its record, name, size, key, how to save the result and how to start the model. Null = nothing to check. */
+  async function checkTarget(id) {
+    const e = listedBase(id);
+    if (e) {
+      const found = await onDisk(e);
+      return {
+        kind: 'listed', id, name: e.name, size: e.size, kv: e.kvBytesPerToken, nativeCtx: e.nativeCtx ?? 8192, ensureId: id, keyOf: listKeyOf(e), chatOnly: null,
+        ready: Boolean(found && !found.missing), recordable: e.tools !== true, check: state.listChecks?.[id] ?? null,
+        setCheck: async (check) => { state.listChecks = { ...(state.listChecks ?? {}), [id]: check }; await save(); },
+      };
+    }
+    const rec = await placesImpl.ownRecord(id);
+    if (!rec) return null;
+    return {
+      kind: 'found', id, name: rec.name, size: rec.size, kv: rec.kvBytesPerToken, nativeCtx: rec.contextLength ?? 8192, ensureId: 'own:' + id, keyOf: rec.found ? checkKeyOf(rec, pin.tag) : null,
+      chatOnly: rec.chatOnly ?? null, ready: Boolean(rec.found), recordable: Boolean(rec.found), check: rec.check ?? null,
+      setCheck: (check, o) => placesImpl.setCheck(id, check, o),
+    };
+  }
+  // the most one person's press can set going by itself: 6 sittings or 30 minutes of checking, whichever comes first (kept in the record, so a restart does not reset it)
+  const SLOW_FIRST_ANSWER_S = 300;
+  const MAX_SITTINGS = 6; const MAX_CHECK_MS = 30 * 60_000;
+  const overBudget = (c) => (c?.budget?.sittings ?? 0) >= MAX_SITTINGS || (c?.budget?.ms ?? 0) >= MAX_CHECK_MS;
+  // The first request of the check is judged: if the model's own reading speed says the first answer of a folder chat would take more than 5 minutes, the check stops there and tools stay off
+  // (the chat still works). `FIRST_FOLDER_CHAT_TOKENS` is what a chat in a folder sends first (the instructions, the tool definitions and the question), measured, in tokens.
+  const slowWords = (minutes) => `Too slow on this PC to use tools: the first answer would take about ${minutes} minutes. Chat still works.`;
+  const STOPPED_WORDS = 'The check took too long on this PC and stopped. Press Check tools to try again.';
+  async function startToolCheck(id, { makeTools = toolCheck?.makeTools, runToolCheck = toolCheck?.runToolCheck, tmpRoot = join(dataDir, 'tmp-check'), signal = null, auto = false } = {}) {
     await load();
     if (typeof makeTools !== 'function' || typeof runToolCheck !== 'function') throw new LocalError('local.notAvailable', 'The tool check is not part of this version.', 404);
+    if (closing) throw new LocalError('local.bad', 'Bunny is closing.', 409);
     await staleChecks();
-    const rec = await placesImpl.ownRecord(id);
-    if (!rec) throw new LocalError('place.unknownEntry', 'That model is not in the list.', 404);
-    if (!rec.found) throw new LocalError('local.bad', 'Only a file found by searching is checked here.', 409);
-    if (rec.chatOnly) throw new LocalError('place.chatOnly', rec.chatOnly, 409);
+    const tg = await checkTarget(id);
+    if (!tg) throw new LocalError('place.unknownEntry', 'That model is not in the list.', 404);
+    if (!tg.recordable) throw new LocalError('local.bad', 'Only a model that has no recorded tool result is checked here.', 409);
+    if (!tg.ready) throw new LocalError('local.bad', 'Download the model first.', 409);
+    if (tg.chatOnly) throw new LocalError('place.chatOnly', tg.chatOnly, 409);
     if (checks.size) throw new LocalError('local.busy', 'A check is already running. Wait for it, or cancel it.', 409);
     // the saved result is keyed by everything that could change it; any other key means run again
-    const keyOf = checkKeyOf(rec, pin.tag);
-    if (rec.check && rec.check.key === keyOf && (rec.check.state === 'passed' || rec.check.state === 'chat-only')) return { started: false, state: rec.check.state };
+    const keyOf = tg.keyOf;
+    if (tg.check && tg.check.key === keyOf && (tg.check.state === 'passed' || tg.check.state === 'chat-only')) return { started: false, state: tg.check.state };
+    if (auto && (overBudget(tg.check) || tg.check?.stopped || tg.check?.tooSlow)) return { started: false, state: 'stopped' };
+    // a press by the person gives a new count; a start by itself carries the count on
+    const budget = auto ? { sittings: tg.check?.budget?.sittings ?? 0, ms: tg.check?.budget?.ms ?? 0 } : { sittings: 0, ms: 0 };
     const ctl = new AbortController();
-    const mine = { ctl, preempted: false, userCancelled: false };
+    const mine = { ctl, preempted: false, userCancelled: false, requeue: false, tooSlow: 0 };
+    let judged = false;
+    const onTimings = (t) => { // the runner's own figures from one answer; an answer without them (or with a short prompt) is not judged, the next one is
+      if (judged || !t || typeof t !== 'object') return;
+      const n = Number(t.prompt_n); const speed = Number(t.prompt_per_second);
+      if (!(n >= 500) || !(speed > 0) || !Number.isFinite(speed)) return;
+      judged = true;
+      const seconds = FIRST_FOLDER_CHAT_TOKENS / speed;
+      if (seconds > SLOW_FIRST_ANSWER_S) { mine.tooSlow = Math.max(1, Math.round(seconds / 60)); ctl.abort(); }
+    };
     checks.set(id, mine);
     const endCall = runner.begin(); // the idle stop waits while the check runs
     const stopOnOuter = () => ctl.abort();
     signal?.addEventListener('abort', stopOnOuter, { once: true });
-    await mkdir(tmpRoot, { recursive: true });
-    const keep = rec.check?.key === keyOf ? rec.check.resume ?? null : null;
+    try { await mkdir(tmpRoot, { recursive: true }); } catch (err) { endCall(); checks.delete(id); signal?.removeEventListener('abort', stopOnOuter); throw err; } // nothing stays held when the folder cannot be made
+    const keep = tg.check?.key === keyOf ? tg.check.resume ?? null : null;
     (async () => {
-      let out = null;
+      let out = null; const began = clock();
       try {
-        await placesImpl.setCheck(id, { state: 'running', done: keep?.results?.length ?? 0, total: 31, key: keyOf, resume: keep });
-        await ensure('own:' + id, { who: 'window', forCheck: true });
+        await tg.setCheck({ state: 'running', done: keep?.results?.length ?? 0, total: 31, key: keyOf, resume: keep, budget });
+        await ensure(tg.ensureId, { who: 'window', forCheck: true });
         if (ctl.signal.aborted) throw new LocalError('local.cancelled', 'The check was cancelled.', 409);
         const ep = runner.endpoint();
         if (!ep) throw new LocalError('local.notRunning', 'The model did not start.', 409);
         out = await runToolCheck({
-          endpoint: { url: ep.baseUrl, key: ep.apiKey }, makeTools, tmpRoot, state: keep, signal: ctl.signal, capMs: CAP_MS,
-          onProgress: (p) => { const done = typeof p === 'number' ? p : p?.done; if (Number.isFinite(done)) void placesImpl.setCheck(id, { state: 'running', done, total: 31, key: keyOf, resume: keep }); },
+          endpoint: { url: ep.baseUrl, key: ep.apiKey }, makeTools, tmpRoot, state: keep, signal: ctl.signal, capMs: CAP_MS, onTimings,
+          onProgress: (p) => { const done = typeof p === 'number' ? p : p?.done; if (Number.isFinite(done)) void tg.setCheck({ state: 'running', done, total: 31, key: keyOf, resume: keep, budget }); },
         });
         checks.delete(id); // the slot is free before the result can be seen
-        if (out.passed) await placesImpl.setCheck(id, { state: 'passed', done: out.done, total: out.total, key: keyOf }, { toolsOn: true });
-        else if (out.finished) await placesImpl.setCheck(id, { state: 'chat-only', done: out.done, total: out.total, key: keyOf, note: chatOnlyNote(out.failures) }, { toolsOn: false });
+        const spent = Math.max(0, clock() - began);
+        if (out.passed) await tg.setCheck({ state: 'passed', done: out.done, total: out.total, key: keyOf }, { toolsOn: true });
+        else if (out.finished) await tg.setCheck({ state: 'chat-only', done: out.done, total: out.total, key: keyOf, note: chatOnlyNote(out.failures) }, { toolsOn: false });
         else {
           // not finished: the person stopped it, a chat came first, or this sitting reached its time limit (a slow model needs more than one sitting)
           const cap = !ctl.signal.aborted;
-          mine.requeue = cap && !mine.userCancelled && out.done > (keep?.results?.length ?? 0);
-          await placesImpl.setCheck(id, { state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, ...(mine.userCancelled ? { userCancelled: true } : {}),
-            note: mine.userCancelled ? 'The check was cancelled.' : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : cap ? `The check took too long on this PC for one sitting (${out.done} of ${out.total} done). It carries on by itself.` : 'The check did not finish. It carries on next time.' });
+          const counted = cap ? { sittings: budget.sittings + 1, ms: budget.ms + spent } : budget; // a pause for a chat or a cancel is not a sitting
+          const progress = out.done > (keep?.results?.length ?? 0);
+          const stopped = cap && overBudget({ budget: counted });
+          mine.requeue = cap && progress && !mine.userCancelled && !stopped && !mine.tooSlow;
+          await tg.setCheck({ state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, budget: counted, ...(mine.userCancelled ? { userCancelled: true } : {}), ...(stopped ? { stopped: true } : {}), ...(mine.tooSlow ? { tooSlow: true } : {}),
+            note: mine.userCancelled ? 'The check was cancelled.' : mine.tooSlow ? slowWords(mine.tooSlow) : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : stopped ? STOPPED_WORDS : cap ? `The check took too long on this PC for one sitting (${out.done} of ${out.total} done). It carries on by itself.` : 'The check did not finish. It carries on next time.' });
         }
-      } catch (err) {
+      } catch {
         const cancelled = ctl.signal.aborted;
         checks.delete(id);
-        await placesImpl.setCheck(id, { state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, ...(mine.userCancelled ? { userCancelled: true } : {}), note: mine.preempted ? 'Paused for your chat. It carries on afterwards.' : cancelled ? 'The check was cancelled.' : 'The check could not run.' }).catch(() => {});
+        await tg.setCheck({ state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, budget, ...(mine.userCancelled ? { userCancelled: true } : {}), note: mine.preempted ? 'Paused for your chat. It carries on afterwards.' : cancelled ? 'The check was cancelled.' : 'The check could not run.' }).catch(() => {});
       } finally { endCall(); checks.delete(id); signal?.removeEventListener('abort', stopOnOuter); await refreshReady().catch(() => {}); if (mine.preempted || mine.requeue) queueAutoCheck(id); }
     })();
     return { started: true };
@@ -382,20 +437,21 @@ export function createRealLocalModels({
 
   // ---- the check starts by itself after a download (and again after a chat that came first, or a sitting that ended at its time limit having made progress; after a restart or a runtime change it waits for the button: next build): in the background, one at a time, only when nothing local is
   // answering and no other local model is running, and never for a model that does not fit now. Cancel stops it for good (until the person asks again).
-  const autoQueue = new Set(); let autoTimer = null;
-  function queueAutoCheck(id) { if (!toolCheck) return; autoQueue.add(id); armAuto(); }
+  const autoQueue = new Set(); let autoTimer = null; let closing = false;
+  function queueAutoCheck(id) { if (!toolCheck || closing) return; autoQueue.add(id); armAuto(); }
   function armAuto() { if (autoTimer || !autoQueue.size) return; autoTimer = setTimeout(() => { autoTimer = null; void tickAuto(); }, autoCheckDelayMs); autoTimer.unref?.(); }
   async function tickAuto() {
+    if (closing) return;
     try {
       for (const id of [...autoQueue]) {
-        const rec = await placesImpl.ownRecord(id);
-        if (!rec || !rec.found || rec.chatOnly || rec.check?.userCancelled || rec.check?.state === 'passed' || rec.check?.state === 'chat-only') { autoQueue.delete(id); continue; }
-        if (checks.size || runner.inflight() > 0 || (runner.running() && runner.running().modelId !== `own:${id}`) || moving) continue; // wait
+        const tg = await checkTarget(id);
+        if (!tg || !tg.ready || !tg.recordable || tg.chatOnly || tg.check?.userCancelled || tg.check?.stopped || tg.check?.tooSlow || tg.check?.state === 'passed' || tg.check?.state === 'chat-only' || overBudget(tg.check)) { autoQueue.delete(id); continue; }
+        if (checks.size || runner.inflight() > 0 || (runner.running() && runner.running().modelId !== tg.ensureId) || moving) continue; // wait
         const hw = await hardware();
-        const fit = chooseContext({ id: `own:${id}`, name: rec.name, size: rec.size, kvBytesPerToken: rec.kvBytesPerToken, nativeCtx: rec.contextLength ?? 8192, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
+        const fit = chooseContext({ id: tg.ensureId, name: tg.name, size: tg.size, kvBytesPerToken: tg.kv, nativeCtx: tg.nativeCtx, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
         autoQueue.delete(id);
-        if (fit.fit.result === 'too-big') { await placesImpl.setCheck(id, { state: 'unfinished', done: 0, total: 31, key: checkKeyOf(rec, pin.tag), note: 'Not checked yet: this model does not fit in memory right now. Check tools when it does.' }); continue; }
-        await startToolCheck(id).catch(() => {});
+        if (fit.fit.result === 'too-big') { await tg.setCheck({ state: 'unfinished', done: 0, total: 31, key: tg.keyOf, budget: tg.check?.budget, note: 'Not checked yet: this model does not fit in memory right now. Check tools when it does.' }); continue; }
+        await startToolCheck(id, { auto: true }).catch(() => {});
         break;
       }
     } finally { armAuto(); }
@@ -466,6 +522,10 @@ export function createRealLocalModels({
     const factsFor = (f, on, extra = {}) => ({ model: id, size: target.size, ctx: f.ctx, gpu: on, fit: f.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, commitNeed: f.fit.commit?.need ?? null, ...extra });
     const fit = chooseContext(target, pcNow(cardOn));
     if (fit.fit.result === 'too-big') { log.add({ kind: 'start-failed', ...factsFor(fit, cardOn), code: 'local.memory' }); throw memoryError(fit, cardOn); }
+    // a model whose measured need on the card is more than the card has free starts in memory only, straight away: no failed attempt first, and it is remembered for this session
+    const forcedNone = fit.cardOff === true;
+    if (forcedNone) noCardModels.add(id);
+    const noCardNow = noCard || forcedNone;
     const cardOff = state.backend === 'vulkan' && (!state.useGpu || (state.gpu && !state.gpu.vram)); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
     const launch = (f, on, none) => runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: f.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && on && f.fit.result === 'fits-gpu', deviceNone: none || cardOff, responsive: state.keepResponsive !== false, ssdStreaming: state.ssdStreaming, chatTemplate });
     const translate2 = (err, facts) => {
@@ -478,13 +538,13 @@ export function createRealLocalModels({
     const began = Date.now();
     try {
       // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
-      const started = await launch(fit, cardOn, noCard);
+      const started = await launch(fit, cardOn && !forcedNone, noCardNow);
       if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
       return started;
     } catch (err) {
       log.add({ kind: 'start-failed', ...facts, ms: Date.now() - began, code: err?.code });
       // the graphics card's own working memory was too small for this model (Vulkan said so): one more start, in memory only, and the model is remembered for this session
-      if (err instanceof RuntimeStartError && err.vulkan === true && state.backend === 'vulkan' && !noCard && !cardOff) {
+      if (err instanceof RuntimeStartError && err.vulkan === true && state.backend === 'vulkan' && !noCardNow && !cardOff) {
         const fit2 = chooseContext(target, pcNow(false));
         if (fit2.fit.result === 'too-big') { log.add({ kind: 'start-failed', ...factsFor(fit2, false), code: 'local.memory', retry: 'no-card' }); throw memoryError(fit2, false); }
         const facts2 = factsFor(fit2, false, { retry: 'no-card' }); const began2 = Date.now();
@@ -556,7 +616,8 @@ export function createRealLocalModels({
     if (!state.installed) return [];
     const hw = await hardware();
     const out = [];
-    for (const e of list) {
+    for (const e0 of list) {
+      const e = withChecked(e0);
       if (!(await onDisk(e))) continue;
       const v = await view(e, hw, true);
       out.push({ id: e.id, displayName: e.name, ownedBy: e.publisher, contextLength: v.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: e.size, toolsOk: v.tools, fit: v.fit, fitText: v.fitText, note: v.tools ? 'uses tools' : 'chat only', ...(e.uncensored === true ? { uncensored: true } : {}) });
@@ -640,7 +701,7 @@ export function createRealLocalModels({
     beginCall: () => runner.begin(),
     touch: () => runner.touch(),
     apiKey: () => runner.endpoint()?.apiKey ?? null,
-    stopAll: () => runner.stop(),
+    stopAll: async () => { closing = true; autoQueue.clear(); clearTimeout(autoTimer); autoTimer = null; for (const c of checks.values()) c.ctl.abort(); for (let i = 0; i < 50 && checks.size; i += 1) await new Promise((r) => setTimeout(r, 100)); await runner.stop(); },
     runner, QUICK_ASK_STARTING,
   };
 }

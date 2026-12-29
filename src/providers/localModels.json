@@ -58,8 +58,10 @@
       "gated": false,
       "tools": false,
       "kvBytesPerToken": 48362,
+      "commitFixedBytes": 5368709120,
+      "cardNeedBytes": 17867710592,
       "nativeCtx": 1048576,
-      "template": { "status": "read", "sha256": "53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc", "note": "tokenizer.chat_template read from the GGUF header of the file that was downloaded (6,868 characters); both Inkling files carry the same one. Not yet looked through by Security." }
+      "template": { "status": "read", "sha256": "53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc", "note": "tokenizer.chat_template read from the GGUF header of the file that was downloaded (6,868 characters); both Inkling files carry the same one. Looked through by Security (formatting only, 6,868 characters, sha256 53a9035f…)." }
     },
     {
       "id": "inkling-2-mini-uncensored-ad-iq3s",
@@ -78,8 +80,10 @@
       "gated": false,
       "tools": false,
       "kvBytesPerToken": 48362,
+      "commitFixedBytes": 5368709120,
+      "cardNeedBytes": 19782961120,
       "nativeCtx": 1048576,
-      "template": { "status": "read", "sha256": "53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc", "note": "tokenizer.chat_template read from the GGUF header of the file that was downloaded (6,868 characters); both Inkling files carry the same one. Not yet looked through by Security." }
+      "template": { "status": "read", "sha256": "53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc", "note": "tokenizer.chat_template read from the GGUF header of the file that was downloaded (6,868 characters); both Inkling files carry the same one. Looked through by Security (formatting only, 6,868 characters, sha256 53a9035f…)." }
     }
   ]
 }

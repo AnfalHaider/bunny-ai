@@ -49,6 +49,7 @@ async function service(t, { freeSpace = null } = {}) {
   const store = createStore({ dataDir: d('data'), places, rules });
   const lm = createRealLocalModels({
     dataDir: d('data'), list: [ENTRY], pins: PINS, fetchImpl: hub, trial: async () => true, gpuInfo: async () => null, rules, places, store, home: d('home'), freeSpace,
+    readMemory: () => ({ totalRam: 16 * GB, freeRam: 12 * GB }), readCommit: async () => null, // fixed numbers: what else runs on this PC must not decide these tests
     launch: async ({ args, cwd, env }) => { launched.push({ args, cwd, env }); return spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }); },
   });
   t.after(async () => { await lm.stopAll(); await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); });

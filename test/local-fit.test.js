@@ -98,3 +98,43 @@ test('commit rule: plenty of RAM but too little free commit is "too big" with th
   // the RAM rule is unchanged when commit is plentiful
   assert.equal(fitForCommit({ size: 20 * G, kvBytesPerToken: 1000 }, 8192, { ...pc, freeCommit: 100 * G }).result, 'too-big');
 });
+
+import { fixedCommit, COMMIT_FIXED, cardTooSmall } from '../src/server/localFit.js';
+import { checkLocalList, loadLocalList } from '../src/providers/localList.js';
+
+test('measured commit figure: the larger of it and the generic 2 GiB counts; a missing, small, non-numeric or non-finite value leaves the generic rule exactly as it was', () => {
+  const m = { size: 11e9, kvBytesPerToken: 48362 };
+  const pc = { gpu: false };
+  const generic = commitNeed(m, 16384, pc);
+  assert.equal(generic, 48362 * 16384 + COMMIT_FIXED);
+  for (const bad of [undefined, null, 'big', NaN, Infinity, -5, 1024, '5368709120', {}]) assert.equal(commitNeed({ ...m, commitFixedBytes: bad }, 16384, pc), generic, String(bad));
+  assert.equal(fixedCommit({ commitFixedBytes: 5 * GB }), 5 * GB);
+  assert.equal(commitNeed({ ...m, commitFixedBytes: 5 * GB }, 16384, pc), 48362 * 16384 + 5 * GB);
+});
+
+test('the two Inkling entries need at least the measured 5.6 GB of commit at 16,384 (memory only), and the list check rejects a bad figure', () => {
+  const inkling = loadLocalList().filter((e) => e.id.startsWith('inkling'));
+  assert.equal(inkling.length, 2);
+  for (const e of inkling) {
+    assert.ok(commitNeed(e, 16384, { gpu: false }) >= 5.6 * GB, e.id);
+    assert.equal(e.cardNeedBytes, e.size + 6 * GB, 'size + 6 GiB');
+  }
+  for (const bad of ['5', -1, 1e15, NaN]) {
+    const l = JSON.parse(JSON.stringify(loadLocalList())); l[2].commitFixedBytes = bad;
+    assert.ok(checkLocalList(l).some((p) => /commitFixedBytes/.test(p)), String(bad));
+  }
+});
+
+test('a model whose measured card need is more than the card has free is fitted with the card off; with enough card, or without the figure, nothing changes', () => {
+  const m = { size: 10 * GB, kvBytesPerToken: 48362, nativeCtx: 1048576, cardNeedBytes: 16 * GB };
+  const small = chooseContext(m, { freeRam: 14 * GB, freeVram: 4 * GB, gpu: true });
+  assert.equal(small.cardOff, true);
+  assert.notEqual(small.fit.result, 'slow');
+  assert.notEqual(small.fit.result, 'fits-gpu');
+  const big = chooseContext(m, { freeRam: 14 * GB, freeVram: 24 * GB, gpu: true });
+  assert.equal(big.cardOff, undefined);
+  const without = chooseContext({ ...m, cardNeedBytes: undefined }, { freeRam: 14 * GB, freeVram: 4 * GB, gpu: true });
+  assert.equal(without.cardOff, undefined);
+  assert.equal(cardTooSmall({ ...m, cardNeedBytes: 'x' }, { gpu: true, freeVram: 1 }), false);
+  assert.equal(cardTooSmall(m, { gpu: true, freeVram: null }), false, 'unknown card memory is not guessed');
+});

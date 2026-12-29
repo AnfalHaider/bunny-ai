@@ -13,6 +13,8 @@ export const FITS_FACTOR = 0.75;
 export const TIGHT_FACTOR = 0.95;
 export const CONTEXTS = [32768, 16384, 8192];
 export const TOOLS_MIN_CTX = 16384;
+/** What the first request of a chat in a folder holds, in tokens: the instructions, the tool definitions and the question (measured: 10,651 + 31,315 characters, at about 4 characters a token). */
+export const FIRST_FOLDER_CHAT_TOKENS = 10500;
 
 /** The words each result gets on the card. */
 export const FIT_TEXT = {
@@ -27,10 +29,21 @@ export const FIT_TEXT = {
 export const COMMIT_WORDS = "Windows can't reserve enough memory for this model, though some RAM looks free. Close other apps or restart the PC, then try again.";
 export const NO_CARD_WORDS = "This model doesn't fit beside the graphics card, so it runs in memory only.";
 export const COMMIT_FIXED = 2 * GB; // the prompt cache (1 GiB) and the buffers (1 GiB)
-export const commitNeed = ({ size, kvBytesPerToken = 0 }, ctx, pc) => {
-  const vram = pc.gpu && Number.isFinite(pc.freeVram) ? Math.max(0, pc.freeVram) : 0;
-  return Number(kvBytesPerToken) * ctx + COMMIT_FIXED + (pc.gpu ? Math.min(Number(size), vram) : 0);
+/**
+ * A listed model may carry a measured figure for the fixed part (`commitFixedBytes`, from the frozen list only; never from a file, a header or a search result). It can only raise the
+ * need: the larger of it and the generic 2 GiB counts; a missing, non-numeric or smaller value leaves the generic rule as it was.
+ */
+export const fixedCommit = (model) => {
+  const m = typeof model?.commitFixedBytes === 'number' && Number.isFinite(model.commitFixedBytes) ? model.commitFixedBytes : 0;
+  return Math.max(COMMIT_FIXED, m);
 };
+export const commitNeed = (model, ctx, pc) => {
+  const { size, kvBytesPerToken = 0 } = model;
+  const vram = pc.gpu && Number.isFinite(pc.freeVram) ? Math.max(0, pc.freeVram) : 0;
+  return Number(kvBytesPerToken) * ctx + fixedCommit(model) + (pc.gpu ? Math.min(Number(size), vram) : 0);
+};
+/** A listed model that needs more graphics-card memory than is free (`cardNeedBytes`, measured; frozen list only) is fitted, and started, with the card off. */
+export const cardTooSmall = (model, pc) => typeof model?.cardNeedBytes === 'number' && model.cardNeedBytes > 0 && pc.gpu === true && Number.isFinite(pc.freeVram) && pc.freeVram < model.cardNeedBytes;
 
 export const needBytes = ({ size, kvBytesPerToken = 0 }, ctx) => Number(size) + Number(kvBytesPerToken) * ctx + OVERHEAD;
 
@@ -67,7 +80,9 @@ export function fitFor(model, ctx, pc) {
  * A chat with tools needs 16384 or more; below that the model is chat-only on this PC.
  * @returns {{ctx:number, fit:object, tools:boolean, toolsNote:string|null}}
  */
-export function chooseContext(model, pc) {
+export function chooseContext(model, pc0) {
+  const cardOff = cardTooSmall(model, pc0);
+  const pc = cardOff ? { ...pc0, gpu: false, freeVram: null } : pc0;
   const native = Number(model.nativeCtx) > 0 ? Number(model.nativeCtx) : 8192;
   const options = CONTEXTS.filter((c) => c <= native);
   if (!options.length) options.push(Math.min(native, 8192));
@@ -80,5 +95,5 @@ export function chooseContext(model, pc) {
   const pick = roomy.find(comfortable) ?? [...roomy].reverse().find(loadable)
     ?? fits.find(comfortable) ?? [...fits].reverse().find(loadable) ?? fits[fits.length - 1];
   const tools = model.tools === true && pick.ctx >= TOOLS_MIN_CTX && pick.fit.result !== 'too-big';
-  return { ...pick, tools, toolsNote: model.tools === true && pick.ctx < TOOLS_MIN_CTX ? 'Not enough memory for tools on this PC' : null };
+  return { ...pick, ...(cardOff ? { cardOff: true } : {}), tools, toolsNote: model.tools === true && pick.ctx < TOOLS_MIN_CTX ? 'Not enough memory for tools on this PC' : null };
 }
