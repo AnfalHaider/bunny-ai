@@ -396,9 +396,11 @@ export function createRealLocalModels({
           const counted = cap ? { sittings: budget.sittings + 1, ms: budget.ms + spent } : budget; // a pause for a chat or a cancel is not a sitting
           const progress = out.done > (keep?.results?.length ?? 0);
           const stopped = cap && overBudget({ budget: counted });
-          mine.requeue = cap && progress && !mine.userCancelled && !stopped && !mine.tooSlow;
-          await tg.setCheck({ state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, budget: counted, ...(mine.userCancelled ? { userCancelled: true } : {}), ...(stopped ? { stopped: true } : {}), ...(mine.tooSlow ? { tooSlow: true } : {}),
-            note: mine.userCancelled ? 'The check was cancelled.' : mine.tooSlow ? slowWords(mine.tooSlow) : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : stopped ? STOPPED_WORDS : cap ? `The check took too long on this PC for one sitting (${out.done} of ${out.total} done). It carries on by itself.` : 'The check did not finish. It carries on next time.' });
+          // at the pace of this sitting the check could not be done in the sittings that are left: it stops now, with its own words
+          const slow = cap && !stopped && progress && (out.total - out.done) > (MAX_SITTINGS - counted.sittings) * (out.done - (keep?.results?.length ?? 0));
+          mine.requeue = cap && progress && !mine.userCancelled && !stopped && !slow && !mine.tooSlow;
+          await tg.setCheck({ state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, budget: counted, ...(mine.userCancelled ? { userCancelled: true } : {}), ...(stopped || slow ? { stopped: true } : {}), ...(mine.tooSlow ? { tooSlow: true } : {}),
+            note: mine.userCancelled ? 'The check was cancelled.' : mine.tooSlow ? slowWords(mine.tooSlow) : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : stopped ? STOPPED_WORDS : slow ? 'This model is too slow on this PC for the tool check.' : cap ? `The check took too long on this PC for one sitting (${out.done} of ${out.total} done). It carries on by itself.` : 'The check did not finish. It carries on next time.' });
         }
       } catch {
         const cancelled = ctl.signal.aborted;

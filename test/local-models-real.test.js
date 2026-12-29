@@ -295,6 +295,23 @@ test('a check carried on by itself stops at 30 minutes of checking, says so, and
   assert.ok(n >= 24, `a new count: ${n}`);
 });
 
+test('a sitting at its time limit that is too slow to finish in the sittings left stops at once with its own words; a faster one carries on', async (t) => {
+  const run = async (per) => {
+    let n = 0;
+    const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => { n += per; return { passed: false, finished: false, done: n, total: 31, failures: [], state: { version: 1, results: new Array(n).fill(null) } }; } } });
+    await lm.setUp(); await until(async () => (await lm.status()).installed);
+    await lm.download('tiny', { useDefault: true });
+    await until(async () => (await lm.status()).models[0].check?.state === 'unfinished' || n > per);
+    await new Promise((r) => setTimeout(r, 400));
+    return { n, check: (await lm.status()).models[0].check };
+  };
+  const slow = await run(2); // 2 of 31: 29 left, 5 sittings left x 2 = 10
+  assert.equal(slow.n, 2, 'not started again');
+  assert.equal(slow.check.note, 'This model is too slow on this PC for the tool check.');
+  const quick = await run(10); // 10 of 31: 21 left, 5 x 10 = 50
+  assert.ok(quick.n > 10, 're-queued and carried on');
+});
+
 test('nothing stays held when the check folder cannot be made: the idle stop is free and the next check is not "busy"', async (t) => {
   const { lm, dir } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 40000, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => PASSED } });
   await lm.setUp(); await until(async () => (await lm.status()).installed);
