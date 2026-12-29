@@ -112,19 +112,6 @@ test('measured commit figure: the larger of it and the generic 2 GiB counts; a m
   assert.equal(commitNeed({ ...m, commitFixedBytes: 5 * GB }, 16384, pc), 48362 * 16384 + 5 * GB);
 });
 
-test('the two Inkling entries need at least the measured 5.6 GB of commit at 16,384 (memory only), and the list check rejects a bad figure', () => {
-  const inkling = loadLocalList().filter((e) => e.id.startsWith('inkling'));
-  assert.equal(inkling.length, 2);
-  for (const e of inkling) {
-    assert.ok(commitNeed(e, 16384, { gpu: false }) >= 5.6 * GB, e.id);
-    assert.equal(e.cardNeedBytes, e.size + 6 * GB, 'size + 6 GiB');
-  }
-  for (const bad of ['5', -1, 1e15, NaN]) {
-    const l = JSON.parse(JSON.stringify(loadLocalList())); l[2].commitFixedBytes = bad;
-    assert.ok(checkLocalList(l).some((p) => /commitFixedBytes/.test(p)), String(bad));
-  }
-});
-
 test('a model whose measured card need is more than the card has free is fitted with the card off; with enough card, or without the figure, nothing changes', () => {
   const m = { size: 10 * GB, kvBytesPerToken: 48362, nativeCtx: 1048576, cardNeedBytes: 16 * GB };
   const small = chooseContext(m, { freeRam: 14 * GB, freeVram: 4 * GB, gpu: true });

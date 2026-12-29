@@ -10,7 +10,7 @@ const sources = readFileSync(fileURLToPath(new URL('../src/providers/localModels
 
 test('SP-7: the list is exactly Qwen3-4B and Granite-4.1-3B at the pinned commits, sizes and sha256 values', () => {
   const list = loadLocalList();
-  assert.deepEqual(list.map((m) => m.id), ['qwen3-4b', 'granite-4.1-3b', 'inkling-2-mini-gsq-rco-iq3s', 'inkling-2-mini-uncensored-ad-iq3s']);
+  assert.deepEqual(list.map((m) => m.id), ['qwen3-4b', 'granite-4.1-3b']);
   const q = list[0]; const g = list[1];
   assert.deepEqual([q.repo, q.revision, q.file, q.size, q.sha256], ['Qwen/Qwen3-4B-GGUF', 'bc640142c66e1fdd12af0bd68f40445458f3869b', 'Qwen3-4B-Q4_K_M.gguf', 2497280256, '7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5']);
   assert.deepEqual([g.repo, g.revision, g.file, g.size, g.sha256], ['ibm-granite/granite-4.1-3b-GGUF', 'ab4701481089b58a082ef63cc1cee738887293ff', 'granite-4.1-3b-Q4_K_M.gguf', 2099501664, '662b0626cd58f443baea23559b469df6576a81d349649c59413b36a9fb32eb29']);
@@ -35,8 +35,6 @@ test('SP-7: both chat templates were read from the pinned headers; each sha256 i
   assert.deepEqual(list.map((m) => [m.id, m.template.status, m.template.sha256]), [
     ['qwen3-4b', 'read', '57f1fd00f0013a2be96aa79b857391f27e23df5b5f847072b524c897e24d0361'],
     ['granite-4.1-3b', 'read', 'fed2756d2d24e127b951dcf139d0b03ab7db8ef23a456128ebc9c2db4901d476'],
-    ['inkling-2-mini-gsq-rco-iq3s', 'read', '53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc'],
-    ['inkling-2-mini-uncensored-ad-iq3s', 'read', '53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc'],
   ]);
   assert.deepEqual(checkLocalList(list, { forSigning: true, sourcesText: sources }), []);
   assert.doesNotMatch(sources, /PENDING/);
@@ -56,16 +54,10 @@ const third = (extra = {}) => {
 };
 const problems = (l) => checkLocalList(l);
 
-test('S9: the only third parties in the list are the two named Inkling uploaders; the one uncensored entry is never recommended, never the default, never chosen by Auto', () => {
-  assert.deepEqual([...NAMED_UPLOADERS], ['ista-daslab', 'atomicchat']);
+test('S9: the list names no third party yet: nothing listed is third-party or uncensored', () => {
+  assert.deepEqual([...NAMED_UPLOADERS], []);
   const list = loadLocalList();
-  assert.deepEqual(list.filter((m) => isThirdParty(m)).map((m) => m.id), ['inkling-2-mini-gsq-rco-iq3s', 'inkling-2-mini-uncensored-ad-iq3s']);
-  const unc = list.filter((m) => m.uncensored);
-  assert.deepEqual(unc.map((m) => m.id), ['inkling-2-mini-uncensored-ad-iq3s']);
-  assert.match(unc[0].name, /\(uncensored\)/);
-  for (const m of list.filter((x) => isThirdParty(x))) for (const k of ['default', 'recommended', 'auto', 'fallback']) assert.notEqual(m[k], true, `${m.id} ${k}`);
-  assert.equal(unc[0].publisher, 'AtomicChat'); assert.equal(unc[0].uploader, 'AtomicChat');
-  assert.equal(unc[0].tools, false, 'chat only until a check passes');
+  assert.deepEqual(list.filter((m) => isThirdParty(m) || m.uncensored), []);
 });
 
 test('S9: the list check refuses an unnamed third party, an uploader that is not the repo owner, and a missing base model', () => {
@@ -102,17 +94,7 @@ test('S9: every entry must record its base model: an entry from another owner wi
 });
 
 import { downloadWarning } from '../src/server/localWarning.js';
-test('S9: both Inkling entries carry the third-party warning (the uncensored one in the uncensored words); the maker\'s own entries carry none', () => {
+test('S9: the maker\'s own entries carry no warning', () => {
   const by = Object.fromEntries(loadLocalList().map((m) => [m.id, downloadWarning(m)]));
   assert.equal(by['qwen3-4b'], null); assert.equal(by['granite-4.1-3b'], null);
-  assert.match(by['inkling-2-mini-gsq-rco-iq3s'].title, /ISTA-DASLab, not by Thinking Machines/);
-  assert.match(by['inkling-2-mini-uncensored-ad-iq3s'].title, /not made by Thinking Machines/);
-});
-
-test('S9: the listed uncensored row names what it was made from and who removed the limits; it sits right after its base model', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const ui = await readFile(new URL('../src/ui/local-models.js', import.meta.url), 'utf8');
-  assert.match(ui, /`Made from \$\{m\.madeFrom\.name\} by \$\{m\.madeFrom\.maker\}\. Safety limits removed by \$\{m\.publisher\}\.`/);
-  const ids = loadLocalList().map((m) => m.id);
-  assert.equal(ids.indexOf('inkling-2-mini-uncensored-ad-iq3s'), ids.indexOf('inkling-2-mini-gsq-rco-iq3s') + 1);
 });
