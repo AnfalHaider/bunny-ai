@@ -159,7 +159,7 @@ test('the saved settings never hold an address or a key', async (t) => {
 test('a PC with an NVIDIA card gets the Vulkan build, the trial must pass, and the card and its memory come into the status', async (t) => {
   const asked = [];
   const trial = async (exe, backend) => { asked.push(backend); return { ok: true, devices: [{ name: 'NVIDIA GeForce RTX 3060', totalBytes: 12 * GB, freeBytes: 11 * GB }] }; };
-  const { lm } = await service(t, { gpuInfo: async () => ({ vendor: 'NVIDIA', name: 'NVIDIA GeForce RTX 3060' }), vulkanRecorded: true, trial, pc: null });
+  const { lm } = await service(t, { gpuInfo: async () => ({ vendor: 'NVIDIA', name: 'NVIDIA GeForce RTX 3060' }), vulkanRecorded: true, trial, pc: null, readMemory: () => ({ totalRam: 16 * GB, freeRam: 12 * GB }) });
   await lm.setUp();
   const s = await until(async () => { const x = await lm.status(); return x.installed ? x : null; });
   assert.deepEqual(asked, ['vulkan']);
