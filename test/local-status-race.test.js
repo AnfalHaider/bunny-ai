@@ -28,6 +28,7 @@ test('a status read that straddles the end of set-up never says installed withou
     const lm = createRealLocalModels({
       dataDir: dir, list: [MODEL], pins: PINS, fetchImpl: hub, vulkanRecorded: true, gpuInfo: async () => ({ vendor: 'NVIDIA', name: 'NVIDIA GeForce RTX 3060' }),
       trial: async () => ({ ok: true, devices: [{ name: 'NVIDIA GeForce RTX 3060', totalBytes: 12 * GB, freeBytes: 11 * GB }] }), launch: async () => { throw new Error('nothing starts here'); },
+      readMemory: () => ({ totalRam: 16 * GB, freeRam: 12 * GB }), readCommit: async () => null, // fixed numbers: this PC's memory must not decide the test
     });
     try {
       await lm.load(); await lm.setUp();
