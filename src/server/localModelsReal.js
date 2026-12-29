@@ -405,7 +405,7 @@ export function createRealLocalModels({
       } catch {
         const cancelled = ctl.signal.aborted;
         checks.delete(id);
-        await tg.setCheck({ state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, budget, ...(mine.userCancelled ? { userCancelled: true } : {}), note: mine.preempted ? 'Paused for your chat. It carries on afterwards.' : cancelled ? 'The check was cancelled.' : 'The check could not run.' }).catch(() => {});
+        await tg.setCheck({ state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, budget, ...(mine.userCancelled ? { userCancelled: true } : {}), ...(mine.tooSlow ? { tooSlow: true } : {}), note: mine.tooSlow ? slowWords(mine.tooSlow) : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : cancelled ? 'The check was cancelled.' : 'The check could not run.' }).catch(() => {});
       } finally { endCall(); checks.delete(id); signal?.removeEventListener('abort', stopOnOuter); await refreshReady().catch(() => {}); if (mine.preempted || mine.requeue) queueAutoCheck(id); }
     })();
     return { started: true };
