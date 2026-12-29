@@ -9,6 +9,7 @@ import { mkdtemp, mkdir, rm, realpath, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
 
 import { startApp, post } from './helpers.js';
 import { createRealLocalModels } from '../src/server/localModelsReal.js';
@@ -107,4 +108,68 @@ test('F3 fails closed: when the list lookup for a local model fails, or the mode
   const sent = await bodies();
   assert.ok(sent.length >= 1, 'the model was still asked: a lookup that fails does not stop the chat');
   for (const body of sent) assert.ok(!body.tools || body.tools.length === 0, `no tools: ${JSON.stringify(body.tools)?.slice(0, 80)}`);
+});
+
+const put = async (base, path, body) => (await fetch(`${base}${path}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
+const systemText = (body) => body.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
+const DATE_ONLY = /Today is \w+,? \d{1,2} \w+ \d{4}\. /;
+const CLOCK = /Today is [^.]*\d\d:\d\d/;
+async function person(base) {
+  assert.equal(await put(base, '/api/settings', { callName: 'Sam', instructions: 'Always answer in French.' }), 200);
+  assert.equal((await post(base, '/api/memory', { text: 'I keep bees' })).status < 300, true);
+}
+async function ask(base, model, content, extra = {}) {
+  const made = await post(base, '/api/sessions', { title: 'local', providerId: 'bunny-local', model });
+  const res = await fetch(`${base}/api/sessions/${made.body.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content, mode: 'ask', ...extra }) });
+  return res.text();
+}
+
+test('a chat-only local model gets one short system text of Bunny\'s own (date without the clock, the name, what it cannot do) and the person\'s instructions and memory; nothing that speaks of tools', async (t) => {
+  const { base, bodies } = await world(t, 4.6 * GB);
+  await person(base);
+  await ask(base, 'small', 'what is a hive?', { job: 'research' });
+  const sent = await bodies();
+  assert.ok(sent.length >= 1);
+  const text = systemText(sent[0]);
+  assert.match(text, DATE_ONLY);
+  assert.doesNotMatch(text, CLOCK);
+  assert.match(text, /likes to be called Sam\./);
+  assert.match(text, /You are Bunny AI\. You have no tools: you cannot search, read pages or files, run commands, save anything or check anything\./);
+  assert.match(text, /Do not say you will look up, check or verify something first\./);
+  assert.match(text, /Never claim you did something you did not do\./);
+  assert.match(text, /Always answer in French\./, 'the person\'s instructions stay');
+  assert.match(text, /I keep bees/, 'saved memory stays');
+  for (const gone of [/Use your tools/, /request_capability/, /Mode: /, /Job: research/, /No tools are available in this reply/, /Effort: /, /ask_user/, /artifact/i, /browser/i, /connector/i, /plugin/i]) assert.doesNotMatch(text, gone);
+  assert.ok(text.length < 1500, `short: ${text.length}`);
+});
+
+test('a local model with tools keeps the full system text, with the date and no clock', async (t) => {
+  const { base, bodies } = await world(t, 12 * GB);
+  await ask(base, 'small', 'hello');
+  const text = systemText((await bodies())[0]);
+  assert.match(text, /Use your tools instead of guessing/);
+  assert.match(text, DATE_ONLY);
+  assert.doesNotMatch(text, CLOCK);
+});
+
+test('an online model\'s system text still carries the time of day', async (t) => {
+  const seen = [];
+  const server = createServer((req, res) => {
+    let raw = ''; req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      if (!req.url.endsWith('/chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ data: [{ id: 'rich' }] })); }
+      seen.push(JSON.parse(raw));
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const { base } = await startApp(t, { fake: false, discover: async () => [{ id: 'rich' }] });
+  const made = await post(base, '/api/providers/custom', { name: 'Scripted', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
+  const provider = (await (await fetch(`${base}/api/providers`)).json()).find((p) => p.name === 'Scripted');
+  assert.ok(provider, JSON.stringify(made.body));
+  const chat = await post(base, '/api/sessions', { title: 'online', providerId: provider.id, model: 'rich' });
+  await (await fetch(`${base}/api/sessions/${chat.body.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'hello', mode: 'ask' }) })).text();
+  assert.match(systemText(seen[0]), /Today is \w+,? \d{1,2} \w+ \d{4}, \d\d:\d\d \(/);
 });
