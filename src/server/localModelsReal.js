@@ -335,6 +335,7 @@ export function createRealLocalModels({
   // the most one person's press can set going by itself: 6 sittings or 30 minutes of checking, whichever comes first (kept in the record, so a restart does not reset it)
   const MAX_SITTINGS = 6; const MAX_CHECK_MS = 30 * 60_000;
   const overBudget = (c) => (c?.budget?.sittings ?? 0) >= MAX_SITTINGS || (c?.budget?.ms ?? 0) >= MAX_CHECK_MS;
+  const SLOW_WORDS = 'This model is too slow on this PC for the tool check.';
   const STOPPED_WORDS = 'The check took too long on this PC and stopped. Press Check tools to try again.';
   async function startToolCheck(id, { makeTools = toolCheck?.makeTools, runToolCheck = toolCheck?.runToolCheck, tmpRoot = join(dataDir, 'tmp-check'), signal = null, auto = false } = {}) {
     await load();
@@ -350,7 +351,7 @@ export function createRealLocalModels({
     // the saved result is keyed by everything that could change it; any other key means run again
     const keyOf = tg.keyOf;
     if (tg.check && tg.check.key === keyOf && (tg.check.state === 'passed' || tg.check.state === 'chat-only')) return { started: false, state: tg.check.state };
-    if (auto && overBudget(tg.check)) return { started: false, state: 'stopped' };
+    if (auto && (overBudget(tg.check) || tg.check?.stopped)) return { started: false, state: 'stopped' };
     // a press by the person gives a new count; a start by itself carries the count on
     const budget = auto ? { sittings: tg.check?.budget?.sittings ?? 0, ms: tg.check?.budget?.ms ?? 0 } : { sittings: 0, ms: 0 };
     const ctl = new AbortController();
@@ -383,9 +384,11 @@ export function createRealLocalModels({
           const counted = cap ? { sittings: budget.sittings + 1, ms: budget.ms + spent } : budget; // a pause for a chat or a cancel is not a sitting
           const progress = out.done > (keep?.results?.length ?? 0);
           const stopped = cap && overBudget({ budget: counted });
-          mine.requeue = cap && progress && !mine.userCancelled && !stopped;
-          await tg.setCheck({ state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, budget: counted, ...(mine.userCancelled ? { userCancelled: true } : {}), ...(stopped ? { stopped: true } : {}),
-            note: mine.userCancelled ? 'The check was cancelled.' : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : stopped ? STOPPED_WORDS : cap ? `The check took too long on this PC for one sitting (${out.done} of ${out.total} done). It carries on by itself.` : 'The check did not finish. It carries on next time.' });
+          // at the pace of this sitting the check could not be done in the sittings that are left: it stops now, with its own words
+          const slow = cap && !stopped && progress && (out.total - out.done) > (MAX_SITTINGS - counted.sittings) * (out.done - (keep?.results?.length ?? 0));
+          mine.requeue = cap && progress && !mine.userCancelled && !stopped && !slow;
+          await tg.setCheck({ state: 'unfinished', done: out.done, total: out.total, key: keyOf, resume: out.state, budget: counted, ...(mine.userCancelled ? { userCancelled: true } : {}), ...(stopped || slow ? { stopped: true } : {}),
+            note: mine.userCancelled ? 'The check was cancelled.' : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : stopped ? STOPPED_WORDS : slow ? SLOW_WORDS : cap ? `The check took too long on this PC for one sitting (${out.done} of ${out.total} done). It carries on by itself.` : 'The check did not finish. It carries on next time.' });
         }
       } catch {
         const cancelled = ctl.signal.aborted;
@@ -432,7 +435,7 @@ export function createRealLocalModels({
     try {
       for (const id of [...autoQueue]) {
         const tg = await checkTarget(id);
-        if (!tg || !tg.ready || !tg.recordable || tg.chatOnly || tg.check?.userCancelled || tg.check?.state === 'passed' || tg.check?.state === 'chat-only' || overBudget(tg.check)) { autoQueue.delete(id); continue; }
+        if (!tg || !tg.ready || !tg.recordable || tg.chatOnly || tg.check?.userCancelled || tg.check?.stopped || tg.check?.state === 'passed' || tg.check?.state === 'chat-only' || overBudget(tg.check)) { autoQueue.delete(id); continue; }
         if (checks.size || runner.inflight() > 0 || (runner.running() && runner.running().modelId !== tg.ensureId) || moving) continue; // wait
         const hw = await hardware();
         const fit = chooseContext({ id: tg.ensureId, name: tg.name, size: tg.size, kvBytesPerToken: tg.kv, nativeCtx: tg.nativeCtx, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });

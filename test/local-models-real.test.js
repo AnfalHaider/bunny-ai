@@ -278,21 +278,38 @@ test('a listed model whose check has not passed stays chat only, and a model wit
   await assert.rejects(rec.lm.startToolCheck('tiny'), (e) => e.code === 'local.bad');
 });
 
-test('a check carried on by itself stops after 6 sittings, says so, and starts again only when the person presses; a chat pause is not a sitting', async (t) => {
-  let n = 0;
-  const step = () => ({ passed: false, finished: false, done: ++n, total: 31, failures: [], state: { version: 1, results: new Array(n).fill(null) } });
-  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => step() } });
+test('a check carried on by itself stops at 30 minutes of checking, says so, and starts again only when the person presses; a new press gives a new count', async (t) => {
+  let n = 0; let now = Date.now();
+  const step = () => { now += 11 * 60_000; n += 6; return { passed: false, finished: false, done: n, total: 31, failures: [], state: { version: 1, results: new Array(n).fill(null) } }; };
+  const { lm } = await service(t, { list: UNRECORDED, clock: () => now, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => step() } });
   await lm.setUp(); await until(async () => (await lm.status()).installed);
   await lm.download('tiny', { useDefault: true });
   const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.note?.startsWith('The check took too long on this PC and stopped') ? x : null; });
   assert.equal(s.models[0].check.note, 'The check took too long on this PC and stopped. Press Check tools to try again.');
-  assert.equal(n, 6);
+  assert.equal(n, 18, 'three sittings of 11 minutes: the third reaches 30 minutes');
   await new Promise((r) => setTimeout(r, 400));
-  assert.equal(n, 6, 'nothing queues it again until the person presses');
+  assert.equal(n, 18, 'nothing queues it again until the person presses');
   await lm.startToolCheck('tiny'); // a press gives a new count
-  await until(async () => n >= 7);
+  await until(async () => n >= 24);
   await new Promise((r) => setTimeout(r, 300));
-  assert.ok(n >= 7 && n <= 12, `a new count: ${n}`);
+  assert.ok(n >= 24, `a new count: ${n}`);
+});
+
+test('a sitting at its time limit that is too slow to finish in the sittings left stops at once with its own words; a faster one carries on', async (t) => {
+  const run = async (per) => {
+    let n = 0;
+    const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => { n += per; return { passed: false, finished: false, done: n, total: 31, failures: [], state: { version: 1, results: new Array(n).fill(null) } }; } } });
+    await lm.setUp(); await until(async () => (await lm.status()).installed);
+    await lm.download('tiny', { useDefault: true });
+    await until(async () => (await lm.status()).models[0].check?.state === 'unfinished' || n > per);
+    await new Promise((r) => setTimeout(r, 400));
+    return { n, check: (await lm.status()).models[0].check };
+  };
+  const slow = await run(2); // 2 of 31: 29 left, 5 sittings left x 2 = 10
+  assert.equal(slow.n, 2, 'not started again');
+  assert.equal(slow.check.note, 'This model is too slow on this PC for the tool check.');
+  const quick = await run(10); // 10 of 31: 21 left, 5 x 10 = 50
+  assert.ok(quick.n > 10, 're-queued and carried on');
 });
 
 test('nothing stays held when the check folder cannot be made: the idle stop is free and the next check is not "busy"', async (t) => {
