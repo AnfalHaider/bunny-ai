@@ -59,15 +59,9 @@ test('a download shows progress with Pause and Cancel, ends Ready with Delete; t
   await expect(card(page).locator('.lm-model[data-model="qwen3-4b"] .lm-ready')).toHaveCount(0);
 });
 
-test('the warning card for a model not on the list puts Don\'t add first; Remove Bunny local names what it deletes', async ({ page }) => {
+test('there is no Add by name button; Remove Bunny local names what it deletes', async ({ page }) => {
   await ready(page);
-  await card(page).getByRole('button', { name: 'Add by name…' }).click();
-  const warn = card(page).locator('[data-card="not-on-list"]');
-  await expect(warn).toContainText("Not on Bunny's list");
-  await expect(warn.getByRole('button').first()).toHaveText("Don't add");
-  await expect(warn.getByRole('button', { name: 'Add anyway' })).toBeDisabled();
-  await warn.getByRole('button', { name: "Don't add" }).click();
-  await expect(warn).toHaveCount(0);
+  await expect(card(page).getByRole('button', { name: /Add by name/ })).toHaveCount(0); // a model of the person's own is added from a file or a search
   await card(page).getByRole('button', { name: 'Download Qwen3 4B' }).click();
   await expect(card(page).locator('.lm-model[data-model="qwen3-4b"] .lm-ready')).toBeVisible({ timeout: 10000 });
   await card(page).getByRole('button', { name: 'Remove…' }).click();
