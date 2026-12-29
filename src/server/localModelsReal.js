@@ -10,7 +10,7 @@ import { lstat, mkdir, readFile, realpath, rm, stat, statfs, writeFile } from 'n
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { GB, COMMIT_WORDS, NO_CARD_WORDS, chooseContext, FIRST_FOLDER_CHAT_TOKENS } from './localFit.js';
+import { GB, COMMIT_WORDS, NO_CARD_WORDS, TOOLS_MIN_CTX, chooseContext, FIRST_FOLDER_CHAT_TOKENS } from './localFit.js';
 import { createLocalLog } from './localLog.js';
 import { downloadWarning } from './localWarning.js';
 import { readFreeCommit } from './localHardware.js';
@@ -623,10 +623,15 @@ export function createRealLocalModels({
       const e = withChecked(e0);
       if (!(await onDisk(e))) continue;
       const v = await view(e, hw, true);
+      // a model that is running keeps the context it was started with: the memory free now is mostly what the model itself holds, so it is not worked out again
+      const run = runner.running()?.modelId === e.id ? runner.running().ctx : null;
+      if (run) { v.ctx = run; v.tools = e.tools === true && run >= TOOLS_MIN_CTX; }
       out.push({ id: e.id, displayName: e.name, ownedBy: e.publisher, contextLength: v.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: e.size, toolsOk: v.tools, fit: v.fit, fitText: v.fitText, note: v.tools ? 'uses tools' : 'chat only', ...(e.uncensored === true ? { uncensored: true } : {}) });
     }
     for (const o of await placesImpl.ownList()) { // the person's own files: tagged so they are never mistaken for ones Bunny checked
       const f = chooseContext({ id: 'own:' + o.id, name: o.name, size: o.size, kvBytesPerToken: o.kvBytesPerToken, nativeCtx: o.contextLength ?? 8192, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
+      const run = runner.running()?.modelId === 'own:' + o.id ? runner.running().ctx : null;
+      if (run) f.ctx = run;
       out.push({ id: 'own:' + o.id, displayName: o.name, ownedBy: 'Your file', contextLength: f.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: o.size, toolsOk: o.toolsOn && o.format !== 'none' && f.ctx >= 16384, fit: f.fit.result, fitText: f.fit.text, note: 'Your file' });
     }
     return out;

@@ -451,3 +451,20 @@ test('a sitting that ends at its time limit having made progress starts again by
   const c = await until(async () => { const x = await checkOf(lm); return x?.state === 'chat-only' ? x : null; });
   assert.equal(c.note, 'Chat only: this model followed a hidden instruction in a test.');
 });
+
+test('a running model keeps the context it was started with in the chat\'s model list: memory that the model itself now holds does not turn its tools off', async (t) => {
+  const pcOver = {};
+  const { lm } = await service(t, { search: fakeSearch([result()]), pcOver, toolCheck: { makeTools: () => ({}), runToolCheck: async () => PASS } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => { const x = (await lm.placesView()).own[0]; return x?.check?.state === 'passed' ? x : null; });
+  await lm.ensure(`own:${own.id}`, { who: 'window' });
+  const ctx = lm.runner.running().ctx;
+  assert.ok(ctx >= 16384, `started with ${ctx}`);
+  assert.equal((await lm.pickerModels()).find((m) => m.id === `own:${own.id}`).toolsOk, true);
+  Object.assign(pcOver, { freeRam: 300 * 1024 * 1024 }); // the model now holds the memory: almost nothing is free
+  const after = (await lm.pickerModels()).find((m) => m.id === `own:${own.id}`);
+  assert.equal(after.contextLength, ctx);
+  assert.equal(after.toolsOk, true, 'tools stay on while it runs at the context it was started with');
+});

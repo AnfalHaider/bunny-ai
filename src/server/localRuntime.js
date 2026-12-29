@@ -254,7 +254,7 @@ export function createLocalRuntime({ dataDir, launch, health = httpHealth, port 
     setIdleMinutes: (m) => { if (!IDLE_CHOICES.includes(m)) throw new Error('Choose 5, 10, 30 or 60 minutes, or only when Bunny closes.'); idleMinutes = m; armIdle(); },
     /** Looked up per request (LM-2): never stored anywhere. */
     endpoint: () => (current ? { baseUrl: `http://127.0.0.1:${current.port}/v1`, apiKey: current.key } : null),
-    running: () => (current ? { modelId: current.modelId, pid: current.pid, port: current.port, startedAt: current.startedAt, lastUsed: current.lastUsed } : null),
+    running: () => (current ? { modelId: current.modelId, ctx: current.ctx, pid: current.pid, port: current.port, startedAt: current.startedAt, lastUsed: current.lastUsed } : null),
     sweepKeys,
     keyPath,
   };
