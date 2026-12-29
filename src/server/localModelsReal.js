@@ -124,9 +124,10 @@ export function createRealLocalModels({
     try { const st2 = await stat(rec.real); return st2.isFile() && st2.size === e.size ? { sha256: rec.sha256, real: rec.real } : { missing: true, sha256: rec.sha256 }; } catch { return { missing: true, sha256: rec.sha256 }; }
   }
 
-  async function view(e, hw, program) {
-    const dl = downloads.get(e.id);
-    const found = await onDisk(e);
+  async function view(e0, hw, program) {
+    const dl = downloads.get(e0.id);
+    const found = await onDisk(e0);
+    const e = withChecked(listedBase(e0.id) ?? e0); // read after the waiting above, so the row and its check are of the same moment
     const manifest = found && !found.missing ? found : null;
     const notFound = Boolean(found?.missing);
     const fit = chooseContext(e, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });

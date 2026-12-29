@@ -207,7 +207,7 @@ test('S14: a laptop with an integrated chip and a 4 GB card counts the card only
   const run = async (devices, gpuInfo) => {
     const launched = [];
     const trial = async () => ({ ok: true, devices });
-    const { lm } = await service(t, { gpuInfo, vulkanRecorded: true, trial, pc: null, launch: async ({ args, cwd, env }) => { launched.push(args); return spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }); } });
+    const { lm } = await service(t, { gpuInfo, vulkanRecorded: true, trial, pc: null, readMemory: () => ({ totalRam: 16 * GB, freeRam: 12 * GB }), launch: async ({ args, cwd, env }) => { launched.push(args); return spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }); } });
     await lm.setUp();
     const s = await until(async () => { const x = await lm.status(); return x.installed ? x : null; });
     await lm.download('tiny', { useDefault: true });
