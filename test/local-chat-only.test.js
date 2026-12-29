@@ -135,6 +135,7 @@ test('a chat-only local model gets one short system text of Bunny\'s own (date w
   assert.doesNotMatch(text, CLOCK);
   assert.match(text, /likes to be called Sam\./);
   assert.match(text, /You are Bunny AI\. You have no tools: you cannot search, read pages or files, run commands, save anything or check anything\./);
+  assert.match(text, /If you cannot do something that was asked, say so\./);
   assert.match(text, /Do not say you will look up, check or verify something first\./);
   assert.match(text, /Never claim you did something you did not do\./);
   assert.match(text, /Always answer in French\./, 'the person\'s instructions stay');
@@ -152,24 +153,70 @@ test('a local model with tools keeps the full system text, with the date and no 
   assert.doesNotMatch(text, CLOCK);
 });
 
-test('an online model\'s system text still carries the time of day', async (t) => {
+/** A scripted online provider beside the app's local one: what it was sent. */
+async function online(t, base, refuse = () => false) {
   const seen = [];
   const server = createServer((req, res) => {
     let raw = ''; req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       if (!req.url.endsWith('/chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ data: [{ id: 'rich' }] })); }
-      seen.push(JSON.parse(raw));
+      const body = JSON.parse(raw); seen.push(body);
+      if (refuse(body)) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'tools are not supported by this model' } })); }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { server.closeAllConnections?.(); server.close(); });
-  const { base } = await startApp(t, { fake: false, discover: async () => [{ id: 'rich' }] });
-  const made = await post(base, '/api/providers/custom', { name: 'Scripted', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
+  await post(base, '/api/providers/custom', { name: 'Scripted', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
   const provider = (await (await fetch(`${base}/api/providers`)).json()).find((p) => p.name === 'Scripted');
-  assert.ok(provider, JSON.stringify(made.body));
-  const chat = await post(base, '/api/sessions', { title: 'online', providerId: provider.id, model: 'rich' });
-  await (await fetch(`${base}/api/sessions/${chat.body.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'hello', mode: 'ask' }) })).text();
-  assert.match(systemText(seen[0]), /Today is \w+,? \d{1,2} \w+ \d{4}, \d\d:\d\d \(/);
+  assert.ok(provider, 'the scripted provider was added');
+  return { seen, ask: async (content, id = null) => {
+    const chat = id ? { body: { id } } : await post(base, '/api/sessions', { title: 'online', providerId: provider.id, model: 'rich' });
+    await (await fetch(`${base}/api/sessions/${chat.body.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content, mode: 'ask' }) })).text();
+    return chat.body.id;
+  } };
+}
+
+test('an online model and a local model with tools get the same system text; only the online one carries the time of day', async (t) => {
+  const { base, bodies } = await world(t, 12 * GB);
+  await person(base);
+  await ask(base, 'small', 'hello');
+  const other = await online(t, base);
+  await other.ask('hello');
+  const mine = systemText((await bodies())[0]); const theirs = systemText(other.seen[0]);
+  assert.match(theirs, /Today is \w+,? \d{1,2} \w+ \d{4}, \d\d:\d\d \(/);
+  assert.equal(mine, theirs.replace(/(Today is [^.]*\d{4}), \d\d:\d\d \([^)]*\)\./, '$1.'));
+});
+
+test('an online model that refused every tool keeps the words it got before', async (t) => {
+  const { base } = await world(t, 12 * GB);
+  const other = await online(t, base, (body) => Array.isArray(body.tools) && body.tools.length > 0);
+  const id = await other.ask('hello');
+  await other.ask('and now?', id); // the chat remembers the refusal: said from the start
+  const text = systemText(other.seen.at(-1));
+  assert.match(text, /No tools are available in this reply/);
+  assert.match(text, /Use your tools instead of guessing/);
+  assert.doesNotMatch(text, /You have no tools: you cannot search/);
+});
+
+const FOLDER_WORDS = /This chat has a folder, but you cannot open, list or change files in this chat\. If asked to, say so in one sentence and suggest pasting the text, attaching the file, or choosing a model that uses tools\./;
+
+test('a chat-only model in a folder chat is told it cannot open the files there and what to suggest; a project\'s instructions stay; a plain chat says nothing of folders', async (t) => {
+  const { base, bodies } = await world(t, 4.6 * GB);
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'bunny-fc-')));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const patchSetting = (id, key, value) => fetch(`${base}/api/sessions/${id}/setting/${key}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }) });
+  const project = await post(base, '/api/projects', { name: 'Shop', instructions: 'Use metric units.' });
+  assert.equal(project.status, 200, JSON.stringify(project.body));
+  const made = await post(base, '/api/sessions', { title: 'f', providerId: 'bunny-local', model: 'small', projectId: project.body.id });
+  assert.equal((await patchSetting(made.body.id, 'folder', dir)).status, 200);
+  await (await fetch(`${base}/api/sessions/${made.body.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'List the files here.', mode: 'ask', workMode: 'code' }) })).text();
+  const text = systemText((await bodies())[0]);
+  assert.match(text, FOLDER_WORDS);
+  assert.match(text, /Use metric units\./);
+  assert.match(text, /You are Bunny AI\. You have no tools/);
+  assert.doesNotMatch(text, /Workspace folder:|Mode: Code|Permission mode/);
+  await ask(base, 'small', 'hello');
+  assert.doesNotMatch(systemText((await bodies()).at(-1)), /This chat has a folder/);
 });

@@ -92,7 +92,7 @@ test('a provider that refuses every tool: no tools, and the model is told so (it
   assert.equal('tools' in last, false);
   assert.match(systemText(last), /No tools are available in this reply/);
   await send('and now?');
-  assert.match(systemText(up.seen.at(-1)), /You are Bunny AI\. You have no tools: you cannot search/, 'the next message in this chat says so from the start');
+  assert.match(systemText(up.seen.at(-1)), /No tools are available in this reply/, 'the next message in this chat says so from the start');
   assert.equal('tools' in up.seen.at(-1), false);
 });
 

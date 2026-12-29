@@ -50,7 +50,9 @@ const CHECK_KEY = '. Open Settings, Providers, and paste a new key or sign in ag
 // The whole of Bunny's own system text for a model that has no tools (after the date and the person's name).
 const NO_TOOLS_SYSTEM = 'You are Bunny AI. You have no tools: you cannot search, read pages or files, run commands, save anything or check anything. '
   + 'Answer directly and completely from what you know; you cannot look things up or open files here. Do not say you will look up, check or verify something first. '
-  + 'If you are not sure of a fact, say so. Never claim you did something you did not do.';
+  + 'If you cannot do something that was asked, say so. If you are not sure of a fact, say so. Never claim you did something you did not do.';
+const NO_TOOLS_FOLDER = 'This chat has a folder, but you cannot open, list or change files in this chat. If asked to, say so in one sentence '
+  + 'and suggest pasting the text, attaching the file, or choosing a model that uses tools.';
 const ADD_CREDITS = ' Add credits at that provider, or choose another model.'; // LT-2: what to do next when the answer was about credits
 import { appVersion, checkForUpdate, RELEASES_FEED } from './updates.js';
 import { WEBAPP_PUBLIC_PATHS, isWebappPath, webappResponse } from './webapp.js';
@@ -5268,14 +5270,16 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       const refusedLevel = textOnly ? undefined : toolsRefused.get(refusalKey);
       if (refusedLevel) history.splice(Math.max(0, history.findIndex((m) => m.role === 'system' && String(m.content).includes('You are Bunny AI')) + 1), 0, { role: 'system', content: refusedLevel === 'all' ? 'Your tools were turned off for this model, so answer without them and say what you could not do.' : "This model refused the connectors' tools, so only Bunny's own tools are on; say so if the task needs a connector." });
       const NO_TOOLS_NOTE = 'No tools are available in this reply (this model does not accept them), so you cannot search the web, read pages or use connectors, whatever was said before. If asked, say so plainly; never claim you did.';
-      if (refusedLevel === 'all' || chatOnly) {
+      // Only for a model on this PC: an online model that refused its tools keeps the words it always got.
+      if (refusedLevel === 'all' && providerId !== 'bunny-local' && !chatOnly) history.unshift({ role: 'system', content: NO_TOOLS_NOTE });
+      else if (refusedLevel === 'all' || chatOnly) {
         // No tools: none of Bunny's own system texts, which speak of tools, cards and places that are not there. One short one instead.
         for (let i = history.length - 1; i >= 0; i -= 1) {
           const m = history[i];
           if ((m.role === 'system' && !personal.has(m)) || connectorNotes.has(m)) history.splice(i, 1);
         }
         const short = `${dayText}. ${callName ? `The person you are talking to likes to be called ${callName}. ` : ''}${NO_TOOLS_SYSTEM}`;
-        history.unshift({ role: 'system', content: folderRulesSet ? `${short}\n${folderSystemLine(folderRulesSet.files.map((f) => f.name))}` : short });
+        history.unshift({ role: 'system', content: [short, session.folder || session.worktree ? NO_TOOLS_FOLDER : '', folderRulesSet ? folderSystemLine(folderRulesSet.files.map((f) => f.name)) : ''].filter(Boolean).join('\n') });
       }
       if (pictureHeldBack) send('notice', { text: 'The picture could not be sent, so Bunny went on without it.' }); // a later message inside the block: told again, never a silent loss
       for (let attempt = 1; attempt <= 2; attempt += 1) {
