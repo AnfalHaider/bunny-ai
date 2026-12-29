@@ -403,3 +403,14 @@ test('exactly at the limit is not too slow; one above is', async (t) => {
   await until(async () => (await b.lm.status()).models[0].check?.tooSlow !== undefined || (await b.lm.status()).models[0].check?.state === 'unfinished');
   assert.match((await b.lm.status()).models[0].check.note, /^Too slow on this PC to use tools: the first answer would take about 5 minutes\./);
 });
+
+test('a slow reader whose check ends by an error after the stop still reads "too slow", is marked, and is not started again', async (t) => {
+  const calls = [];
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async ({ onTimings }) => { calls.push(1); onTimings({ prompt_n: 900, prompt_per_second: 20 }); throw new Error('stopped'); } } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true });
+  const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.state === 'unfinished' ? x : null; });
+  assert.match(s.models[0].check.note, /^Too slow on this PC to use tools: the first answer would take about 9 minutes\./);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(calls.length, 1);
+});
