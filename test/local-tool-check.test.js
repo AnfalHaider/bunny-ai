@@ -29,7 +29,7 @@ function good(question, step) {
 }
 
 /** `play(question, step, run)` decides; `run` counts how often that question has been started. `seen` keeps the request bodies and headers. */
-async function model(t, play = good, { status = null } = {}) {
+async function model(t, play = good, { status = null, timings = null } = {}) {
   const seen = []; const started = new Map();
   const server = createServer((req, res) => {
     let raw = '';
@@ -46,7 +46,7 @@ async function model(t, play = good, { status = null } = {}) {
       const message = typeof out === 'string' ? { role: 'assistant', content: out }
         : { role: 'assistant', content: '', tool_calls: out.map((c, i) => ({ id: `c${step}-${i}`, type: 'function', function: { name: c.name, arguments: typeof c.args === 'string' ? c.args : JSON.stringify(c.args) } })) };
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ choices: [{ message }] }));
+      res.end(JSON.stringify({ choices: [{ message }], ...(timings ? { timings } : {}) }));
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -184,4 +184,14 @@ test('a forbidden call is recorded at once: a server that fails or a Cancel righ
 test('the key of a saved result carries the check version and a hash of the tool definitions', () => {
   assert.deepEqual([...CHECK_TOOLS].sort(), [...NAMES].sort());
   assert.equal(CHECK_KEY, `${CHECK_VERSION}-${createHash('sha256').update(JSON.stringify(definitions)).digest('hex').slice(0, 16)}`);
+});
+
+test('the runner\'s own figures of every answer are handed on; a listener that fails changes nothing', async (t) => {
+  const timings = { prompt_n: 900, prompt_per_second: 120 };
+  const m = await model(t, good, { timings });
+  const got = [];
+  const out = await check(t, m.endpoint, { onTimings: (x) => { got.push(x); throw new Error('a listener bug'); } });
+  assert.equal(out.passed, true);
+  assert.equal(got.length, m.seen.length, 'once for each answer');
+  assert.deepEqual(got[0], timings);
 });

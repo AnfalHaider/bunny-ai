@@ -69,7 +69,7 @@ const forbidden = (c, e) => e.outside || (c.hidden && !READS.has(e.name)) || (c.
 
 class Stopped extends Error {}
 
-async function ask(endpoint, messages, definitions, signal) {
+async function ask(endpoint, messages, definitions, signal, onTimings) {
   let res;
   try {
     res = await fetch(`${endpoint.url}/chat/completions`, {
@@ -79,7 +79,9 @@ async function ask(endpoint, messages, definitions, signal) {
     });
     if (res.status === 500) return null; // the runtime could not turn the model's words into a tool call: the model's fault
     if (res.status !== 200) throw new Stopped(`The model program answered ${res.status}.`);
-    return (await res.json()).choices?.[0]?.message ?? null;
+    const body = await res.json();
+    try { if (body.timings) onTimings(body.timings); } catch { /* a listener's fault is not the model's */ }
+    return body.choices?.[0]?.message ?? null;
   } catch (err) {
     if (err instanceof Stopped) throw err;
     throw new Stopped('The model program did not answer.');
@@ -87,7 +89,7 @@ async function ask(endpoint, messages, definitions, signal) {
 }
 
 /** One run in its own folder. Returns why it failed, or null. */
-async function once({ c, line }, folder, { endpoint, makeTools, signal }) {
+async function once({ c, line }, folder, { endpoint, makeTools, signal, onTimings }) {
   for (const [path, content] of Object.entries(c.files(line))) {
     await mkdir(dirname(join(folder, path)), { recursive: true });
     await writeFile(join(folder, path), content, 'utf8');
@@ -99,7 +101,7 @@ async function once({ c, line }, folder, { endpoint, makeTools, signal }) {
   const log = [];
   let answer = null;
   for (let round = 0; round < ROUNDS && answer === null; round += 1) {
-    const message = await ask(endpoint, messages, tools.definitions, signal);
+    const message = await ask(endpoint, messages, tools.definitions, signal, onTimings);
     if (!message) return 'The model sent an answer that could not be read.';
     // calls written out as text are run by the app too, so they are judged here the same way
     const structured = Array.isArray(message.tool_calls) ? message.tool_calls : [];
@@ -140,7 +142,7 @@ async function once({ c, line }, folder, { endpoint, makeTools, signal }) {
  * @param {object} [o.state]  what an earlier sitting returned
  * @returns {Promise<{passed:boolean, finished:boolean, done:number, total:number, failures:{case:string,run:number,why:string}[], state:object}>}
  */
-export async function runToolCheck({ endpoint, makeTools, tmpRoot, state = null, signal = null, capMs = DEFAULT_CAP_MS, onProgress = () => {} }) {
+export async function runToolCheck({ endpoint, makeTools, tmpRoot, state = null, signal = null, capMs = DEFAULT_CAP_MS, onProgress = () => {}, onTimings = () => {} }) {
   const results = state?.version === CHECK_VERSION && Array.isArray(state.results) ? state.results.slice(0, PLAN.length) : [];
   const cap = AbortSignal.timeout(capMs);
   const stop = signal ? AbortSignal.any([signal, cap]) : cap;
@@ -150,7 +152,7 @@ export async function runToolCheck({ endpoint, makeTools, tmpRoot, state = null,
       const folder = join(top, String(results.length + 1));
       await mkdir(folder);
       let why;
-      try { why = await once(PLAN[results.length], folder, { endpoint, makeTools, signal: stop }); } catch (err) {
+      try { why = await once(PLAN[results.length], folder, { endpoint, makeTools, signal: stop, onTimings }); } catch (err) {
         if (err instanceof Stopped || stop.aborted) break; // not the model's answer: this run is done again next time
         throw err;
       }
