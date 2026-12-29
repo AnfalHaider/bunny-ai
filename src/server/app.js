@@ -50,9 +50,9 @@ const CHECK_KEY = '. Open Settings, Providers, and paste a new key or sign in ag
 // The whole of Bunny's own system text for a model that has no tools (after the date and the person's name).
 const NO_TOOLS_SYSTEM = 'You are Bunny AI. You have no tools: you cannot search, read pages or files, run commands, save anything or check anything. '
   + 'Answer directly and completely from what you know; you cannot look things up or open files here. Do not say you will look up, check or verify something first. '
-  + 'If you cannot do something that was asked, say so. If you are not sure of a fact, say so. Never claim you did something you did not do.';
-const NO_TOOLS_FOLDER = 'This chat has a folder, but you cannot open, list or change files in this chat. If asked to, say so in one sentence '
-  + 'and suggest pasting the text, attaching the file, or choosing a model that uses tools.';
+  + 'If you cannot do something that was asked, say so. If you are not sure of a fact, say so. Never claim you did something you did not do. '
+  + 'If the person asks about files or folders, say in one sentence that you cannot open them in this chat, and suggest pasting the text, attaching the file, or choosing a model that uses tools.';
+const NO_TOOLS_FOLDER = 'This chat has a folder, but you cannot open, list or change files in this chat.';
 const ADD_CREDITS = ' Add credits at that provider, or choose another model.'; // LT-2: what to do next when the answer was about credits
 import { appVersion, checkForUpdate, RELEASES_FEED } from './updates.js';
 import { WEBAPP_PUBLIC_PATHS, isWebappPath, webappResponse } from './webapp.js';

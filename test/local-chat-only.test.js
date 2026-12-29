@@ -136,6 +136,7 @@ test('a chat-only local model gets one short system text of Bunny\'s own (date w
   assert.match(text, /likes to be called Sam\./);
   assert.match(text, /You are Bunny AI\. You have no tools: you cannot search, read pages or files, run commands, save anything or check anything\./);
   assert.match(text, /If you cannot do something that was asked, say so\./);
+  assert.match(text, FILES_WORDS);
   assert.match(text, /Do not say you will look up, check or verify something first\./);
   assert.match(text, /Never claim you did something you did not do\./);
   assert.match(text, /Always answer in French\./, 'the person\'s instructions stay');
@@ -200,7 +201,8 @@ test('an online model that refused every tool keeps the words it got before', as
   assert.doesNotMatch(text, /You have no tools: you cannot search/);
 });
 
-const FOLDER_WORDS = /This chat has a folder, but you cannot open, list or change files in this chat\. If asked to, say so in one sentence and suggest pasting the text, attaching the file, or choosing a model that uses tools\./;
+const FOLDER_WORDS = /This chat has a folder, but you cannot open, list or change files in this chat\./;
+const FILES_WORDS = /If the person asks about files or folders, say in one sentence that you cannot open them in this chat, and suggest pasting the text, attaching the file, or choosing a model that uses tools\./;
 
 test('a chat-only model in a folder chat is told it cannot open the files there and what to suggest; a project\'s instructions stay; a plain chat says nothing of folders', async (t) => {
   const { base, bodies } = await world(t, 4.6 * GB);
@@ -214,9 +216,23 @@ test('a chat-only model in a folder chat is told it cannot open the files there 
   await (await fetch(`${base}/api/sessions/${made.body.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'List the files here.', mode: 'ask', workMode: 'code' }) })).text();
   const text = systemText((await bodies())[0]);
   assert.match(text, FOLDER_WORDS);
+  assert.match(text, FILES_WORDS);
+  assert.equal(text.split('suggest pasting the text').length, 2, 'said once');
   assert.match(text, /Use metric units\./);
   assert.match(text, /You are Bunny AI\. You have no tools/);
   assert.doesNotMatch(text, /Workspace folder:|Mode: Code|Permission mode/);
   await ask(base, 'small', 'hello');
   assert.doesNotMatch(systemText((await bodies()).at(-1)), /This chat has a folder/);
+});
+
+test('what the person attaches to a chat-only model\'s message still reaches it: a text file, a document and a picture\'s note', async (t) => {
+  const { base, bodies } = await world(t, 4.6 * GB);
+  await ask(base, 'small', 'what do these say?', { vision: false, attachments: [
+    { kind: 'text', name: 'fruit.txt', data: 'bananas are yellow' },
+    { kind: 'document', name: 'plan.pdf', label: 'PDF', data: 'the plan is plums' },
+    { kind: 'image', name: 'sign.png', data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpEwwAAAABJRU5ErkJggg==' },
+  ] });
+  const body = (await bodies()).at(-1);
+  const said = JSON.stringify(body.messages.filter((m) => m.role === 'user'));
+  for (const words of [/bananas are yellow/, /the plan is plums/, /(image attached: |picture attached: |from the image )sign\.png/]) assert.match(said, words);
 });
