@@ -3141,6 +3141,7 @@ async function openSession(id) {
   if (id !== state.sessionId || state.incognito) leaveWaitLine();
   state.sessionId = id;
   if (state.drafts?.has(id)) { $('input').value = state.drafts.get(id); state.drafts.delete(id); }
+  if (state.draftFiles?.has(id)) { state.pendingFiles = [...state.draftFiles.get(id), ...state.pendingFiles]; state.draftFiles.delete(id); renderPendingFiles(); } // files of a message that was refused after this chat was left
   state.incognito = false;
   renderMode();
   const session = await getJSON(`/api/sessions/${id}?seen=1`);
@@ -3657,6 +3658,7 @@ async function sendTurn(forced, text, done) {
     state.pendingEffort = null;
   }
 
+  const sentTo = state.sessionId;
   state.messages.push({ id: `pending-u-${Date.now()}`, role: 'user', content: text, local: true, attachments: files });
   state.messages.push({ id: `pending-a-${Date.now()}`, role: 'assistant', content: '', local: true });
   paintMessages();
@@ -3666,6 +3668,7 @@ async function sendTurn(forced, text, done) {
   const skillCall = calledSkill(text); // S-4
   state.lastJob = job;
   let { result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal });
+  let resent = false; // sent again for a turn the server may already hold
   // the network dropped under this reply: the same pick as before a send, on the turn the server already has
   if (!result.aborted && result.errorCode && !ranStep && !offlineLocal && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
     const local = await offlineModels();
@@ -3673,23 +3676,36 @@ async function sendTurn(forced, text, done) {
       $('error').textContent = '';
       setOfflineChip(true);
       ({ result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal: local, firstIsRetry: true }));
+      resent = true;
     }
   }
   // Right after Stop the new send can get there before the old reply has closed: it waits a moment and goes again.
   const stopped = state.stoppedAt ?? 0; // Stop pressed again during the wait ends it
-  for (let n = 0; n < 8 && result.errorCode === 'chat.busy' && Date.now() - stopped < 3000 && (state.stoppedAt ?? 0) === stopped; n += 1) {
+  for (let n = 0; n < 8 && result.errorCode === 'chat.busy' && state.sessionId === sentTo && Date.now() - stopped < 3000 && (state.stoppedAt ?? 0) === stopped; n += 1) {
     await new Promise((resolve) => setTimeout(resolve, 250));
     ({ result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal }));
   }
   done(); // the reply is over: what follows may take a moment and must not turn a next message away
-  // Refused because this chat is still answering (another window, a phone, or a reply just stopped): nothing was saved, so what was typed goes back into the box.
+  // Refused because this chat is still answering (another window, a phone, or a reply just stopped): nothing was saved, so what was sent goes back into its chat's box.
   if (result.errorCode === 'chat.busy') {
+    const why = result.errorInfo.message;
+    // a refused SECOND try: the first one reached the server, which may have kept the message and be answering it now. Then nothing goes back, or it would be sent twice.
+    if ((resent || attempt > 1) && (await getJSON(`/api/sessions/${sentTo}`).catch(() => null))?.messages?.findLast((m) => m.role === 'user')?.content === text) {
+      if (state.sessionId === sentTo) await refreshSession().catch(() => {});
+      $('error').textContent = why;
+      return;
+    }
+    if (state.sessionId !== sentTo || state.incognito) { // the person is in another chat by now: its box and messages are not touched
+      if (!forced && text) (state.drafts ??= new Map()).set(sentTo, [text, state.drafts.get(sentTo)].filter(Boolean).join('\n'));
+      if (files.length) (state.draftFiles ??= new Map()).set(sentTo, [...files, ...(state.draftFiles.get(sentTo) ?? [])]);
+      $('error').textContent = say('send.refusedElsewhere', { why });
+      return;
+    }
     state.messages.splice(-2);
+    const back = putRefusedBack(forced, text, files);
     await refreshSession().catch(() => {});
-    paintMessages();
-    if (!input.value.trim()) input.value = text;
-    if (files.length && !state.pendingFiles.length) { state.pendingFiles = files; renderPendingFiles(); }
-    $('error').textContent = result.errorInfo.message;
+    if (!replyBusy()) paintMessages();
+    $('error').textContent = say(back ? 'send.refused' : 'send.refusedOnly', { why }) + (state.pendingFiles.length > MAX_FILES ? ` ${say('send.tooManyFiles', { n: MAX_FILES })}` : '');
     return;
   }
   const { meter, aborted } = result;
@@ -3727,6 +3743,21 @@ async function sendTurn(forced, text, done) {
   state.pendingNewChat = null;
   if (moved?.message) { await openNewChatWith(moved); return; }
   suggestNextPrompts().catch(() => {});
+}
+
+/** A refused send goes back beside what is in the box, oldest first: the refused words, then any that waited in line behind them, then the draft. Nothing twice. Says whether the words are there. */
+function putRefusedBack(forced, text, files) {
+  const input = $('input');
+  waitLine.takeBack();
+  const now = input.value.trim();
+  const there = now === text || now.startsWith(`${text}\n`);
+  // words a button sent (Continue, Do this again) were never typed: they do not go on top of a draft
+  if (!there && (!now || (!forced && text))) input.value = now ? `${text}\n${input.value}` : text;
+  const missing = files.filter((f) => !state.pendingFiles.some((g) => g.name === f.name && g.data === f.data));
+  if (missing.length) { state.pendingFiles = [...missing, ...state.pendingFiles]; renderPendingFiles(); }
+  syncSendStop();
+  const after = input.value.trim();
+  return Boolean(files.length) || after === text || after.startsWith(`${text}\n`);
 }
 
 /** Settings → Code → unrelated tasks: the request starts in a chat of its own, in the same project. */
@@ -3824,6 +3855,7 @@ function renderPendingFiles() {
 // Documents travel as the file itself; the server reads them (PDF, Office, OpenDocument, RTF, e-books).
 const DOCUMENT_EXT = /\.(pdf|docx?|docm|dotx?|pptx?|pptm|ppsx?|xlsx?|xlsm|odt|odp|ods|epub|rtf)$/i;
 const MAX_DOCUMENT_MB = 30;
+const MAX_FILES = 8; // as the server takes them (attachments.js): more than this in one message are left out
 
 /** Read the chosen files into memory, ready to be sent. */
 async function addFiles(fileList) {

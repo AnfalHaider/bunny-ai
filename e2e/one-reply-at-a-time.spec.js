@@ -75,7 +75,7 @@ test('a second window on a chat that is still answering keeps the typed message 
   await expect(second.locator('#messages')).toContainText('first');
   await second.locator('#input').fill('from the other window');
   await second.locator('#input').press('Enter');
-  await expect(second.locator('#error')).toHaveText('Bunny is still answering in this chat.');
+  await expect(second.locator('#error')).toHaveText('Not sent: Bunny is still answering in this chat. Your message is back in the box.');
   await expect(second.locator('#input')).toHaveValue('from the other window');
   await expect(second.locator('#messages')).not.toContainText('from the other window');
   await second.waitForTimeout(1000);
@@ -115,6 +115,29 @@ test('while a refused send is waiting to go again, a new message waits in line a
   await expect(page.locator('#messages')).toContainText('The second answer.');
   await expect(page.locator('#messages .msg.user')).toContainText(['first', 'second', 'third']);
   await expect(page.locator('#wait-line')).toHaveCount(0);
+});
+
+test('a refused message comes back to the box beside what was typed while it was on its way, with its file', async ({ page, request }) => {
+  await ready(page, request, []);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let posted = false;
+  await page.route('**/messages', async (route) => {
+    posted = true;
+    await held;
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'chat.busy', message: 'Bunny is still answering in this chat.' }) });
+  });
+  await page.locator('#file-input').setInputFiles({ name: 'sent.txt', mimeType: 'text/plain', buffer: Buffer.from('one') });
+  await page.locator('#input').fill('refused words');
+  await page.locator('#input').press('Enter');
+  await expect.poll(() => posted).toBe(true);
+  await page.locator('#input').fill('typed meanwhile');
+  await page.locator('#file-input').setInputFiles({ name: 'later.txt', mimeType: 'text/plain', buffer: Buffer.from('two') });
+  release();
+  await expect(page.locator('#input')).toHaveValue('refused words\ntyped meanwhile');
+  await expect(page.locator('#pending-files')).toContainText('sent.txt');
+  await expect(page.locator('#pending-files')).toContainText('later.txt');
+  await expect(page.locator('#error')).toHaveText('Not sent: Bunny is still answering in this chat. Your message is back in the box.');
 });
 
 // Design's steps, in order, at phone width (one tab, real keys): a second message 2 s into the first reply; both replies make an artifact, whose panel opens over the chat.
@@ -188,4 +211,64 @@ test("Design's steps on a phone: the waiting message is sent once and the box is
   await testInfo.attach('posts', { body: log.join('\n'), contentType: 'text/plain' });
   expect(statuses).toEqual([200, 200]);
   expect(box).toBe('');
+});
+
+/** The server's refusal, held back until the test lets it go. */
+async function heldRefusal(page) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const seen = { posts: 0, release: () => release() };
+  await page.route('**/messages', async (route) => {
+    seen.posts += 1;
+    await held;
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'chat.busy', message: 'Bunny is still answering in this chat.' }) });
+  });
+  return seen;
+}
+
+test('a refused message, the one waiting behind it and the draft come back in that order', async ({ page, request }) => {
+  await ready(page, request, []);
+  const refusal = await heldRefusal(page);
+  await page.locator('#input').fill('sent first');
+  await page.locator('#input').press('Enter');
+  await expect.poll(() => refusal.posts).toBe(1);
+  await page.locator('#input').fill('waiting behind');
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#wait-line')).toContainText('waiting behind');
+  await page.locator('#input').fill('still typing');
+  refusal.release();
+  await expect(page.locator('#input')).toHaveValue('sent first\nwaiting behind\nstill typing');
+  await expect(page.locator('#wait-line')).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(refusal.posts).toBe(1);
+});
+
+test('a refused message the person has already typed again is not put in twice', async ({ page, request }) => {
+  await ready(page, request, []);
+  const refusal = await heldRefusal(page);
+  await page.locator('#input').fill('same words');
+  await page.locator('#input').press('Enter');
+  await expect.poll(() => refusal.posts).toBe(1);
+  await page.locator('#input').fill('same words');
+  refusal.release();
+  await expect(page.locator('#error')).toContainText('Not sent');
+  await expect(page.locator('#input')).toHaveValue('same words');
+});
+
+test('a refused second try of a message the chat already holds does not put it back in the box', async ({ page, request }) => {
+  await ready(page, request, []);
+  const busy = { status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'chat.busy', message: 'Bunny is still answering in this chat.' }) };
+  let posts = 0; // the first try reaches the server, which keeps the message; the page hears only that the connection broke; the second is refused
+  await page.route('**/messages', async (route) => {
+    posts += 1;
+    if (posts > 1) return route.fulfill(busy);
+    await route.fetch();
+    return route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' });
+  });
+  await page.locator('#input').fill('already held');
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#error')).toHaveText('Bunny is still answering in this chat.');
+  expect(posts).toBe(2);
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#messages .msg.user')).toHaveCount(1);
 });
