@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { test, expect } from '@playwright/test';
 import { resetProfile } from './helpers.js';
 import { heldProvider } from './pictures/held-provider.mjs';
@@ -114,4 +115,77 @@ test('while a refused send is waiting to go again, a new message waits in line a
   await expect(page.locator('#messages')).toContainText('The second answer.');
   await expect(page.locator('#messages .msg.user')).toContainText(['first', 'second', 'third']);
   await expect(page.locator('#wait-line')).toHaveCount(0);
+});
+
+// Design's steps, in order, at phone width (one tab, real keys): a second message 2 s into the first reply; both replies make an artifact, whose panel opens over the chat.
+// Every POST to /messages is written down with its time, its body, its answer and the calls that led to it, so a failing run says who sent twice.
+async function artifactModel() {
+  const frame = (delta, finish = null) => `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`;
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', async () => {
+      if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ data: [{ id: 'bunny-code' }, { id: 'bunny-large' }, { id: 'bunny-small' }] })); }
+      const body = JSON.parse(raw || '{}');
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const stepped = body.messages?.at(-1)?.role === 'tool';
+      if (stepped) await new Promise((r) => setTimeout(r, 2000)); // the words after the step take a while, as a real model's do: the server is still answering then
+      if (!stepped && body.tools?.length) {
+        res.write(frame({ reasoning_content: 'Thinking about what page Sam wants.' }));
+        for (const part of ['Let me ', 'make ', 'that ', 'page.']) { await new Promise((r) => setTimeout(r, 700)); res.write(frame({ content: part })); }
+        res.write(frame({ tool_calls: [{ index: 0, id: `call_${Date.now()}`, function: { name: 'create_artifact', arguments: JSON.stringify({ title: 'Carrot page', kind: 'html', content: '<h1>Carrots</h1>' }) } }] }));
+      } else res.write(frame({ content: stepped ? 'All done: the page is ready.' : 'ok' }, 'stop'));
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${server.address().port}/v1`, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
+}
+
+test("Design's steps on a phone: the waiting message is sent once and the box is left empty", async ({ page, request }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await resetProfile(request);
+  model = await artifactModel();
+  await request.post('/api/providers/custom', { data: { name: 'Scripted', baseUrl: model.url } });
+  for (const title of ['Carrots', 'Shopping list', 'Plan']) await request.post('/api/artifacts', { data: { title, kind: 'html', content: `<h1>${title}</h1>` } });
+
+  const log = [];
+  const start = Date.now();
+  const note = (line) => log.push(`${((Date.now() - start) / 1000).toFixed(2)}s ${line}`);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Debugger.enable');
+  await cdp.send('Debugger.setAsyncCallStackDepth', { maxDepth: 32 });
+  const ids = new Set();
+  const statuses = [];
+  cdp.on('Network.requestWillBeSent', ({ requestId, request: sent, initiator }) => {
+    if (sent.method !== 'POST' || !/\/messages$/.test(sent.url)) return;
+    ids.add(requestId);
+    const body = JSON.parse(sent.postData || '{}');
+    const calls = [];
+    for (let stack = initiator.stack; stack; stack = stack.parent) for (const f of stack.callFrames) if (f.functionName) calls.push(`${f.functionName}:${f.lineNumber + 1}`);
+    note(`POST content=${JSON.stringify(body.content)} retry=${body.retry} model=${body.model} calls=${calls.join(' < ')}`);
+  });
+  cdp.on('Network.responseReceived', ({ requestId, response }) => { if (ids.has(requestId)) { statuses.push(response.status); note(`answer ${response.status}`); } });
+  cdp.on('Network.loadingFinished', ({ requestId }) => { if (!ids.has(requestId)) return; note('stream closed'); cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => note(`events: ${body.split('\n\n').map((f) => (/^event: (error|done)\ndata: (.*)/.exec(f) ?? [])).filter((m) => m.length).map((m) => `${m[1]} ${m[2].slice(0, 200)}`).join(' | ') || `none of done/error: ${body.slice(-300)}`}`)).catch(() => {}); });
+  cdp.on('Network.loadingFailed', ({ requestId, errorText }) => { if (ids.has(requestId)) note(`stream failed ${errorText}`); });
+  page.on('pageerror', (err) => note(`page error ${err.stack ?? err.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') note(`console ${m.text()}`); });
+
+  await page.goto('/');
+  await page.locator('#input').click();
+  await page.keyboard.type('make me a carrot page');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(2000);
+  await page.locator('#input').click();
+  await page.keyboard.type('and make it orange please');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#wait-line')).toContainText('and make it orange please');
+  await page.waitForTimeout(12_000); // both replies over, and long enough for a late send to show
+  const box = await page.locator('#input').inputValue();
+  note(`box=${JSON.stringify(box)} notice=${JSON.stringify(await page.locator('#error').textContent())}`);
+  console.log(log.join('\n'));
+  await testInfo.attach('posts', { body: log.join('\n'), contentType: 'text/plain' });
+  expect(statuses).toEqual([200, 200]);
+  expect(box).toBe('');
 });

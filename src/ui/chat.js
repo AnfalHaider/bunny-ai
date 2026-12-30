@@ -3049,6 +3049,7 @@ async function refreshSession({ expectAssistant = false } = {}) {
   const known = assistants(state.session?.messages ?? []);
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const session = await getJSON(`/api/sessions/${state.sessionId}`);
+    if (replyBusy()) return; // the next message (one that waited in line) is being answered by now: a repaint would take its live reply off the page, and its end repaints anyway
     state.session = session;
     renderRail(); // the Overview follows the reply
     state.messages = session.messages;
