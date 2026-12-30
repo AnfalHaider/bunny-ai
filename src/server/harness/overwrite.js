@@ -7,6 +7,7 @@
  */
 import { existsSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { isSecretPath } from './limits.js';
+import { isLinkedElsewhere } from '../linked.js';
 import { join, normalize, sep } from 'node:path';
 
 const MAX_SHOWN = 20_000;
@@ -26,7 +27,7 @@ export function overwriteGate(ctx, name, args) {
     const full = normalize(join(root, rel));
     if (full !== root && !full.startsWith(root.endsWith(sep) ? root : root + sep)) return null; // outside the folder: the workspace says so itself
     if (typeof ctx.canReadFile === 'function' && existsSync(full) && !ctx.canReadFile(rel)) return null; // hidden by the person's read rules: it cannot be shown, the workspace's own refusal stands
-    if (!existsSync(full)) return null;
+    if (!existsSync(full) || isLinkedElsewhere(full)) return null; // a linked file is refused by the workspace itself; none of it is shown here
     const st = statSync(full);
     if (!st.isFile() || st.size === 0) return null;
     if (!ctx.state) return null;

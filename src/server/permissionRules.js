@@ -152,12 +152,28 @@ export function checkPaths(rules, candidates, op) {
   return results.length && results.every((r) => r?.effect === 'allow') ? results[0] : null;
 }
 
+/**
+ * Is this full path on the computer closed by a read-deny rule of the person's? A rule for all folders is read against every ending of
+ * the path (it holds in whichever folder a chat works in); a folder's own rules against the path below that folder.
+ */
+export function pcReadDenied(stored, abs) {
+  const all = normaliseRules(stored);
+  const raw = String(abs).replace(/\\/g, '/');
+  const plain = norm(abs);
+  const endings = [raw, plain].flatMap((p) => p.split('/').filter(Boolean).map((_, i, parts) => parts.slice(i).join('/')));
+  if (endings.some((p) => readDenied(all.global, p))) return true;
+  return Object.entries(all.folders).some(([folder, rules]) => {
+    const root = `${norm(folder)}/`.toLowerCase();
+    return plain.toLowerCase().startsWith(root) && readDenied(rules, plain.slice(root.length));
+  });
+}
+
 /** Is reading this path denied? For the file listings, which skip such paths. */
 export function readDenied(rules, rel) {
   return checkPath(rules, rel, 'reads')?.effect === 'deny';
 }
 
-const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'append_file', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']); // W613-1: a download writes a file, so the person's edit rules judge it too
+const EDIT_TOOLS = new Set(['replace_in_files', 'write_file', 'edit_file', 'multi_edit', 'append_file', 'download_file', 'make_word', 'make_excel', 'make_powerpoint', 'make_qr']); // W613-1: a download writes a file, so the person's edit rules judge it too
 const READ_TOOLS = new Set(['read_file', 'list_files', 'search_files', 'find_files']);
 
 /** The verdict for one workspace tool call, or null when no rule speaks. */
@@ -190,4 +206,17 @@ export function coveredByDeny(rules, rule) {
   if (NEW_KINDS.includes(rule.kind)) return rules.find((r) => r.kind === rule.kind && r.effect === 'deny' && textWildcard(r.pattern, rule.pattern)) ?? null;
   if (rule.kind === 'command') return rules.find((r) => r.kind === 'command' && r.effect === 'deny' && wildcard(r.pattern, rule.pattern)) ?? null;
   return rules.find((r) => r.kind === 'path' && r.effect === 'deny' && r.ops === rule.ops && globMatcher(r.pattern)(norm(rule.pattern))) ?? null;
+}
+
+/** Files and folders of a project that change what other programs do on this PC (tools, editors, keys). A change to one is always asked about. (.git is refused outright by the workspace.) */
+const PROTECTED_PROJECT_NAMES = ['.env', '.envrc', '.npmrc', '.ssh', '.aws', '.claude', '.agents', '.codex', '.vscode/tasks.json', '.vscode/launch.json'];
+
+/** The three files that only show which settings a project needs (the owner: "Yes, allow these three", 2026-12-30). Exact names, any case; what is written into them is checked for keys (workspace.js). */
+export const isExampleEnv = (path) => /(^|[\\/])\.env\.(?:example|sample|template)$/i.test(String(path ?? ''));
+
+/** Is this path one of them, or inside one? Any depth, any case; trailing dots and spaces are dropped as Windows drops them. ".env.anything" counts as ".env". */
+export function isProtectedProjectPath(path) {
+  const parts = String(path ?? '').toLowerCase().replace(/\\/g, '/').split('/').map((x) => x.replace(/[. ]+$/, '')).filter((x) => x && x !== '.');
+  const last = isExampleEnv(path) ? parts.length - 1 : -1; // only the file itself is let off; a protected folder above it still counts
+  return parts.some((part, i) => (i !== last && part.startsWith('.env.')) || PROTECTED_PROJECT_NAMES.includes(part) || PROTECTED_PROJECT_NAMES.includes(`${part}/${parts[i + 1]}`));
 }

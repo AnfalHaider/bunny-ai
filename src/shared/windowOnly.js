@@ -24,6 +24,9 @@ const WRITES = ['POST', 'PUT', 'PATCH', 'DELETE'];
 const UUID = '[a-f0-9-]{36}';
 /** Routes that are window-only whatever their body says: [methods, path pattern]. */
 export const WINDOW_ONLY_ROUTES = [
+  [['POST'], '^/api/artifacts/delete$'],                    // deleting several at once: it cannot be undone
+  [['POST'], '^/api/artifacts/pictures$'],                  // makes the missing pictures of older artifacts, one a call
+  [['POST'], `^/api/artifacts/${UUID}/panel$`],            // adds an artifact to what the browser panel may show: the person's own paste
   [WRITES, `^/api/install(/${UUID})?$`],  // Add from address: check, answer the card, cancel (window only)
   [WRITES, `^/api/mcp(/${UUID}(/call|/key|/pin(/${UUID})?)?)?$`],  // connectors: add, enable, change, remove, call, key, pin this version (IA-9)
   [WRITES, `^/api/connectors(/.*)?$`],                      // connector sign-in (W3-6)

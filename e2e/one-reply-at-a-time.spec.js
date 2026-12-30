@@ -1,0 +1,117 @@
+import { test, expect } from '@playwright/test';
+import { resetProfile } from './helpers.js';
+import { heldProvider } from './pictures/held-provider.mjs';
+
+// One reply at a time in a chat: Enter during a reply sends nothing yet; the message waits in line. Invented profile.
+let model;
+test.afterEach(async () => { await model?.close().catch(() => {}); model = null; });
+
+async function ready(page, request, steps, prepare = async () => {}) {
+  await resetProfile(request);
+  model = await heldProvider(steps);
+  await request.post('/api/providers/custom', { data: { name: 'Held model', baseUrl: model.url } });
+  await page.goto('/');
+  await prepare(page);
+  await page.locator('#picker-button').click();
+  await page.locator('.picker-panel [role="option"]').first().click();
+}
+const twice = (page, text) => page.evaluate((value) => {
+  const box = document.getElementById('input');
+  box.value = value;
+  for (let i = 0; i < 2; i += 1) box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+}, text);
+
+async function busyThenFree(page, sent, started, answer) {
+  await page.locator('#input').fill('first');
+  await page.locator('#input').press('Enter');
+  await started();
+  await page.locator('#input').fill('second');
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#wait-line')).toContainText('Waiting in line: second');
+  await expect(page.locator('#input')).toHaveValue('');
+  await page.waitForTimeout(1000);
+  expect(sent()).toBe(1);
+  await page.locator('#stop').click();
+  await expect(page.locator('#stop')).toBeHidden();
+  await expect(page.locator('#input')).toHaveValue('second'); // Stop puts it back, unsent
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#messages')).toContainText(answer);
+  expect(sent()).toBe(2);
+}
+
+test('Enter during a reply sends nothing yet; Stop puts the text back', async ({ page, request }) => {
+  await ready(page, request, [{ say: 'Half an answer' }, { final: 'The second answer.' }]);
+  await busyThenFree(page, () => model.requests.length, () => expect(page.locator('#messages')).toContainText('Half an answer'), 'The second answer.');
+});
+
+test('the same in a private chat', async ({ page, request }) => {
+  await ready(page, request, []);
+  let asked = 0; // the test server answers a private chat itself, so the first request is held here
+  await page.route('**/api/complete', (route) => { asked += 1; return asked === 1 ? undefined : route.continue(); });
+  await page.locator('#incognito').click();
+  await busyThenFree(page, () => asked, () => expect(page.locator('#stop')).toBeVisible(), 'You said: second');
+});
+
+test('two quick Enters send one message', async ({ page, request }) => {
+  await ready(page, request, [{ say: 'Half an answer' }]);
+  await twice(page, 'only once');
+  await expect(page.locator('#messages')).toContainText('Half an answer');
+  await page.waitForTimeout(1000);
+  expect(model.requests.length).toBe(1);
+  await expect(page.locator('#messages .msg.user')).toHaveCount(1);
+});
+
+test('a second window on a chat that is still answering keeps the typed message and says why, and no other model is asked', async ({ page, context, request }) => {
+  await ready(page, request, [{ say: 'Half an answer' }]);
+  await page.locator('#input').fill('first');
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#messages')).toContainText('Half an answer');
+  const second = await context.newPage();
+  await second.goto('/');
+  await second.locator('#picker-button').click();
+  await second.locator('.picker-panel [role="option"]').first().click();
+  await second.getByText('first', { exact: true }).first().click(); // open the same chat from the list
+  await expect(second.locator('#messages')).toContainText('first');
+  await second.locator('#input').fill('from the other window');
+  await second.locator('#input').press('Enter');
+  await expect(second.locator('#error')).toHaveText('Bunny is still answering in this chat.');
+  await expect(second.locator('#input')).toHaveValue('from the other window');
+  await expect(second.locator('#messages')).not.toContainText('from the other window');
+  await second.waitForTimeout(1000);
+  expect(model.requests.length).toBe(1);
+});
+
+test('a send right after Stop that arrives before the old reply has closed is sent again, not lost', async ({ page, request }) => {
+  await ready(page, request, [{ say: 'Half an answer' }, { final: 'The second answer.' }]);
+  await page.locator('#input').fill('first');
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#messages')).toContainText('Half an answer');
+  await page.locator('#stop').click();
+  await expect(page.locator('#stop')).toBeHidden();
+  let refused = 0; // the server's refusal, given twice, the way it answers while the old reply is still closing
+  await page.route('**/messages', (route) => (refused++ < 2 ? route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'chat.busy', message: 'Bunny is still answering in this chat.' }) }) : route.continue()));
+  await page.locator('#input').fill('second');
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#messages')).toContainText('The second answer.');
+  await expect(page.locator('#input')).toHaveValue('');
+});
+
+test('while a refused send is waiting to go again, a new message waits in line and goes after it', async ({ page, request }) => {
+  await ready(page, request, [{ say: 'Half an answer' }, { final: 'The second answer.' }]);
+  await page.locator('#input').fill('first');
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#messages')).toContainText('Half an answer');
+  await page.locator('#stop').click();
+  await expect(page.locator('#stop')).toBeHidden();
+  let refused = 0;
+  await page.route('**/messages', (route) => (refused++ < 6 ? route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'chat.busy', message: 'Bunny is still answering in this chat.' }) }) : route.continue()));
+  await page.locator('#input').fill('second');
+  await page.locator('#input').press('Enter');
+  await page.waitForTimeout(600);
+  await page.locator('#input').fill('third');
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#wait-line')).toContainText('third');
+  await expect(page.locator('#messages')).toContainText('The second answer.');
+  await expect(page.locator('#messages .msg.user')).toContainText(['first', 'second', 'third']);
+  await expect(page.locator('#wait-line')).toHaveCount(0);
+});

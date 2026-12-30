@@ -321,6 +321,7 @@ export function applyAppearance(settings = {}) {
   set('--fs-transcript', SIZES[settings.transcriptSize] ?? null);
   set('--thread-max', WIDTHS[settings.transcriptWidth] ?? null);
   root.dataset.motion = settings.motion === 'reduced' || settings.motion === 'full' ? settings.motion : '';
+  root.dataset.bunny = settings.bunnyReacts === false ? 'calm' : ''; // bunny.js follows it
   const font = String(settings.codeFont ?? '').replace(/["';{}<>]/g, '').trim();
   set('--font-mono', font ? `"${font}", ui-monospace, "Cascadia Code", Consolas, monospace` : null);
   const size = Number(settings.codeFontSize);

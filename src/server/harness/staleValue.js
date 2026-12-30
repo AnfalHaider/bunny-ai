@@ -14,6 +14,7 @@
 import { opendirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isSecretPath } from './limits.js';
+import { isLinkedElsewhere } from '../linked.js';
 
 const TEXT_FILE = /\.(?:md|markdown|txt|csv|tsv|json|ya?ml|toml|ini|html?|xml|rst|js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php|sh|ps1|css|env\.example)$/i;
 const SKIP_DIR = /^(?:node_modules|dist|build|coverage|__pycache__|out-tsc|target|vendor)$/i;
@@ -88,15 +89,33 @@ export function staleNote({ root, typed, leftOut, mayList, canRead, path }, memo
       if (HISTORY.test(f) || skip.has(f.toLowerCase())) continue;
       let size = 0; try { size = statSync(join(root, f)).size; } catch { continue; }
       if (size > MAX_FILE_BYTES || (bytes += size) > MAX_TOTAL_BYTES) continue;
+      if (isLinkedElsewhere(join(root, f))) continue;
       let text; try { text = readFileSync(join(root, f), 'utf8'); } catch { continue; }
       const n = (text.match(re) ?? []).length;
       if (n) hits.push({ f, n });
     }
     if (!hits.length || hits.length > MAX_HITS) continue;
     memo.count += 1;
+    for (const h of hits) (memo.left ??= []).push({ f: h.f, re }); // asked about once more when the reply ends
     const shown = hits.slice(0, MAX_LISTED).map((h) => `${h.f}${h.n > 1 ? ` (${h.n}×)` : ''}`).join(', ');
     const said = looksSecret(tok, e.old_text, e.path ?? path) ? 'the value you replaced' : `the text you just replaced, "${tok}",`;
     return `(Note: ${said} still appears in: ${shown}${hits.length > MAX_LISTED ? ` and ${hits.length - MAX_LISTED} more` : ''}. Bunny changed nothing there. Change one only if the request covers it; leave a file the person said to leave, and a record of the past (log, notes, archive).)`;
   }
   return undefined;
+}
+
+/** The line for the end of a reply: files a note named that the reply neither changed nor mentions, and that still hold the old value. '' when there is none. */
+export function stillStale({ root, memo, written = [], reply = '' }) {
+  const norm = (p) => String(p).replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+  const changed = new Set(written.map(norm));
+  const said = norm(reply);
+  const left = [];
+  for (const { f, re } of memo?.left ?? []) {
+    if (left.includes(f) || changed.has(norm(f)) || said.includes(norm(f.split('/').pop()))) continue;
+    const at = join(root, f);
+    try { if (isLinkedElsewhere(at) || statSync(at).size > MAX_FILE_BYTES) continue; re.lastIndex = 0; if (!readFileSync(at, 'utf8').match(re)) continue; } catch { continue; }
+    left.push(f);
+  }
+  if (!left.length) return '';
+  return `Bunny's check: the text that was replaced still appears in ${left.slice(0, MAX_LISTED).map((f) => `\`${f}\``).join(', ')}${left.length > MAX_LISTED ? ` and ${left.length - MAX_LISTED} more` : ''}. Bunny changed nothing there.`;
 }

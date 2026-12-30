@@ -2,3 +2,6 @@
 # The staged copy of the guard hooks (board row G-1); the live line lands with them.
 scripts/guard-next/.githooks/* text eol=lf
 .githooks/* text eol=lf
+# vendored files keep their bytes: their checksums are written beside them
+src/ui/vendor/** -text
+src/vendor/** -text

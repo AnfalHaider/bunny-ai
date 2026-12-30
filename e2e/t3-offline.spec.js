@@ -154,3 +154,33 @@ test('T3-10 (real offline): the browser really cut off, the probe cannot be reac
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.locator('#queued-msg')).toHaveCount(0, { timeout: 15_000 });
 });
+
+test('a failed request asks /api/network even when the browser still says it is online', async ({ page, request }) => {
+  await ready(page);
+  await request.put('/api/network', { data: { offline: true } }); // the network is gone, the window has not noticed
+  await page.route(/\/api\/sessions\/[^/]+\/messages$/, (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
+  await page.locator('#input').fill('sent as the line dropped');
+  await page.locator('#send').click();
+  await expect(page.locator('.offline-line')).toHaveText('You are offline. I will send this when the network is back.');
+  await expect(page.locator('#error')).toHaveText('');
+});
+
+test('a model on this PC picked by hand: its failure is its own, never "you are offline", and no other model is asked', async ({ page, request }) => {
+  const app = createServer((req, res) => {
+    if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ data: [{ id: 'my-local-model' }] })); }
+    res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":{"message":"runner fault"}}');
+  });
+  await new Promise((r) => app.listen(0, '127.0.0.1', r));
+  await request.post('/api/providers/custom', { data: { name: 'PC app', baseUrl: `http://127.0.0.1:${app.address().port}/v1` } });
+  await page.goto('/');
+  await page.locator('#picker-button').click();
+  await page.locator('.picker-panel [role="option"]').filter({ hasText: 'PC app' }).first().click();
+  await request.put('/api/network', { data: { offline: true } });
+  const posted = sends(page);
+  await page.locator('#input').fill('for this PC only');
+  await page.locator('#send').click();
+  await expect(page.locator('.error-note')).toBeVisible({ timeout: 25_000 });
+  await expect(page.locator('.offline-line')).toHaveCount(0);
+  expect(posted).toEqual(['for this PC only']);
+  app.closeAllConnections(); app.close();
+});

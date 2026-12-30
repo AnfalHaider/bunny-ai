@@ -12,7 +12,7 @@ import { EXCLUDED_FILE_PATTERNS, EXCLUDED_FOLDER_NAMES } from '../pcExclusions.j
 import { foldKeep, keepRefusal, keepOnlyRule, withoutKeepClauses, asksBroadKeep } from '../keepLimit.js';
 import { foldRule, applySetLimits, writeRefusal, commandRefusal, ruleChip, stripResolved, protectedByName, aliasFree } from '../writeLimit.js';
 
-const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit', 'append_file', 'download_file', 'make_word', 'make_excel', 'make_powerpoint']);
+const WRITE_TOOLS = new Set(['replace_in_files', 'write_file', 'edit_file', 'multi_edit', 'append_file', 'download_file', 'make_word', 'make_excel', 'make_powerpoint', 'make_qr']);
 const COMMAND_TOOLS = new Set(['run_command', 'start_process']);
 
 /** @returns {null | object} */

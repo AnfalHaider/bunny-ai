@@ -165,6 +165,8 @@
   async function load() {
     [projects, chats] = await Promise.all([getJSON('/api/projects'), getJSON('/api/sessions').catch(() => [])]);
     paint();
+    const removed = projects.filter((p) => p.folderRemoved);
+    if (removed.length) $('projects-said').textContent = removed.map((p) => p.folderRemoved).join(' ');
   }
 
   function paint() {

@@ -73,7 +73,7 @@ export function describeAppTool(name, args = {}) {
 /**
  * @param {{ skills: any, mcp: any, getSettings: () => any, saveSettings: (patch: object) => Promise<any> }} deps
  */
-export function createAppTools({ toolInstaller = null, getSearchKey = async () => null, skills, mcp, getSettings, saveSettings, stopConnector = async () => {}, signOutConnector = async () => {}, getGithubToken = async () => null, fetchImpl = globalThis.fetch, workDir = null, fetchSource = undefined, checkAddress = undefined, gitOptions = undefined, npmDeps = undefined, pypiDeps = undefined, now = () => new Date() }) {
+export function createAppTools({ toolInstaller = null, pageText = null, readFetch = null, getSearchKey = async () => null, skills, mcp, getSettings, saveSettings, stopConnector = async () => {}, signOutConnector = async () => {}, getGithubToken = async () => null, fetchImpl = globalThis.fetch, workDir = null, fetchSource = undefined, checkAddress = undefined, gitOptions = undefined, npmDeps = undefined, pypiDeps = undefined, now = () => new Date() }) {
   // W4-10: install and uninstall run one at a time on the server, from the server's own list. Two quick clicks (or a click
   // and the model) can no longer both read the same list and overwrite each other, which left parts nobody owned.
   const startFetch = globalThis.fetch; // web_search reads globalThis.fetch at call time unless a test passed its own
@@ -492,7 +492,7 @@ export function createAppTools({ toolInstaller = null, getSearchKey = async () =
 
   const run = {
     web_search: async ({ query }, ctx) => searchWeb(query, { fetchImpl: (u, i) => (fetchImpl === startFetch ? globalThis.fetch : fetchImpl)(u, i), braveKey: await Promise.resolve().then(getSearchKey).catch(() => null), browser: ctx?.browser === true }), // F6: Brave (with the person's key), then DuckDuckGo
-    read_url: ({ url }) => readUrl(url),
+    read_url: ({ url }) => readUrl(url, { pageText, fetchImpl: readFetch }), // readFetch: a stand-in for tests; the app gives none, so pages go through the guarded fetch
     search_plugins: async ({ query }, ctx) => {
       const found = await searchPlugins(query, { fetchImpl, githubToken: await getGithubToken().catch(() => null) });
       noteKnown(ctx?.chatId, found); // only the catalogues' own results are "known" to this chat

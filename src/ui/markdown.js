@@ -9,6 +9,7 @@
  */
 
 import { highlight } from './highlight.js';
+import { takeFormulas, drawFormula, watchWidth, MAX_FORMULAS } from './formulas.js';
 import { t, fill } from './i18n.js';
 
 /** The interface language, set on the page by applyLanguage. */
@@ -31,21 +32,38 @@ function safeHref(raw) {
 // SEARCH-PC SP-3: an answer that quotes file text from this PC loads nothing by itself: a picture shows as its address, and a link shows its full address beside it
 let noAutoLoad = false;
 let noRemoteImages = false; // F4: a picture from the web shows its description and is never put in the page (export to PDF)
+let formulas = 0; // drawn so far in this answer
+
+/** A formula's MathML, or its source in the inline-code look. */
+function formula(tex, display) {
+  const drawn = formulas < MAX_FORMULAS ? drawFormula(tex, display) : null;
+  if (!drawn) return `<code>${escapeHtml(tex)}</code>`;
+  formulas += 1;
+  // in the line it is kept inside its own box: nothing in it can paint over the words or an address beside it
+  return display ? drawn : `<span class="formula" style="display:inline-block;max-width:100%;overflow:clip">${drawn}</span>`;
+}
+
 function inline(text) {
-  let out = escapeHtml(text);
+  const held = [];
+  const source = String(text).replace(/[\u0000-\u0002]/g, '');
+  let out = escapeHtml(takeFormulas(source, (f) => { held.push(f); return `\u0002${held.length - 1}\u0002`; }).replace(/\n/g, ' '));
+
+  // In code, an address or a description a formula is never drawn: it goes back to the characters the model wrote.
+  const asWritten = (s) => s.replace(/\u0002(\d+)\u0002/g, (_, index) => escapeHtml(held[Number(index)].raw));
 
   // Code first, so ** or _ inside a code span is left alone. The placeholder
   // keeps the span out of the bold/italic passes below.
   const codes = [];
   out = out.replace(/`([^`]+)`/g, (_, code) => {
-    codes.push(code);
+    codes.push(asWritten(code));
     return `\u0000${codes.length - 1}\u0000`;
   });
 
   // Images: https addresses, or a picture a model returned inline (data:image/...;base64).
   // Held as placeholders so the bold/italic passes cannot touch the address.
   const images = [];
-  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (whole, alt, src) => {
+  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (whole, altHeld, srcHeld) => {
+    const [alt, src] = [asWritten(altHeld), asWritten(srcHeld)];
     const ok = /^https:\/\//i.test(src) || /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(src);
     if (!ok) return whole;
     if (noAutoLoad) return `${alt} (${src})`;
@@ -55,7 +73,7 @@ function inline(text) {
   });
 
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (whole, label, href) => {
-    const safe = safeHref(href);
+    const safe = safeHref(asWritten(href));
     if (!safe) return whole;
     return `<a href="${escapeHtml(safe)}" target="_blank" rel="noreferrer noopener">${label}</a>${noAutoLoad ? ` <span class="md-address">(${escapeHtml(safe)})</span>` : ''}`;
   });
@@ -67,6 +85,8 @@ function inline(text) {
 
   out = out.replace(/\u0000(\d+)\u0000/g, (_, index) => `<code>${codes[Number(index)]}</code>`);
   out = out.replace(/\u0001(\d+)\u0001/g, (_, index) => images[Number(index)]);
+  // a display formula inside a sentence, a list or a cell is drawn in the line; one on its own line is a block (below)
+  out = out.replace(/\u0002(\d+)\u0002/g, (_, index) => held[Number(index)].plain ?? formula(held[Number(index)].tex, false));
   return out;
 }
 
@@ -126,10 +146,11 @@ function codeBlock(language, code, { fold = false } = {}) {
  * @returns {DocumentFragment}
  */
 export function renderMarkdown(markdown, options = {}) {
-  const before = [noAutoLoad, noRemoteImages];
+  const before = [noAutoLoad, noRemoteImages, formulas];
+  formulas = 0;
   noAutoLoad = options.noAutoLoad === true;
   noRemoteImages = options.noRemoteImages === true;
-  try { return renderMarkdownBody(markdown, options); } finally { [noAutoLoad, noRemoteImages] = before; }
+  try { return renderMarkdownBody(markdown, options); } finally { [noAutoLoad, noRemoteImages, formulas] = before; }
 }
 
 function renderMarkdownBody(markdown, { foldCode = false } = {}) {
@@ -140,7 +161,7 @@ function renderMarkdownBody(markdown, { foldCode = false } = {}) {
   const flush = () => {
     if (!paragraph.length) return;
     const p = document.createElement('p');
-    p.innerHTML = inline(paragraph.join(' '));
+    p.innerHTML = inline(paragraph.join('\n'));
     frag.append(p);
     paragraph = [];
   };
@@ -164,6 +185,27 @@ function renderMarkdownBody(markdown, { foldCode = false } = {}) {
     }
 
     if (!line.trim()) { flush(); continue; }
+
+    // A formula on its own: $$…$$ or \[…\] on one line, or over several lines up to the closing mark.
+    const opened = /^\s*(\$\$|\\\[)/.exec(line)?.[1];
+    if (opened) {
+      const close = opened === '$$' ? '$$' : '\\]';
+      let end = i;
+      let tex = line.trim().slice(2);
+      while (!tex.trimEnd().endsWith(close) && end + 1 < lines.length && lines[end + 1].trim()) { end += 1; tex += `\n${lines[end]}`; }
+      tex = tex.trimEnd();
+      if (tex.endsWith(close) && tex.slice(0, -2).trim() && !tex.slice(0, -2).includes(close)) {
+        flush();
+        const box = document.createElement('div');
+        box.className = 'formula-block';
+        box.style.overflow = 'auto';
+        box.innerHTML = formula(tex.slice(0, -2).trim(), true);
+        frag.append(box);
+        watchWidth(box);
+        i = end;
+        continue;
+      }
+    }
 
     // Table: a row of cells, then a |---|---| line, then more rows.
     const cells = (row) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());

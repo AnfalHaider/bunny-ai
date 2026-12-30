@@ -14,7 +14,7 @@ const whole = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) 
 const gb = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? `${(Number(v) / GB).toFixed(1)}GB` : null);
 const FIELDS = [
   ['model', (v) => token(v)], ['size', whole], ['ctx', whole], ['gpu', (v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : null)],
-  ['fit', (v) => token(v, 20)], ['freeRam', gb, 'ram'], ['freeVram', gb, 'vram'], ['freeCommit', gb, 'commit'], ['commitNeed', gb, 'commitneed'], ['ms', whole], ['code', (v) => token(v, 40)], ['retry', (v) => token(v, 20)],
+  ['refusal', (v) => token(v, 20)], ['tools', whole], ['tokens', whole], ['fit', (v) => token(v, 20)], ['freeRam', gb, 'ram'], ['freeVram', gb, 'vram'], ['freeCommit', gb, 'commit'], ['commitNeed', gb, 'commitneed'], ['ms', whole], ['code', (v) => token(v, 40)], ['retry', (v) => token(v, 20)], ['mode', (v) => token(v, 20)], ['share', (v) => token(v, 10)], ['ssd', (v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : null)],
   ['status', (v) => (Number.isInteger(Number(v)) && Number(v) >= 100 && Number(v) <= 599 ? String(Number(v)) : null)],
 ];
 

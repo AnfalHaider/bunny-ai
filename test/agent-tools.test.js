@@ -283,3 +283,13 @@ test('a reply cut off before any words is asked again with more room, then repor
     for await (const _ of streamChat({ baseUrl: 'http://x', model: 'm', messages: [], fetchImpl: async () => answer([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]) })) { /* none */ }
   }, /empty reply/);
 });
+
+test('in a private chat the model’s artifact is not saved', async (t) => {
+  const { base } = await startApp(t, { fake: false });
+  const provider = await scriptedProvider(t, [{ name: 'create_artifact', args: { title: 'Secret page', kind: 'markdown', content: 'private words' } }]);
+  await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: provider.url });
+  const { body: session } = await post(base, '/api/sessions', { title: 'p', incognito: true });
+  await chat(base, session.id, 'make a note');
+  const { body: list } = await json(base, '/api/artifacts');
+  assert.deepEqual(list, []);
+});

@@ -124,7 +124,7 @@ test('a reply that failed outright is one "The reply failed" line that opens to 
     user('go'),
     { id: 'e-1', role: 'assistant', kind: 'error', content: 'model-x could not finish: The provider answered 500', at: new Date().toISOString() },
   ]);
-  await expect(page.locator('.error-note .tool-group-summary')).toHaveText('The reply failed');
+  await expect(page.locator('.error-note .tool-group-summary')).toHaveText('The reply failed: The provider answered 500'); // the reason is in view, not behind the arrow
   await expect(page.locator('.error-note .tool-group-meta.is-failed')).toHaveText('Failed');
   await page.locator('.error-note .tool-group-line').click();
   await expect(page.locator('.error-note-text')).toHaveText('model-x could not finish: The provider answered 500');

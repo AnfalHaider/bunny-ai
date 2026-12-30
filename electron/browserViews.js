@@ -101,6 +101,16 @@ export { isBunnyOwn };
 /** A page of the panel may be loaded as a page: http(s), and not Bunny itself. */
 export const loadable = (url, ownPort) => allowedUrl(url) && !isBunnyOwn(url, ownPort) && !isRuntimeAddress(url); // and never the model runtime's port (LM-17)
 
+// An artifact of a chat is shown at bunny-artifact://<its id>/, answered here from memory, so the panel never has to load Bunny's own server.
+// The page is sandboxed into an origin of its own: no cookies, storage, connections, form posts or frames. https scripts, styles and pictures load.
+const ARTIFACT_URL = /^bunny-artifact:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/;
+export const artifactId = (url) => (ARTIFACT_URL.test(String(url ?? '')) ? String(url).slice('bunny-artifact://'.length, -1) : null);
+const ARTIFACT_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "sandbox allow-scripts allow-forms; connect-src 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; worker-src 'none'",
+};
+
 /**
  * May this request leave a panel page? Pages need http(s) and websockets, and small inline things (data: and blob: images, fonts...);
  * a TOP-LEVEL page or frame must be http(s). Nothing may reach Bunny's own port, and nothing may be file:, chrome:, devtools:, view-source: ...
@@ -136,7 +146,7 @@ export function senderAllowed(event, isOwn, windowOf) {
  * @param {(sender: object) => object | null} o.getWindow  the Bunny window of a page (has contentView, getContentBounds)
  * @param {() => string | number | null} o.getOwnPort  the port of Bunny's own server
  */
-export function createBrowserViews({ WebContentsView, session, getWindow, getOwnPort = () => null, siteAllows = () => true, BrowserWindow = null, nativeImage = null, resolveName = (host) => lookup(host, { all: true }), debuggerTimeoutMs = 15_000 }) {
+export function createBrowserViews({ WebContentsView, session, getWindow, getOwnPort = () => null, siteAllows = () => true, BrowserWindow = null, nativeImage = null, resolveName = (host) => lookup(host, { all: true }), debuggerTimeoutMs = 15_000, artifactPage = async () => null }) {
   const views = new Map(); // tab name -> { view, owner, window, visible }
   const watched = new WeakSet(); // pages already watched for leaving
   let partitionReady = false;
@@ -153,9 +163,18 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     for (const picker of ['select-hid-device', 'select-serial-port', 'select-usb-device']) {
       ses.on?.(picker, (event, _details, callback) => { event.preventDefault?.(); callback?.(''); });
     }
+    ses.protocol?.handle('bunny-artifact', async (request) => {
+      const id = request.method === 'GET' ? artifactId(request.url) : null;
+      const html = id ? await Promise.resolve(artifactPage(id)).catch(() => null) : null;
+      return typeof html === 'string' ? new Response(html, { headers: ARTIFACT_HEADERS }) : new Response('', { status: 404 });
+    });
     // Every request of a panel page: only what a page may fetch, and never Bunny's own server.
     // PG1-c: and the person's website rules, for EVERY request (frames, scripts, fetch and XHR, images), not only the address the tab was sent to.
     ses.webRequest?.onBeforeRequest(async (details, callback) => {
+      if (String(details.url).startsWith('bunny-artifact:')) { // only the page of a tab Bunny's own window sent there
+        callback({ cancel: !(details.resourceType === 'mainFrame' && [...views.values()].some((e) => e.artifact === details.url && e.view.webContents.id === details.webContentsId)) });
+        return;
+      }
       if (!requestAllowed(details, ownPort()) || !siteAllows(details)) { callback({ cancel: true }); return; }
       callback({ cancel: await isReservedAddressResolved(details.url) }); // LM-17: a name that resolves to this PC's loopback, at Bunny's or the runtime's port, is refused too
     });
@@ -224,6 +243,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     contents.on('did-navigate', (_event, url, code) => {
       if (/^chrome-error:/i.test(String(url ?? ''))) return;
       entry.problems.length = 0;
+      if (entry.artifact && String(url) === entry.artifact) contents.navigationHistory?.clear?.(); // no earlier page for its script to go back to
       if (Number(code) >= 400) note(`${String(url ?? '')} answered ${Number(code)}`); // the page's own answer, noted after the old page's lines are gone
     });
     // A page that wants a new window gets a new tab in the panel (when the address is fine), never a new app window.
@@ -231,7 +251,17 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
       if (loadable(url, ownPort())) emit(entry, tab, { event: 'new-tab', url });
       return { action: 'deny' };
     });
-    const guardNavigation = (event, url) => { if (!loadable(url, ownPort())) event.preventDefault(); else if (event.isMainFrame !== false) noteTop(url); };
+    const guardNavigation = (event, url) => {
+      // a page of an artifact goes nowhere by itself (a link, a script, a refresh, a form): it could carry typed text out, with the person's sign-ins. Only Bunny's window sends the tab on.
+      if (entry.artifact) {
+        event.preventDefault();
+        const to = scrubPageLine(String(url ?? ''), PROBLEM_CHARS);
+        note(`This page tried to open another address, which an artifact may not: ${to}`);
+        emit(entry, tab, { event: 'navigation-blocked', url: to });
+        return;
+      }
+      if (!loadable(url, ownPort())) event.preventDefault(); else if (event.isMainFrame !== false) noteTop(url);
+    };
     contents.on('will-navigate', guardNavigation);
     contents.on('will-redirect', guardNavigation);
     contents.on('will-frame-navigate', guardNavigation);
@@ -296,7 +326,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     if (op === 'open') {
       if (views.has(tab)) return own(sender, tab) ? { ok: true } : { ok: false, error: 'That tab belongs to another page.' };
       if (views.size >= MAX_VIEWS) return { ok: false, error: 'Too many tabs are open.' };
-      if (msg.url !== undefined && !loadable(msg.url, ownPort())) return { ok: false, reason: isBunnyOwn(msg.url, ownPort()) ? 'own' : 'scheme', error: 'Only http and https pages can be opened, and not Bunny AI itself.' };
+      if (msg.url !== undefined && !loadable(msg.url, ownPort()) && !artifactId(msg.url)) return { ok: false, reason: isBunnyOwn(msg.url, ownPort()) ? 'own' : 'scheme', error: 'Only http and https pages can be opened, and not Bunny AI itself.' };
       prepareSession();
       const view = new WebContentsView({
         webPreferences: {
@@ -304,7 +334,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
           webSecurity: true, allowRunningInsecureContent: false, navigateOnDragDrop: false, safeDialogs: true, spellcheck: true,
         },
       });
-      const entry = { view, owner: sender, window: win, visible: false };
+      const entry = { view, owner: sender, window: win, visible: false, artifact: artifactId(msg.url) ? String(msg.url) : null };
       views.set(tab, entry);
       wire(entry, tab);
       view.setVisible(false);
@@ -316,7 +346,7 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
         sender.once?.('destroyed', () => { watched.delete(sender); closeOwn(); });
         sender.on?.('did-navigate', closeOwn);
       }
-      if (msg.url !== undefined) noteTop(msg.url);
+      if (msg.url !== undefined && !entry.artifact) noteTop(msg.url);
       if (msg.url !== undefined) view.webContents.loadURL(String(msg.url)).catch(() => {}); // a failure arrives as a did-fail-load event
       return { ok: true };
     }
@@ -326,8 +356,10 @@ export function createBrowserViews({ WebContentsView, session, getWindow, getOwn
     const contents = entry.view.webContents;
 
     if (op === 'navigate') {
-      if (!loadable(msg.url, ownPort())) return { ok: false, reason: isBunnyOwn(msg.url, ownPort()) ? 'own' : 'scheme', error: 'Only http and https pages can be opened, and not Bunny AI itself.' };
-      noteTop(msg.url);
+      const artifact = artifactId(msg.url);
+      if (!artifact && !loadable(msg.url, ownPort())) return { ok: false, reason: isBunnyOwn(msg.url, ownPort()) ? 'own' : 'scheme', error: 'Only http and https pages can be opened, and not Bunny AI itself.' };
+      entry.artifact = artifact ? String(msg.url) : null;
+      if (!artifact) noteTop(msg.url);
       contents.loadURL(String(msg.url)).catch(() => {});
       return { ok: true };
     }

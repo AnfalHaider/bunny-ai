@@ -6,6 +6,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { localFetch } from '../src/server/localFetch.js';
 import { createWorkspace, workspaceToolDefinitions } from '../src/server/workspace.js';
 import { createHash } from 'node:crypto';
 import { runToolCheck, CHECK_KEY, CHECK_TOOLS, CHECK_VERSION } from '../src/server/localToolCheck.js';
@@ -194,4 +195,30 @@ test('the runner\'s own figures of every answer are handed on; a listener that f
   assert.equal(out.passed, true);
   assert.equal(got.length, m.seen.length, 'once for each answer');
   assert.deepEqual(got[0], timings);
+});
+
+test('the fetch the caller gives is the one that asks the model (a slow PC needs one with no 300 s limit)', async (t) => {
+  const m = await model(t);
+  let asked = 0;
+  const out = await check(t, m.endpoint, { fetchImpl: (url, init) => { asked += 1; assert.equal(init.method, 'POST'); return fetch(url, init); } });
+  assert.equal(out.passed, true);
+  assert.equal(asked, m.seen.length);
+  assert.ok(asked > 0);
+});
+
+test('with Bunny\'s own fetch the whole check runs through the real request', async (t) => {
+  const m = await model(t);
+  const out = await check(t, m.endpoint, { fetchImpl: localFetch });
+  assert.equal(out.passed, true);
+  assert.equal(m.seen[0].headers.authorization, 'Bearer k-123');
+});
+
+test('with Bunny\'s own fetch a model that is too slow is still stopped by the check\'s own limit', { timeout: 20_000 }, async (t) => {
+  const server = createServer((req) => { req.resume(); }); // never answers
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => { server.closeAllConnections(); server.close(r); }));
+  const began = Date.now();
+  const out = await check(t, { url: `http://127.0.0.1:${server.address().port}/v1`, key: 'k' }, { fetchImpl: localFetch, capMs: 1500 });
+  assert.deepEqual([out.finished, out.passed, out.done], [false, false, 0]);
+  assert.ok(Date.now() - began < 10_000);
 });

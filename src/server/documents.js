@@ -24,6 +24,7 @@ import { powershellPath } from './safeExec.js';
 export const MAX_TEXT = 150_000;
 const MAX_PICTURES = 8;
 const MAX_PICTURE_BYTES = 3 * 1024 * 1024;
+const READER_MAX = 10 << 20; // the most text one of the readers below is handed
 
 const EXT_KIND = {
   '.pdf': 'pdf', '.docx': 'docx', '.docm': 'docx', '.dotx': 'docx', '.pptx': 'pptx', '.pptm': 'pptx', '.ppsx': 'pptx',
@@ -57,38 +58,84 @@ export function documentKind(name, mime = '') {
 
 // ---------------------------------------------------------------- zip
 
-/** The files inside a zip, read on demand. Enough of the format for Office and OpenDocument files. */
+// Security's limits. A file from a folder may be up to 100 MB (an attached one stays at 30 MB, attachments.js). One XML or text part may
+// unpack to 50 MB; the readers are then handed its first 10 MB and the text says it was cut.
+export const ZIP_LIMITS = Object.freeze({
+  file: 100 << 20, entries: 5000, name: 300,
+  tableTotal: 500 << 20, entry: 100 << 20, ratio: 200, ratioAbove: 1 << 20, // as the zip's own table declares them
+  total: 200 << 20, text: 50 << 20, // what is really unpacked from one file, and from one XML or text part
+});
+const TOO_BIG = 'This file unpacks to more than Bunny will open, so it was not read.';
+const DAMAGED = 'This file is damaged or is not the format its name says.';
+const ZIP64 = 'This file uses the Zip64 format, which Bunny does not open.';
+const refuse = (message) => { throw new Error(message); };
+
+/**
+ * The files inside a zip, read on demand. Enough of the format for Office and OpenDocument files. The whole table is checked before
+ * anything is unpacked, and no part may unpack to other than the size the table gives it.
+ */
 export function openZip(buf) {
+  if (buf.length > ZIP_LIMITS.file) refuse(TOO_BIG);
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66_000); i -= 1) {
     if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   }
-  if (eocd < 0) throw new Error('This file is damaged or is not the format its name says.');
+  if (eocd < 0) refuse(DAMAGED);
   const count = buf.readUInt16LE(eocd + 10);
   let p = buf.readUInt32LE(eocd + 16);
+  if (count === 0xffff || p === 0xffffffff || (eocd >= 20 && buf.readUInt32LE(eocd - 20) === 0x07064b50)) refuse(ZIP64);
+  if (count > ZIP_LIMITS.entries) refuse(TOO_BIG);
   const entries = new Map();
-  for (let n = 0; n < count && p + 46 <= buf.length; n += 1) {
-    if (buf.readUInt32LE(p) !== 0x02014b50) break;
+  let declared = 0;
+  for (let n = 0; n < count; n += 1) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) refuse(DAMAGED);
     const method = buf.readUInt16LE(p + 10);
-    const size = buf.readUInt32LE(p + 20);
+    const packed = buf.readUInt32LE(p + 20);
+    const size = buf.readUInt32LE(p + 24);
     const nameLen = buf.readUInt16LE(p + 28);
     const extraLen = buf.readUInt16LE(p + 30);
     const commentLen = buf.readUInt16LE(p + 32);
     const local = buf.readUInt32LE(p + 42);
+    if (packed === 0xffffffff || size === 0xffffffff || local === 0xffffffff) refuse(ZIP64);
+    if (nameLen > ZIP_LIMITS.name || p + 46 + nameLen > buf.length) refuse(DAMAGED);
     const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
-    entries.set(name, { method, size, local });
+    if (entries.has(name)) refuse(DAMAGED);
+    declared += size;
+    if (size > ZIP_LIMITS.entry || declared > ZIP_LIMITS.tableTotal || (size > ZIP_LIMITS.ratioAbove && size > ZIP_LIMITS.ratio * Math.max(packed, 1))) refuse(TOO_BIG);
+    if (local + 30 > buf.length || buf.readUInt32LE(local) !== 0x04034b50) refuse(DAMAGED);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    if (start + packed > buf.length) refuse(DAMAGED);
+    entries.set(name, { method, size, packed, start });
     p += 46 + nameLen + extraLen + commentLen;
   }
-  const read = (name) => {
+  let left = ZIP_LIMITS.total;
+  const read = (name, cap = ZIP_LIMITS.entry) => {
     const e = entries.get(name);
-    if (!e) return null;
-    const start = e.local + 30 + buf.readUInt16LE(e.local + 26) + buf.readUInt16LE(e.local + 28);
-    const raw = buf.subarray(start, start + e.size);
-    if (e.method === 0) return Buffer.from(raw);
-    if (e.method === 8) return inflateRawSync(raw);
-    return null;
+    if (!e || (e.method !== 0 && e.method !== 8)) return null;
+    if (e.size > Math.min(cap, left)) refuse(TOO_BIG);
+    const raw = buf.subarray(e.start, e.start + e.packed);
+    let out;
+    if (e.method === 0) out = Buffer.from(raw);
+    else {
+      try { out = inflateRawSync(raw, { maxOutputLength: Math.max(e.size, 1) }); } catch (err) { refuse(err?.code === 'ERR_BUFFER_TOO_LARGE' ? TOO_BIG : DAMAGED); }
+    }
+    if (out.length !== e.size) refuse(TOO_BIG);
+    left -= out.length;
+    return out;
   };
-  return { names: [...entries.keys()], read, text: (name) => read(name)?.toString('utf8') ?? null };
+  const zip = {
+    names: [...entries.keys()],
+    size: (name) => entries.get(name)?.size ?? 0,
+    read,
+    cut: false, // set when a text part was longer than the readers are given
+    text: (name) => {
+      const out = read(name, ZIP_LIMITS.text)?.toString('utf8') ?? null;
+      if (out === null || out.length <= READER_MAX) return out;
+      zip.cut = true;
+      return out.slice(0, READER_MAX);
+    },
+  };
+  return zip;
 }
 
 // ---------------------------------------------------------------- xml helpers
@@ -98,19 +145,24 @@ export function decodeEntities(s) {
   return String(s).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
     if (e[0] === '#') {
       const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
+      return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
     }
     return ENTITIES[e.toLowerCase()] ?? m;
   });
 }
-const stripTags = (s) => decodeEntities(String(s).replace(/<[^>]+>/g, ''));
-const tidy = (s) => String(s).replace(/[ \t ]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+// A pattern that runs from an opening mark to a closing one is only tried up to the last closing mark: an unclosed one would be
+// searched to the end of the text once for every opening, and a large file would stall the reader.
+const upTo = (s, close) => { const i = s.lastIndexOf(close); return i < 0 ? '' : s.slice(0, i + close.length); };
+const within = (s, close, re, to) => { const head = upTo(s, close); return head.replace(re, to) + s.slice(head.length); };
+const noTags = (s) => within(String(s), '>', /<[^>]+>/g, '');
+const stripTags = (s) => decodeEntities(noTags(s));
+const tidy = (s) => String(s).replace(/(?<![ \t ])[ \t ]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 const byNumber = (re) => (a, b) => Number(re.exec(a)?.[1] ?? 0) - Number(re.exec(b)?.[1] ?? 0);
 
 function wordXml(xml) {
   // A table: one line per row, cells joined with |, before paragraphs are split.
-  const withTables = String(xml ?? '').replace(/<w:tbl>[\s\S]*?<\/w:tbl>/g, (tbl) => {
-    const rows = [...tbl.matchAll(/<w:tr\b[\s\S]*?<\/w:tr>/g)].map((tr) => [...tr[0].matchAll(/<w:tc>([\s\S]*?)<\/w:tc>/g)]
+  const withTables = within(String(xml ?? ''), '</w:tbl>', /<w:tbl>[\s\S]*?<\/w:tbl>/g, (tbl) => {
+    const rows = [...upTo(tbl, '</w:tr>').matchAll(/<w:tr\b[\s\S]*?<\/w:tr>/g)].map((tr) => [...upTo(tr[0], '</w:tc>').matchAll(/<w:tc>([\s\S]*?)<\/w:tc>/g)]
       .map((tc) => stripTags(tc[1].replace(/<\/w:p>/g, ' ')).replace(/\s+/g, ' ').trim()).join(' | '));
     const text = rows.map((r) => `| ${r} |`).join('\n').replace(/&/g, '&amp;').replace(/</g, '&lt;');
     return `<w:p><w:t>${text}</w:t></w:p>`;
@@ -119,7 +171,8 @@ function wordXml(xml) {
   return paras.map((p) => {
     const heading = /<w:pStyle w:val="(?:Heading|heading)\s?(\d)"/.exec(p) ?? /<w:pStyle w:val="Title"/.exec(p);
     const list = /<w:numPr>/.test(p);
-    const text = stripTags(p.replace(/<w:tab\/>/g, '\t').replace(/<w:br[^>]*\/>/g, '\n').replace(/<w:instrText[\s\S]*?<\/w:instrText>/g, ''));
+    const marked = within(p.replace(/<w:tab\/>/g, '\t'), '>', /<w:br[^>]*\/>/g, '\n');
+    const text = stripTags(within(marked, '</w:instrText>', /<w:instrText[\s\S]*?<\/w:instrText>/g, ''));
     if (!text.trim()) return '';
     if (heading) return `${'#'.repeat(Math.min(Number(heading[1] ?? 1), 6))} ${text.trim()}`;
     return list ? `- ${text.trim()}` : text;
@@ -138,10 +191,10 @@ function colNumber(ref) {
 
 function sheetXml(xml, shared) {
   const rows = [];
-  for (const row of String(xml ?? '').matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+  for (const row of upTo(String(xml ?? ''), '</row>').matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
     if (rows.length >= 3000) { rows.push('… (more rows)'); break; }
     const cells = [];
-    for (const c of row[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    for (const c of upTo(row[1], '</c>').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const attrs = c[1];
       const inner = c[2] ?? '';
       const col = colNumber(/\br="([A-Z]+)\d+"/.exec(attrs)?.[1] ?? '');
@@ -159,40 +212,61 @@ function sheetXml(xml, shared) {
 }
 
 function openDocumentXml(xml) {
-  return stripTags(String(xml ?? '')
-    // A cell's paragraphs stay on the cell's line.
-    .replace(/<table:table-cell\b[^>]*>([\s\S]*?)<\/table:table-cell>/g, (_m, inner) => `${inner.replace(/<\/text:(p|h)>/g, ' ').trim()}</table:table-cell>`)
-    .replace(/<office:annotation[\s\S]*?<\/office:annotation>/g, '')
+  let s = String(xml ?? '');
+  // A cell's paragraphs stay on the cell's line.
+  s = within(s, '</table:table-cell>', /<table:table-cell\b[^>]*>([\s\S]*?)<\/table:table-cell>/g, (_m, inner) => `${inner.replace(/<\/text:(p|h)>/g, ' ').trim()}</table:table-cell>`);
+  s = within(s, '</office:annotation>', /<office:annotation[\s\S]*?<\/office:annotation>/g, '')
     .replace(/<text:tab\/>/g, '\t').replace(/<text:line-break\/>/g, '\n')
-    .replace(/<text:s(?: text:c="(\d+)")?\/>/g, (_m, n) => ' '.repeat(Number(n ?? 1)))
-    .replace(/<\/text:(p|h)>/g, '\n').replace(/<\/table:table-cell>/g, '\t').replace(/<\/table:table-row>/g, '\n')
-    .replace(/<draw:page\b[^>]*draw:name="([^"]*)"[^>]*>/g, '\n--- $1 ---\n'));
+    .replace(/<text:s(?: text:c="(\d{1,4})")?\/>/g, (_m, n) => ' '.repeat(Number(n ?? 1)))
+    .replace(/<\/text:(p|h)>/g, '\n').replace(/<\/table:table-cell>/g, '\t').replace(/<\/table:table-row>/g, '\n');
+  return stripTags(within(s, '>', /<draw:page\b[^>]*draw:name="([^"]*)"[^>]*>/g, '\n--- $1 ---\n'));
+}
+
+/** Script, style and the like, with what is in them; one that is never closed takes the rest of the page with it. */
+function dropElements(html) {
+  const open = /<(script|style|noscript|template)(?=[\s/>])/gi;
+  let out = '';
+  let at = 0;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const close = new RegExp(`</${m[1]}(?=[\\s>])[^<>]*>`, 'gi');
+    close.lastIndex = m.index;
+    if (!close.exec(html)) return out + html.slice(at, m.index);
+    out += html.slice(at, m.index);
+    at = close.lastIndex;
+    open.lastIndex = at;
+  }
+  return out + html.slice(at);
 }
 
 export function htmlToText(html) {
-  return tidy(decodeEntities(String(html ?? '')
-    .replace(/<(script|style|noscript|template)[\s\S]*?<\/\1>/gi, '')
+  const s = dropElements(String(html ?? '').slice(0, READER_MAX));
+  const head = upTo(s, '>');
+  const marked = head
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<h([1-6])[^>]*>/gi, (_m, n) => `\n${'#'.repeat(Number(n))} `)
     .replace(/<li[^>]*>/gi, '\n- ')
     .replace(/<\/(p|div|h[1-6]|li|tr|table|section|article|blockquote|pre)>/gi, '\n')
     .replace(/<\/t[dh]>/gi, '\t')
-    .replace(/<[^>]+>/g, '')));
+    .replace(/<[^>]+>/g, '');
+  return tidy(decodeEntities(marked + s.slice(head.length)));
 }
 
 export function rtfToText(rtf) {
   // Line breaks in the source mean nothing in RTF.
-  let s = String(rtf ?? '').replace(/\r?\n/g, '');
+  let s = String(rtf ?? '').slice(0, READER_MAX).replace(/\r?\n/g, '');
   // Drop groups that are not body text, however deeply nested: {\* ...} groups,
   // fonts, colours, styles, pictures, metadata.
-  for (const word of ['*', 'fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'listtable', 'listoverridetable', 'themedata', 'datastore', 'latentstyles']) {
-    let i;
-    while ((i = s.indexOf(`{\\${word}`)) !== -1) {
-      let depth = 0; let j = i;
-      for (; j < s.length; j += 1) { if (s[j] === '{') depth += 1; else if (s[j] === '}') { depth -= 1; if (!depth) break; } }
-      s = s.slice(0, i) + s.slice(j + 1);
-    }
+  const group = /\{\\(?:\*|fonttbl|colortbl|stylesheet|info|pict|listtable|listoverridetable|themedata|datastore|latentstyles)/g;
+  let body = '';
+  let at = 0;
+  for (let m = group.exec(s); m; m = group.exec(s)) {
+    let depth = 0; let j = m.index;
+    for (; j < s.length; j += 1) { if (s[j] === '{') depth += 1; else if (s[j] === '}') { depth -= 1; if (!depth) break; } }
+    body += s.slice(at, m.index);
+    at = j + 1;
+    group.lastIndex = at;
   }
+  s = body + s.slice(at);
   return tidy(s
     .replace(/\\(par|line|row)\b ?/g, '\n').replace(/\\(tab|cell)\b ?/g, '\t')
     .replace(/\\'([0-9a-f]{2})/gi, (_m, h) => Buffer.from([parseInt(h, 16)]).toString('latin1'))
@@ -254,8 +328,9 @@ function zipPictures(zip, prefixes) {
     if (out.length >= MAX_PICTURES) break;
     const mime = PICTURE_MIME[extname(name).toLowerCase()];
     if (!mime || !prefixes.some((p) => name.startsWith(p))) continue;
+    if (zip.size(name) < 3000 || zip.size(name) > MAX_PICTURE_BYTES) continue; // icons and bullets are not worth it
     const body = zip.read(name);
-    if (!body || body.length < 3000 || body.length > MAX_PICTURE_BYTES) continue; // icons and bullets are not worth it
+    if (!body) continue;
     out.push({ name: name.split('/').pop(), mime, data: `data:${mime};base64,${body.toString('base64')}` });
   }
   return out;
@@ -308,8 +383,8 @@ function readPptx(zip) {
 
 function readXlsx(zip) {
   const sharedXml = zip.text('xl/sharedStrings.xml') ?? '';
-  const shared = [...sharedXml.matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => stripTags(m[1].replace(/<rPh[\s\S]*?<\/rPh>/g, '')));
-  const names = [...(zip.text('xl/workbook.xml') ?? '').matchAll(/<sheet\b[^>]*name="([^"]*)"/g)].map((m) => decodeEntities(m[1]));
+  const shared = [...upTo(sharedXml, '</si>').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => stripTags(within(m[1], '</rPh>', /<rPh[\s\S]*?<\/rPh>/g, '')));
+  const names = [...upTo(zip.text('xl/workbook.xml') ?? '', '>').matchAll(/<sheet\b[^>]*name="([^"]*)"/g)].map((m) => decodeEntities(m[1]));
   const sheets = zip.names.filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort(byNumber(/sheet(\d+)\.xml/));
   const text = sheets.map((n, i) => `--- Sheet: ${names[i] ?? i + 1} ---\n${sheetXml(zip.text(n), shared)}`).join('\n\n');
   return { text, pages: sheets.length, pictures: zipPictures(zip, ['xl/media/']) };
@@ -323,8 +398,9 @@ function readEpub(zip) {
   const opfName = /full-path="([^"]+)"/.exec(zip.text('META-INF/container.xml') ?? '')?.[1];
   const opf = opfName ? zip.text(opfName) ?? '' : '';
   const base = opfName?.includes('/') ? opfName.slice(0, opfName.lastIndexOf('/') + 1) : '';
-  const items = new Map([...opf.matchAll(/<item\b[^>]*id="([^"]+)"[^>]*href="([^"]+)"/g)].map((m) => [m[1], base + decodeURIComponent(m[2])]));
-  let order = [...opf.matchAll(/<itemref\b[^>]*idref="([^"]+)"/g)].map((m) => items.get(m[1])).filter(Boolean);
+  const tags = upTo(opf, '>');
+  const items = new Map([...tags.matchAll(/<item\b[^>]*>/g)].map(([tag]) => [/\sid="([^"]+)"/.exec(tag)?.[1], /\shref="([^"]+)"/.exec(tag)?.[1]]).filter(([id, href]) => id && href).map(([id, href]) => [id, base + decodeURIComponent(href)]));
+  let order = [...tags.matchAll(/<itemref\b[^>]*idref="([^"]+)"/g)].map((m) => items.get(m[1])).filter(Boolean);
   if (!order.length) order = zip.names.filter((n) => /\.x?html?$/.test(n)).sort();
   return { text: order.map((n) => htmlToText(zip.text(n) ?? '')).filter(Boolean).join('\n\n'), pictures: zipPictures(zip, [base]) };
 }
@@ -366,10 +442,12 @@ async function convertWithOffice(buf, kind) {
  * @returns {Promise<{ kind: string, label: string, text: string, pages?: number, pictures: Array<{name, mime, data, page?}>, note?: string, truncated?: boolean }>}
  */
 export async function readDocument(buf, { name = '', mime = '' } = {}) {
+  if (buf.length > ZIP_LIMITS.file) refuse(TOO_BIG); // every kind: a PDF or an old Office file as much as a zip
   let kind = documentKind(name, mime);
   if (!kind) throw new Error(`${name || 'This file'} is not a document Bunny can read.`);
   let result;
   let note = '';
+  let cut = false;
   if (kind === 'doc' || kind === 'ppt' || kind === 'xls') {
     // Some ".doc" files are really RTF, HTML or the new format with an old name.
     const head = buf.subarray(0, 8).toString('latin1');
@@ -394,10 +472,11 @@ export async function readDocument(buf, { name = '', mime = '' } = {}) {
     else {
       const zip = openZip(buf);
       result = { docx: readDocx, pptx: readPptx, xlsx: readXlsx, odt: readOpenDocument, odp: readOpenDocument, ods: readOpenDocument, epub: readEpub }[kind](zip);
+      cut = zip.cut;
     }
   }
   let text = tidy(result.text ?? '');
-  const truncated = text.length > MAX_TEXT;
+  const truncated = text.length > MAX_TEXT || cut || ((kind === 'html' || kind === 'rtf') && buf.length > READER_MAX);
   if (truncated) text = `${text.slice(0, MAX_TEXT)}\n… (the rest of the document was cut to fit)`;
   return {
     kind: result.kind ?? kind,

@@ -20,10 +20,9 @@ test('the model popup holds Job and Effort; nothing for them sits under the box;
   const job = page.locator('.picker-panel #job-select');
   await expect(job).toBeVisible();
   await expect(job).toHaveValue('auto');
-  const effort = page.getByRole('radiogroup', { name: 'Effort' });
-  await expect(effort.getByRole('radio', { name: 'Medium' })).toHaveAttribute('aria-checked', 'true');
-  await effort.getByRole('radio', { name: 'High' }).click();
-  await expect(effort.getByRole('radio', { name: 'High' })).toHaveAttribute('aria-checked', 'true');
+  const effort = page.locator('.picker-panel select[aria-label="Effort"]');
+  await expect(effort).toHaveValue('medium');
+  await effort.selectOption('high');
   await expect(page.locator('#effort-level')).toHaveValue('high');
   await job.selectOption('code');
   await expect(page.locator('.picker-panel #job-select')).toHaveValue('code'); // the popup is still open, showing the new job

@@ -77,7 +77,7 @@ export function createProcessStore() {
   let counter = 0;
 
   /** F13: `launch` ({ file, args, env } from confine.js) starts the program through the low-integrity helper instead of PowerShell. */
-  function start({ command, cwd, owner, launch = null, interactive = false }) {
+  function start({ command, cwd, owner, launch = null, interactive = false, onEnd = null, onClosing = null }) {
     const running = [...procs.values()].filter((p) => p.owner === owner && p.exitCode === null);
     if (running.length >= MAX_RUNNING) {
       throw new Error(`${MAX_RUNNING} programs are already running in this chat. Stop one first.`);
@@ -93,13 +93,13 @@ ${translateChains(command)}`]
     const child = spawn(process.execPath, [GUARD, String(process.pid), JSON.stringify(inner), ...(interactive ? ['stdin'] : [])],
       { cwd, windowsHide: true, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...(launch ? launch.env : { ...process.env, ...(win ? NON_INTERACTIVE : {}) }), ELECTRON_RUN_AS_NODE: '1' } });
     child.stdin?.on('error', () => {}); // held open on purpose: its end tells the guard this server is gone
-    const p = { id, command, cwd, owner, child, out: '', read: 0, exitCode: null, started: Date.now(), interactive, secrets: [], pending: '' };
+    const p = { id, command, cwd, owner, child, onClosing, out: '', read: 0, exitCode: null, started: Date.now(), interactive, secrets: [], pending: '' };
     const add = (chunk) => { p.pending += chunk.toString(); flush(p, Boolean(p.closed)); };
     child.stdout?.on('data', add);
     child.stderr?.on('data', add);
-    child.on('exit', (code) => { if (p.exitCode === null) p.exitCode = code ?? -1; });
+    child.on('exit', (code) => { if (p.exitCode === null) p.exitCode = code ?? -1; if (!p.closing) onEnd?.(); });
     child.on('close', () => { p.closed = true; flush(p, true); }); // every stream has ended: the held-back tail is safe to show
-    child.on('error', (err) => { p.closed = true; add(`\n${err.message}\n`); p.exitCode = -1; });
+    child.on('error', (err) => { p.closed = true; add(`\n${err.message}\n`); p.exitCode = -1; if (!p.closing) onEnd?.(); });
     procs.set(id, p);
     return p;
   }
@@ -162,6 +162,8 @@ ${translateChains(command)}`]
   }
 
   async function stopAll() {
+    // Said to each record before anything is ended or awaited: Bunny is closing, so this end is not the program's own.
+    for (const p of procs.values()) if (p.exitCode === null && !p.closing) { p.closing = true; p.onClosing?.(); }
     await Promise.all([...procs.values()].filter((p) => p.exitCode === null).map((p) => killTree(p).catch(() => {})));
   }
 

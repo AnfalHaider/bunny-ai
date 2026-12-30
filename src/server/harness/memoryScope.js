@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isLinkedElsewhere } from '../linked.js';
 
 const MAX_LINES = 40;
 const MAX_CHARS = 3000;
@@ -53,7 +54,7 @@ export async function loadScoped(ctx) {
   const file = closed(ctx) ? null : notesFile(ctx);
   if (!file) return '';
   let text = '';
-  try { text = await readFile(file, 'utf8'); } catch { return ''; }
+  try { if (isLinkedElsewhere(file)) return ''; text = await readFile(file, 'utf8'); } catch { return ''; }
   const lines = text.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return '';
   const kept = lines.slice(-MAX_LINES).join('\n').slice(0, MAX_CHARS);

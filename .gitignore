@@ -23,3 +23,4 @@ dist-*/
 
 # canary runs: binaries and scratch live here, never committed (the runner JSON is copied out to docs/security/)
 docs/security/canary-out/
+gate-failures/

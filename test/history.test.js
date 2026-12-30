@@ -53,10 +53,26 @@ test('after a summary, the model reads the summary instead of the messages above
     { role: 'assistant', kind: 'summary', content: 'They asked about carrots.' },
     user('new question'),
   ], plain);
-  assert.equal(history.length, 2);
-  assert.equal(history[0].role, 'system');
+  assert.equal(history[0].role, 'user');
   assert.match(history[0].content, /They asked about carrots\./);
-  assert.ok(!JSON.stringify(history).includes('old question'));
+  assert.deepEqual(history.slice(1).map((m) => m.content), ['old question', 'old answer', 'new question'], 'the last exchange stays word for word');
+});
+
+test('only the last exchange before a summary is kept, without its steps, and a long one within a budget', () => {
+  const chat = [
+    user('the first thing'), reply('first answer'),
+    user('the key is in the blue box'), step('Read a.txt', 'step result'), reply(`Noted. ${'z'.repeat(30_000)} END-OF-REPLY`),
+    { role: 'assistant', kind: 'summary', content: 'Summary.' },
+    user('where is it?'),
+  ];
+  const { history, interrupted } = buildHistory(chat, plain);
+  assert.deepEqual(history.map((m) => m.role), ['user', 'user', 'assistant', 'user']);
+  assert.equal(history[1].content, 'the key is in the blue box');
+  assert.ok(history[2].content.startsWith('Noted. ') && history[2].content.endsWith('END-OF-REPLY'), 'head and end of a long reply');
+  const kept = history[1].content.length + history[2].content.length;
+  assert.ok(kept <= 8_000, `within the budget (was ${kept})`);
+  assert.ok(!JSON.stringify(history).includes('step result') && !JSON.stringify(history).includes('the first thing'));
+  assert.equal(interrupted, false);
 });
 
 test('on the next message the model is told what it already did, and to carry on after a cut-off', async (t) => {

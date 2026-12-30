@@ -153,6 +153,9 @@ const middleCut = (s, max = 40) => (s.length <= max ? s : `${s.slice(0, Math.cei
 /** The kind for an edit of `abs` inside `root`: the real folder of the file, relative to the root, never the root itself. */
 export function editKind(abs, root, { real = (p) => { try { return realpathSync(p); } catch { return null; } } } = {}) {
   if (!abs || !root) return { kind: null, reason: 'path' };
+  // By spelling first: looking up a path on a share (\\host\share) would make Windows contact that machine.
+  const spelled = relative(resolve(root), resolve(abs));
+  if (spelled === '..' || spelled.startsWith(`..${sep}`) || isAbsolute(spelled)) return { kind: null, reason: 'path' };
   const realRoot = real(root); if (!realRoot) return { kind: null, reason: 'path' };
   let dir = dirname(resolve(abs)); let found = null;
   for (let i = 0; i < 64 && !found; i += 1) { found = real(dir); if (!found) { const up = dirname(dir); if (up === dir) break; dir = up; } }

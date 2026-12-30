@@ -13,6 +13,7 @@
  */
 import { createHash } from 'node:crypto';
 import { open, readdir, stat } from 'node:fs/promises';
+import { isLinkedElsewhere } from './linked.js';
 
 export const FILE_MAX = 32 * 1024;
 export const TOTAL_MAX = 64 * 1024;
@@ -48,6 +49,7 @@ async function readOne(abs) {
   let info;
   try { info = await stat(abs); } catch { return { ok: false, why: 'missing' }; }
   if (!info.isFile()) return { ok: false, why: 'missing' };
+  if (isLinkedElsewhere(abs)) return { ok: false, why: 'is linked to another name, so it is not read' };
   if (info.size > READ_LIMIT) return { ok: false, why: 'too big to be an instructions file' };
   let buf;
   try { const fh = await open(abs, 'r'); try { buf = Buffer.alloc(info.size); await fh.read(buf, 0, info.size, 0); } finally { await fh.close(); } } catch { return { ok: false, why: 'could not be read' }; }

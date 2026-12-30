@@ -9,7 +9,7 @@ const gb = (n) => `${(n / GB).toFixed(1)} GB`; // one decimal everywhere, so the
 const IDLE_LABEL = { 5: '5 minutes', 10: '10 minutes', 30: '30 minutes', 60: '60 minutes', 0: 'Only when Bunny closes' };
 const STEPS = (mb) => [`Downloaded ${mb} MB from github.com`, 'Fingerprint checked: matches the one Bunny shipped with', 'Unpacking: only the expected files are allowed', 'Trying it on this PC'];
 const BADGE = { fits: 'ok', 'fits-gpu': 'ok', tight: 'tight', slow: 'slow', 'too-big': 'big' };
-const SHORT = { fits: 'Fits', 'fits-gpu': 'Fits', tight: 'Tight', slow: 'Slow', 'too-big': 'Too big' };
+const SHORT = { fits: 'Fits', 'fits-gpu': 'Fits', tight: 'Tight', slow: 'Slower', 'too-big': 'Too big' };
 const mins = (sec) => (sec < 90 ? `${Math.max(1, Math.round(sec))} s` : `${Math.round(sec / 60)} min`);
 
 function el(tag, props = {}, ...kids) {
@@ -89,7 +89,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
   function modelRow(m) {
     const meta = el('div', { class: 'lm-meta' },
       el('span', { class: `lm-fit ${BADGE[m.fit]}`, textContent: SHORT[m.fit] }),
-      el('span', { class: 'tag', textContent: gb(m.size) }), el('span', { class: 'tag', textContent: m.licence }), el('span', { class: 'tag', textContent: m.publisher }), m.uncensored ? el('span', { class: 'tag lm-unc', textContent: 'Uncensored' }) : null,
+      el('span', { class: 'tag', textContent: gb(m.size) }), el('span', { class: 'lm-lic' }, el('span', { class: 'tag', textContent: m.licence }), el('span', { class: 'tag', textContent: m.publisher })), m.uncensored ? el('span', { class: 'tag lm-unc', textContent: 'Uncensored' }) : null,
       el('span', { class: 'tag', textContent: m.tools ? 'Uses tools' : 'Chat only' }));
     const acts = el('div', { class: 'lm-acts' });
     const id = { id: m.id };
@@ -134,7 +134,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     host.append(el('div', { class: 'row lm-provider-row' },
       el('div', { class: 'glyph', 'aria-hidden': 'true', textContent: 'B' }),
       el('div', { class: 'meta-col' }, el('div', { class: 'name' }, document.createTextNode('Bunny local '), el('span', { class: 'tag lm-new', textContent: 'New' })), el('div', { class: 'desc', textContent: 'Models Bunny downloads and runs on this PC. No key, no account' })),
-      el('div', { class: 'right' }, el('span', { class: 'tag', textContent: 'Managed' }), isDevicePage() ? null : el('button', { type: 'button', class: 'btn btn-primary', textContent: label, 'aria-expanded': String(open), 'aria-controls': 'lm-body', onclick: () => { open = !open; if (!open) { confirmed.clear(); warnFor = null; chooseFor = null; } paint(); } }))));
+      el('div', { class: 'right' }, el('span', { class: 'tag', textContent: 'Managed by Bunny' }), isDevicePage() ? null : el('button', { type: 'button', class: 'btn btn-primary', textContent: label, 'aria-expanded': String(open), 'aria-controls': 'lm-body', onclick: () => { open = !open; if (!open) { confirmed.clear(); warnFor = null; chooseFor = null; } paint(); } }))));
     if (!open) return;
     const body = el('div', { class: 'lm-body', id: 'lm-body' });
     const real = host;
@@ -147,7 +147,7 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
       host.append(el('div', { class: 'lm-card warn', 'data-alert': a.kind, role: 'alert' }, el('b', { textContent: a.title }), el('div', { class: 'desc', textContent: a.body }),
         el('div', { class: 'lm-acts' }, button(a.action, async () => { await act('/fake', 'POST', { raise: 'none' }); await act('/setup'); }, 'btn btn-primary'), button('Not now', () => { notice = ''; paint(); }, 'btn'))));
     }
-    if (s.installed && !s.setup) host.append(el('div', { class: 'desc lm-state', textContent: (s.alerts ?? []).length ? `Not ready: ${s.alerts[0].kind === 'missing' ? "the program isn't installed" : 'the program changed on disk'}` : s.running ? `Running ${s.running.name}, using about ${gb(s.running.usedBytes)}` : `Ready · Runs on: ${s.runtime.backend === 'vulkan' && s.runtime.useGpu ? 'graphics card (Vulkan)' : 'CPU'}` }));
+    if (s.installed && !s.setup) host.append(el('div', { class: 'desc lm-state', textContent: (s.alerts ?? []).length ? `Not ready: ${s.alerts[0].kind === 'missing' ? "the program isn't installed" : 'the program changed on disk'}` : s.running ? `Running ${s.running.name}, using about ${gb(s.running.usedBytes)}` : `Ready. Runs on your ${s.runtime.backend === 'vulkan' && s.runtime.useGpu ? 'graphics card' : 'processor'}.` }));
     if (notice) host.append(el('div', { class: 'lm-err', role: 'alert', textContent: notice }));
     if (removing) { host.append(removeCard()); return; }
 
@@ -171,26 +171,41 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     }
 
     const p = s.pc;
-    host.append(el('div', { class: 'desc lm-pc', textContent: `This PC: ${gb(p.totalRam)} memory (${gb(p.freeRam)} free)${p.vram ? ` · graphics card, ${gb(p.vram)} (${gb(p.freeVram)} free)` : ''}` }));
+    host.append(el('div', { class: 'desc lm-pc' }, el('span', { class: 'lm-pc-line', textContent: `Memory: ${gb(p.totalRam)} (${gb(p.freeRam)} free)` }),
+      p.vram ? el('span', { class: 'lm-pc-line', textContent: `Graphics card: ${gb(p.vram)} (${gb(p.freeVram)} free)` }) : null));
     const sw = el('input', { type: 'checkbox', checked: s.runtime.useGpu, 'aria-label': 'Use graphics card', onchange: (e) => act('/settings', 'POST', { useGpu: e.target.checked }) });
     const idle = el('select', { 'aria-label': 'Stop after idle', onchange: (e) => act('/settings', 'POST', { idleMinutes: Number(e.target.value) }) });
     for (const m of s.runtime.idleChoices) idle.append(el('option', { value: String(m), textContent: IDLE_LABEL[m], selected: m === s.runtime.idleMinutes }));
-    // Memory and performance: the order Bunny uses, graphics card then memory then the SSD (the SSD step is shown, off, and cannot be pressed in this version)
+    // Memory and performance: the order Bunny uses, graphics card then memory then the SSD if the person switches it on; then how a model is shared with the card
     const usable = s.runtime.backend === 'vulkan' && p.vram > 0;
     const seg = (n, title, desc, ...right) => el('div', { class: 'row lm-row lm-seg' }, el('span', { class: 'lm-n', textContent: String(n) }), el('div', { class: 'meta-col' }, el('div', { class: 'name', textContent: title }), el('div', { class: 'desc', textContent: desc })), el('div', { class: 'right' }, ...right));
     const dead = (label) => el('label', { class: 'switch' }, el('input', { type: 'checkbox', checked: false, disabled: true, 'aria-label': label }));
+    const stacked = (r) => { r.classList.add('lm-stack'); return r; }; // on a narrow screen the choice goes under its words, not beside them
     const cardOn = usable && s.runtime.useGpu;
+    const ssdOn = s.runtime.ssd?.on === true;
+    const ssdSwitch = el('label', { class: 'switch' }, el('input', { type: 'checkbox', checked: ssdOn, 'aria-label': 'Use the SSD too (experimental)', onchange: (e) => act('/settings', 'POST', { useSsd: e.target.checked }) }));
+    const share = usable ? s.runtime.modelShare ?? 'auto' : 'auto';
+    const choice = (value, name, line) => el('label', { class: 'lm-choice' },
+      el('input', { type: 'radio', name: 'lm-share', value, checked: share === value, disabled: !usable, onchange: () => act('/settings', 'POST', { modelShare: value }) }),
+      el('span', { class: 'meta-col' }, el('span', { class: 'name', textContent: name }), el('span', { class: 'desc', textContent: line })));
+    const SHARE = 'Share a model with the graphics card';
     host.append(el('div', { class: 'lm-sub', textContent: 'Memory and performance' }),
-      el('div', { class: 'desc', textContent: 'Bunny fills your graphics card first, then memory. The SSD step comes in the next update.' }),
-      el('div', { class: 'group lm-group', 'data-group': 'memory' },
-        usable ? seg(1, `Graphics card: ${p.gpuName ?? 'Graphics card'}, ${Math.round(p.vram / GB)} GB`, s.runtime.useGpu ? 'Fastest.' : 'Off. Models start in memory.', el('label', { class: 'switch' }, sw))
-          : seg(1, 'Graphics card', 'No separate graphics card. Models run in memory.', dead('Use graphics card, not available')),
+      el('div', { class: 'desc', textContent: 'Bunny fills your graphics card first, then memory, then the SSD if you turn it on.' }),
+      el('div', { class: 'group lm-group lm-tint', 'data-group': 'memory' },
+        usable ? seg(1, 'Graphics card', `${p.gpuName ?? 'Graphics card'}, ${Math.round(p.vram / GB)} GB. ${s.runtime.useGpu ? 'On: used first when the model fits.' : 'Off: models start in memory.'}`, el('label', { class: 'switch' }, sw))
+          : seg(1, 'Graphics card', p.unusedCard ? `${p.unusedCard}. Bunny can't use this card for models, so they run in memory.` : 'No separate graphics card. Models run in memory.', dead('Use graphics card, not available')),
         seg(2, 'Memory', cardOn ? "What doesn't fit on the card goes here." : 'Models run here.'),
-        seg(3, 'SSD', "Coming in the next update. Slower: for models that don't fit in memory.", dead('SSD, not available'))),
-      el('div', { class: 'desc', textContent: 'A model that fits on the card or in memory never uses the SSD.' }),
-      el('div', { class: 'group lm-group' },
+        seg(3, 'Use the SSD too (experimental)', 'It can help big models start. May be much slower, and reads the SSD a lot while answering. Models that need the SSD answer without tools.', ssdSwitch)),
+      ...(ssdOn ? [el('div', { class: 'lm-card warn lm-ssd-note', textContent: "A model about as large as this PC's memory or larger is very slow: answers can take many minutes, the disk works hard and the PC may stutter. It needs an SSD, not a hard disk or USB drive. Bunny checks the file when the model starts, so don't change it while it runs." })] : []),
+      el('div', { class: 'group lm-group lm-share lm-tint', role: 'radiogroup', 'aria-label': SHARE },
+        el('div', { class: 'lm-share-head' }, el('div', { class: 'name', textContent: SHARE }), usable ? null : el('div', { class: 'desc', textContent: 'Needs a separate graphics card.' })),
+        choice('auto', 'Automatic (default)', 'Bunny decides how to split the model between your graphics card and memory.'),
+        choice('layers', 'Split by layers (experimental)', 'Puts as many layers of the model on the card as fit; the rest run from memory.'),
+        choice('experts', 'Experts in memory (experimental)', 'For mixture-of-experts models: the shared part stays on the card and the experts sit in memory. Other models are split by layers, like the choice above.')),
+      el('div', { class: 'desc lm-takes' }, el('div', { textContent: 'A model that fits on the card or in memory never uses the SSD.' }), el('div', { textContent: 'Takes effect the next time a model starts.' })),
+      el('div', { class: 'group lm-group lm-tint' },
         row('Keep my PC responsive', 'Bunny runs the model politely so your other apps stay quick. Turn off only if answers are too slow.', el('label', { class: 'switch' }, el('input', { type: 'checkbox', checked: s.runtime.keepResponsive !== false, 'aria-label': 'Keep my PC responsive', onchange: (e) => act('/settings', 'POST', { keepResponsive: e.target.checked }) }))),
-        row('Stop after idle', 'Frees memory when you stop chatting', idle)));
+        stacked(row('Stop after idle', 'Frees memory when you stop chatting', idle))));
     if (s.running?.note) host.append(el('div', { class: 'desc lm-note', role: 'status', textContent: s.running.note }));
     if (s.running) host.append(el('div', { class: 'lm-running-line' }, el('small', { class: 'desc', textContent: `Stops by itself after ${IDLE_LABEL[s.runtime.idleMinutes].toLowerCase()} idle` }), button('Stop now', () => act('/stop'), 'btn')));
     host.append(el('div', { class: 'lm-sub', textContent: 'Models' }));
@@ -207,12 +222,15 @@ export function mountLocalModels(root, { getJSON, sendJSON }) {
     }
     if (!places.loaded()) { // no places view (test mode, or a page that is not the window): the one plain row, with no path
       const dl = typeof window !== 'undefined' ? (window.bunnyDesktop ?? window.parent?.bunnyDesktop) : null;
-      host.append(el('div', { class: 'group lm-group' }, row('Where models are kept', "Bunny's own folder", el('span', { class: 'tag', textContent: s.usedBytes ? `${gb(s.usedBytes)} used` : 'Nothing downloaded yet' }),
-        dl?.localModels ? button('Show in folder', async () => { try { const r = await dl.localModels.showFolder(); if (r && !r.ok) { notice = r.message; paint(); } } catch { notice = 'The folder could not be opened.'; paint(); } }, 'btn') : el('small', { class: 'desc', textContent: "Show in folder: Bunny's window only" }))));
+      const used = s.usedBytes ? `${gb(s.usedBytes)} used` : 'Nothing downloaded yet';
+      host.append(el('div', { class: 'group lm-group' }, dl?.localModels
+        ? row('Where models are kept', "Bunny's own folder", el('span', { class: 'tag', textContent: used }),
+          button('Show in folder', async () => { try { const r = await dl.localModels.showFolder(); if (r && !r.ok) { notice = r.message; paint(); } } catch { notice = 'The folder could not be opened.'; paint(); } }, 'btn'))
+        : row('Where models are kept', `Bunny's own folder. ${used}. To open it, use the Bunny window.`)));
     }
     if (!isDevicePage() && !s.fake && places.loaded()) host.append(search.el);
     host.append(places.el);
-    host.append(el('div', { class: 'desc lm-foot', textContent: 'Chats with a local model stay on this PC. Downloads talk only to Hugging Face and GitHub. Only this window can set up, download, add, start, stop or delete: not a phone, not another PC, and not Bunny itself.' }));
+    host.append(el('div', { class: 'desc lm-foot', textContent: 'Chats with a model on this PC never leave it. Downloads come only from Hugging Face and GitHub. Setting up, downloading, deleting, starting and stopping models can be done only in this window, not from a phone or another PC.' }));
     host.append(el('div', { class: 'group lm-group lm-remove-row' }, row('Remove Bunny local', 'Deletes the program, every downloaded model and the cache', button('Remove…', () => { removing = true; paint(); }, 'btn btn-danger'))));
   }
 

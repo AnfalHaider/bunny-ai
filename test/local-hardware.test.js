@@ -19,6 +19,10 @@ test('the video controllers: a real NVIDIA card is preferred to the processor gr
   assert.equal(parseVideoControllers(''), null);
 });
 
+test('the graphics driver version is read with the card', () => {
+  assert.deepEqual(parseVideoControllers(JSON.stringify({ Name: 'NVIDIA GeForce RTX 3060', AdapterCompatibility: 'NVIDIA', DriverVersion: '32.0.15.6094' })), { vendor: 'NVIDIA', name: 'NVIDIA GeForce RTX 3060', driver: '32.0.15.6094' });
+});
+
 test('detectGpu asks PowerShell once, read-only, and answers null when it fails or there is no PowerShell', async () => {
   const calls = [];
   const run = async (file, args) => { calls.push(args.join(' ')); return { ok: true, stdout: '{"Name":"NVIDIA GeForce GTX 1650","AdapterCompatibility":"NVIDIA"}' }; };

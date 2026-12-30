@@ -41,6 +41,7 @@ export const isRemoteAdminPath = (path) => /^\/api\/remote(\/|$)/.test(String(pa
 export const ENGINE_REFUSED_MESSAGE = "Only Bunny's window can delete these. Open Bunny on the PC.";
 export const LOCAL_MODELS_REFUSED_MESSAGE = "Only Bunny's window can set up, download, start or stop local models.";
 export const FOLDER_RULES_REFUSED_MESSAGE = "Answer this in Bunny's window on the PC.";
+export const GROUP_DELETE_REFUSED_MESSAGE = "Only Bunny's window can delete several at once. Delete one at a time here.";
 const UUID_ = '[a-f0-9-]{36}';
 const ENGINE_PATH = /^\/api\/engines(\/|$)/;
 /**
@@ -52,6 +53,7 @@ export function deviceRefusal(method, path, body = null) {
   const m = String(method).toUpperCase();
   const p = String(path);
   if (isRemoteAdminPath(p)) return DEVICE_ACCESS_MESSAGE;
+  if (p === '/api/artifacts/delete' && m !== 'GET') return GROUP_DELETE_REFUSED_MESSAGE; // one at a time on a device, at either level
   if (ENGINE_PATH.test(p) && m !== 'GET') return ENGINE_REFUSED_MESSAGE; // a device may read what is left over (to say where to delete it), never delete it
   if (/^\/api\/local-models\/places(\/|$)/.test(p)) return LOCAL_MODELS_REFUSED_MESSAGE; // LF-1, LF-13: not even a read: the folders and files hold the Windows user name
   if (/^\/api\/local-models(\/|$)/.test(p) && m !== 'GET') return LOCAL_MODELS_REFUSED_MESSAGE; // LM-13: a device, at either level, never sets up, downloads, starts or stops a model; it only chats with one that already runs
@@ -216,7 +218,7 @@ const UUID = '[a-f0-9-]{36}';
 const READ = [
   /^\/api\/(health|version|models|providers|abilities|usage|search|projects|artifacts|profile\/photo|speech\/voices|settings|processes)$/,
   new RegExp(`^/api/sessions(/${UUID}(/.*)?)?$`),
-  new RegExp(`^/api/artifacts/${UUID}(/raw)?$`),
+  new RegExp(`^/api/artifacts/${UUID}(/raw|/picture)?$`),
   /^\/api\/remote\/me$/,
 ];
 const WRITE = [
@@ -227,8 +229,6 @@ const WRITE = [
   ['PATCH', new RegExp(`^/api/sessions/${UUID}/setting/(permissionMode|workMode|effort|model|providerId)$`)], // never folder, branch, project or anything else
   ['DELETE', new RegExp(`^/api/sessions/${UUID}$`)],
   ['POST', /^\/api\/artifacts$/],
-  ['PATCH', new RegExp(`^/api/artifacts/${UUID}$`)],
-  ['DELETE', new RegExp(`^/api/artifacts/${UUID}$`)],
   ['POST', /^\/api\/remote\/signout$/],
 ];
 export function remotePolicy(method, path) {
@@ -267,7 +267,7 @@ export const REMOTE_CAPABILITIES = ['code_mode', 'leave_plan_mode'];
 export const REMOTE_TOOLS_ALLOWED = Object.freeze([
   'web_search', 'read_url', 'search_plugins', 'read_skill', 'ask_user', 'request_capability', 'update_tasks', 'check_environment', 'run_subagent',
   'create_artifact', 'update_artifact',
-  'list_files', 'read_file', 'find_files', 'search_files', 'edit_file', 'multi_edit', 'append_file', 'write_file', 'download_file', 'make_word', 'make_excel', 'make_powerpoint',
+  'list_files', 'read_file', 'find_files', 'search_files', 'edit_file', 'multi_edit', 'append_file', 'replace_in_files', 'write_file', 'download_file', 'make_word', 'make_excel', 'make_powerpoint', 'make_qr',
   'run_command', 'start_process', 'read_process', 'list_processes', 'stop_process',
   'list_models', 'list_sessions', 'read_session', 'search_chats', 'find_tools',
   'github_api_get', 'github_clone', 'github_comment', 'github_create_issue', 'github_create_pull_request', 'github_issue', 'github_list_issues', 'github_list_pull_requests', 'github_my_repos', 'github_pull_request', 'github_read_file', 'github_repo', 'github_search', 'github_update_issue',
@@ -316,7 +316,7 @@ export function remotePatch(body) {
 }
 
 /** R4: the settings a device may read: how things look and which model is chosen. No keys, no secrets, no instructions, no connectors. */
-const DISPLAY_SETTINGS = ['theme', 'language', 'displayName', 'callName', 'codeFont', 'codeFontSize', 'codeThemeDark', 'codeThemeLight', 'interfaceFont', 'responseFont', 'motion', 'transcriptSize', 'transcriptWidth', 'uiZoom', 'transcriptView', 'statusLabels', 'promptSuggestions', 'providerId', 'model', 'defaultEffort', 'artifactsEnabled', 'chartsEnabled', 'summaryNextSteps', 'unrelatedTask', 'firstReplyWaitSeconds'];
+const DISPLAY_SETTINGS = ['theme', 'language', 'displayName', 'callName', 'codeFont', 'codeFontSize', 'codeThemeDark', 'codeThemeLight', 'interfaceFont', 'responseFont', 'motion', 'bunnyReacts', 'transcriptSize', 'transcriptWidth', 'uiZoom', 'transcriptView', 'statusLabels', 'promptSuggestions', 'providerId', 'model', 'defaultEffort', 'artifactsEnabled', 'chartsEnabled', 'summaryNextSteps', 'unrelatedTask', 'firstReplyWaitSeconds'];
 export const remoteSettings = (settings) => pick(settings && typeof settings === 'object' ? settings : {}, DISPLAY_SETTINGS);
 /** A short plain name for a device from its browser's own words. */
 export function deviceLabel(userAgent = '') {

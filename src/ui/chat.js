@@ -17,6 +17,9 @@ import { renderMarkdown } from './markdown.js';
 import { confirmRewind, openRewindPanel } from './rewind.js';
 import { PROVIDER_SENTENCE, contextPartCount, memoryPanel, openContextView, suggestionCard, askRememberWhere } from './project-context.js';
 import { orderProviders } from './provider-order.js';
+import { pastedPictures, takeIn } from './paste-files.js';
+import { mountBunny } from './bunny.js';
+import { readableName, uniqueNames, localFacts, onlineFacts, pagesLine, pickerSections } from './model-list.js';
 import { thinkingLevels } from './thinking.js';
 import { createWorking, fmtDuration } from './bunny-working.js';
 import { pickGreeting } from './greetings.js';
@@ -34,6 +37,8 @@ import { newEvents, paintChip, shownEvents } from './remote-notice.js';
 import { closePanel, openPanel } from './remote-panel.js';
 import { showUpdateBar, watchInstall, watchUpdates } from './install-app.js';
 import { fitViewport } from './viewport-fit.js';
+import { createWaitLine } from './wait-line.js';
+import { firstSentence, foldPlan, restThinking } from './calm.js';
 import { bindPhoneBar } from './phone-bar.js';
 import { createWorkbench } from './workbench.js';
 import { afterCreditsFailure, attemptsAfterCredits } from './credit-fallback.js';
@@ -323,6 +328,9 @@ function chipDot(providerName) {
 
 function renderPicker() {
   const host = $('picker');
+  // a menu the person has open is not redrawn under the pointer: closePicker() draws what waited
+  if (host.querySelector('.picker-panel')) { state.pickerStale = true; return; }
+  state.pickerStale = false;
   host.replaceChildren();
 
   const trigger = button('', {
@@ -344,7 +352,7 @@ function renderPicker() {
     trigger.title = full; trigger.setAttribute('aria-label', `Model: ${full}`);
   } else if (state.selected) {
     const row = state.models.find((m) => m.id === state.selected.model && m.providerId === state.selected.providerId) ?? state.models.find((m) => m.id === state.selected.model);
-    const name = row?.displayName ?? state.selected.model;
+    const name = readableName(row?.displayName ?? state.selected.model, state.selected.model);
     trigger.append(chipDot(state.selected.providerName), element('span', { className: 'label', textContent: state.selected.providerId === 'bunny-local' ? `${name} · Bunny local` : name }));
     if (row?.freeKind) trigger.append(element('span', { className: 'chip-free', textContent: row.freeKind === 'daily' ? 'Free daily' : 'Free' }));
     trigger.title = `${name} (${state.selected.providerName})`; trigger.setAttribute('aria-label', `Model: ${name}, ${state.selected.providerName}`);
@@ -371,7 +379,7 @@ function renderPicker() {
   }
 
   trigger.addEventListener('click', () => {
-    if (host.querySelector('.picker-panel')) { closePicker(); return; }
+    if (host.querySelector('.picker-panel')) { closePicker(); $('picker-button')?.focus(); return; }
     openPicker(host, trigger);
   });
 }
@@ -434,6 +442,7 @@ function closePicker() {
   document.querySelector('.picker-panel')?.remove();
   document.querySelector('.picker-scrim')?.remove();
   $('picker-button')?.setAttribute('aria-expanded', 'false');
+  if (state.pickerStale) renderPicker();
 }
 
 /** MB11/MB12: the job and the effort live at the foot of the model popup. They drive the same state as before (job choice, the effort select, which still holds the value). */
@@ -441,7 +450,7 @@ function pickerFoot() {
   const avail = jobAvailability(state.models ?? []);
   const jobSelect = element('select', { id: 'job-select', className: 'select quiet', 'aria-label': 'Job' });
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  jobSelect.append(element('option', { value: 'auto', textContent: 'Best pick: Auto, from each message' }));
+  jobSelect.append(element('option', { value: 'auto', textContent: 'Auto' }));
   for (const [id, job] of Object.entries(JOBS)) {
     const a = avail[id];
     const none = a.runnable === 0;
@@ -453,24 +462,22 @@ function pickerFoot() {
   jobSelect.addEventListener('change', () => {
     state.jobChoice = jobSelect.value;
     localStorage.setItem('bunny.job', state.jobChoice);
-    refreshAutoPreview(); // paints the chip again, which closes the popup: it is opened again, with the new job in it
+    closePicker();
+    refreshAutoPreview(); // paints the chip again; the popup is opened again, with the new job in it
     const t = $('picker-button');
     if (t && state.models.length) { t.setAttribute('aria-expanded', 'false'); openPicker($('picker'), t); }
   });
   const nowEffort = $('effort-level')?.value ?? 'medium';
-  const seg = element('div', { className: 'picker-seg', role: 'radiogroup', 'aria-label': 'Effort' });
-  for (const [v, label] of [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['max', 'Max']]) {
-    const b = button(label, { type: 'button', role: 'radio', 'aria-checked': String(v === nowEffort), className: 'picker-chip', 'aria-pressed': String(v === nowEffort), 'data-effort': v });
-    b.addEventListener('click', () => {
-      const sel = $('effort-level');
-      if (sel) { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); }
-      for (const o of seg.children) { const on = o.dataset.effort === v; o.setAttribute('aria-checked', String(on)); o.setAttribute('aria-pressed', String(on)); }
-    });
-    seg.append(b);
-  }
-  return element('div', { className: 'picker-foot' },
+  const effort = element('select', { className: 'select quiet', 'aria-label': 'Effort', 'data-effort': '1', title: 'Max: the longest answers and most steps; slower on a model on this PC' });
+  for (const [v, label] of [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['max', 'Max']]) effort.append(element('option', { value: v, textContent: label }));
+  effort.value = nowEffort;
+  effort.addEventListener('change', () => {
+    const sel = $('effort-level');
+    if (sel) { sel.value = effort.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+  });
+  return element('div', { className: 'picker-foot quiet' },
     element('label', { className: 'picker-foot-row' }, element('span', { className: 'picker-details-k', textContent: 'Job' }), jobSelect),
-    element('div', { className: 'picker-foot-row' }, element('span', { className: 'picker-details-k', textContent: 'Effort' }), seg));
+    element('label', { className: 'picker-foot-row' }, element('span', { className: 'picker-details-k', textContent: 'Effort' }), effort));
 }
 function openPicker(host, trigger) {
   trigger.setAttribute('aria-expanded', 'true');
@@ -520,28 +527,23 @@ function openPicker(host, trigger) {
   filtersBtn.addEventListener('click', () => { bar.hidden = !bar.hidden; filtersBtn.setAttribute('aria-expanded', String(!bar.hidden)); });
   paintBar();
 
-  // POLISH S6: a provider whose model list could not be read is named here with a retry, never just missing
-  const problems = element('div', { className: 'picker-problems' });
-  const paintProblems = async () => {
-    let rows = [];
-    try { rows = await getJSON('/api/models/problems'); } catch { /* no word is better than a wrong one */ }
-    problems.replaceChildren(...rows.map((r) => {
-      const again = button('Retry', { className: 'ghost sm' });
-      again.addEventListener('click', async () => {
-        again.disabled = true;
-        try { state.models = visibleModels(await getJSON('/api/models?refresh=1')); } catch { /* the problem line says what is still true */ }
-        await paintProblems();
-        paint(search.value);
-      });
-      return element('div', { className: 'hint picker-problem', role: 'status', title: r.message ?? '' }, `${r.providerName} couldn't load its models. `, again);
-    }));
+  // POLISH S6: a provider whose model list could not be read is named at its own heading with a retry, never just missing
+  let problems = [];
+  const loadProblems = async () => {
+    const before = problems.length;
+    try { problems = await getJSON('/api/models/problems'); } catch { problems = []; /* no word is better than a wrong one */ }
+    if (problems.length || before) paint(search.value); // nothing to name: the list, and the highlight in it, stay as they are
   };
-  panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, problems, list, pickerFoot());
-  paintProblems();
-  panel.querySelector('.picker-handle').addEventListener('click', () => { closePicker(); trigger.focus(); });
+  const retry = async (again) => {
+    again.disabled = true;
+    try { state.models = visibleModels(await getJSON('/api/models?refresh=1')); } catch { /* the heading says what is still true */ }
+    await loadProblems();
+  };
+  panel.append(element('button', { className: 'picker-handle', type: 'button', 'aria-label': 'Close the model list', tabIndex: -1 }), search, filtersBtn, bar, count, list, pickerFoot());
+  panel.querySelector('.picker-handle').addEventListener('click', () => { closePicker(); $('picker-button')?.focus(); });
   // On a phone the list is a bottom sheet over a dimmed page; a tap on the dimmed page closes it
   const scrim = element('div', { className: 'picker-scrim' });
-  scrim.addEventListener('click', () => { closePicker(); trigger.focus(); });
+  scrim.addEventListener('click', () => { closePicker(); $('picker-button')?.focus(); });
   host.append(scrim, panel);
   search.focus();
 
@@ -549,7 +551,7 @@ function openPicker(host, trigger) {
   // The focus stays in the search box so typing keeps working.
   let active = 0;
 
-  const items = () => [...list.querySelectorAll('.picker-item:not(.picker-get-more)')];
+  const items = () => [...list.querySelectorAll('.picker-item:not(.picker-get-more):not(:disabled)')];
 
   const highlight = () => {
     const all = items();
@@ -593,12 +595,14 @@ function openPicker(host, trigger) {
     list.append(manage);
   };
 
+  let named = new Map();
+  const words = (m) => named.get(m.id) ?? readableName(m.displayName ?? m.id, m.id);
   const paint = (query) => {
     const q = query.trim().toLowerCase();
     list.replaceChildren();
     const filtered = filterCount() > 0;
     const rows = state.models.filter((m) =>
-      (!q || m.id.toLowerCase().includes(q) || m.providerName.toLowerCase().includes(q))
+      (!q || [m.id, m.providerName, m.displayName ?? '', readableName(m.displayName ?? m.id, m.id)].some((t) => String(t).toLowerCase().includes(q)))
       && (!filters.providers.size || filters.providers.has(m.providerId))
       && (!filters.abilities.size || [...filters.abilities].every((a) => has(m, a)))
       && (!filters.freeOnly || m.freeKind));
@@ -609,7 +613,7 @@ function openPicker(host, trigger) {
     count.hidden = !filtered && !q;
     count.textContent = `${byModel.size} of ${totalModels} models`;
     const matches = rows;
-    if (!matches.length) {
+    if (!matches.length && (q || filtered || !problems.length)) {
       list.append(element('div', { className: 'picker-empty', textContent: say('chat.noModelMatches') }));
       addShowAll();
       addManage();
@@ -617,83 +621,78 @@ function openPicker(host, trigger) {
       highlight();
       return;
     }
-    let currentProvider = null;
-    if (!q && !filtered) { // filtering hides Auto and the suggestions, as drawn
-      const job = state.resolvedJob ?? 'chat';
-      const autoItem = button('', { className: 'picker-item picker-auto', role: 'option', 'aria-selected': String(Boolean(state.modelAuto)) });
-      autoItem.id = 'model-auto';
-      autoItem.append(
-        element('span', { className: 'model-name', textContent: say('chat.bestPick') }),
-        element('span', { className: 'model-desc', textContent: `Best available for ${JOBS[job].label.toLowerCase()}, then the next if it fails` }),
-      );
-      autoItem.addEventListener('click', () => {
-        state.modelAuto = true;
-        localStorage.setItem('bunny.modelAuto', '1');
-        closePicker();
-        refreshAutoPreview();
-        $('picker-button')?.focus();
-      });
-      list.append(autoItem);
-      const favs = readList('bunny.favourites');
-      const groupOf = (id) => { const g = state.models.filter((m) => m.id === id); return g.length ? g : null; };
-      for (const [label, ids, key] of [['Favourites', favs, 'fav-'], ['Recent', readList('bunny.recent').filter((id) => !favs.includes(id)), 'recent-']]) {
-        const groups = ids.map(groupOf).filter(Boolean);
-        if (!groups.length) continue;
-        list.append(element('div', { className: 'picker-group', textContent: label }));
-        for (const g of groups) list.append(modelItem(g, key));
-      }
-      const bestIds = [...new Set(rankModels(state.models, job).map((m) => m.id))].slice(0, 5);
-      if (bestIds.length) {
-        list.append(element('div', { className: 'picker-group', textContent: `Best for ${JOBS[job].label}` }));
-        for (const id of bestIds) list.append(modelItem(state.models.filter((m) => m.id === id), 'best-'));
-      }
-      list.append(element('div', { className: 'picker-group picker-group-all', textContent: 'All models' }));
-    }
-    const groups = [...byModel.values()];
+    named = uniqueNames(state.models);
+    const job = state.resolvedJob ?? 'chat';
+    const groups = [...byModel.values()].map(rowsInOrderOf);
     const top = (g) => Math.max(0, ...g.map((m) => Number(m.contextLength) || 0));
-    const nameOf = (g) => String(g[0].displayName ?? g[0].id);
+    const nameOf = (g) => words(g[0]);
     if (sort === 'name') groups.sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: 'base' }));
     else if (sort === 'context') groups.sort((a, b) => top(b) - top(a) || nameOf(a).localeCompare(nameOf(b)));
-    // LM-4: a local model is the person's own pick: it has its own group, never under Best for and never mixed into All models
-    const isLocal = (g) => g[0].providerId === 'bunny-local';
-    for (const group of groups.filter((g) => !isLocal(g))) list.append(modelItem(group));
-    addShowAll();
-    const mine = groups.filter(isLocal);
-    if (mine.length || (!q && !filtered)) {
-      list.append(element('div', { className: 'picker-group picker-group-local', textContent: 'Bunny local · on this PC' }));
-      if (mine.length) for (const group of mine) list.append(modelItem(group));
-      else list.append(element('div', { className: 'picker-empty', textContent: 'No models downloaded yet' }));
-      if (!q && !filtered) addGetMore();
+    const current = !state.modelAuto && state.selected ? { providerId: state.selected.providerId, id: state.selected.model } : null;
+    const favs = readList('bunny.favourites');
+    const sections = pickerSections({
+      groups, current, favourites: favs, recent: readList('bunny.recent'), job: JOBS[job].label.toLowerCase(), filtering: Boolean(q) || filtered, problems, sorted: sort !== 'recommended',
+      suggested: [...new Set(rankModels(state.models, job).map((m) => m.id))],
+    });
+    let firstProvider = true;
+    for (const part of sections) {
+      if (part.kind === 'auto') {
+        const autoItem = button('', { className: 'picker-item picker-auto', role: 'option', 'aria-selected': String(Boolean(state.modelAuto)) });
+        autoItem.id = 'model-auto';
+        autoItem.append(
+          element('span', { className: 'model-name', textContent: 'Auto' }),
+          element('span', { className: 'model-desc', textContent: navigator.onLine === false ? 'Offline: Bunny uses a model on this PC' : 'Picks the best model for each message' }),
+        );
+        autoItem.addEventListener('click', () => {
+          state.modelAuto = true;
+          localStorage.setItem('bunny.modelAuto', '1');
+          closePicker();
+          refreshAutoPreview();
+          $('picker-button')?.focus();
+        });
+        list.append(autoItem);
+        continue;
+      }
+      const stateText = element('span', { className: 'state' + (part.bad ? ' bad' : ''), textContent: part.bad ? `Couldn't load its models: ${part.bad} ` : part.state ?? '' });
+      if (part.bad) {
+        const again = button('Retry', { className: 'ghost sm' });
+        again.addEventListener('click', () => retry(again));
+        stateText.append(again);
+      }
+      let extra = '';
+      if (part.kind === 'local') extra = ' picker-group-local';
+      else if ((part.kind === 'provider' || part.kind === 'all') && firstProvider) { extra = ' picker-group-all'; firstProvider = false; }
+      list.append(element('div', { className: `picker-group${extra}` }, element('span', { textContent: part.heading }), stateText));
+      for (const group of part.groups) {
+        const section = part.kind === 'current' ? 'current-' : part.kind === 'picks' ? (favs.includes(group[0].id) ? 'fav-' : 'recent-') : part.kind === 'suggested' ? 'best-' : '';
+        list.append(modelItem(group, section, part.kind === 'current' ? current : null, part.kind === 'all'));
+      }
+      if (part.kind === 'local' && !part.groups.length && !sections.some((s) => s.kind === 'current' && s.groups[0][0].providerId === 'bunny-local')) {
+        const get = button('Get one…', { className: 'ghost sm' });
+        get.addEventListener('click', () => { closePicker(); openSettings('providers'); });
+        list.append(element('div', { className: 'picker-empty' }, 'No models on this PC yet. ', get));
+      }
     }
+    addShowAll();
+    if (!q && !filtered) addGetMore();
     addManage();
     active = 0;
     highlight();
   };
 
-  // One row per model: its name, its context size, and every provider as a tag in the order Bunny tries them (Free first, then Free daily).
+  // One row per model, two lines: a readable name and the facts that differ. The other providers are under Details.
   const rowsInOrderOf = providerRowsInOrder;
 
-  function modelItem(group, section = '') {
+  function modelItem(group, section = '', current = null, naming = false) {
     const first = group[0];
-    const rowsInOrder = rowsInOrderOf(group);
-    const chosen = rowsInOrder[0];
-    const item = pickerItem(chosen);
-    item.classList.add('picker-model');
-    if (section) item.dataset.section = section.replace(/-$/, ''); // the same model again, under Best for / Favourites / Recent
+    const chosen = (current && group.find((m) => m.providerId === current.providerId)) || first;
+    const item = pickerItem(chosen, section, Boolean(current), naming);
     item.id = `model-${section}${first.id}`.replace(/[^a-zA-Z0-9-]/g, '-');
     if (readList('bunny.favourites').includes(first.id)) item.querySelector('.model-name')?.append(element('span', { className: 'picker-star', textContent: '★', title: 'Favourite' }));
-    const tags = element('span', { className: 'picker-tags' });
-    for (const m of rowsInOrder) {
-      const tag = element('span', { className: 'picker-tag' + (m.unavailable ? ' is-out' : ''), textContent: m.providerId === 'bunny-local' ? `${m.providerName} · ${m.note ?? ''}${m.fitText ? ` · ${m.fitText}` : ''}`.replace(/ · $/, '') : m.providerName });
-      if (m.freeKind) tag.append(element('span', { className: 'picker-free', textContent: m.freeKind === 'daily' ? 'Free daily' : 'Free' }));
-      tags.append(tag);
-    }
-    item.append(tags);
     // the details open from their own button beside the row (a button inside a button is not valid)
-    const more = button('Details ›', { className: 'picker-details-link', 'aria-label': `Details for ${first.displayName ?? first.id}` });
+    const more = button('Details ›', { className: 'picker-details-link', 'aria-label': `Details for ${words(first)}` });
     more.addEventListener('click', (e) => { e.stopPropagation(); openDetails(group); });
-    const ctx = compactContext(rowsInOrder.reduce((n, m) => Math.max(n, Number(m.contextLength) || 0), 0));
-    return element('div', { className: 'picker-row' }, item, ctx ? element('span', { className: 'picker-ctx', title: 'Context size', textContent: ctx }) : '', more);
+    return element('div', { className: 'picker-row' + (current ? ' is-current' : '') }, item, more);
   }
 
   // The details of one model: its providers in the order Bunny tries them (move with the arrows, saved on this computer per model) and a favourite.
@@ -702,7 +701,7 @@ function openPicker(host, trigger) {
     const parts = [search, filtersBtn, bar, count, list];
     const wasHidden = parts.map((p) => p.hidden);
     parts.forEach((p) => { p.hidden = true; });
-    const det = element('div', { className: 'picker-details', role: 'region', 'aria-label': `${first.displayName ?? first.id} details` });
+    const det = element('div', { className: 'picker-details', role: 'region', 'aria-label': `${words(first)} details` });
     const back = button('‹ Back', { className: 'picker-back' });
     const leave = () => { det.remove(); parts.forEach((p, i) => { p.hidden = wasHidden[i]; }); paint(search.value); search.focus(); };
     back.addEventListener('click', leave);
@@ -755,11 +754,17 @@ function openPicker(host, trigger) {
         }))) : null;
       det.replaceChildren(
         back,
-        element('h3', { textContent: first.displayName ?? first.id }),
-        element('div', { className: 'picker-details-meta', textContent: [first.contextLength ? `${Number(first.contextLength).toLocaleString()} tokens of context` : first.contextAssumed ? `about ${Number(first.contextAssumed).toLocaleString()} tokens of context (the server did not say)` : '', ...abilities].filter(Boolean).join(' · ') || first.id }),
-        element('div', { className: 'picker-details-k', textContent: 'Providers, in the order Bunny tries them' }),
-        order,
-        element('div', { className: 'picker-details-note', textContent: rows.length > 1 ? 'The first one is used when you pick this model. The order is kept on this computer.' : 'Only one provider has this model.' }),
+        element('h3', { textContent: words(first) }),
+        element('div', { className: 'picker-details-meta', textContent: (first.providerId === 'bunny-local' ? ['On this PC', localFacts(first), ...abilities] : [first.contextLength ? pagesLine(first.contextLength) : first.contextAssumed ? `about ${Number(first.contextAssumed).toLocaleString()} tokens of context (the server did not say)` : '', ...abilities]).filter(Boolean).join(' · ') }),
+        element('div', { className: 'picker-details-k', textContent: first.providerId === 'bunny-local' ? 'About this file' : 'About this model' }),
+        element('div', { className: 'picker-details-meta picker-details-file', textContent: (first.providerId === 'bunny-local'
+          ? [`File: ${first.displayName ?? first.id}`, first.sizeBytes ? `Size on disk: ${(first.sizeBytes / 1024 ** 3).toFixed(1)} GB` : '', pagesLine(first.contextLength), `Code: ${first.id}`]
+          : [`Code: ${first.id}`]).filter(Boolean).join('\n') }),
+        ...(first.providerId === 'bunny-local' ? [] : [
+          element('div', { className: 'picker-details-k', textContent: 'Providers, in the order Bunny tries them' }),
+          order,
+          element('div', { className: 'picker-details-note', textContent: rows.length > 1 ? 'The first one is used when you pick this model. The order is kept on this computer.' : 'Only one provider has this model.' }),
+        ]),
         ...(think ? [think] : []),
         fav,
       );
@@ -774,43 +779,42 @@ function openPicker(host, trigger) {
     det.querySelector('.picker-back').focus();
   }
 
-  function pickerItem(m, section = '') {
-      const isCurrent = !state.modelAuto && state.selected
-        && state.selected.model === m.id && state.selected.providerId === m.providerId;
-      const item = button('', {
-        className: 'picker-item', role: 'option', 'aria-selected': String(Boolean(isCurrent)),
-      });
-      item.id = `model-${section}${m.providerId}-${m.id}`.replace(/[^a-zA-Z0-9-]/g, '-');
-      item.dataset.model = m.id;
-      item.dataset.provider = m.providerId;
-      if (section) item.dataset.section = section; // the same model again, under "Best for …"
-      item.append(
-        element('span', { className: 'model-name', textContent: m.displayName ?? m.id }),
-        element('span', {
-          className: 'model-desc',
-          textContent: m.id,
-        }),
-      );
-      if (m.unavailable) {
-        // The provider publishes it, but this account cannot use it. Saying so
-        // is better than letting the person find out by failing.
-        item.classList.add('unavailable');
-        item.dataset.unavailable = m.unavailable;
-        item.title = m.unavailable;
-        item.querySelector('.model-name')?.append(
-          element('span', { className: 'tag', textContent: 'unavailable' }));
-      }
-      const abilities = [...modelAbilities(m).abilities].filter((a) => a !== 'chat' && a !== 'research' && (a !== 'speech' || modelAbilities(m).nativeSpeech));
-      if (abilities.length) item.querySelector('.model-desc')?.append(` · ${abilities.map((a) => JOBS[a].label).join(', ')}`);
-      item.addEventListener('click', () => selectModel(m));
-      return item;
+  function pickerItem(m, section = '', pinned = false, naming = false) {
+    const isCurrent = !state.modelAuto && state.selected
+      && state.selected.model === m.id && state.selected.providerId === m.providerId;
+    const item = button('', { className: 'picker-item picker-model', role: 'option', 'aria-selected': String(Boolean(isCurrent)) });
+    item.dataset.model = m.id;
+    item.dataset.provider = m.providerId;
+    if (section) item.dataset.section = section.replace(/-$/, ''); // the same model again, under This chat, Your picks or Suggested
+    const local = m.providerId === 'bunny-local';
+    const gone = navigator.onLine === false && !runsOnThisPc(m);
+    const abilities = [...modelAbilities(m).abilities];
+    const name = element('span', { className: 'model-name', textContent: words(m) });
+    item.title = m.id;
+    if (pinned) name.prepend(element('span', { className: 'picker-tick', 'aria-hidden': 'true', textContent: '✓ ' }));
+    const desc = element('span', { className: 'model-desc' });
+    const free = !local && m.freeKind ? element('span', { className: 'picker-free', textContent: m.freeKind === 'daily' ? 'Free daily' : 'Free' }) : null;
+    const facts = local ? localFacts(m) : onlineFacts(m, abilities);
+    const parts = m.unavailable ? ['Not available on this account'] : gone ? ['Needs internet', free] : [pinned && local ? 'On this PC' : pinned || naming ? m.providerName : '', free, facts];
+    parts.filter(Boolean).forEach((p, i) => desc.append(...(i ? [' · ', p] : [p])));
+    item.append(name, desc);
+    if (m.unavailable) {
+      // The provider publishes it, but this account cannot use it. Saying so is better than letting the person find out by failing.
+      item.classList.add('unavailable');
+      item.dataset.unavailable = m.unavailable;
+      item.title = m.unavailable;
+    }
+    if (gone) { item.classList.add('unavailable'); item.disabled = true; }
+    item.addEventListener('click', () => selectModel(m));
+    return item;
   }
 
   paint('');
+  loadProblems();
   search.addEventListener('input', () => paint(search.value));
   search.addEventListener('keydown', (e) => {
     const all = items();
-    if (e.key === 'Escape') { closePicker(); trigger.focus(); return; }
+    if (e.key === 'Escape') { closePicker(); $('picker-button')?.focus(); return; }
     if (!all.length) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, all.length - 1); highlight(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); highlight(); }
@@ -818,7 +822,7 @@ function openPicker(host, trigger) {
     else if (e.key === 'End') { e.preventDefault(); active = all.length - 1; highlight(); }
     else if (e.key === 'Enter') { e.preventDefault(); all[active]?.click(); }
   });
-  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePicker(); trigger.focus(); } });
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePicker(); $('picker-button')?.focus(); } });
   setTimeout(() => {
     // a click on something inside the picker that was rebuilt by that very click (the arrows in the details) is not outside
     const outside = (ev) => {
@@ -827,13 +831,6 @@ function openPicker(host, trigger) {
     };
     document.addEventListener('click', outside);
   }, 0);
-}
-
-// 1048576 -> "1M", 262144 -> "256K", 128000 -> "128K"
-function compactContext(n) {
-  if (!n) return '';
-  if (n >= 900000) return `${Math.round(n / 1e5) / 10}M`.replace('.0M', 'M');
-  return `${Math.round(n % 1000 === 0 ? n / 1000 : n / 1024)}K`;
 }
 
 async function selectModel(m) {
@@ -854,6 +851,8 @@ async function selectModel(m) {
     return;
   }
   await sendJSON('/api/settings', 'PUT', { providerId: m.providerId, model: m.id });
+  // a message was waiting for the network and a model on this PC has now been chosen: it can be answered now
+  if (state.queued && navigator.onLine === false && runsOnThisPc(m)) await resumeQueued({ back: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -1205,11 +1204,14 @@ function paintMessages() {
   // W4-5c: a reply saves ONE thinking text; when steps came before its answer, its "Thought for" row goes before the first of them
   // (thinking, then the step it led to), the same order the live line settles in.
   const thoughtAt = new Map();
+  const restOf = new Map(); // an answer whose steps kept their own thinking shows only what came after them
   state.messages.forEach((m, index) => {
     if (m.role !== 'assistant' || m.kind === 'tool_call' || !m.thinking) return;
     let first = index;
     while (first > 0 && state.messages[first - 1].kind === 'tool_call') first -= 1;
-    if (first < index) thoughtAt.set(first, m);
+    const steps = state.messages.slice(first, index);
+    if (steps.some((s) => s.thought)) restOf.set(m, restThinking(m, steps));
+    else if (first < index) thoughtAt.set(first, m);
   });
   const early = new Set(thoughtAt.values());
   state.messages.forEach((m, index) => {
@@ -1218,7 +1220,8 @@ function paintMessages() {
       const t = thoughtAt.get(index);
       host.append(thoughtRow(t.thinking, t.thinkingMs));
     }
-    const el = renderMessage(m, { skipThinking: early.has(m) });
+    if (m.kind === 'tool_call' && m.thought) { flushRun(); host.append(thoughtRow(m.thought, m.thoughtMs, m.note)); }
+    const el = renderMessage(m, { skipThinking: early.has(m), thought: restOf.get(m) });
     if (!groupable(m)) { flushRun(); host.append(el); return; }
     if (m.note) flushRun(); // narration starts a new group
     run.push({ m, el, last: index === state.messages.length - 1 });
@@ -1468,10 +1471,11 @@ function signInStep(info) {
   return box;
 }
 
-function renderMessage(m, { skipThinking = false } = {}) {
+function renderMessage(m, { skipThinking = false, thought = null } = {}) {
   const wrap = element('div', { className: `msg ${m.role}`, dataset: { role: m.role, id: m.id ?? '' } });
 
   // ENGINES-OUT: a chat that was on Claude Code or Codex says, once, that it now runs on Bunny's own engine (the words are the server's, from Design's drawing)
+  if (m.kind === 'tools-note') { wrap.className = 'msg tools-note'; wrap.append(element('div', { className: 'sub', role: 'note', textContent: String(m.content ?? '') })); return wrap; }
   if (m.kind === 'engine-switch') { wrap.className = 'msg engine-switch'; wrap.append(element('div', { className: 'es-divider', role: 'separator' }, element('span', { textContent: String(m.content ?? '') }))); return wrap; }
 
   // Tool call block: collapsible, shows the tool name, args and result
@@ -1526,14 +1530,21 @@ ${m.result ?? ''}`.trim())) ? 'Copied' : 'Copy failed'); });
 
   // A reply that failed: why, kept in the chat.
   if (m.kind === 'error') {
+    // a program that was running when Bunny closed: one line, not a failed reply
+    if (m.unfinished) { wrap.classList.add('error-note'); wrap.append(element('p', { className: 'hint', textContent: m.content })); return wrap; }
+    const interrupted = stoppedReport(m, m); // steps ran before it: one card carries the reason, in place of the failed row
+    if (interrupted) { wrap.append(interrupted); return wrap; }
+    if (m.stopped) { wrap.classList.add('error-note'); wrap.append(element('p', { className: 'hint', textContent: m.content })); return wrap; } // stopped before any words: the line itself, not a failed reply
+    if (state.droppedNotes?.has(m.id) || (state.queued && m === state.messages.at(-1))) { wrap.hidden = true; return wrap; } // the line under the chat says what happened
     wrap.classList.add('error-note');
     // One line that opens to the provider's own words, with a way on: Try again, or choose another model.
     const group = element('div', { className: 'tool-group' });
     const line = element('button', { className: 'tool-group-line', type: 'button', 'aria-expanded': 'false' });
-    line.append(chevron(), element('span', { className: 'tool-group-summary', textContent: 'The reply failed' }), element('span', { className: 'tool-group-meta is-failed', textContent: 'Failed' }));
+    line.append(chevron(), element('span', { className: 'tool-group-summary', textContent: failedLine(m.content) }), element('span', { className: 'tool-group-meta is-failed', textContent: 'Failed' }));
     line.addEventListener('click', () => { const open = !group.classList.contains('is-open'); group.classList.toggle('is-open', open); line.setAttribute('aria-expanded', String(open)); });
     const rows = element('div', { className: 'tool-group-rows error-note-detail' });
     rows.append(element('p', { className: 'error-note-text', textContent: m.content ?? 'The reply failed.' }));
+    if (m.pictureNote) rows.append(element('p', { className: 'hint picture-note', textContent: m.pictureNote }));
     const copyErr = button('Copy', { className: 'ghost small' });
     copyErr.addEventListener('click', async () => { flash(copyErr, (await copyText(m.content ?? '')) ? 'Copied' : 'Copy failed'); });
     const again = button('Try again', { className: 'primary small' });
@@ -1610,20 +1621,23 @@ ${m.result ?? ''}`.trim())) ? 'Copied' : 'Copy failed'); });
     const label = provider ? `${row?.displayName ?? m.model} (${provider}${row?.freeKind ? ', free' : ''})` : (row?.displayName ?? m.model);
     wrap.append(element('div', { className: 'msg-meta model-meta', textContent: label }));
   }
-  if (m.role === 'assistant' && m.thinking && !skipThinking) wrap.append(thinkingBlock(m.thinking, { ms: m.thinkingMs }));
+  const thinking = thought ?? m;
+  if (m.role === 'assistant' && thinking.thinking && !skipThinking) wrap.append(thinkingBlock(thinking.thinking, { ms: thinking.thinkingMs }));
   const body = element('div', { className: 'body' });
   if (m.role === 'assistant') body.append(renderMarkdown(m.content, { foldCode: true, noAutoLoad: m.noAutoLoad === true }));
   else body.textContent = m.content;
   if (m.role === 'assistant' && m.pcSources?.length) markSourceNumbers(body, m.pcSources.length); // [1], [2] marks for the files the answer used
   wrap.append(body);
+  if (m.role === 'assistant' && m.pictureNote) wrap.append(element('p', { className: 'hint picture-note', textContent: m.pictureNote }));
   if (m.role === 'assistant' && m.pcSources?.length) wrap.append(sourcesRow(document, m.pcSources, { bridge: window.bunnyDesktop ?? null, say: (text) => flashStatus(text) }));
 
-  if (m.kind === 'summary' || m.kind === 'partial') {
+  const cutReply = m.kind === 'partial' && (m.cut || cutOffBy(m)); // said by the card or the failed row below, not by a tag
+  if (m.kind === 'summary' || (m.kind === 'partial' && !cutReply)) {
     const meta = element('div', { className: 'meta' },
       element('span', { className: 'tag', textContent: say(m.kind === 'summary' ? 'chat.summary' : 'chat.stopped') }));
     // The messages above a summary are still here to read; the model reads the summary instead.
     if (m.kind === 'summary') meta.append(element('span', { className: 'hint', textContent: ' The messages above stay here; to save room, Bunny now reads this summary instead of them.' }));
-    if (m.kind === 'partial') meta.append(element('span', { className: 'hint', textContent: ' Send "continue" and Bunny picks up where it stopped.' }));
+    if (m.kind === 'partial' && !state.queued) meta.append(element('span', { className: 'hint', textContent: ' Send "continue" and Bunny picks up where it stopped.' }));
     wrap.append(meta);
     if (m.kind === 'partial') {
       const report = stoppedReport(m);
@@ -1823,6 +1837,7 @@ async function retry(m) {
 }
 
 async function promote(m) {
+  if (state.incognito) { $('error').textContent = 'Incognito chats save nothing, artifacts included. Use Copy instead.'; return; }
   const artifact = await sendJSON('/api/artifacts', 'POST', {
     sessionId: state.sessionId,
     title: inferTitle(m.content),
@@ -1906,7 +1921,7 @@ async function loadMcpServers() {
 
 /** One round button in the box's corner: Send, or Stop while a reply runs (never both, so the row never wraps). A waiting question card takes the typed reply, so Send stays then. */
 function syncSendStop(running = Boolean(state.streaming)) {
-  const answering = Boolean(state.openQuestion) && Boolean($('input')?.value.trim()); // a waiting question: with text in the box the button sends it as the answer, with an empty box it is Stop
+  const answering = Boolean($('input')?.value.trim()); // one button: with text in the box it sends (an answer to a waiting question, or a message that waits in line), with an empty box it is Stop
   $('send').hidden = running && !answering;
   $('send').disabled = running && !answering;
   $('stop').hidden = !running || answering;
@@ -1915,6 +1930,7 @@ function syncSendStop(running = Boolean(state.streaming)) {
 function setStreaming(on) {
   syncSendStop(on);
   syncFreeSpace(on);
+  if (!on) setTimeout(() => waitLine.ended(), 0); // after whatever follows this reply has had its turn to begin
   // While the next model starts after a failure, the calm "X is slow. Trying Y…" line stays instead of "Streaming…".
   $('status').textContent = on ? (state.tryingNote || 'Streaming…') : '';
   if (!on) state.tryingNote = null;
@@ -1957,7 +1973,7 @@ function flashStatus(text, ms = 3000) {
  * @param {{path: string, payload: object}} opts
  * @returns {Promise<{assembled: string, meter: object|null}>}
  */
-async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError = false }) {
+async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError = false, firstWords = null }) {
   // quietError: the caller decides whether and how to show a failure (the fallback loop shows only the last one).
   let errorInfo = null;
   const showError = (text) => { errorInfo = { ...(errorInfo ?? {}), message: text }; if (!quietError) $('error').textContent = text; };
@@ -1973,6 +1989,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
   let aborted = false;
   let errorCode = null;
   let gotDone = false;
+  let ranStep = false; // a step ran in this reply: no model on this PC may take the turn over and do it again
   // The reply is drawn as Markdown while it streams, a few times a second, so long
   // code arrives already folded instead of as a wall of text.
   let paintQueued = false;
@@ -1993,7 +2010,10 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
   };
   bodyEl.textContent = '';
   // The hopping bunny under the reply, with a word that matches what is happening.
-  const working = createWorking(mood, { model: state.selected?.model ?? '', openThinking: ['thinking', 'verbose'].includes(state.settings?.transcriptView) });
+  // the model really asked, by the name the person knows it by: a file of their own is not shown as its id
+  const asked = { providerId: payload?.providerId ?? state.selected?.providerId, id: payload?.model ?? state.selected?.model };
+  const askedName = (state.models ?? []).find((m) => m.providerId === asked.providerId && m.id === asked.id)?.displayName;
+  const working = createWorking(mood, { model: (asked.providerId === 'bunny-local' && askedName) || asked.id || '', openThinking: ['thinking', 'verbose'].includes(state.settings?.transcriptView) });
   bodyEl.closest('.msg')?.after(working.el);
   // LOCAL-MODELS: a local model that is not running yet is being started; the line says so until the first words arrive (it ends on the first delta, a step or an error)
   if (state.selected?.providerId === 'bunny-local' && !state.modelAuto) {
@@ -2008,9 +2028,23 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     if (done.text && msg) msg.before(thoughtRow(done.text, done.ms));
   };
 
+  // Bunny's own model can read for minutes before it sends anything: after 15 s of nothing the line under the reply says so.
+  // While it is still being started the line keeps saying that, and it is asked again shortly.
+  let quiet = true;
+  let readingTimer = 0;
+  const reading = () => getJSON('/api/local-models').then((st) => {
+    if (!quiet || controller.signal.aborted) return;
+    if (st?.running) working.set('prompt');
+    else readingTimer = setTimeout(reading, 3000);
+  }).catch(() => {});
+  if ((payload?.providerId ?? state.selected?.providerId) === 'bunny-local') readingTimer = setTimeout(reading, 15_000);
+  const heard = () => { quiet = false; clearTimeout(readingTimer); };
+
   const handlers = {
     signal: controller.signal,
     onDelta: (delta) => {
+      heard();
+      if (firstWords) { state.tryingNote = firstWords; $('status').textContent = firstWords; firstWords = null; } // a model that had to start is now answering
       settleThinking();
       assembled += delta;
       segment += delta;
@@ -2026,8 +2060,10 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     onDone: (info) => { gotDone = true; meter = info?.context ?? null; },
     onError: (err) => {
       if (['local.memory', 'local.missing', 'local.changed'].includes(err.code)) { errorCode = err.code; errorInfo = { scope: 'other', message: '' }; showLocalError(bodyEl, err); return; } // a card with its buttons, never a red line
-      errorCode = err.code ?? 'chat.failed'; errorInfo = { scope: err.scope, reason: err.reason, unavailable: err.modelUnavailable, coolingUntil: err.coolingUntil, coolingScope: err.coolingScope, message: err.message }; showError(err.message ?? 'The request failed.'); },
+      errorCode = err.code ?? 'chat.failed'; errorInfo = { serverErrors: err.serverErrors, scope: err.scope, reason: err.reason, unavailable: err.modelUnavailable, coolingUntil: err.coolingUntil, coolingScope: err.coolingScope, message: err.message }; showError(err.message ?? 'The request failed.'); },
     onTool: (info) => {
+      heard();
+      ranStep = true;
       if (info.pcTainted) state.noAutoLoad = true; // file text from this PC is in this reply: the answer loads nothing by itself
       settleThinking();
       flushNote();
@@ -2037,13 +2073,13 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
       else working.set('thinking');
       working.el.parentNode?.append(working.el);
     },
-    onPermission: (info) => { settleThinking(); working.set('asking'); showLivePermission(bodyEl, info); },
-    onBrowser: (info) => runBrowserAction(info),
-    onCapability: (info) => { settleThinking(); working.set('asking'); showLiveCapability(bodyEl, info); },
+    onPermission: (info) => { heard(); settleThinking(); working.set('asking'); showLivePermission(bodyEl, info); },
+    onBrowser: (info) => { heard(); runBrowserAction(info); },
+    onCapability: (info) => { heard(); settleThinking(); working.set('asking'); showLiveCapability(bodyEl, info); },
     onNotice: (info) => showLiveNotice(bodyEl, info),
     onTasks: (info) => showLiveTasks(bodyEl, info.tasks ?? []),
-    onThinking: (info) => { working.alive(); working.addThinking(info.text ?? ''); },
-    onQuestion: (info) => { settleThinking(); flushNote(); working.set('asking'); showLiveQuestion(bodyEl, info); },
+    onThinking: (info) => { heard(); working.alive(); working.addThinking(info.text ?? ''); },
+    onQuestion: (info) => { heard(); settleThinking(); flushNote(); working.set('asking'); showLiveQuestion(bodyEl, info); },
     onWaiting: (info) => notifyWaiting(info), // W6-25
     onNewChat: (info) => { state.pendingNewChat = info; },
   };
@@ -2052,6 +2088,9 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     segment = '';
     if (!note) return;
     const msg = bodyEl.closest('.msg');
+    const above = msg?.previousElementSibling; // the thought that led here does not repeat the sentence now shown
+    const own = above?.classList.contains('thinking-row') ? above.querySelector('.thinking-text')?.textContent : null;
+    if (own && !firstSentence(own, note)) above.querySelector('.thought-first')?.remove();
     msg?.before(stepNote(note));
     bodyEl.textContent = '';
   }
@@ -2073,6 +2112,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
       errorCode = 'chat.noReply';
       showError('The reply stopped without finishing. Send "continue" to pick up where it stopped.');
     }
+    heard();
     settleThinking(); // thinking that was still open when the reply ended is kept as its row
     working.stop();
     state.streaming = null;
@@ -2081,7 +2121,8 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     bodyEl.classList.remove('is-streaming');
   }
 
-  return { assembled, meter, aborted, errorCode, errorInfo };
+  state.replyFailed = Boolean(aborted || errorInfo || errorCode); // a waiting message is not sent after that
+  return { assembled, meter, aborted, errorCode, errorInfo, ranStep };
 }
 
 /** Tool calls some models write out as text: they are run, so the markup is not shown. */
@@ -2097,6 +2138,22 @@ function stepNote(text, inline = false) {
   const note = element('div', { className: inline ? 'step-note' : 'msg assistant step-note' });
   note.append(renderMarkdown(text, { foldCode: true }));
   return note;
+}
+
+/** A long job reads calmly: older groups of finished steps become one line each; the newest, a failed step and a step with a card stay. */
+function foldSteps(msg) {
+  const before = [];
+  for (let n = msg.previousElementSibling; n && !n.classList.contains('user'); n = n.previousElementSibling) before.unshift(n);
+  const folded = before.reduce((n, el) => n + (el.classList.contains('tool-group') ? el.querySelectorAll('.live-tool').length : 0), 0);
+  const rows = before.map((el) => (el.classList.contains('live-tool')
+    ? { tool: true, status: el.dataset.status, extra: Boolean(el.querySelector('.attachments, .made-card, .artifact-card, .linked-card, .signin-step, .open-customize, .pc-results')) }
+    : { tool: false }));
+  for (const run of foldPlan(rows, folded)) {
+    const lines = run.map((i) => before[i]);
+    const mark = document.createComment('');
+    lines[0].before(mark);
+    mark.replaceWith(...buildToolGroup(lines.map((el) => ({ el, m: { tool: el.dataset.tool, status: el.dataset.status }, last: false }))));
+  }
 }
 
 /** A tool step, shown above the reply while it streams ("↳ Read src/app.js"). */
@@ -2143,6 +2200,7 @@ function showLiveTool(bodyEl, info) {
     // What the model made opens beside the chat, unless the browser is showing its work.
     loadArtifacts().then(() => (currentView() === 'browser' ? null : showArtifact(info.artifact.id))).catch(() => {});
   }
+  foldSteps(msg);
   msg.scrollIntoView({ block: 'end' });
 }
 
@@ -2272,18 +2330,20 @@ const stepResultText = (m) => {
 };
 
 /** The "Thought for" row as its own line in the thread, so it can sit among the steps. */
-function thoughtRow(text, ms) {
-  return element('div', { className: 'msg assistant thinking-row' }, thinkingBlock(text, { ms }));
+function thoughtRow(text, ms, above = '') {
+  return element('div', { className: 'msg assistant thinking-row' }, thinkingBlock(text, { ms, above }));
 }
 
 /** A finished stretch of thinking as a quiet row: "Thought for 21s" (just "Thought" when the time was not kept, as in old chats). */
-function thinkingBlock(text, { ms = 0 } = {}) {
+function thinkingBlock(text, { ms = 0, above = '' } = {}) {
   const box = element('details', { className: 'thinking' });
   if (['thinking', 'verbose'].includes(state.settings?.transcriptView)) box.open = true;
   box.append(
     element('summary', { textContent: Number(ms) >= 1000 ? `Thought for ${fmtDuration(Number(ms))}` : 'Thought' }),
     element('div', { className: 'thinking-text', textContent: text }),
   );
+  const first = firstSentence(text, above);
+  if (first) box.firstChild.append(element('span', { className: 'thought-first', textContent: ` · ${first}` }));
   return box;
 }
 /** The model's checklist: drawn as one list that updates in place, and in the Tasks pane. */
@@ -2323,38 +2383,123 @@ function renderTasksPane(tasks) {
 }
 
 /**
- * A stop is a report, not silence: how many steps ran, what was done, and a way on.
- * Shown only when steps ran before the stop (a stopped plain answer needs no report).
+ * What cut a reply short when it was not the person: the server follows a failed reply with its error note, or with the reply of the
+ * model that took over, and follows a Stop with nothing. 'connection', 'failed', or null for a Stop.
  */
-function stoppedReport(m) {
+function cutOffBy(m) {
+  // notes kept in the chat (a summary, an engine switch, a suggestion) are not replies: they are looked past
+  const next = state.messages.slice(state.messages.indexOf(m) + 1).find((x) => x.role === 'user' || ['text', 'partial', 'error', 'tool_call'].includes(x.kind ?? 'text') && !(x.kind === 'error' && x.unfinished));
+  return next?.role === 'assistant' && next.kind === 'error' ? causeOf(next) : null;
+}
+const causeOf = (note) => (note.stopped ? 'stopped' : note.closed ? 'closed' : /terminated|socket|ECONN|fetch failed|network|could not reach|cannot reach|unreachable/i.test(note.content ?? '') ? 'connection' : 'failed');
+
+/** The reason of a failed reply: the first sentence of the note, without the "<model> could not finish:" in front of it. */
+function failedReason(content) {
+  const said = String(content ?? '').replace(/^.*?could not finish: /, '').trim();
+  const first = /^.*?[.!?](?=\s|$)/s.exec(said)?.[0] ?? said.split('\n')[0];
+  const reason = first.replace(/[.]$/, '');
+  return reason.length > 160 ? `${reason.slice(0, 159)}…` : reason;
+}
+const failedLine = (content) => (failedReason(content) ? `The reply failed: ${failedReason(content)}` : 'The reply failed');
+
+/** "What went wrong", at the bottom of the card: the line with the reason, opening to the provider's own words. */
+function whyRow(note) {
+  const why = element('div', { className: 'why' });
+  const group = element('div', { className: 'tool-group' });
+  const line = element('button', { className: 'tool-group-line', type: 'button', 'aria-expanded': 'false' });
+  const short = note.closed ? 'Bunny was closed before it finished' : failedReason(note.content);
+  line.append(chevron(), element('span', { className: 'tool-group-summary', textContent: short ? `What went wrong: ${short}` : 'What went wrong' }));
+  line.addEventListener('click', () => { const open = !group.classList.contains('is-open'); group.classList.toggle('is-open', open); line.setAttribute('aria-expanded', String(open)); });
+  const copy = button('Copy', { className: 'ghost small' });
+  copy.addEventListener('click', async () => { flash(copy, (await copyText(note.content ?? '')) ? 'Copied' : 'Copy failed'); });
+  const another = button('Choose another model', { className: 'ghost small' });
+  another.addEventListener('click', () => $('picker-button')?.click());
+  const rows = element('div', { className: 'tool-group-rows' });
+  rows.append(element('p', { className: 'why-text', textContent: note.content ?? '' }), element('div', { className: 'stopped-actions' }, copy, another));
+  group.append(line, rows);
+  why.append(group);
+  return why;
+}
+
+/** A step a close left open: the person says whether it happened. Bunny never does it again by itself. */
+function unknownStep(step) {
+  const name = element('b', { textContent: step.unfinished });
+  if (step.answered === 'done') return element('p', { className: 'stopped-then' }, name, ': you said it was done. Bunny will not do it again.');
+  const what = step.command ? 'command' : 'step';
+  const here = !isDevicePage() && !state.incognito; // answered in Bunny's own window only; elsewhere it is only said
+  const box = element('div', { className: 'unknown-box', role: 'group', 'aria-label': `A ${what} that may not have finished` });
+  const answer = async (said) => {
+    const res = await sendJSON(`/api/sessions/${state.sessionId}/steps/${step.id}`, 'POST', { answer: said }).catch(() => null);
+    if (!res || res.ok === false) return false;
+    step.answered = said;
+    return true;
+  };
+  const done = button('It was done', { className: 'ghost small' });
+  done.addEventListener('click', async () => { if (await answer('done')) { const card = box.closest('.stopped-report'); box.replaceWith(unknownStep(step)); unlockContinue(card); } });
+  const again = button('Do it again', { className: 'ghost small' });
+  again.addEventListener('click', async () => { if (await answer('again')) send(`Do this ${what} again now, and nothing else: ${step.unfinished}`); });
+  box.append(
+    element('p', { className: 'unknown-title', textContent: `One ${what} may not have finished` }),
+    element('p', {}, name, element('br'), 'Bunny closed while doing it, so it isn’t known whether it happened. Bunny will not do it again by itself.'),
+    here ? element('div', { className: 'stopped-actions' }, done, again) : element('p', { className: 'hint', textContent: isDevicePage() ? 'You can say whether it happened in Bunny on your computer.' : 'Bunny will ask before doing it again.' }),
+  );
+  return box;
+}
+function unlockContinue(card) {
+  if (!card || card.querySelector('.unknown-box')) return;
+  const go = card.querySelector('[data-continue]');
+  if (go) go.disabled = false;
+  card.querySelector('[data-choose]')?.remove();
+}
+
+/**
+ * A reply that stopped is a report, not silence: how many steps ran, what was done, and a way on.
+ * Shown only when steps ran. `note` is the failure note of a reply that was interrupted; without it the person stopped it.
+ */
+function stoppedReport(m, note = null) {
   const at = state.messages.indexOf(m);
-  const steps = [];
+  if (!note && cutOffBy(m)) return null;
+  const steps = []; let checkpoint = m.checkpoint ? m : null;
   for (let i = at - 1; i >= 0 && state.messages[i].role !== 'user'; i -= 1) {
-    if (state.messages[i].kind === 'tool_call' && !state.messages[i].question) steps.unshift(state.messages[i]);
+    const x = state.messages[i];
+    if (x.kind === 'tool_call' && !x.question) steps.unshift(x);
+    if (!checkpoint && x.checkpoint) checkpoint = x;
   }
   if (!steps.length) return null;
-  const count = steps.length < 10 ? NUMBER_WORDS[steps.length] : String(steps.length);
+  const ran = steps.filter((x) => !x.unfinished);
+  const n = `${ran.length < 10 ? NUMBER_WORDS[ran.length] : ran.length} ${ran.length === 1 ? 'step' : 'steps'}`;
   const box = element('div', { className: 'stopped-report', role: 'status' });
+  const cause = note ? causeOf(note) : null;
   box.append(
-    element('h4', { textContent: 'Stopped' }),
-    element('p', { textContent: `You stopped Bunny after ${count} ${steps.length === 1 ? 'step' : 'steps'}.` }),
-    element('p', { className: 'stopped-done-label', textContent: 'Done:' }),
+    element('h4', { textContent: note ? say('report.cutOff') : 'Stopped' }),
+    element('p', { textContent: note ? say(cause === 'stopped' ? 'report.ended' : cause === 'connection' ? 'report.dropped' : cause === 'closed' ? 'report.closed' : 'report.brokeOff', { n }) : `You stopped Bunny after ${n}.` }),
   );
-  const done = element('ul', { className: 'stopped-done' });
-  for (const part of summariseSteps(steps).split(', ')) done.append(element('li', { textContent: part.charAt(0).toUpperCase() + part.slice(1) }));
-  box.append(done);
+  if (ran.length) {
+    box.append(element('p', { className: 'stopped-done-label', textContent: 'Done:' }));
+    const done = element('ul', { className: 'stopped-done' });
+    for (const part of summariseSteps(ran).split(', ')) done.append(element('li', { textContent: part.charAt(0).toUpperCase() + part.slice(1) }));
+    box.append(done);
+  }
+  const unsure = note ? steps.filter((x) => x.unfinished) : [];
+  for (const step of unsure) box.append(unknownStep(step));
   const actions = element('div', { className: 'stopped-actions' });
-  actions.append(button('Continue', {
-    className: 'primary small',
-    onclick: () => send('continue'), // the draft in the box stays
-  }));
-  if (m.checkpoint?.files && !m.checkpoint.restored) {
+  const go = button('Continue', { className: 'primary small', onclick: () => send('continue') }); // the draft in the box stays
+  go.dataset.continue = '';
+  actions.append(go);
+  if (!isDevicePage() && !state.incognito && unsure.some((x) => !x.answered)) {
+    go.disabled = true;
+    const hint = element('span', { className: 'hint', textContent: 'Choose above first.' });
+    hint.dataset.choose = '';
+    actions.append(hint);
+  }
+  if (checkpoint?.checkpoint?.files && !checkpoint.checkpoint.restored) {
     actions.append(button('Undo these changes', {
       className: 'ghost small',
-      onclick: () => box.closest('.msg')?.querySelector('.undo-bar button')?.click(),
+      onclick: () => document.querySelector(`.msg[data-id="${checkpoint.id}"] .undo-bar button`)?.click(),
     }));
   }
   box.append(actions);
+  if (note) box.append(whyRow(note));
   return box;
 }
 
@@ -2627,6 +2772,8 @@ function showLivePermission(bodyEl, info) {
   const card = element('div', { className: 'permission-prompt live-permission' });
   card.append(element('h4', { textContent: info.choices ? info.title : `Allow: ${String(info.title).replace(/[?\s]+$/, '')}?` }));
   if (info.detail) card.append(element('pre', { className: 'code' }, element('code', { textContent: info.detail })));
+  // what Allow and Deny mean comes in its own field, set by the server from fixed text on three cards only; the page never looks for it inside the card's text, which a command or a model can write
+  if (typeof info.answers === 'string' && info.answers) card.append(element('div', { className: 'permission-answers', textContent: info.answers }));
   const actions = element('div', { className: 'permission-actions' });
   const answer = async (allowed, forSession = false, choice = null) => {
     actions.replaceChildren(element('span', { className: 'hint', textContent: choice ? (info.choices.find((c) => c.id === choice)?.label ?? 'Answered') : allowed ? (forSession ? 'Allowed for this chat' : 'Allowed') : 'Denied' }));
@@ -2721,11 +2868,12 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
   } else if (!state.modelAuto && codeJob && !offlineLocal && fixed[0] && state.models.find((m) => m.id === fixed[0].id && m.providerId === fixed[0].providerId)?.codeState === 'notReady') {
     noteOnce('code-picked', `'${fixed[0].displayName}' hasn't passed Bunny's Code tests, so it may miss steps on this one.`);
   }
-  const candidates = offlineLocal ? [offlineLocal] : (state.modelAuto ? autoRanked.slice(0, 4) : fixed);
+  const candidates = offlineLocal ? [...offlineLocal] : (state.modelAuto ? autoRanked.slice(0, 4) : fixed);
   if (!candidates.length) candidates.push(...fixed);
   // A model you picked yourself is used first. Only when it is busy (rate limit, overloaded,
   // not answering) does the reply go to the best other model for the job, and you are told.
-  const fallbackOn = !state.modelAuto && !offlineLocal && state.settings?.fallbackWhenBusy !== false;
+  // A model on this PC that was picked by hand is the only one asked: the message goes to no other model by itself, online or not, whatever that setting says.
+  const fallbackOn = !state.modelAuto && !offlineLocal && !(state.selected && runsOnThisPc(state.selected)) && state.settings?.fallbackWhenBusy !== false;
   // W4-13 slice 3: the same model on its other providers (the person's order) comes before any other model
   let sameModel = [];
   if (fallbackOn && state.selected) {
@@ -2737,32 +2885,41 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
     candidates.push(...rankModels(state.models, job).filter((m) => m.id !== state.selected?.model).slice(0, 2));
   }
   // Errors that are not the model's fault: another model would not help.
-  const notTheModel = new Set(['speech.failed', 'model.notSelected', 'provider.notConnected', 'request.invalidJson', 'local.memory', 'local.missing', 'local.changed', 'local.notRunning']);
+  const notTheModel = new Set(['chat.busy', 'speech.failed','model.notSelected', 'provider.notConnected', 'request.invalidJson', 'local.memory', 'local.missing', 'local.changed', 'local.notRunning']);
   let result = { meter: null, aborted: false };
   // T-3: models are tried one at a time, at most MAX_ATTEMPTS, and a provider that just failed as a whole
   // (unreachable, bad key) is skipped for the rest of this send. Only the last failure is shown, once.
-  let MAX_ATTEMPTS = Math.min(6, state.modelAuto ? Math.max(3, candidates.length) : 3 + sameModel.length); // Auto may use every candidate (up to 4): a run that needs several models in a row (LT-2)
+  let MAX_ATTEMPTS = Math.min(6, offlineLocal ? candidates.length : state.modelAuto ? Math.max(3, candidates.length) : 3 + sameModel.length); // Auto may use every candidate (up to 4): a run that needs several models in a row (LT-2)
   const queue = [...candidates];
   const failures = []; // { name, providerId, reason }
   const badProviders = new Set();
+  // A provider that answers with its own error (500 and the like) is asked at most SERVER_ERRORS times for one message, all its models counted together.
+  const SERVER_ERRORS = 3;
+  const errorsOf = new Map(); // providerId → how many such answers
+  const spent = (m) => (errorsOf.get(m.providerId) ?? 0) >= SERVER_ERRORS;
   let attempt = 0;
   let pick = null;
+  let ranStep = false; // in any attempt
   while (queue.length && attempt < MAX_ATTEMPTS) {
     pick = queue.shift();
+    if (spent(pick)) continue;
     if (badProviders.has(pick.providerId) && queue.some((q) => !badProviders.has(q.providerId))) continue;
     const i = attempt;
     attempt += 1;
-    const stillToTry = () => queue.filter((q) => !badProviders.has(q.providerId)).length;
+    const stillToTry = () => queue.filter((q) => !badProviders.has(q.providerId) && !spent(q)).length;
     const f0 = failures[0];
     // the same model on the next provider ('provider'), or another model once no provider had it left ('model')
     const switchKind = !f0 || !state.selected || f0.modelId !== state.selected.model ? undefined
       : (pick.id === f0.modelId ? 'provider' : (sameModel.length ? 'model' : undefined));
     const failed = switchKind === 'provider' ? f0.providerName : (f0?.name ?? null);
     $('error').textContent = '';
+    if (offlineLocal && i) document.querySelectorAll('.local-error-card').forEach((n) => n.remove()); // the last one's card goes when the next is tried
     // LT-2: while Auto is on, the chip shows the model that is really being asked now (the job of THIS message, and the next model after a failure), never an older pick.
     if (state.modelAuto) { state.autoPick = pick; state.resolvedJob = job; if (!document.querySelector('.picker-panel')) renderPicker(); }
+    if (offlineLocal) { state.tryingNote = offlineWords(pick); flashStatus(state.tryingNote, 30000); }
     result = await streamInto(bodyEl, {
       quietError: true,
+      firstWords: offlineLocal && pick.toStart ? say('offline.local', { m: pick.displayName }) : null,
       path: `/api/sessions/${state.sessionId}/messages`,
       payload: {
         content: text,
@@ -2776,25 +2933,32 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
         vision: canSee(pick.providerId, pick.id),
         job,
         auto: Boolean(state.modelAuto),
+        standIn: offlineLocal || undefined, // picked because there is no internet: such a start never uses the person's memory settings
         fellBackFrom: failed ?? undefined,
         fellBackReason: failures[0]?.reason,
         fellBackTries: failures.length || undefined,
         fellBackKind: switchKind,
         fellBackProvider: switchKind ? f0.providerName : undefined,
         attemptsLeft: Math.min(MAX_ATTEMPTS - attempt, stillToTry()),
+        errorsLeft: SERVER_ERRORS - (errorsOf.get(pick.providerId) ?? 0),
       },
       mood: failed ? 'fallback' : firstMood,
     });
+    ranStep ||= Boolean(result.ranStep);
+    if (result.errorInfo?.serverErrors !== undefined) errorsOf.set(pick.providerId, result.errorInfo.serverErrors); // the count in a row, as the server has it
     // Any failure of the model itself (busy, refused, empty, cut off mid-work, unreachable)
     // goes to the next model. What was already done is saved, so the next one carries on from there.
-    const errored = Boolean(result.errorCode) && !notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other';
+    // offline, any failure moves on: a model that cannot start (no memory, file gone) says nothing about the next one
+    const errored = Boolean(result.errorCode) && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other'));
     if (!errored || result.aborted) break;
     // W6-5: what the server just learned is applied here at once, so Auto does not offer a dead model or a cooling provider again.
     if (result.errorInfo?.unavailable) { const dead = state.models.find((m) => m.providerId === pick.providerId && m.id === pick.id); if (dead) dead.unavailable = result.errorInfo.message ?? 'not available for this account'; }
     if (result.errorInfo?.coolingUntil) for (const m of state.models) if (m.providerId === pick.providerId && (result.errorInfo.coolingScope === 'provider' || m.id === pick.id)) m.coolingUntil = result.errorInfo.coolingUntil;
     const reason = result.errorInfo?.reason ?? (result.errorCode === 'network' ? 'unreachable' : 'other');
     failures.push({ name: pick.displayName ?? pick.id, providerId: pick.providerId, providerName: pick.providerName ?? pick.providerId, modelId: pick.id, reason });
-    if (result.errorInfo?.scope === 'provider') badProviders.add(pick.providerId);
+    if (result.errorInfo?.scope === 'provider' && !offlineLocal) badProviders.add(pick.providerId);
+    if (offlineLocal && ranStep) break; // a model on this PC is only told not to redo a step, which a small one may not follow
+    if (ranStep && askAfterFailure() && await networkDown({ failed: true })) break; // the network went after a step: no other model is asked now
     // LT-2: the text was too long for this model: only a model with a bigger window can do better, so the smaller ones are not tried
     if (reason === 'context') {
       // the provider's own number ("maximum context length is 8192 tokens") beats the catalogue's; without one, only models with a strictly bigger window are worth trying
@@ -2812,7 +2976,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
       MAX_ATTEMPTS = attemptsAfterCredits(MAX_ATTEMPTS, attempt);
       console.info(`[fallback] credits failure on ${pick.providerId}: ${queue.length} left to try (${queue.map((q) => q.providerId).join(', ') || 'none'}), attempt ${attempt} of ${MAX_ATTEMPTS}, ${state.models.length} models listed, ${state.models.filter((x) => x.providerId !== pick.providerId).length} on other providers`); // RT3: provider names and counts only, so a repeat of run 3 can be diagnosed
     }
-    const next = queue.find((q) => !badProviders.has(q.providerId));
+    const next = queue.find((q) => !badProviders.has(q.providerId) && !spent(q));
     if (!next || attempt >= MAX_ATTEMPTS) break;
     // A calm line while the next model starts: what happened, and who is trying now.
     const live = say(`model.live.${reason}`) !== `model.live.${reason}` ? say(`model.live.${reason}`) : reasonPhrase(reason);
@@ -2822,11 +2986,13 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
       : { from: failures.at(-1).name, state: live, to: next.displayName ?? next.id });
     flashStatus(state.tryingNote, 30000);
   }
-  return { result, pick, failures, attempt };
+  return { result, pick, failures, attempt, ranStep };
 }
 
 async function streamReply({ retry = true } = {}) {
-  let bodyEl = [...$('messages').querySelectorAll('.msg.assistant')].at(-1)?.querySelector('.body');
+  // only a bubble at the END of the chat is reused: an earlier answer above the person's message is left as it is
+  const tail = [...$('messages').querySelectorAll('.msg')].at(-1);
+  let bodyEl = tail?.classList.contains('assistant') ? tail.querySelector('.body') : null;
   if (!bodyEl) {
     // A retry follows a delete, so there is no bubble to stream into yet.
     state.messages.push({ id: `pending-a-${Date.now()}`, role: 'assistant', content: '', local: true });
@@ -2930,13 +3096,29 @@ async function openChatInPlace(id, { push = true } = {}) {
   renderComposerHeader();
 }
 
+/** A reply being written stops when its chat is left: that is asked first. True to go (also when nothing is being written). */
+async function mayLeaveReply() {
+  if (!state.streaming) return true;
+  return (await askConfirm({ title: 'The reply is still being written.', lines: ['If you leave now, it stops.', ...(waitLine.held() ? ['The message waiting in line is not sent.'] : [])], stay: 'Stay', action: 'Leave', danger: false })).ok;
+}
+
+/** New chat asked for by the person. While a reply is coming in they are asked, and Leave replaces the page, as the other ways out do. */
+async function leaveForNewChat(options = {}) {
+  if (!state.streaming) { startNewChat(options); return; }
+  if (await mayLeaveReply()) location.assign(options.incognito ? './index.html?incognito=1' : './index.html');
+}
+
 /**
  * A click on a link to a chat. Ctrl, Shift, Alt, the middle button and every other kind of click keep the real link (a new tab or window still works). While a reply is coming in
  * the link is followed as it always was, which is what ends the stream cleanly: this page is replaced, as before.
  */
 function chatLinkClick(event, id) {
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  if (state.streaming) return;
+  if (state.streaming) { // the link is still followed, after the question: this page is replaced, which ends the reply cleanly
+    event.preventDefault();
+    if (id !== state.sessionId) mayLeaveReply().then((go) => { if (go) location.assign(`./index.html?s=${id}`); });
+    return;
+  }
   event.preventDefault();
   $('app')?.classList.remove('sidebar-open'); // the phone drawer closes on choosing a chat (design-pass2, 23)
   $('sidebar-toggle')?.setAttribute('aria-expanded', 'false');
@@ -2946,7 +3128,7 @@ function chatLinkClick(event, id) {
 /** Go to a chat from code (a notification, a card, the palette, a branch, an import): in this page, or the old way while a reply is streaming. */
 function goToChat(id) {
   if (id === state.sessionId && uncover()) return; // the chat under the page: nothing to load
-  if (state.streaming) { location.assign(`./index.html?s=${id}`); return; }
+  if (state.streaming) { if (id !== state.sessionId) mayLeaveReply().then((go) => { if (go) location.assign(`./index.html?s=${id}`); }); return; }
   openChatInPlace(id);
 }
 
@@ -2955,6 +3137,7 @@ async function openSession(id) {
   if (workbenchCoversChat() && currentView()) openView(null); // switching chats on a phone starts with the Workbench closed
   cancelQueued({ silent: true, keepDraft: true }); // a message waiting for the network belongs to the chat it was typed in
   clearPromptSuggestions(); // another chat's suggested questions do not follow the person here
+  if (id !== state.sessionId || state.incognito) leaveWaitLine();
   state.sessionId = id;
   if (state.drafts?.has(id)) { $('input').value = state.drafts.get(id); state.drafts.delete(id); }
   state.incognito = false;
@@ -3013,6 +3196,7 @@ function startNewChat({ incognito = false } = {}) {
   if (workbenchCoversChat() && currentView()) openView(null); // a new chat on a phone starts with the Workbench closed
   cancelQueued({ silent: true, keepDraft: true });
   clearPromptSuggestions(); // the last chat's suggested questions are about THAT chat
+  leaveWaitLine();
   state.sessionId = null;
   if (state.drafts?.has('new')) { $('input').value = state.drafts.get('new'); state.drafts.delete('new'); }
   state.greeting = null; // a fresh chat gets a fresh greeting
@@ -3167,9 +3351,9 @@ function renderMode() {
 // a send while the browser says offline) cannot reach any. Then no model is tried: the message waits, and goes
 // once when the network is back, unless the person cancelled it or typed something new.
 
-/** Both signals agree the network is down. */
-async function networkDown() {
-  if (navigator.onLine !== false) return false;
+/** The network is down. Before a send, both signals must agree; after a failed request the probe is asked whatever the window says. */
+async function networkDown({ failed = false } = {}) {
+  if (!failed && navigator.onLine !== false) return false;
   try {
     const answer = await getJSON('/api/network'); // reaches this computer's own server even with the internet down
     return answer?.online === false;
@@ -3178,18 +3362,56 @@ async function networkDown() {
   }
 }
 
-/** A model served from this computer (a loopback address) still works offline. */
-function localModel() {
-  const local = new Set(state.providers.filter((p) => p.status === 'connected' && /^https?:[/][/](localhost|127[.]0[.]0[.]1|[[]::1[]])/i.test(p.baseUrl ?? '')).map((p) => p.id));
-  const m = state.models.find((x) => local.has(x.providerId));
-  return m ? { providerId: m.providerId, id: m.id, displayName: m.displayName ?? m.id } : null;
+/** Apps on this PC that serve models (a loopback address). Bunny local is not one: its address never reaches the page. */
+const localApps = () => state.providers.filter((p) => p.status === 'connected' && /^https?:[/][/](localhost|127[.]0[.]0[.]1|[[]::1[]])/i.test(p.baseUrl ?? ''));
+const runsOnThisPc = (m) => m.providerId === 'bunny-local' || localApps().some((p) => p.id === m.providerId);
+// Never picked by itself, only when the chat is on it: a third party's or uncensored model, or a file of the person's own.
+// Another app gives no flag, so its names are read with the words Bunny's search uses.
+const neverUnasked = (m) => (m.providerId === 'bunny-local' ? m.id.startsWith('own:') || Boolean(m.uncensored) : /uncensored|abliterat|heretic/i.test(`${m.id} ${m.displayName ?? ''}`));
+/** A model on this PC chosen by hand: the network says nothing about its failures, and no other model answers for it. */
+const pickedOnThisPc = () => Boolean(!state.modelAuto && state.selected && runsOnThisPc(state.selected));
+/** After a failure the probe is asked whatever the window says; for a hand-picked model on this PC, whose failures say nothing about the network, only when the window says offline too. */
+const askAfterFailure = () => navigator.onLine === false || !pickedOnThisPc();
+/** Waiting, though there is a model here the person could choose: the line says so. */
+const waitingNote = () => (!isDevicePage() && state.models.some((m) => runsOnThisPc(m) && neverUnasked(m)) ? say('offline.choose') : undefined);
+
+/**
+ * The models that can still answer with no network, best first: the chat's own model if it is on this PC, then Bunny local's listed
+ * models (the running one first), then other apps on this PC. Bunny local is known by its id: its address is never sent to a page,
+ * so no address test can find it, and starting it is the test that it works. Models of `neverUnasked` (found by search and own files
+ * are `own:`) answer only when the chat is on them. A phone keeps to other apps on the PC.
+ */
+async function offlineModels() {
+  const apps = localApps();
+  const found = [];
+  let running = null;
+  if (!isDevicePage()) {
+    const chosen = !state.modelAuto && state.selected ? state.models.find((m) => m.providerId === state.selected.providerId && m.id === state.selected.model) : null;
+    if (chosen && (chosen.providerId === 'bunny-local' || apps.some((p) => p.id === chosen.providerId))) found.push(chosen);
+    const listed = state.models.filter((m) => m.providerId === 'bunny-local' && !neverUnasked(m));
+    if (listed.length || chosen?.providerId === 'bunny-local') running = await getJSON('/api/local-models').then((s) => s?.running?.id ?? null).catch(() => null);
+    found.push(...listed.sort((x, y) => Number(y.id === running) - Number(x.id === running)));
+  }
+  // one model of each other app, and only when the app is running: a closed one would fail in red instead of the message waiting (Q2-30)
+  for (const app of apps) {
+    const m = state.models.find((x) => x.providerId === app.id && !neverUnasked(x));
+    if (m && !found.some((f) => f.providerId === app.id) && await reachable(app.baseUrl)) found.push(m);
+  }
+  return [...new Set(found)].map((m) => ({ providerId: m.providerId, providerName: m.providerName, id: m.id, displayName: m.displayName ?? m.id, contextLength: m.contextLength, toStart: m.providerId === 'bunny-local' && m.id !== running }));
 }
+
+/** The status line for an offline pick: a model of Bunny local that is not running has to be started first. */
+const offlineWords = (pick) => say(pick.toStart ? 'offline.starting' : 'offline.local', { m: pick.displayName });
 
 function setOfflineChip(on) { const chip = $('offline-chip'); if (chip) chip.hidden = !on; }
 
 function paintQueued(host) {
   const q = state.queued;
-  if (!q) return;
+  if (!q) {
+    // a reply that lost the network after a step: nothing waits and nothing is sent again
+    if (state.cutShort && state.cutShort === state.sessionId) host.append(element('div', { className: 'offline-line', role: 'status', textContent: say('offline.stopped') }));
+    return;
+  }
   if (q.mode !== 'retry') {
     const bubble = element('div', { className: 'msg user is-waiting', id: 'queued-msg' });
     bubble.append(element('div', { className: 'body', textContent: q.text }));
@@ -3235,19 +3457,23 @@ function watchNetwork() {
   state.networkTimer = setTimeout(tick, wait);
 }
 
-async function resumeQueued() {
+async function resumeQueued({ back = true } = {}) {
   const q = state.queued;
   if (!q) return;
+  if (replyBusy()) { watchNetwork(); return; } // it keeps waiting: sent into a running reply it would be turned away and lost
   clearTimeout(state.networkTimer);
   state.queued = null; // cleared BEFORE sending: one pending turn, sent once
   setOfflineChip(false);
-  flashStatus(say('offline.back'), 6000);
+  if (back) flashStatus(say('offline.back'), 6000);
   paintMessages();
   if (q.mode === 'retry') { await streamReply({ retry: true }); return; }
+  const draft = $('input').value; // whatever was typed while it waited stays in the box
   $('input').value = q.text;
   state.pendingFiles = q.files ?? [];
   renderPendingFiles();
-  await send();
+  const sent = send(); // reads and clears the box before it first waits
+  $('input').value = draft;
+  await sent;
 }
 
 window.addEventListener('online', async () => {
@@ -3266,6 +3492,10 @@ function askAboutPcFile(row) {
   send();
 }
 
+// ONE REPLY AT A TIME: set by send() before its first await and dropped once the reply has an outcome, so neither a second Enter nor one between two attempts starts another reply
+let answering = null; // the turn that holds it
+const replyBusy = () => Boolean(answering || state.streaming);
+
 async function send(forcedText = null) { // forcedText (a string): send exactly that, leaving the message box and its draft and files alone (the Continue button of a short answer)
   document.querySelectorAll('.local-error-card').forEach((n) => n.remove()); // a local model's error card goes when the next message is sent
   const forced = typeof forcedText === 'string';
@@ -3275,8 +3505,70 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
   // W4-12: while the reply waits on a question card, what is typed in the message box is the answer
   if (!forced && state.openQuestion && text && !text.startsWith('/')) { input.value = ''; state.openQuestion.answer(text); return; }
   if (!text && !state.pendingFiles.length) return;
+  const command = text.startsWith('/') && COMMANDS.some((c) => c.name === text.split(/\s/)[0]); // commands still work during a reply
+  if (replyBusy() && !command) { // it waits in line, and is sent when this reply ends
+    if (forced) return;
+    waitLine.add(text, state.pendingFiles);
+    input.value = ''; state.pendingFiles = []; renderPendingFiles(); syncSendStop();
+    return;
+  }
+  if (command) return sendTurn(forced, text, () => {});
+  const mine = {};
+  answering = mine;
+  const done = () => { if (answering === mine) answering = null; }; // a turn that ends late never opens the door a newer one closed
+  try { await sendTurn(forced, text, done); } finally { done(); setTimeout(() => waitLine.ended(), 0); }
+}
+
+/** Every change of chat comes through here (openSession and startNewChat): the waiting message stays with its own chat, as words in its box; a private or not yet made chat's is dropped. */
+function leaveWaitLine() {
+  const was = waitLine.leave();
+  if (!was?.text || !was.chat || was.chat === 'private') return;
+  state.drafts ??= new Map();
+  state.drafts.set(was.chat, [was.text, state.drafts.get(was.chat)].filter(Boolean).join('\n'));
+}
+
+const waitLine = createWaitLine({
+  busy: () => replyBusy() || Boolean(state.queued),
+  chat: () => (state.incognito ? 'private' : state.sessionId ?? null), // null: a new chat that has no id yet
+  failed: () => Boolean(state.replyFailed),
+  // what is being typed now, and its files, stay: the waiting message is sent as if it had been typed alone
+  send(text, files) {
+    const input = $('input'); const draft = input.value; const kept = state.pendingFiles;
+    input.value = text; state.pendingFiles = files;
+    send().catch((err) => { $('error').textContent = err.message; });
+    input.value = draft; state.pendingFiles = kept; renderPendingFiles(); syncSendStop();
+  },
+  putBack(text, files) {
+    const input = $('input');
+    input.value = input.value.trim() ? `${text}\n${input.value}` : text;
+    state.pendingFiles = [...files, ...state.pendingFiles]; renderPendingFiles(); syncSendStop();
+  },
+  show(held) {
+    $('wait-line')?.remove();
+    if (!held) return;
+    const row = element('div', { id: 'wait-line', className: 'wait-line', role: 'status' },
+      element('span', { className: 'wait-line-text', textContent: `Waiting in line: ${held.text || `${held.files.length} file(s)`}`, title: held.text }),
+      button('Edit', { className: 'ghost small', onclick: () => { waitLine.takeBack(); $('input').focus(); } }),
+      button('Remove', { className: 'ghost small', onclick: () => waitLine.remove() }));
+    $('composer').prepend(row);
+  },
+});
+
+/** Models on this PC, asked one after another until one answers: a model that fails says nothing about the next. */
+async function firstAnswer(picks, ask) {
+  let out = null;
+  for (let i = 0; i < picks.length; i += 1) {
+    out = await ask(picks[i], i);
+    if (!out.errorCode || out.aborted || out.assembled) break;
+  }
+  return out;
+}
+
+async function sendTurn(forced, text, done) {
+  const input = $('input');
   // Typing something new while a message waits for the network: the waiting one is cancelled, not sent later.
   if (state.queued) cancelQueued(); // the waiting message is cancelled, not sent later (and the person is told)
+  state.cutShort = null;
 
   if (text.startsWith('/')) {
     const handled = await runCommand(text);
@@ -3296,14 +3588,10 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
   // Offline (both signals agree): no model is tried. A model on this computer still answers; otherwise the message waits.
   let offlineLocal = null;
   if (navigator.onLine === false && await networkDown()) {
-    offlineLocal = localModel();
-    // A local server that is not running (Ollama closed) is no help: the message waits instead of failing in red (Q2-30).
-    if (offlineLocal) {
-      const owner = state.providers.find((p) => p.id === offlineLocal.providerId);
-      if (!(await reachable(owner?.baseUrl ?? ''))) offlineLocal = null;
-    }
-    if (!offlineLocal) { queueTurn({ text, files }); return; }
-    flashStatus(say('offline.local', { m: offlineLocal.displayName }), 8000);
+    offlineLocal = await offlineModels();
+    if (!offlineLocal.length) { queueTurn({ text, files, note: waitingNote() }); return; }
+    state.tryingNote = offlineWords(offlineLocal[0]); // it stays while the reply starts, instead of 'Streaming…'
+    flashStatus(state.tryingNote, 8000);
     setOfflineChip(true);
   } else setOfflineChip(false);
 
@@ -3314,15 +3602,28 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
     const bodyEl = $('messages').lastElementChild?.querySelector('.body');
 
     // Incognito never creates a session: the transcript stays in this page and
-    // the server is only asked for one completion.
-    const { assembled, meter } = await streamInto(bodyEl, {
-      path: '/api/complete',
-      payload: {
-        providerId: (state.modelAuto ? state.autoPick?.providerId : null) ?? state.selected?.providerId,
-        model: (state.modelAuto ? state.autoPick?.id : null) ?? state.selected?.model,
-        messages: state.messages.slice(0, -1).map(({ role, content }) => ({ role, content })),
-      },
-    });
+    // the server is only asked for one completion at a time.
+    const messages = state.messages.slice(0, -1).map(({ role, content }) => ({ role, content }));
+    const ask = (pick, i = 0) => {
+      $('error').textContent = '';
+      if (pick && i) { document.querySelectorAll('.local-error-card').forEach((n) => n.remove()); state.tryingNote = offlineWords(pick); flashStatus(state.tryingNote, 30000); }
+      return streamInto(bodyEl, {
+        path: '/api/complete',
+        firstWords: pick?.toStart ? say('offline.local', { m: pick.displayName }) : null,
+        payload: {
+          providerId: pick?.providerId ?? (state.modelAuto ? state.autoPick?.providerId : null) ?? state.selected?.providerId,
+          model: pick?.id ?? (state.modelAuto ? state.autoPick?.id : null) ?? state.selected?.model,
+          messages,
+        },
+      });
+    };
+    let answer = offlineLocal ? await firstAnswer(offlineLocal, ask) : await ask(null);
+    // the network dropped under this send, before any words: the models on this PC are asked, as before a send
+    if (!offlineLocal && answer.errorCode && !answer.aborted && !answer.assembled && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
+      const local = await offlineModels();
+      if (local.length) { setOfflineChip(true); state.tryingNote = offlineWords(local[0]); flashStatus(state.tryingNote, 30000); answer = await firstAnswer(local, ask); }
+    }
+    const { assembled, meter } = answer;
 
     state.messages.at(-1).content = assembled || '(no reply)';
     paintMessages();
@@ -3339,6 +3640,7 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
     });
     state.newChatProject = null;
     state.sessionId = session.id;
+    waitLine.bind(session.id);
     state.adoptTerminals?.(session.id); // terminals opened before the first message belong to this chat
     history.replaceState(null, '', `./index.html?s=${session.id}`);
     if (state.pendingFolder) {
@@ -3362,15 +3664,49 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
   const job = jobFor(text, files);
   const skillCall = calledSkill(text); // S-4
   state.lastJob = job;
-  const { result, pick, failures, attempt } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal });
+  let { result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal });
+  // the network dropped under this reply: the same pick as before a send, on the turn the server already has
+  if (!result.aborted && result.errorCode && !ranStep && !offlineLocal && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
+    const local = await offlineModels();
+    if (local.length) {
+      $('error').textContent = '';
+      setOfflineChip(true);
+      ({ result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal: local, firstIsRetry: true }));
+    }
+  }
+  // Right after Stop the new send can get there before the old reply has closed: it waits a moment and goes again.
+  const stopped = state.stoppedAt ?? 0; // Stop pressed again during the wait ends it
+  for (let n = 0; n < 8 && result.errorCode === 'chat.busy' && Date.now() - stopped < 3000 && (state.stoppedAt ?? 0) === stopped; n += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    ({ result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal }));
+  }
+  done(); // the reply is over: what follows may take a moment and must not turn a next message away
+  // Refused because this chat is still answering (another window, a phone, or a reply just stopped): nothing was saved, so what was typed goes back into the box.
+  if (result.errorCode === 'chat.busy') {
+    state.messages.splice(-2);
+    await refreshSession().catch(() => {});
+    paintMessages();
+    if (!input.value.trim()) input.value = text;
+    if (files.length && !state.pendingFiles.length) { state.pendingFiles = files; renderPendingFiles(); }
+    $('error').textContent = result.errorInfo.message;
+    return;
+  }
   const { meter, aborted } = result;
   if (!result.errorCode && !aborted && pick && state.modelAuto) rememberAnswered(pick); // W3-8: Auto starts from here next time
   // The reply failed because the network is down (both signals agree): not a model fault. Say so calmly,
   // keep the turn, and send it once when the network is back. No red line.
-  if (!aborted && result.errorCode && navigator.onLine === false && await networkDown()) {
+  if (!aborted && result.errorCode && askAfterFailure() && await networkDown({ failed: true })) {
     await refreshSession().catch(() => {});
     $('error').textContent = '';
-    queueTurn({ mode: 'retry' });
+    // once a step has run, sending the turn again could run it a second time: the reply ends here, and its failure note stays out of sight
+    if (ranStep) {
+      state.cutShort = state.sessionId;
+      const note = state.messages.at(-1);
+      if (note?.kind === 'error') (state.droppedNotes ??= new Set()).add(note.id);
+      paintMessages();
+      return;
+    }
+    queueTurn({ mode: 'retry', note: waitingNote() });
     return;
   }
   const finalFailure = Boolean(result.errorCode) && !aborted && failures.length > 0 && failures.length === attempt
@@ -3505,6 +3841,13 @@ async function addFiles(fileList) {
     });
   }
   renderPendingFiles();
+}
+
+/** Files pasted or dropped on the message box: checked, then attached by the same route as the + button's. */
+async function takeFiles(list, pasted) {
+  const got = await takeIn(list, { pasted, held: state.pendingFiles.length, used: state.pendingFiles.map((f) => f.name) });
+  await addFiles(got.files);
+  if (got.problems.length) $('error').textContent = got.problems.join(' ');
 }
 
 /** Whether a model can look at pictures (otherwise it gets the words read from them). */
@@ -4452,7 +4795,7 @@ function applyAppearanceNow(settings) {
 }
 
 // Another copy of Bunny (the desktop window and a browser tab, or two tabs) shares one profile: a theme or font chosen in one reaches the others on their next look.
-const APPEARANCE_KEYS = ['theme', 'interfaceFont', 'responseFont', 'transcriptSize', 'transcriptWidth', 'motion', 'codeFont', 'codeFontSize', 'codeThemeLight', 'codeThemeDark'];
+const APPEARANCE_KEYS = ['theme', 'interfaceFont', 'responseFont', 'transcriptSize', 'transcriptWidth', 'motion', 'codeFont', 'codeFontSize', 'codeThemeLight', 'codeThemeDark', 'bunnyReacts'];
 const appearanceOf = (settings) => JSON.stringify(APPEARANCE_KEYS.map((k) => settings?.[k] ?? null));
 async function followAppearance() {
   if (document.hidden) return;
@@ -4550,7 +4893,8 @@ function openSettings(section = 'profile', extra = {}) {
   const backdrop = $('settings-backdrop');
   if (!backdrop) return;
   const saving = backdrop.hidden || extra.waited ? [] : pendingSaves();
-  if (saving.length) { Promise.race([Promise.allSettled(saving), new Promise((done) => setTimeout(done, 4000))]).then(() => openSettings(section, { ...extra, waited: true })); return; }
+  const closes = pageCloses;
+  if (saving.length) { Promise.race([Promise.allSettled(saving), new Promise((done) => setTimeout(done, 4000))]).then(() => { if (closes === pageCloses) openSettings(section, { ...extra, waited: true }); }); return; } // closed while it waited: it stays closed
   if (backdrop.hidden) setPlaceMode(backdrop);
   placeEdge();
   backdrop.hidden = false;
@@ -4585,10 +4929,12 @@ function showSettingsSection(section, extra = {}) {
   });
 }
 
+let pageCloses = 0; // how many times the page over the chat was closed
 async function closeSettings() {
   const backdrop = $('settings-backdrop');
   if (!backdrop || backdrop.hidden) return;
   const hadFocus = backdrop.contains(document.activeElement) || document.activeElement === document.body;
+  pageCloses += 1;
   backdrop.hidden = true;
   coverChat(false);
   markPlace(null);
@@ -4736,8 +5082,8 @@ function bindAccountMenu() {
 // command palette
 
 const PALETTE_COMMANDS = [
-  { name: 'New chat', hint: 'Start a fresh conversation', run: () => startNewChat() },
-  { name: 'Incognito chat', hint: 'Start a chat that is never saved', run: () => startNewChat({ incognito: true }) },
+  { name: 'New chat', hint: 'Start a fresh conversation', run: () => leaveForNewChat() },
+  { name: 'Incognito chat', hint: 'Start a chat that is never saved', run: () => leaveForNewChat({ incognito: true }) },
   { name: 'Compact this chat', hint: 'Summarise the thread to free context', run: () => compactChat() },
   { name: 'Export this chat', hint: 'Save the transcript as Markdown, JSON or PDF', run: () => exportChooser() },
   { name: 'Toggle artifacts', hint: 'Show or hide the artifact panel', run: () => { if (!uncover()) toggleArtifacts(); else if (!state.artifactOpen) openView('artifacts'); } },
@@ -4883,16 +5229,23 @@ async function boot() {
   getJSON('/api/engines').then((r) => { const dot = $('usage-dot'); if (dot) dot.hidden = !r?.leftovers?.any; }).catch(() => {});
   $('free-space')?.addEventListener('click', () => { compactChat(); });
   $('main-chat')?.addEventListener('click', () => { if (state.session?.parentId) goToChat(state.session.parentId); });
-  $('new-chat').addEventListener('click', () => { startNewChat({ incognito: state.incognito }); $('app')?.classList.remove('sidebar-open'); }); // the phone drawer closes on a new chat as it does on choosing one
+  $('new-chat').addEventListener('click', () => { leaveForNewChat({ incognito: state.incognito }); $('app')?.classList.remove('sidebar-open'); }); // the phone drawer closes on a new chat as it does on choosing one
   $('send').addEventListener('click', send);
   $('stop').addEventListener('click', () => {
+    state.stoppedAt = Date.now();
+    waitLine.takeBack(); // Stop: what was waiting goes back to the box, not out
     state.streaming?.abort(); cancelQueued();
     if (state.openQuestion) { state.openQuestion.card.remove(); state.openQuestion = null; syncSendStop(false); } // Stop ends the reply and closes the question that was waiting
   });
   $('input').addEventListener('input', () => { if (state.streaming) syncSendStop(); }); // text typed as the answer turns Stop into Send, an empty box turns it back
   // CHAT-SWITCH: Back and Forward move between the chats this page opened in place. While a reply is coming in they act as they always did: the page is reloaded at the address.
   window.addEventListener('popstate', () => {
-    if (state.streaming) { location.reload(); return; }
+    if (state.streaming) { // Back has already changed the address: it is put back while the person is asked
+      const wanted = location.href;
+      history.pushState(null, '', state.sessionId ? `./index.html?s=${state.sessionId}` : './index.html');
+      mayLeaveReply().then((go) => { if (go) location.assign(wanted); });
+      return;
+    }
     const id = new URLSearchParams(location.search).get('s');
     if (id) { openChatInPlace(id, { push: false }); return; }
     startNewChat();
@@ -4937,6 +5290,7 @@ async function boot() {
     },
   });
   state.browser = initBrowserPane({
+    getChatId: () => state.sessionId ?? null,
     getFolder: () => (state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder ?? null,
     // "Run and open" for a detected dev server: the command goes to the built-in terminal.
     runInTerminal: async (command) => {
@@ -5028,6 +5382,20 @@ async function boot() {
   window.addEventListener('focus', () => { voiceReady().catch(() => {}); }); // and is refreshed when Settings or Providers were used meanwhile
   document.addEventListener('visibilitychange', () => { if (!document.hidden) voiceReady().catch(() => {}); });
   bindUpdates();
+  $('input').addEventListener('paste', (e) => {
+    const pictures = pastedPictures({ text: e.clipboardData?.getData('text/plain'), items: e.clipboardData?.items ?? [] });
+    if (!pictures.length) return; // text pastes as ever
+    e.preventDefault();
+    takeFiles(pictures, true);
+  });
+  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  $('composer').addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  $('composer').addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return; // dragged text drops as ever
+    e.preventDefault();
+    takeFiles([...e.dataTransfer.files], false);
+  });
+  try { mountBunny(); } catch (err) { console.error('The bunny did not start', err); } // the chat works without her
   $('file-input').addEventListener('change', async (e) => {
     await addFiles(e.target.files);
     e.target.value = '';
@@ -5100,7 +5468,7 @@ async function boot() {
     if (action !== 'new-chat' && action !== 'workbench') return;
     if (document.querySelector('.modal-backdrop:not([hidden]), .palette-backdrop:not([hidden])')) return;
     e.preventDefault();
-    if (action === 'new-chat') startNewChat(); else if (!uncover()) toggleSidePane(); else if (!state.sidePaneOpen) openView(state.activePane);
+    if (action === 'new-chat') leaveForNewChat(); else if (!uncover()) toggleSidePane(); else if (!state.sidePaneOpen) openView(state.activePane);
   });
 
   // What Esc is for is read before anything has closed: with a dialog, a menu or Search everything open it closes that, and the page waits for the next one.
@@ -5157,7 +5525,7 @@ async function boot() {
   });
 
   $('incognito').addEventListener('click', () => {
-    startNewChat({ incognito: true });
+    leaveForNewChat({ incognito: true });
     $('error').textContent = '';
   });
 
@@ -5298,6 +5666,7 @@ async function boot() {
   await loadAbilities();
   if (state.sessionId) await openSession(state.sessionId);
   else { if (!state.streaming) paintMessages(); renderContext(null); } // a message sent while the page was starting keeps its live reply
+  if (!state.sessionId && new URLSearchParams(location.search).has('incognito')) startNewChat({ incognito: true }); // asked for while a reply was being written
   paintFirstRun();
   renderMode();
   renderRail();

@@ -1,4 +1,7 @@
 // GATE-WHY: why a gate step failed. Its own file so a test can import it (gate.mjs runs every check when imported).
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 /** The lines that say why a step failed: how it ended, any spawn error, and the HUNG:/EXIT: lines a step printed (with the 20 lines after each). */
 export function failureDetail(r, out = []) {
   const cut = (s) => String(s).slice(0, 300);
@@ -15,6 +18,23 @@ export function failureDetail(r, out = []) {
 
 /** The first non-empty line of a message, without colour codes. */
 const firstLine = (m) => String(m ?? '').replace(new RegExp(`${String.fromCharCode(27)}\[[0-9;]*m`, 'g'), '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '(no message)';
+
+/** Every error of one result, whole (the Call log is in the second of them when a test times out), without colour codes. */
+const wholeErrors = (result) => {
+  const all = result.errors?.length ? result.errors : result.error ? [result.error] : [];
+  return all.map((e) => String(e?.message ?? '').replace(/\u001b\[[0-9;]*m/g, '').trimEnd()).filter(Boolean).join('\n\n');
+};
+
+/** Writes each failed test's whole error and its error file into `dir`, which no run empties; returns the files written. */
+export function keepFailures(failures, dir) {
+  return failures.map((f, i) => {
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${i + 1}-${f.where.replace(/[^A-Za-z0-9._-]+/g, '-')}.md`);
+    const context = (f.files ?? []).map((p) => { try { return readFileSync(p, 'utf8'); } catch { return `(the error file ${p} could not be read)`; } });
+    writeFileSync(file, `# ${f.where} > ${f.title}\n\n${f.full}\n\n${context.join('\n\n')}\n`);
+    return file;
+  });
+}
 
 /**
  * GATE-E2E-LIST: what a Playwright JSON report says, as lines for the gate. The gate used to show only the last 8 lines of the e2e output, which cut the list of failed tests and their count (a gate once
@@ -41,7 +61,7 @@ export function playwrightSummary(report) {
         else {
           totals.failed += 1;
           const last = results[results.length - 1] ?? {};
-          failures.push({ where: `${t.projectName ? `[${t.projectName}] ` : ''}${spec.file ?? suite.file ?? '?'}:${spec.line ?? '?'}`, title: [...here, spec.title].filter(Boolean).join(' › '), error: clean(last.error?.message ?? last.errors?.[0]?.message ?? '') });
+          failures.push({ where: `${t.projectName ? `[${t.projectName}] ` : ''}${spec.file ?? suite.file ?? '?'}:${spec.line ?? '?'}`, title: [...here, spec.title].filter(Boolean).join(' › '), error: clean(last.error?.message ?? last.errors?.[0]?.message ?? ''), full: wholeErrors(last), files: (last.attachments ?? []).filter((a) => a.name === 'error-context' && a.path).map((a) => a.path) });
         }
       }
     }
@@ -64,7 +84,7 @@ export function playwrightSummary(report) {
  * @returns {{ pass: boolean, lines: string[], reasons: string[] }}
  */
 export function judgeReport(report) {
-  if (!report || typeof report !== 'object') return { pass: false, lines: ['no usable JSON report was written, so there is no list of failed tests and the step cannot pass'], reasons: ['no report'] };
+  if (!report || typeof report !== 'object') return { pass: false, lines: ['no usable JSON report was written, so there is no list of failed tests and the step cannot pass'], reasons: ['no report'], why: [], failures: [] };
   const sum = playwrightSummary(report);
   const lines = [...sum.lines];
   const reasons = [];
@@ -82,5 +102,7 @@ export function judgeReport(report) {
     reasons.push('the report totals do not match its tests');
     lines.push(`report.stats: ${st ? `expected ${st.expected}, unexpected ${st.unexpected}, flaky ${st.flaky}, skipped ${st.skipped}` : 'missing'}; counted from the tests: expected ${walked.expected}, unexpected ${walked.unexpected}, flaky ${walked.flaky}, skipped (with did not run) ${walked.skipped}`);
   }
-  return { pass: reasons.length === 0, lines, reasons };
+  // the whole error of each failed test, at most 60 lines each
+  const why = sum.failures.flatMap((f) => [`${f.where} › ${f.title}`, ...f.full.split('\n').slice(0, 60).map((l) => `    ${l.slice(0, 300)}`)]);
+  return { pass: reasons.length === 0, lines, reasons, why, failures: sum.failures };
 }

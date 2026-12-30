@@ -15,15 +15,20 @@ const $ = (id) => document.getElementById(id);
 function normaliseUrl(raw, { search = true } = {}) {
   const text = String(raw ?? '').trim();
   if (!text) return '';
-  if (/^(https?:|about:|blob:|data:)/i.test(text)) return text;
+  if (/^(https?:|about:|blob:|data:|bunny-artifact:)/i.test(text)) return text;
   if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(text)) return `http://${text}`;
   if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(text)) return `https://${text}`;
   if (!search) return ''; // a call from the assistant: a file path or a bare word is not a web search (v0.1.20)
   return `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
 }
 
+const isArtifact = (url) => String(url).startsWith('bunny-artifact:');
+/** The address an artifact has outside the panel: what Copy link and "open in your browser" give. */
+const outside = (url) => (isArtifact(url) ? `${location.origin}/api/artifacts/${url.slice('bunny-artifact://'.length, -1)}/raw` : url);
+
 function label(url) {
   if (!url) return 'New tab';
+  if (isArtifact(url)) return 'Artifact';
   if (url.startsWith('blob:')) return 'HTML file';
   try { return new URL(url).host || url; } catch { return url; }
 }
@@ -47,7 +52,7 @@ export async function reachable(url, ms = 2500) {
   }
 }
 
-export function initBrowserPane({ getFolder, runInTerminal }) {
+export function initBrowserPane({ getFolder, runInTerminal, getChatId = () => null }) {
   const host = $('browser-tabs-content');
   if (!host) return null;
   let tabs = [];
@@ -87,6 +92,8 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
   }
 
   const current = () => tabs.find((t) => t.id === active);
+  const titles = new Map(); // an artifact's address -> its title, shown in place of the address
+  const shownName = (tab, url) => (isArtifact(url) ? `Artifact: ${titles.get(url) ?? ''}`.replace(/: $/, '') : null);
 
   function paintTabs() {
     const bar = $('browser-tabbar');
@@ -98,7 +105,7 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
       b.setAttribute('aria-selected', String(tab.id === active));
       const name = document.createElement('button');
       name.className = 'browser-tab-name';
-      name.textContent = label(tab.history[tab.index]);
+      name.textContent = shownName(tab, tab.history[tab.index]) ?? label(tab.history[tab.index]);
       name.title = tab.history[tab.index] || 'New tab';
       name.addEventListener('click', () => select(tab.id));
       const close = document.createElement('button');
@@ -120,7 +127,7 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
   function paintBar() {
     const tab = current();
     const url = tab?.history[tab.index] ?? '';
-    $('browser-url').value = url.startsWith('blob:') ? (tab.fileName ?? 'HTML file') : url;
+    $('browser-url').value = url.startsWith('blob:') ? (tab.fileName ?? 'HTML file') : shownName(tab, url) ?? url;
     $('browser-back').disabled = !tab || tab.index <= 0;
     $('browser-forward').disabled = !tab || tab.index >= tab.history.length - 1;
     $('browser-reload').disabled = !url;
@@ -171,7 +178,8 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
       if (url && tab.shown !== url) {
         tab.shown = url;
         // an address the panel will not open (Bunny itself, or not a web address) says so, instead of leaving an empty tab
-        Promise.resolve(bridge.send({ op: 'navigate', tab: tab.frame.name, url })).then((answer) => {
+        tab.sent = Promise.resolve(bridge.send({ op: 'navigate', tab: tab.frame.name, url }));
+        tab.sent.then((answer) => {
           if (!answer || answer.ok !== false || tab.id !== active) return;
           const note = unreachableNote();
           note.hidden = false;
@@ -196,7 +204,7 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
     // The desktop app finds the frame by this name when the model works the page.
     frame.name = `bunny-tab-${tab.id}`;
     host.append(frame);
-    if (bridge) bridge.send({ op: 'open', tab: frame.name });
+    if (bridge) tab.made = Promise.resolve(bridge.send({ op: 'open', tab: frame.name }));
     else frame.addEventListener('load', () => checkBlocked(tab));
     tabs.push(tab);
     active = tab.id;
@@ -218,7 +226,25 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
     show(current());
   }
 
+  /** The person typed or pasted an artifact's address: the app says whether it may open, and where. */
+  async function openArtifact(artifactId) {
+    try {
+      const { url, title } = await sendJSON(`/api/artifacts/${artifactId}/panel`, 'POST', { sessionId: getChatId() });
+      titles.set(url, title);
+      navigate(url);
+    } catch (err) {
+      const note = unreachableNote();
+      note.hidden = false;
+      note.firstChild.textContent = String(err?.message ?? 'No such artifact');
+    }
+  }
+
   function navigate(raw) {
+    const text = String(raw ?? '').trim();
+    if (/^Artifact(:|$)/.test(text) && isArtifact(current()?.history[current().index] ?? '')) return show(current()); // Enter on the name in the bar
+    const own = `${location.origin}/api/artifacts/`;
+    const pasted = bridge && text.startsWith(own) ? /^([a-f0-9-]{36})\/raw$/.exec(text.slice(own.length))?.[1] : null;
+    if (pasted) return void openArtifact(pasted);
     const url = normaliseUrl(raw);
     if (!url) return;
     const tab = current() ?? newTab();
@@ -310,8 +336,8 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
     const tab = current();
     const url = tab?.history[tab.index] ?? '';
     closeMenu();
-    if (item.dataset.browser === 'external') window.open(url, '_blank', 'noopener');
-    if (item.dataset.browser === 'copy') await navigator.clipboard?.writeText(url).catch(() => {});
+    if (item.dataset.browser === 'external') window.open(outside(url), '_blank', 'noopener');
+    if (item.dataset.browser === 'copy') await navigator.clipboard?.writeText(outside(url)).catch(() => {});
     if (item.dataset.browser === 'file') $('browser-file').click();
     if (item.dataset.browser === 'clear' && tab) { tab.history = [tab.history[tab.index]].filter(Boolean); tab.index = Math.max(0, tab.history.length - 1); show(tab); }
   });
@@ -354,16 +380,40 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
     paintBar();
   }
 
+  /** The panel would not open the address: the tab goes back to what it shows, and the reason is the answer. */
+  function refused(tab, answer) {
+    for (const w of tab.waiting ?? []) w();
+    tab.waiting = [];
+    tab.history.splice(tab.index, 1);
+    tab.index = Math.max(0, tab.index - 1);
+    if (!tab.history.length) tab.history = [''];
+    tab.shown = tab.history[tab.index] || undefined; // the view never left that page
+    unreachableNote().hidden = true;
+    paintTabs();
+    paintBar();
+    if (answer.reason === 'own') return { error: 'That address is Bunny AI itself, which the browser panel does not open. Nothing was opened.' };
+    if (answer.reason === 'scheme') return { error: 'Only http and https pages can be opened. Nothing was opened.' };
+    return { error: `The browser panel could not open the page: ${String(answer.error ?? 'it was refused').slice(0, 200)} Nothing was opened.` };
+  }
+
   async function act(action, args = {}) {
     const bridge = desktop();
     if (action === 'open') {
       const url = normaliseUrl(args.url, { search: false });
-      if (!/^https?:/i.test(url)) return { error: 'Only http and https pages can be opened.' };
+      if (!/^https?:/i.test(url) && !isArtifact(url)) return { error: 'Only http and https pages can be opened.' };
+      if (isArtifact(url) && !bridge) return { error: 'Opening an artifact in the browser panel needs the Bunny AI desktop app.' };
       const tab = current() ?? newTab();
       const ready = loaded(tab);
+      tab.shown = undefined; // opening loads the page, also when the tab already has that address
+      tab.sent = null;
+      tab.failure = null;
       navigate(url);
+      if (bridge) { // the desktop app answers at once when it will not open something
+        for (const answer of [await tab.made, await tab.sent]) if (answer?.ok === false) return refused(tab, answer);
+      }
       await ready;
       if (!(await reachable(url))) return { error: `Could not reach ${url}: nothing is answering there. Start the server first (start_process), wait for it to print its address, then open it again.` };
+      if (tab.failure !== null) return { error: `Could not load ${url}: ${tab.failure || 'the page did not load'}.` };
       if (!bridge) return { note: `Opened ${url} in the browser panel. Reading and clicking pages needs the desktop app; use read_url to read it.` };
       action = 'read';
     } else if (action === 'back') {
@@ -395,9 +445,22 @@ export function initBrowserPane({ getFolder, runInTerminal }) {
       const tab = tabNamed(e.tab);
       if (e.event === 'new-tab') { newTab(e.url); return; } // a page that wanted a new window gets a new tab here
       if (!tab) return;
+      if (e.event === 'failed') { // whoever waits for this load is told now
+        tab.failure = String(e.description ?? '');
+        const waiters = tab.waiting ?? []; tab.waiting = []; for (const w of waiters) w();
+      }
       if (e.event === 'navigated') { syncUrl(tab, e.url); if (tab.id === active) unreachableNote().hidden = true; }
-      if (e.event === 'title') { tab.title = e.title; }
+      if (e.event === 'title') {
+        tab.title = e.title;
+        const at = tab.history[tab.index] ?? '';
+        if (isArtifact(at)) { if (!titles.has(at)) titles.set(at, String(e.title ?? '').startsWith('bunny-artifact:') ? '' : e.title); paintTabs(); paintBar(); }
+      }
       if (e.event === 'loading' && e.loading === false) { const waiters = tab.waiting ?? []; tab.waiting = []; for (const w of waiters) w(); }
+      if (e.event === 'navigation-blocked' && tab.id === active) {
+        const note = unreachableNote();
+        note.hidden = false;
+        note.firstChild.textContent = `This page tried to open another address (${e.url}). An artifact may not; to go there, type the address yourself.`;
+      }
       if (e.event === 'download-blocked' && tab.id === active) { // a page may not save files by itself: the panel says so
         const note = unreachableNote();
         note.hidden = false;

@@ -62,6 +62,27 @@ function coerce(value, schema) {
   }
 }
 
+const enumHit = (value, spec) => spec.enum.find((e) => e === value) ?? spec.enum.find((e) => String(e).toLowerCase() === String(value).trim().toLowerCase());
+
+/**
+ * The same repairs inside lists of objects and objects in objects. A value that cannot be repaired stays as it was sent (the tool answers for it).
+ * Adapted from OpenCode (packages/core/src/plugin/tool-input-repair.ts, commit 0bca64a), MIT, Copyright (c) 2025 opencode.
+ */
+function inside(value, schema, depth = 0) {
+  if (depth > 6) return value;
+  if (Array.isArray(value)) return isObject(schema?.items) ? value.map((item) => repaired(item, schema.items, depth + 1)) : value;
+  if (!isObject(value) || !isObject(schema?.properties)) return value;
+  const out = { ...value };
+  for (const [key, spec] of Object.entries(schema.properties)) if (Object.hasOwn(out, key)) out[key] = repaired(out[key], spec, depth + 1);
+  return out;
+}
+function repaired(value, spec, depth) {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(spec?.enum) && spec.enum.length) return enumHit(value, spec) ?? value;
+  const fixed = coerce(value, spec);
+  return fixed === undefined ? value : inside(fixed, spec, depth);
+}
+
 const sampleFor = (name, schema) => {
   if (Array.isArray(schema?.enum) && schema.enum.length) return schema.enum[0];
   switch (typeOf(schema)) {
@@ -99,13 +120,13 @@ export function checkArgs(name, args, def, ctx) {
     let value = out[arg];
     if (value === null || value === undefined) { delete out[arg]; continue; }
     if (Array.isArray(spec?.enum) && spec.enum.length) {
-      const hit = spec.enum.find((e) => e === value) ?? spec.enum.find((e) => String(e).toLowerCase() === String(value).trim().toLowerCase());
+      const hit = enumHit(value, spec);
       if (hit === undefined) return fail(`${name} argument "${arg}" must be one of: ${spec.enum.map((e) => JSON.stringify(e)).join(', ')} (you sent ${JSON.stringify(String(value).slice(0, 60))})`);
       out[arg] = hit; continue;
     }
     const fixed = coerce(value, spec);
     if (fixed === undefined) return fail(`${name} argument "${arg}" must be ${typeOf(spec) === 'integer' ? 'a whole number' : `a ${typeOf(spec)}`}${note(spec) ? ` (${note(spec)})` : ''}; you sent ${JSON.stringify(value).slice(0, 60)}`);
-    out[arg] = fixed;
+    out[arg] = inside(fixed, spec);
   }
   for (const arg of required) {
     if (arg === 'ref' && /^browser_/.test(name)) continue; // the browser tools refuse a call with no element number in their own words (they name browser_read), shown as "Click element ?"

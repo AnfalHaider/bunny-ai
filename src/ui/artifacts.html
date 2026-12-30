@@ -17,20 +17,7 @@
 <link rel="stylesheet" href="./app.css" />
 <link rel="icon" href="./icon.svg" type="image/svg+xml" />
 <style>
-  /* R6 Artifacts: page styles stay with the page */
-  .art-search { width: 100%; max-width: 420px; margin: 8px 0 20px; }
-  .art-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 20px 18px; list-style: none; margin: 0; padding: 0; }
-  .art-card { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); text-align: left; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
-  .art-card b { display: block; }
-  .art-card small { display: block; color: var(--text-dim); }
-  /* the picture is the artifact's own first words with its kind's mark: nothing is drawn that is not in it */
-  .art-thumb { display: block; position: relative; height: 140px; border: 1px solid var(--line); border-radius: var(--r-md); margin-bottom: 8px; padding: 10px; background: var(--bg-panel, var(--bg)); }
-  .art-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; white-space: pre-line; color: var(--text-dim); font-size: var(--fs-sm); line-height: 1.5; }
-  .art-words.is-code { white-space: pre-wrap; font-family: var(--font-mono); font-size: var(--fs-xs); }
-  .art-thumb i { position: absolute; right: 8px; bottom: 6px; padding: 0 6px; border-radius: var(--r-md); background: var(--bg); color: var(--text); font-style: normal; }
-  .art-card:hover .art-thumb, .art-card:focus-visible .art-thumb { border-color: var(--accent); }
-  @media (max-width: 700px) { .art-thumb { height: 120px; } .art-words { -webkit-line-clamp: 4; } }
-  .art-card:focus-visible { outline: 3px solid var(--focus, currentColor); outline-offset: 4px; }
+  /* page styles: the shared ones are in app.css (.art-*) */
   html.embedded main.page { max-width: calc(940px + 2 * var(--sp-12)); margin-inline: auto; }
   /* beside the sidebar there is no window title over this page, so it shows its own */
   @media (min-width: 500px) { html.embedded main.page > h1, html.embedded main.page > h1 + .sub { display: block; } }
@@ -40,19 +27,33 @@
 <main class="page">
   <h1 data-i18n="places.art.title">Artifacts</h1>
   <p class="sub" data-i18n="places.art.sub">Pages, documents, charts and tables Bunny made for you.</p>
-  <input class="input art-search" type="search" id="art-search" placeholder="Search artifacts" aria-label="Search artifacts" hidden />
-  <ul class="art-gal" id="art-list"></ul>
+  <div class="art-tools" id="art-tools" hidden>
+    <input class="input art-search" type="search" id="art-search" placeholder="Search artifacts" aria-label="Search artifacts" />
+    <select class="select sm" id="art-sort" aria-label="Sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">By name</option></select>
+    <select class="select sm" id="art-age" aria-label="Age"><option value="0">Any age</option><option value="7">Older than a week</option><option value="14">Older than 2 weeks</option><option value="30">Older than a month</option><option value="90">Older than 3 months</option></select>
+    <select class="select sm" id="art-kind" aria-label="Kind"><option value="">All kinds</option><option>Page</option><option>Chart</option><option>Drawing</option><option>Document</option><option>Code</option></select>
+    <span class="art-seg" id="art-group" role="group" aria-label="Group"><button type="button" class="art-by" data-by="date" aria-pressed="true">By date</button><button type="button" class="art-by" data-by="chat" aria-pressed="false">By chat</button></span>
+    <span class="art-grow"></span>
+    <button class="btn btn-outline btn-sm" type="button" id="art-select" aria-pressed="false">Select</button>
+  </div>
+  <p class="art-count" id="art-count"></p>
+  <div id="art-list"></div>
   <p class="hint" id="art-said" role="status"></p>
   <span class="err" id="art-error" role="alert"></span>
+  <div class="art-bar" id="art-bar" role="region" aria-label="Selected artifacts" hidden></div>
+  <div class="art-toasts" id="art-toasts" role="status"></div>
   <p class="note page-links"><a href="./index.html">← Back to chat</a> · <a href="./settings.html">Settings</a></p>
 </main>
 
 <script type="module">
-  import { getJSON, applyAppearance } from './api.js';
+  import { getJSON, sendJSON, applyAppearance } from './api.js';
+  import { isDevicePage } from './browser-mode.js';
+  import { askConfirm } from './confirm.js';
+  import { installFocusTrap } from './focus-trap.js';
   import { applyEmbed } from './embed.js';
   import { applyLanguage } from './i18n.js';
-  import { resolveArtifact } from './artifact-content.js';
   import { PLACES_STRINGS } from './i18n-places.js';
+  import { shownList, chatGroups, chatNames, askedNames, createDeleter } from './artifacts-view.js';
   getJSON('/api/settings').then((s) => { applyAppearance(s); applyLanguage(s.language ?? 'en'); }).catch(() => {});
   applyEmbed();
 
@@ -60,8 +61,17 @@
   for (const node of document.querySelectorAll('[data-i18n^="places."]')) node.textContent = PLACES_STRINGS.en[node.dataset.i18n] ?? node.textContent;
 
   const framed = window.parent !== window;
-  const KIND = { html: ['Page', '</>'], code: ['Code', '{ }'], markdown: ['Document', '¶'] };
+  const MARK = { Page: '</>', Chart: '▥', Document: '¶', Code: '{ }', Drawing: '✎' };
+  const svg = (d) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+  const STAR = svg('m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z');
+  const TRASH = svg('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5');
   let artifacts = [];
+  let chats = new Map();
+  const groupMay = !isDevicePage(); // several at once is deleted in Bunny's window only
+  let may = true; // a paired device keeps the rights it has: without "everything" it opens and reads, it does not star or delete
+  let byChat = false;
+  let selecting = false;
+  const chosen = new Set();
 
   function timeAgo(iso) {
     const s = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
@@ -70,74 +80,182 @@
     if (s < 86400) return `${Math.round(s / 3600)}h ago`;
     return new Date(iso).toLocaleDateString();
   }
-  const el = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
+  // names and titles are always set as text, never as HTML
+  const el = (tag, props = {}, ...kids) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) { if (k === 'class') node.className = v; else if (k === 'text') node.textContent = v; else if (k === 'onclick') node.addEventListener('click', v); else node.setAttribute(k, v); }
+    node.append(...kids.filter(Boolean));
+    return node;
+  };
+  const chatName = (id) => (id ? chats.get(id) ?? null : null);
+  const from = (a) => (!a.sessionId || chatName(a.sessionId) === '' ? '' : chatName(a.sessionId) === null ? 'From a deleted chat' : `From “${chatName(a.sessionId)}”`);
+  const fail = (err) => { $('art-error').textContent = err.message; };
+  const changed = () => { if (framed) window.parent.postMessage({ type: 'bunny:artifacts-changed' }, location.origin); };
 
-  /** A card's words: a page's title and first heading (parsed, never run), a document without its marks, code as it is. */
-  function words(content, storedKind) {
-    const shown = resolveArtifact(content, storedKind);
-    if (shown.kind === 'html') {
-      const page = new DOMParser().parseFromString(shown.body, 'text/html');
-      const heading = page.querySelector('h1, h2, h3')?.textContent.trim() ?? '';
-      return { code: false, text: [...new Set([page.title.trim(), heading].filter(Boolean))].join('\n') };
-    }
-    const lines = shown.body.split('\n');
-    if (shown.kind === 'code') return { code: true, text: lines.slice(0, 8).join('\n') };
-    const plain = lines.filter((l) => !/^\s*(```|[|:\-\s]*$)/.test(l)).map((l) => l
-      .replace(/^\s*(#{1,6}|>|[-*+]|\d+\.)\s+/, '')
-      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/(\*\*|__|`|~~)/g, '')
-      .replace(/^\||\|$/g, '').replace(/\s*\|\s*/g, '  ')
-      .trim()).filter(Boolean);
-    return { code: false, text: plain.slice(0, 8).join('\n') };
-  }
-  const read = new Map(); // id and last change -> the words, so an artifact is read once
-  async function fill(a, node) {
-    const key = `${a.id} ${a.updatedAt}`;
-    if (!read.has(key)) read.set(key, getJSON(`/api/artifacts/${a.id}`).then((full) => words(full.versions.at(-1)?.content ?? '', full.kind)));
-    try {
-      const got = await read.get(key);
-      node.textContent = got.text;
-      node.classList.toggle('is-code', got.code);
-    } catch { read.delete(key); } // the card stays, with its mark and name
+  function picture(a, v) {
+    const box = el('span', { class: 'art-pic' });
+    // only a page or a drawing gets a still picture; a document, code or chart shows its first words, as text
+    if (a.preview && !['Page', 'Drawing'].includes(a.label)) { box.append(el('span', { class: 'art-words', text: a.preview })); return box; }
+    const img = el('img', { alt: '', loading: 'lazy', src: `/api/artifacts/${a.id}/picture?v=${v}` });
+    img.addEventListener('error', () => img.replaceWith(el('span', { class: 'art-nopic' }, el('b', { text: MARK[a.label] ?? '¶', 'aria-hidden': 'true' }), el('span', { text: 'No picture yet' }))));
+    box.append(img);
+    return box;
   }
 
-  function card(a) {
-    const [label, mark] = KIND[a.shownKind ?? a.kind] ?? KIND.markdown;
-    const name = a.name ?? a.title;
-    const open = el('button', 'art-card');
-    open.type = 'button';
-    open.setAttribute('aria-label', `Open ${name}`);
-    open.dataset.id = a.id;
-    const thumb = el('span', 'art-thumb');
-    const text = el('span', 'art-words');
-    thumb.setAttribute('aria-hidden', 'true');
-    thumb.append(text, el('i', '', mark));
-    fill(a, text);
-    open.append(thumb, el('b', '', name), el('small', '', `${label} · v${a.versionCount} · ${timeAgo(a.updatedAt)}${a.starred ? ' · ★' : ''}`));
+  function open(a) {
     // in the app the chat page opens it beside the chat; on its own, the artifact opens in a tab
-    open.addEventListener('click', () => {
-      if (framed) window.parent.postMessage({ type: 'bunny:open-artifact', id: a.id }, location.origin);
-      else window.open(`/api/artifacts/${a.id}/raw`, '_blank', 'noopener');
-    });
-    const li = document.createElement('li');
-    li.append(open);
+    if (framed) window.parent.postMessage({ type: 'bunny:open-artifact', id: a.id }, location.origin);
+    else window.open(`/api/artifacts/${a.id}/raw`, '_blank', 'noopener');
+  }
+
+  const deleter = createDeleter({
+    remove: async (id) => {
+      let kept = false;
+      try { kept = (await sendJSON(`/api/artifacts/${id}?unlessStarred=1`, 'DELETE')).kept === true; if (!kept) { artifacts = artifacts.filter((a) => a.id !== id); changed(); } } catch (err) { fail(err); }
+      const toast = document.querySelector(`[data-toast="${id}"]`);
+      if (!kept) { toast?.remove(); paint(); return; }
+      toast?.replaceChildren(el('span', { text: 'Kept: it is starred' }));
+      setTimeout(() => toast?.remove(), 6000);
+      await load();
+    },
+  });
+
+  async function deleteOne(a) {
+    if (a.starred) {
+      const more = a.versionCount > 1 ? `, and has ${a.versionCount} versions` : '';
+      if (!(await askConfirm({ title: `Delete “${a.name}”?`, lines: [`This one is starred${more}. Deleting it removes all of it from this PC.`], dim: 'This can’t be undone.', action: 'Delete anyway' })).ok) return;
+      try { await sendJSON(`/api/artifacts/${a.id}`, 'DELETE'); changed(); } catch (err) { return fail(err); }
+      return load();
+    }
+    deleter.add(a.id);
+    const toast = el('div', { class: 'art-toast', 'data-toast': a.id }, el('span', { text: `“${a.name}” deleted` }),
+      el('button', { class: 'btn btn-sm btn-outline', type: 'button', text: 'Undo', onclick: () => { deleter.undo(a.id); toast.remove(); paint(); } }));
+    $('art-toasts').append(toast);
+    paint();
+  }
+
+  async function deleteMany(items) {
+    const go = items.filter((a) => !a.starred);
+    const kept = items.length - go.length;
+    if (!go.length) return;
+    const n = `${go.length} artifact${go.length === 1 ? '' : 's'}`;
+    const lines = [...askedNames(go.map((a) => `${a.name} · ${a.label} · ${timeAgo(a.updatedAt)}`)),
+      `${n} and all of their versions will be removed from this PC.${kept ? ` ${kept} starred ${kept === 1 ? 'one is' : 'ones are'} kept.` : ''}`];
+    if (!(await askConfirm({ title: `Delete ${n}?`, lines, dim: 'This can’t be undone.', action: `Delete ${n}` })).ok) return;
+    try { await sendJSON('/api/artifacts/delete', 'POST', { ids: go.map((a) => a.id) }); changed(); } catch (err) { return fail(err); }
+    chosen.clear();
+    selecting = false;
+    await load();
+  }
+
+  async function star(a) {
+    try { await sendJSON(`/api/artifacts/${a.id}`, 'PATCH', { starred: !a.starred }); changed(); await load(); document.querySelector(`[data-star="${a.id}"]`)?.focus(); } catch (err) { fail(err); }
+  }
+
+  /** The versions of one artifact, each as a picture. */
+  async function versions(a) {
+    let full;
+    try { full = await getJSON(`/api/artifacts/${a.id}`); } catch (err) { return fail(err); }
+    if (!document.documentElement.dataset.focusTrap) installFocusTrap(document);
+    const close = () => backdrop.remove();
+    const rows = full.versions.map((v, i) => {
+      const current = i === full.versions.length - 1;
+      const act = current ? el('button', { class: 'btn btn-outline btn-sm', type: 'button', text: 'Open', onclick: () => { close(); open(a); } })
+        : may ? el('button', { class: 'btn btn-outline btn-sm', type: 'button', text: 'Make current', onclick: async () => { try { await sendJSON(`/api/artifacts/${a.id}/restore`, 'POST', { version: i }); changed(); close(); await load(); } catch (err) { close(); fail(err); } } }) : null;
+      return el('li', { class: current ? 'art-version is-current' : 'art-version' }, picture(a, i + 1), el('b', { text: `v${i + 1}${current ? ' · now' : ''}` }), el('span', { text: timeAgo(v.at) }), act);
+    }).reverse();
+    const chat = chatName(a.sessionId);
+    const link = chat !== null && framed ? el('button', { class: 'link', type: 'button', text: 'Open that chat', onclick: () => { close(); window.parent.postMessage({ type: 'bunny:open-chat', sessionId: a.sessionId }, location.origin); } }) : null;
+    const done = el('button', { class: 'btn btn-ghost confirm-cancel', type: 'button', text: 'Close', onclick: close });
+    const backdrop = el('div', { class: 'palette-backdrop modal-backdrop' },
+      el('div', { class: 'palette modal art-versions', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Versions of ${a.name}` },
+        el('div', { class: 'modal-head' }, el('h3', { class: 'modal-title', text: `Versions of “${a.name}”` })),
+        el('div', { class: 'modal-body' }, el('p', { class: 'art-from' }, el('span', { text: from(a) }), link), el('ul', {}, ...rows)),
+        el('div', { class: 'modal-foot actions' }, el('span', { class: 'spacer' }), done)));
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+    backdrop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
+    document.body.append(backdrop);
+    done.focus();
+  }
+
+  function card(a, { showFrom = true } = {}) {
+    const picked = chosen.has(a.id);
+    const face = picture(a, a.versionCount);
+    face.append(el('span', { class: 'art-kind', text: a.label }));
+    const main = el('button', { type: 'button', class: 'art-card', 'data-id': a.id, 'aria-label': `${selecting ? 'Choose' : 'Open'} ${a.name}`,
+      onclick: () => { if (!selecting) return open(a); if (picked) chosen.delete(a.id); else chosen.add(a.id); paint(); document.querySelector(`.art-card[data-id="${a.id}"]`)?.focus(); } },
+      face, el('b', { text: a.name }), el('small', { text: `${timeAgo(a.updatedAt)}${a.starred ? ' · ★' : ''}` }), showFrom && from(a) ? el('small', { class: 'art-from', text: from(a) }) : null);
+    if (selecting) main.setAttribute('aria-pressed', String(picked));
+    const li = el('li', { class: `art-item${picked ? ' is-chosen' : ''}${a.versionCount > 1 && !selecting ? ' is-stack' : ''}` }, main);
+    if (selecting) { li.append(el('span', { class: 'art-check', 'aria-hidden': 'true', text: picked ? '✓' : '' })); return li; }
+    if (a.versionCount > 1) li.append(el('button', { type: 'button', class: 'art-vchip', text: `${a.versionCount} versions ▾`, 'aria-label': `${a.versionCount} versions of ${a.name}`, onclick: () => versions(a) }));
+    if (may) {
+      const s = el('button', { type: 'button', class: `icon-btn${a.starred ? ' is-starred' : ''}`, 'data-star': a.id, 'aria-label': `${a.starred ? 'Unstar' : 'Star'} ${a.name}`, 'aria-pressed': String(Boolean(a.starred)), onclick: () => star(a) });
+      const d = el('button', { type: 'button', class: 'icon-btn art-del', 'aria-label': `Delete ${a.name}`, onclick: () => deleteOne(a) });
+      s.innerHTML = STAR; // fixed drawings, never names
+      d.innerHTML = TRASH;
+      li.append(el('span', { class: 'art-acts' }, s, d));
+    }
     return li;
   }
 
+  const grid = (items, opts) => el('ul', { class: 'art-gal' }, ...items.map((a) => card(a, opts)));
+
   function paint() {
-    const q = $('art-search').value.trim().toLowerCase();
-    const shown = artifacts.filter((a) => !q || `${a.name} ${a.title} ${a.preview}`.toLowerCase().includes(q));
-    $('art-list').replaceChildren(...shown.map(card));
-    $('art-search').hidden = !artifacts.length;
-    $('art-said').textContent = !artifacts.length ? 'No artifacts yet. Use “Save as artifact” on a reply to keep it here.' : !shown.length ? 'Nothing matches that search.' : '';
+    const days = Number($('art-age').value);
+    const filter = { q: $('art-search').value, days, kind: $('art-kind').value, sort: $('art-sort').value };
+    const here = artifacts.filter((a) => !deleter.has(a.id));
+    const shown = shownList(here, filter);
+    for (const id of [...chosen]) if (!shown.some((a) => a.id === id)) chosen.delete(id); // only what is on screen is ever chosen
+    $('art-list').replaceChildren(...(!byChat ? [grid(shown)] : chatGroups(shown).flatMap((g) => {
+      const older = g.items.slice(1).filter((a) => !a.starred);
+      return [el('div', { class: 'art-grp' }, el('h2', { text: chatName(g.sessionId) ?? (g.sessionId ? 'A deleted chat' : 'No chat') }), el('span', { class: 'art-n', text: `${g.items.length} artifact${g.items.length === 1 ? '' : 's'}` }), el('span', { class: 'art-grow' }),
+        groupMay && may && older.length && !selecting ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: `Keep newest, delete ${older.length} older`, onclick: () => deleteMany(older) }) : null),
+      grid(g.items, { showFrom: false })];
+    })));
+    $('art-tools').hidden = !here.length;
+    $('art-select').hidden = !(may && groupMay);
+    $('art-select').textContent = selecting ? 'Done' : 'Select';
+    $('art-select').setAttribute('aria-pressed', String(selecting));
+    const starred = shown.filter((a) => a.starred).length;
+    $('art-count').textContent = here.length ? `${shown.length} artifact${shown.length === 1 ? '' : 's'} · ${starred} starred` : '';
+    $('art-said').textContent = !here.length ? 'Nothing saved yet. Ask Bunny for a page, chart or document, or use “Save as artifact” on a reply.' : !shown.length ? 'Nothing matches that search.' : '';
+    const bar = $('art-bar');
+    bar.hidden = !selecting;
+    if (!selecting) return bar.replaceChildren();
+    const picked = shown.filter((a) => chosen.has(a.id));
+    const kept = picked.filter((a) => a.starred).length;
+    const all = shown.filter((a) => !a.starred);
+    const del = el('button', { type: 'button', class: 'btn btn-danger btn-sm', text: `Delete ${picked.length - kept}`, onclick: () => deleteMany(picked) });
+    del.disabled = picked.length === kept;
+    bar.replaceChildren(el('b', { text: `${picked.length} selected`, 'aria-live': 'polite' }),
+      el('button', { type: 'button', class: 'link', text: days ? `Select all ${$('art-age').selectedOptions[0].textContent.toLowerCase()} (${all.length})` : `Select all (${all.length})`, onclick: () => { for (const a of all) chosen.add(a.id); paint(); } }),
+      el('span', { class: 'art-grow' }), ...(kept ? [el('span', { class: 'art-n', text: `${kept} starred ${kept === 1 ? 'is' : 'are'} kept` })] : []),
+      el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Cancel', onclick: () => { selecting = false; chosen.clear(); paint(); } }), del);
   }
+
   async function load() {
-    try { artifacts = await getJSON('/api/artifacts'); $('art-error').textContent = ''; paint(); } catch (err) { $('art-error').textContent = err.message; }
+    try {
+      const [list, sessions] = await Promise.all([getJSON('/api/artifacts'), getJSON('/api/sessions').catch(() => [])]);
+      artifacts = list;
+      chats = chatNames(Array.isArray(sessions) ? sessions : sessions.sessions ?? []);
+      $('art-error').textContent = '';
+      paint();
+    } catch (err) { fail(err); }
   }
-  $('art-search').addEventListener('input', paint);
+  for (const id of ['art-search', 'art-sort', 'art-age', 'art-kind']) $(id).addEventListener('input', paint);
+  $('art-group').addEventListener('click', (e) => {
+    const by = e.target.closest('button')?.dataset.by;
+    if (!by) return;
+    byChat = by === 'chat';
+    for (const b of $('art-group').children) b.setAttribute('aria-pressed', String(b.dataset.by === by));
+    paint();
+  });
+  $('art-select').addEventListener('click', () => { selecting = !selecting; chosen.clear(); paint(); });
   // the app keeps the page loaded while it is hidden, so it reads the list again when it is looked at
   window.addEventListener('focus', load);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  if (isDevicePage()) may = await getJSON('/api/remote/me').then((me) => me.level === 'everything', () => false);
   load();
 </script>
 </body>

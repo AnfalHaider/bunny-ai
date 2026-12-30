@@ -10,10 +10,11 @@ import { lstat, mkdir, readFile, realpath, rm, stat, statfs, writeFile } from 'n
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { GB, COMMIT_WORDS, NO_CARD_WORDS, TOOLS_MIN_CTX, chooseContext, FIRST_FOLDER_CHAT_TOKENS } from './localFit.js';
+import { localFetch } from './localFetch.js';
+import { GB, COMMIT_WORDS, NO_CARD_WORDS, TOOLS_MIN_CTX, chooseContext, FIRST_FOLDER_CHAT_TOKENS, chooseSsdContext, SSD_SIZE_CAP, SSD_CAP_WORDS, SSD_BIG_WORDS } from './localFit.js';
 import { createLocalLog } from './localLog.js';
 import { downloadWarning } from './localWarning.js';
-import { readFreeCommit } from './localHardware.js';
+import { readFreeCommit, isIntegratedName } from './localHardware.js';
 import { checkKeyOf, chatOnlyNote, foundKey, foundEntry, foundWarning, foundFit, shapeResult, orderResults, isFoundId } from './localFound.js';
 import { LOCAL_ARCHITECTURES } from './localArchitectures.js';
 import { fetchHop } from './download.js';
@@ -23,12 +24,18 @@ import { createPlaces, PlaceError } from './localPlaces.js';
 import { createStore, entryDir } from './localStore.js';
 import { GgufError, readGguf } from './ggufHeader.js';
 import { checkRuntimePins, downloadRuntimeZip, installFromZip, loadRuntimePins, verifyRuntime, RuntimeError } from './localRuntimeInstall.js';
-import { createLocalRuntime, helperLaunch, RuntimeStartError, SSD_AVAILABLE } from './localRuntime.js';
+import { createLocalRuntime, helperLaunch, RuntimeStartError, SSD_AVAILABLE, FAULT_WORDS } from './localRuntime.js';
 import { createTrial, detectGpu, smallestCard } from './localHardware.js';
 import { killTree } from './process.js';
 import { createRunnerHelper } from './localRunnerHelper.js';
+import { LOCAL_WAIT_SECONDS } from './localCalls.js';
 import { loadLocalList } from '../providers/localList.js';
 import { LocalError, PROGRAM, IDLE_CHOICES, QUICK_ASK_STARTING } from './localModels.js';
+
+const MODEL_SHARES = ['auto', 'layers', 'experts'];
+const SETTING_KEYS = ['useGpu', 'keepResponsive', 'idleMinutes', 'modelShare', 'useSsd'];
+const SSD_FAILED_WORDS = "This model didn't start, even with the SSD; close other apps or choose a smaller model.";
+const SETTINGS_FAILED_WORDS = "The memory settings didn't work for this model, so it started the ordinary way, in memory only.";
 
 const PROVIDER_ID = 'bunny-local';
 /** Vendors whose graphics cards the Vulkan build was proven on (the B3 run: an NVIDIA card). Others get the CPU build until someone runs it there. */
@@ -45,7 +52,7 @@ export function createRealLocalModels({
   const file = join(dataDir, 'local-models.json');
   const pin = pins['llama-server'];
   const hubHosts = MODEL_HOSTS;
-  let state = { installed: false, backend: 'cpu', useGpu: true, idleMinutes: 10, keepResponsive: true, ssdStreaming: false };
+  let state = { installed: false, backend: 'cpu', useGpu: true, idleMinutes: 10, keepResponsive: true, modelShare: 'auto', useSsd: false };
   let loaded = false;
   let setup = null; // { step, ctl }
   let lastError = null;
@@ -53,12 +60,12 @@ export function createRealLocalModels({
   const downloads = new Map(); // id -> { ctl, done, startedAt, error, paused }
   const launcher = launch ?? helperLaunch(helper ?? createRunnerHelper({ dataDir }));
   const log = createLocalLog({ dataDir });
-  const runner = runtime ?? createLocalRuntime({ dataDir, launch: launcher, onEvent: (ev) => log.add(ev) });
+  const runner = runtime ?? createLocalRuntime({ dataDir, launch: launcher, onEvent: (ev) => { if (ev.fault) lastError = FAULT_WORDS; log.add(ev); } }); // a fault of a running model shows on the models page
   /** `--version` must end with 0 (and on Vulkan `--list-devices` gives the card's memory): the same Low, job-bound launch as a model run. */
   const tryProgram = trial ?? createTrial({ launch: launcher, dataDir, kill: killTree });
   let freeVramAt = 0; let freeVramNow = null;
 
-  const noCardModels = new Set(); // models that did not fit beside the graphics card: started in memory only for the rest of this session
+  const runningMode = new Map(); // model id -> the way it was last started in this session ('ordinary' or 'memory'), for the card's note
   const foundSeen = new Map(); // key -> the last listing's result, for this session only
   const foundEntries = new Map(); // id -> entry made from a result: what a download of a found file is made from
   // a listed model with no recorded tool result of ours gets tools only by a pass of the check on this PC (kept in the state, never in the list)
@@ -72,6 +79,13 @@ export function createRealLocalModels({
   const modelFile = (e) => (rootNow ? join(entryDir(rootNow, e), e.file) : null);
   // Windows' free commit, asked at most every 2 s (a question to the system costs a moment); null when it cannot be read
   let commitAt = 0; let commitNow = null;
+  /** The name of a separate card the installed program cannot use (a maker not yet proven, or one it lists nothing for), or null. */
+  const unusedCard = () => {
+    const card = state.installed ? state.gpu : null;
+    if (!card?.name || isIntegratedName(card.name)) return null;
+    const cannot = state.backend === 'vulkan' ? !(card.vram > 0) : !VULKAN_PROVEN.includes(String(card.vendor ?? '').toLowerCase());
+    return cannot ? card.name : null;
+  };
   const freeCommitNow = async () => { if (clock() - commitAt > 2000) { commitAt = clock(); commitNow = await readCommit().catch(() => null); } return commitNow; };
   const hardware = pc ?? (async () => {
     // B2: the free space is that of the drive downloads go to (the chosen folder), not the data drive; unreadable is null, and a download is then refused
@@ -101,7 +115,9 @@ export function createRealLocalModels({
     if (loaded) return;
     loaded = true;
     try { state = { ...state, ...JSON.parse(await readFile(file, 'utf8')) }; } catch { /* the first run has no file */ }
-    state.ssdStreaming = SSD_AVAILABLE && state.ssdStreaming === true; // an older or hand-edited "true" reads as off, and is saved as off
+    state.useSsd = SSD_AVAILABLE && state.useSsd === true; // a new name: an older or hand-edited "ssdStreaming" never switches it on
+    delete state.ssdStreaming;
+    if (!MODEL_SHARES.includes(state.modelShare)) state.modelShare = 'auto';
     state.keepResponsive = state.keepResponsive !== false;
     for (const c of Object.values(state.listChecks ?? {})) if (c?.state === 'running') { c.state = 'unfinished'; c.note = 'The check was interrupted. It carries on next time.'; } // a check does not survive a restart
     runner.setIdleMinutes(state.idleMinutes);
@@ -124,13 +140,20 @@ export function createRealLocalModels({
     try { const st2 = await stat(rec.real); return st2.isFile() && st2.size === e.size ? { sha256: rec.sha256, real: rec.real } : { missing: true, sha256: rec.sha256 }; } catch { return { missing: true, sha256: rec.sha256 }; }
   }
 
+  /** A model that is running or loading holds the memory that now looks taken: it is judged on the free memory it was started with, never against itself. */
+  function choiceFor(e, hw) {
+    const held = runner.running()?.modelId === e.id || loading.has(e.id) ? loadedChoice.get(e.id) : null;
+    if (held?.ssd) return { ...held.f };
+    return chooseContext(e, held?.pc ?? { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
+  }
+
   async function view(e0, hw, program) {
     const dl = downloads.get(e0.id);
     const found = await onDisk(e0);
     const e = withChecked(listedBase(e0.id) ?? e0); // read after the waiting above, so the row and its check are of the same moment
     const manifest = found && !found.missing ? found : null;
     const notFound = Boolean(found?.missing);
-    const fit = chooseContext(e, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
+    const fit = choiceFor(e, hw);
     const done = dl ? dl.done : manifest ? e.size : 0;
     const part = !dl && !manifest && modelFile(e) ? await stat(`${modelFile(e)}.part`).then((s) => s.size, () => 0) : 0;
     const status = manifest ? 'ready' : dl ? (dl.paused ? 'paused' : 'downloading') : part > 0 ? 'paused' : 'none';
@@ -168,9 +191,9 @@ export function createRealLocalModels({
       fake: false,
       program: { ...PROGRAM, sizeMB: Math.round(pin.files[chooseBackend({ vendor: null })].size / 1e6), licence: pin.licence, signed: pin.signed === true, tag: pin.tag, available: program },
       installed: state.installed, setup: setup ? { step: setup.step } : null,
-      runtime: state.installed ? { backend: state.backend, useGpu: state.useGpu, keepResponsive: state.keepResponsive !== false, ssd: { on: false, available: SSD_AVAILABLE }, idleMinutes: state.idleMinutes, idleChoices: IDLE_CHOICES } : null,
-      running: running ? { note: noCardModels.has(running.modelId) ? NO_CARD_WORDS : null, id: running.modelId, name: entry(running.modelId)?.name, usedBytes: Math.round((entry(running.modelId)?.size ?? 0) * 1.25), lastUsed: running.lastUsed } : null,
-      pc: { totalRam: hw.totalRam, freeRam: hw.freeRam, vram: hw.vram, freeVram: hw.freeVram, freeDisk: hw.freeDisk ?? null, gpuName: hw.gpuName },
+      runtime: state.installed ? { backend: state.backend, useGpu: state.useGpu, keepResponsive: state.keepResponsive !== false, ssd: { on: state.useSsd === true, available: SSD_AVAILABLE }, modelShare: state.modelShare, idleMinutes: state.idleMinutes, idleChoices: IDLE_CHOICES } : null,
+      running: running ? { note: startNote.get(running.modelId) ?? (runningMode.get(running.modelId) === 'memory' ? NO_CARD_WORDS : null), id: running.modelId, name: entry(running.modelId)?.name, usedBytes: Math.round((entry(running.modelId)?.size ?? 0) * 1.25), lastUsed: running.lastUsed } : null,
+      pc: { totalRam: hw.totalRam, freeRam: hw.freeRam, vram: hw.vram, freeVram: hw.freeVram, freeDisk: hw.freeDisk ?? null, gpuName: hw.gpuName, unusedCard: unusedCard() },
       models,
       found: [...downloads].filter(([id]) => isFoundId(id)).map(([id, d]) => ({ id, name: entry(id)?.name ?? '', size: entry(id)?.size ?? 0, state: d.error ? 'error' : d.paused ? 'paused' : 'downloading', done: d.done, error: d.error })),
       usedBytes: models.reduce((n, m) => n + (m.state === 'ready' ? m.size : 0), 0),
@@ -308,7 +331,7 @@ export function createRealLocalModels({
   }
   // ---- the tool check at first use (spec section 16): runs in the model program, in the background, in a folder Bunny makes and deletes; the tools and the cases are localToolCheck.js
   const checks = new Map(); // own id -> { ctl }
-  const CAP_MS = 5 * 60_000;
+  const CAP_MS = LOCAL_WAIT_SECONDS * 1000;
   // ---- the tool check works on two kinds of file: one found by searching (its record lives in the person's own places) and a listed model with no recorded result of ours
   // (its result is the person's own, kept in the service's state keyed by file, template, runtime and check version; the list itself is never changed)
   const listKeyOf = (e) => checkKeyOf({ sha256: e.sha256, templates: { default: e.template?.sha256 ?? '' } }, pin.tag);
@@ -334,12 +357,12 @@ export function createRealLocalModels({
     };
   }
   // the most one person's press can set going by itself: 6 sittings or 30 minutes of checking, whichever comes first (kept in the record, so a restart does not reset it)
-  const SLOW_FIRST_ANSWER_S = 300;
+  const SLOW_FIRST_ANSWER_S = LOCAL_WAIT_SECONDS;
   const MAX_SITTINGS = 6; const MAX_CHECK_MS = 30 * 60_000;
   const overBudget = (c) => (c?.budget?.sittings ?? 0) >= MAX_SITTINGS || (c?.budget?.ms ?? 0) >= MAX_CHECK_MS;
-  // The first request of the check is judged: if the model's own reading speed says the first answer of a folder chat would take more than 5 minutes, the check stops there and tools stay off
+  // The first request of the check is judged: if the model's own reading speed says the first answer of a folder chat would take more than 10 minutes, the check stops there and tools stay off
   // (the chat still works). `FIRST_FOLDER_CHAT_TOKENS` is what a chat in a folder sends first (the instructions, the tool definitions and the question), measured, in tokens.
-  const slowWords = (minutes) => `Too slow on this PC to use tools: the first answer would take about ${minutes} minutes. Chat still works.`;
+  const slowWords = (minutes) => `Too slow on this PC to use tools: the first answer would take ${minutes === 'over' ? 'more than 10' : `about ${minutes}`} minutes. Chat still works.`;
   const STOPPED_WORDS = 'The check took too long on this PC and stopped. Press Check tools to try again.';
   async function startToolCheck(id, { makeTools = toolCheck?.makeTools, runToolCheck = toolCheck?.runToolCheck, tmpRoot = join(dataDir, 'tmp-check'), signal = null, auto = false } = {}) {
     await load();
@@ -384,7 +407,7 @@ export function createRealLocalModels({
         const ep = runner.endpoint();
         if (!ep) throw new LocalError('local.notRunning', 'The model did not start.', 409);
         out = await runToolCheck({
-          endpoint: { url: ep.baseUrl, key: ep.apiKey }, makeTools, tmpRoot, state: keep, signal: ctl.signal, capMs: CAP_MS, onTimings,
+          endpoint: { url: ep.baseUrl, key: ep.apiKey }, makeTools, tmpRoot, state: keep, signal: ctl.signal, capMs: CAP_MS, onTimings, fetchImpl: localFetch,
           onProgress: (p) => { const done = typeof p === 'number' ? p : p?.done; if (Number.isFinite(done)) void tg.setCheck({ state: 'running', done, total: 31, key: keyOf, resume: keep, budget }); },
         });
         checks.delete(id); // the slot is free before the result can be seen
@@ -394,6 +417,8 @@ export function createRealLocalModels({
         else {
           // not finished: the person stopped it, a chat came first, or this sitting reached its time limit (a slow model needs more than one sitting)
           const cap = !ctl.signal.aborted;
+          // a whole sitting without one finished run: not even the first answer came in 10 minutes, so the model is too slow for tools on this PC (not "could not run")
+          if (cap && !mine.tooSlow && out.done === 0) mine.tooSlow = 'over';
           const counted = cap ? { sittings: budget.sittings + 1, ms: budget.ms + spent } : budget; // a pause for a chat or a cancel is not a sitting
           const progress = out.done > (keep?.results?.length ?? 0);
           const stopped = cap && overBudget({ budget: counted });
@@ -420,7 +445,9 @@ export function createRealLocalModels({
       if (!o.found || (!o.toolsOn && !o.check)) continue;
       const rec = await placesImpl.ownRecord(o.id);
       if (rec?.check && rec.check.state !== 'running' && rec.check.key !== checkKeyOf(rec, pin.tag)) {
-        await placesImpl.setCheck(o.id, { state: 'unfinished', done: 0, total: 31, key: null, note: 'Bunny local was updated, so tools are off. Check again.' }, { toolsOn: false });
+        // tools the person had switched off, or a check they stopped, stay so: that file is not checked again by itself
+        const stopped = rec.check.userCancelled === true || (rec.check.state === 'passed' && rec.toolsOn !== true);
+        await placesImpl.setCheck(o.id, { state: 'unfinished', done: 0, total: 31, key: null, note: 'Bunny local was updated, so tools are off. Check again.', ...(stopped ? { userCancelled: true } : {}) }, { toolsOn: false });
       }
     }
   }
@@ -442,13 +469,16 @@ export function createRealLocalModels({
   // answering and no other local model is running, and never for a model that does not fit now. Cancel stops it for good (until the person asks again).
   const autoQueue = new Set(); let autoTimer = null; let closing = false;
   function queueAutoCheck(id) { if (!toolCheck || closing) return; autoQueue.add(id); armAuto(); }
+  // after a restart or a runtime change nothing is checked at app start: a check still owed starts when the person next uses that model, once a run
+  const askedAtUse = new Set();
+  function checkAtUse(id) { if (!id || askedAtUse.has(id)) return; askedAtUse.add(id); queueAutoCheck(id); }
   function armAuto() { if (autoTimer || !autoQueue.size) return; autoTimer = setTimeout(() => { autoTimer = null; void tickAuto(); }, autoCheckDelayMs); autoTimer.unref?.(); }
   async function tickAuto() {
     if (closing) return;
     try {
       for (const id of [...autoQueue]) {
         const tg = await checkTarget(id);
-        if (!tg || !tg.ready || !tg.recordable || tg.chatOnly || tg.check?.userCancelled || tg.check?.stopped || tg.check?.tooSlow || tg.check?.state === 'passed' || tg.check?.state === 'chat-only' || overBudget(tg.check)) { autoQueue.delete(id); continue; }
+        if (!tg || !tg.ready || !tg.recordable || tg.chatOnly || tg.check?.userCancelled || tg.check?.stopped || tg.check?.tooSlow || ((tg.check?.state === 'passed' || tg.check?.state === 'chat-only') && tg.check.key === tg.keyOf) || overBudget(tg.check)) { autoQueue.delete(id); continue; }
         if (checks.size || runner.inflight() > 0 || (runner.running() && runner.running().modelId !== tg.ensureId) || moving) continue; // wait
         const hw = await hardware();
         const fit = chooseContext({ id: tg.ensureId, name: tg.name, size: tg.size, kvBytesPerToken: tg.kv, nativeCtx: tg.nativeCtx, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
@@ -477,9 +507,12 @@ export function createRealLocalModels({
   }
   async function settings(patch = {}) {
     await load();
-    if (Object.hasOwn(patch, 'useGpu')) { if (typeof patch.useGpu !== 'boolean') throw new LocalError('local.bad', 'Use graphics card is on or off.'); const changed = state.useGpu !== patch.useGpu; state.useGpu = patch.useGpu; if (changed) await runner.stop(); } // a changed card setting stops the runtime: the next message starts it with the new setting
+    const unknown = Object.keys(patch).find((k) => !SETTING_KEYS.includes(k));
+    if (unknown) throw new LocalError('local.bad', 'Bunny local has no such setting.');
+    if (Object.hasOwn(patch, 'useGpu')) { if (typeof patch.useGpu !== 'boolean') throw new LocalError('local.bad', 'Use graphics card is on or off.'); const changed = state.useGpu !== patch.useGpu; state.useGpu = patch.useGpu; if (changed) { delete state.cardModes; await runner.stop(); } } // a changed card setting stops the runtime: the next message starts it with the new setting
     if (Object.hasOwn(patch, 'keepResponsive')) { if (typeof patch.keepResponsive !== 'boolean') throw new LocalError('local.bad', 'Keep my PC responsive is on or off.'); const changed = state.keepResponsive !== patch.keepResponsive; state.keepResponsive = patch.keepResponsive; if (changed) await runner.stop(); }
-    if (Object.hasOwn(patch, 'ssdStreaming')) { if (patch.ssdStreaming === true && !SSD_AVAILABLE) throw new LocalError('local.ssdLater', 'SSD streaming comes in the next update.', 409); if (typeof patch.ssdStreaming !== 'boolean') throw new LocalError('local.bad', 'SSD streaming is on or off.'); state.ssdStreaming = SSD_AVAILABLE && patch.ssdStreaming; }
+    if (Object.hasOwn(patch, 'useSsd')) { if (typeof patch.useSsd !== 'boolean') throw new LocalError('local.bad', 'Use the SSD too is on or off.'); const changed = state.useSsd !== patch.useSsd; state.useSsd = SSD_AVAILABLE && patch.useSsd; if (changed) { delete state.cardModes; await runner.stop(); } }
+    if (Object.hasOwn(patch, 'modelShare')) { if (!MODEL_SHARES.includes(patch.modelShare)) throw new LocalError('local.bad', 'Choose Automatic, Split by layers or Experts in memory.'); const changed = state.modelShare !== patch.modelShare; state.modelShare = patch.modelShare; if (changed) { delete state.cardModes; await runner.stop(); } }
     if (Object.hasOwn(patch, 'idleMinutes')) { if (!IDLE_CHOICES.includes(patch.idleMinutes)) throw new LocalError('local.bad', 'Choose 5, 10, 30 or 60 minutes, or only when Bunny closes.'); state.idleMinutes = patch.idleMinutes; runner.setIdleMinutes(patch.idleMinutes); }
     await save();
     return status();
@@ -487,7 +520,11 @@ export function createRealLocalModels({
   async function stopNow() { await load(); await runner.stop(); return status(); }
 
   /** Who may start: the window and the person's typed Quick ask question (decided by the caller); anyone else only gets a model that already runs (LM-13, LM-14, LM-18). */
-  async function ensure(id, { who = 'window', forCheck = false } = {}) {
+  const loading = new Map(); // model id -> the start under way
+  const loadedChoice = new Map(); // model id -> the memory figures (and the choice) it was last started with
+  const startNote = new Map(); // model id -> one plain line about how it started
+  const streamed = new Set(); // models that only started because of "Use the SSD too": no tools for them
+  async function ensure(id, { who = 'window', forCheck = false, byItself = false, signal = null } = {}) {
     await load();
     // a chat message comes first: a check that is running stops (it carries on or starts again afterwards)
     if (!forCheck && who === 'window' && checks.size) {
@@ -504,7 +541,7 @@ export function createRealLocalModels({
     let target = e; let file = null; let chatTemplate = null;
     if (ownId) { // a file Bunny did not download: checked again before every start (LF-2); no chat format means the plain one, and never tools
       let v; try { v = await placesImpl.verifyForStart(ownId); } catch (err) { throw translate(err); }
-      target = { id, name: v.rec.name, size: v.rec.size, kvBytesPerToken: v.rec.kvBytesPerToken, nativeCtx: v.rec.contextLength ?? 8192, tools: false };
+      target = { id, stamp: v.rec.mtimeMs ?? '', name: v.rec.name, size: v.rec.size, kvBytesPerToken: v.rec.kvBytesPerToken, nativeCtx: v.rec.contextLength ?? 8192, tools: false };
       file = v.real; chatTemplate = v.rec.format === 'none' ? 'chatml' : null;
     } else {
       const found = await onDisk(e);
@@ -514,54 +551,115 @@ export function createRealLocalModels({
       file = v.real;
     }
     // the model asked for is the one that runs (its file is checked above): it is kept. The free memory now is mostly what the model itself holds, so the context is not worked out again.
-    if (running?.modelId === id) { runner.touch(); return running; }
+    const used = (run) => { if (!forCheck && !byItself) checkAtUse(ownId ?? (listedBase(id)?.tools === true ? null : id)); return run; };
+    if (running?.modelId === id) { runner.touch(); return used(running); }
+    const gen0 = runner.stopGeneration();
+    // The same model already being started: the memory that looks missing now is its own, so this call waits for that start and works nothing out (one start, one line in the log)
+    while (loading.has(id)) {
+      let off = () => {};
+      const gone = new Promise((r) => { if (signal?.aborted) r(); else if (signal) { signal.addEventListener('abort', r, { once: true }); off = () => signal.removeEventListener('abort', r); } });
+      await Promise.race([loading.get(id).done, gone]);
+      off();
+      if (signal?.aborted || runner.stopGeneration() !== gen0) throw new LocalError('local.cancelled', 'The start was stopped.', 409);
+      if (runner.running()?.modelId === id) { runner.touch(); return runner.running(); }
+    }
+    let finished; const mine = { ctx: null, done: new Promise((r) => { finished = r; }) };
+    loading.set(id, mine);
+    try { return used(await startModel({ id, target, file, chatTemplate, signal, gen0, mine, forCheck, byItself })); } finally { loading.delete(id); finished(); }
+  }
+
+  // the graphics driver, asked once a run and only when a card start is about to be made: a new driver forgets a remembered "memory only"
+  let driverAsked = null;
+  const driverVersion = () => (driverAsked ??= Promise.resolve().then(() => gpuInfo()).then((g) => (g?.driver ? [g.driver] : []), () => []));
+
+  async function startModel({ id, target, file, chatTemplate, signal, gen0, mine, forCheck, byItself }) {
     const hw = await hardware();
-    // a model that did not fit beside the graphics card earlier in this session starts in memory only, with no second wait
-    const noCard = noCardModels.has(id);
-    const cardOn = Boolean(hw.gpu && state.useGpu) && !noCard;
+    const cardOff = state.backend === 'vulkan' && (!state.useGpu || (state.gpu && !state.gpu.vram)); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
+    const cardUsable = Boolean(hw.gpu && state.useGpu) && state.backend === 'vulkan' && !cardOff;
     const pcNow = (on) => ({ freeRam: hw.freeRam, freeVram: on ? hw.freeVram ?? null : null, freeCommit: hw.freeCommit ?? null, gpu: on });
-    const memoryError = (f, on) => (f.fit.reason === 'commit' ? new LocalError('local.memory', COMMIT_WORDS, 409)
+    const memoryError = (f) => (f.fit.reason === 'commit' ? new LocalError('local.memory', COMMIT_WORDS, 409)
+      : f.fit.reason === 'size-cap' ? new LocalError('local.memory', SSD_CAP_WORDS, 409)
       : new LocalError('local.memory', `Not enough memory to load ${target.name}. This PC has about ${(hw.freeRam / GB).toFixed(1)} GB free and the model needs about ${(f.fit.need / GB).toFixed(1)} GB. Close other apps or choose a smaller model.`, 409));
     const factsFor = (f, on, extra = {}) => ({ model: id, size: target.size, ctx: f.ctx, gpu: on, fit: f.fit.result, freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, commitNeed: f.fit.commit?.need ?? null, ...extra });
-    const fit = chooseContext(target, pcNow(cardOn));
-    if (fit.fit.result === 'too-big') { log.add({ kind: 'start-failed', ...factsFor(fit, cardOn), code: 'local.memory' }); throw memoryError(fit, cardOn); }
-    // a model whose measured need on the card is more than the card has free starts in memory only, straight away: no failed attempt first, and it is remembered for this session
-    const forcedNone = fit.cardOff === true;
-    if (forcedNone) noCardModels.add(id);
-    const noCardNow = noCard || forcedNone;
-    const cardOff = state.backend === 'vulkan' && (!state.useGpu || (state.gpu && !state.gpu.vram)); // B1: with the card switched off, the Vulkan build is told so; a model that merely does not fit the card is not
-    const launch = (f, on, none) => runner.ensure({ runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: f.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu: state.backend === 'vulkan' && state.useGpu && on && f.fit.result === 'fits-gpu', deviceNone: none || cardOff, responsive: state.keepResponsive !== false, ssdStreaming: state.ssdStreaming, chatTemplate });
+    // The order of starts: ordinary; if the card runs out of memory, memory only. (The card settings, --no-op-offload and -ub, are not used in this build: they measured slower.)
+    // Memory only is remembered for the model, the runtime, the card and the context, so the next start skips the failed one (and it is tried again when any of them, or the card setting, changes
+    // or the card has 1 GiB more free than it had).
+    // The person's memory settings. A tool check always starts the ordinary way, and a start Bunny makes by itself (Auto, a stand-in model, a scheduled task) never streams from the disk.
+    const share = forCheck || byItself ? 'auto' : state.modelShare;
+    const ssd = !forCheck && !byItself && state.useSsd === true;
+    // The SSD is for a model that does not fit today's way (card, or card and free memory): any other starts with exactly today's command line, switch on or off.
+    const usesSsd = (on) => ssd && chooseContext(target, pcNow(on)).fit.result === 'too-big';
+    const streaming = usesSsd(cardUsable);
+    const custom = share !== 'auto' || streaming;
+    const experts = share === 'experts' && cardUsable ? await readGguf(file).then((h) => h?.expertCount > 0, () => false) : false; // read from the file's own header; unreadable: not a mixture of experts
+    const fileSize = ssd ? await stat(file).then((s) => s.size, () => null) : 0; // the real size, never the stored one
+    const fitOf = (on) => {
+      if (!usesSsd(on)) return chooseContext(target, pcNow(on));
+      if (fileSize === null) throw new LocalError('local.notFound', "Bunny couldn't read the model file, so it didn't start it.", 409);
+      return chooseSsdContext(target, pcNow(on), { fileSize, totalRam: hw.totalRam });
+    };
+    const fit0 = fitOf(cardUsable);
+    const modeKey = cardUsable ? [id, target.sha256 ?? '', target.size, target.stamp ?? '', pin.tag, state.gpu?.name ?? '', ...(await driverVersion())].join('|') : null; // not the context: it moves with the free memory, and a card that failed once has still failed
+    let remembered = modeKey && !custom ? state.cardModes?.[modeKey] ?? null : null;
+    if (remembered && remembered.mode !== 'memory') remembered = null; // only memory only is ever accepted: a record of anything else (from a test profile) is ignored
+    if (remembered && Number.isFinite(hw.freeVram) && Number.isFinite(remembered.freeVram) && hw.freeVram > remembered.freeVram + GB) { delete state.cardModes[modeKey]; await save(); remembered = null; }
+    // a model whose measured need on the card is more than the card has free starts in memory only, straight away
+    const forced = !custom && cardUsable && fit0.cardOff === true;
+    const ORDER = ['ordinary', 'memory'];
+    let at = remembered || forced ? 1 : 0;
+    if (!cardUsable) at = 0;
+    startNote.delete(id); streamed.delete(id);
+    let setErr = null; // why the start with the person's settings failed: said if the ordinary way can't start it either
+    const firstAt = at;
+    const launch = (f, mode, fromSsd) => {
+      const set = mode !== 'memory'; // "memory" is Bunny's plain memory-only start, without the card
+      const moe = set && experts;
+      // Automatic: exactly as before. Split by layers (and experts for a model without any), and any start from the SSD: the runner places the layers itself, so no number is given. Experts in memory: all layers on the card.
+      const gpu = set && state.backend === 'vulkan' && state.useGpu && (moe ? true : !fromSsd && share === 'auto' && f.fit.result === 'fits-gpu');
+      return runner.ensure({ signal, runtimeDir: runtimeDir(), modelFile: file, modelId: id, ctx: f.ctx, cacheDir: rootNow ? join(rootNow, '.cache') : null, gpu, deviceNone: (!set && cardUsable) || cardOff, moe, ssd: fromSsd, responsive: fromSsd || state.keepResponsive !== false, chatTemplate });
+    };
     const translate2 = (err, facts) => {
       // a start that ran out of memory while Windows' free commit was no more than 1 GiB above what the start needs: say the real cause
       if (err?.code === 'local.memory' && facts.freeCommit != null && facts.commitNeed != null && facts.commitNeed >= facts.freeCommit - GB) return new LocalError('local.memory', COMMIT_WORDS, 409);
       if (err instanceof RuntimeStartError) return new LocalError(err.code, err.code === 'local.missing' ? "Bunny local isn't set up on this PC. The program that runs models isn't installed (it may have been removed)." : err.code === 'local.changed' ? "Bunny local's program changed on disk. Bunny won't start it, in case something else altered it. Set it up again to get a fresh, checked copy." : err.message, 409);
       return err;
     };
-    const facts = factsFor(fit, cardOn);
-    const began = Date.now();
-    try {
-      // layers go to the graphics card only when the whole model and its cache fit there; otherwise the program decides what it can offload
-      const started = await launch(fit, cardOn && !forcedNone, noCardNow);
-      if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
-      return started;
-    } catch (err) {
-      log.add({ kind: 'start-failed', ...facts, ms: Date.now() - began, code: err?.code });
-      // the graphics card's own working memory was too small for this model (Vulkan said so): one more start, in memory only, and the model is remembered for this session
-      if (err instanceof RuntimeStartError && err.vulkan === true && state.backend === 'vulkan' && !noCardNow && !cardOff) {
-        const fit2 = chooseContext(target, pcNow(false));
-        if (fit2.fit.result === 'too-big') { log.add({ kind: 'start-failed', ...factsFor(fit2, false), code: 'local.memory', retry: 'no-card' }); throw memoryError(fit2, false); }
-        const facts2 = factsFor(fit2, false, { retry: 'no-card' }); const began2 = Date.now();
-        try {
-          const started = await launch(fit2, false, true);
-          noCardModels.add(id);
-          if (started?.startedAt >= began2) log.add({ kind: 'start', ...facts2, ms: Date.now() - began2 });
-          return started;
-        } catch (err2) {
-          log.add({ kind: 'start-failed', ...facts2, ms: Date.now() - began2, code: err2?.code });
-          throw translate2(err2, facts2);
-        }
+    const remember = async (mode) => {
+      runningMode.set(id, mode);
+      if (!modeKey || mode === 'ordinary' || custom) return;
+      // the larger figure is kept for the same way: a switch from another model measures the card while that model still holds it, and the low figure would make the next start from idle forget the way
+      const before = state.cardModes?.[modeKey];
+      const seen = Number.isFinite(hw.freeVram) ? hw.freeVram : 0;
+      state.cardModes = { ...(state.cardModes ?? {}), [modeKey]: { mode, freeVram: before?.mode === mode ? Math.max(before.freeVram ?? 0, seen) : seen } };
+      await save();
+    };
+    for (;;) {
+      const mode = ORDER[at];
+      const on = mode !== 'memory' && cardUsable;
+      const f = mode === 'memory' ? fitOf(false) : fit0;
+      const fromSsd = usesSsd(on);
+      if (f.fit.result === 'too-big') { log.add({ kind: 'start-failed', ...factsFor(f, on, { mode }), code: 'local.memory' }); throw setErr ?? memoryError(f); }
+      const facts = factsFor(f, on, { mode, ...(custom || fromSsd ? { share, ssd: fromSsd } : {}), ...(at > firstAt ? { retry: 'no-card' } : {}) });
+      const began = Date.now();
+      mine.ctx = f.ctx;
+      loadedChoice.set(id, { f, pc: pcNow(on), ssd: fromSsd });
+      try {
+        const started = await launch(f, mode, fromSsd);
+        await remember(mode);
+        if (fromSsd) streamed.add(id);
+        if (setErr && !fromSsd) startNote.set(id, SETTINGS_FAILED_WORDS);
+        else if (fromSsd && fileSize > 0.9 * hw.totalRam) startNote.set(id, SSD_BIG_WORDS);
+        if (started?.startedAt >= began) log.add({ kind: 'start', ...facts, ms: Date.now() - began }); // a start, not a model that was already running
+        return started;
+      } catch (err) {
+        log.add({ kind: 'start-failed', ...facts, ms: Date.now() - began, code: err?.code });
+        // the graphics card's own working memory was too small for this model (Vulkan said so): the next way; a start that was stopped is not tried again
+        if (err instanceof RuntimeStartError && err.vulkan === true && cardUsable && at < ORDER.length - 1 && runner.stopGeneration() === gen0) { at += 1; if (custom) setErr = translate2(err, facts); await remember(ORDER[at]); continue; } // remembered now: the card failed, whatever the next way does
+        // a start with the sharing setting that failed for any other reason: once more the ordinary way, in memory only. A start from the SSD is never tried again without it.
+        if (share !== 'auto' && !fromSsd && at === 0 && err instanceof RuntimeStartError && err.code !== 'local.cancelled' && err.code !== 'local.timeout' && runner.stopGeneration() === gen0 && !signal?.aborted) { at = 1; setErr = translate2(err, facts); continue; }
+        if (fromSsd && err instanceof RuntimeStartError && ['local.memory', 'local.exited', 'local.gpu', 'local.loadFailed'].includes(err.code)) throw new LocalError(err.code, SSD_FAILED_WORDS, 409);
+        throw translate2(err, facts);
       }
-      throw translate2(err, facts);
     }
   }
 
@@ -624,15 +722,16 @@ export function createRealLocalModels({
       if (!(await onDisk(e))) continue;
       const v = await view(e, hw, true);
       // a model that is running keeps the context it was started with: the memory free now is mostly what the model itself holds, so it is not worked out again
-      const run = runner.running()?.modelId === e.id ? runner.running().ctx : null;
-      if (run) { v.ctx = run; v.tools = e.tools === true && run >= TOOLS_MIN_CTX; }
+      const run = runner.running()?.modelId === e.id ? runner.running().ctx : loading.get(e.id)?.ctx ?? null; // a model that is loading holds that memory already
+      if (run) { v.ctx = run; v.tools = e.tools === true && run >= TOOLS_MIN_CTX && !streamed.has(e.id); }
       out.push({ id: e.id, displayName: e.name, ownedBy: e.publisher, contextLength: v.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: e.size, toolsOk: v.tools, fit: v.fit, fitText: v.fitText, note: v.tools ? 'uses tools' : 'chat only', ...(e.uncensored === true ? { uncensored: true } : {}) });
     }
     for (const o of await placesImpl.ownList()) { // the person's own files: tagged so they are never mistaken for ones Bunny checked
-      const f = chooseContext({ id: 'own:' + o.id, name: o.name, size: o.size, kvBytesPerToken: o.kvBytesPerToken, nativeCtx: o.contextLength ?? 8192, tools: false }, { freeRam: hw.freeRam, freeVram: hw.freeVram ?? null, freeCommit: hw.freeCommit ?? null, gpu: Boolean(hw.gpu && state.useGpu) });
-      const run = runner.running()?.modelId === 'own:' + o.id ? runner.running().ctx : null;
+      const own = 'own:' + o.id;
+      const f = choiceFor({ id: own, name: o.name, size: o.size, kvBytesPerToken: o.kvBytesPerToken, nativeCtx: o.contextLength ?? 8192, tools: false }, hw);
+      const run = runner.running()?.modelId === 'own:' + o.id ? runner.running().ctx : loading.get('own:' + o.id)?.ctx ?? null;
       if (run) f.ctx = run;
-      out.push({ id: 'own:' + o.id, displayName: o.name, ownedBy: 'Your file', contextLength: f.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: o.size, toolsOk: o.toolsOn && o.format !== 'none' && f.ctx >= 16384, fit: f.fit.result, fitText: f.fit.text, note: 'Your file' });
+      out.push({ id: 'own:' + o.id, displayName: o.name, ownedBy: 'Your file', contextLength: f.ctx, providerId: PROVIDER_ID, providerName: 'Bunny local', sizeBytes: o.size, toolsOk: o.toolsOn && o.format !== 'none' && f.ctx >= 16384 && !(run && streamed.has('own:' + o.id)), fit: f.fit.result, fitText: f.fit.text, note: 'Your file' });
     }
     return out;
   }
@@ -703,7 +802,18 @@ export function createRealLocalModels({
     baseUrl: () => runner.endpoint()?.baseUrl ?? '',
     /** T1, T2, T3: for the code that calls a model by address. */
     /** A failed call to the model (F5): the facts only. */
-    logCall: ({ model, status, code } = {}) => log.add({ kind: 'call-failed', model, status, code }),
+    logCall: ({ model, status, code, refusal, tools, tokens } = {}) => log.add({ kind: 'call-failed', model, status, code, refusal, tools, tokens }),
+    logLeftOut: ({ model, refusal, tools, tokens } = {}) => log.add({ kind: 'tools-left-out', model, refusal, tools, tokens }),
+    // How long the whole request is, tools included, as the running model counts it, and the room it has; null when that can't be asked.
+    countTokens: async ({ messages, tools } = {}) => {
+      const ep = runner.endpoint(); const ctx = runner.running()?.ctx;
+      if (!ep?.baseUrl || !ctx) return null;
+      try {
+        const res = await localFetch(`${ep.baseUrl}/chat/completions/input_tokens`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ep.apiKey}` }, body: JSON.stringify({ messages, ...(tools?.length ? { tools } : {}) }), signal: AbortSignal.timeout(20_000) }, { port: new URL(ep.baseUrl).port });
+        const n = res.ok ? Number((await res.json()).input_tokens) : NaN;
+        return Number.isFinite(n) && n > 0 ? { tokens: n, ctx } : null;
+      } catch { return null; }
+    },
     ownsAddress: (url) => { const b = runner.endpoint()?.baseUrl; return Boolean(b) && String(url ?? '').startsWith(b); },
     runningModelId: () => runner.running()?.modelId ?? null,
     beginCall: () => runner.begin(),

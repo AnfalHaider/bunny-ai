@@ -117,8 +117,7 @@ test('LM-4: a local model is never in Best for or Auto; it is the person\'s own 
   await expect.poll(async () => (await (await request.get('/api/local-models')).json()).models.find((m) => m.id === 'ministral-3-3b').state, { timeout: 10000 }).toBe('ready');
   await page.goto('/');
   await page.locator('#picker-button').click();
-  const best = page.locator('.picker-group', { hasText: /^Best for/ });
-  if (await best.count()) await expect(page.locator('.picker-list')).not.toContainText(/Best for[\s\S]*Ministral[\s\S]*All models/);
+  await expect(page.locator('.picker-model[data-section="best"]', { hasText: 'Ministral' })).toHaveCount(0);
   await page.locator('.picker-item', { hasText: 'Ministral 3 3B' }).first().click();
   await expect(page.locator('#local-hint')).toBeVisible();
   await expect(page.locator('#local-hint')).toHaveText("This model answers only; it can't use tools.");
@@ -145,7 +144,7 @@ test('each plain error state can be raised in test mode and shows its words on t
   await raise('none');
 });
 
-test('the model menu has its own "Bunny local · on this PC" group with Get more…, and the composer chip names the provider', async ({ page, request }) => {
+test('the model menu has its own "On this PC" group with Get more…, and the composer chip names the provider', async ({ page, request }) => {
   await request.post('/api/local-models/setup');
   await expect.poll(async () => (await (await request.get('/api/local-models')).json()).installed).toBe(true);
   await request.post('/api/local-models/download', { data: { id: 'qwen3-4b' } });
@@ -153,10 +152,9 @@ test('the model menu has its own "Bunny local · on this PC" group with Get more
   await page.goto('/');
   await page.locator('#picker-button').click();
   const group = page.locator('.picker-group-local');
-  await expect(group).toHaveText('Bunny local · on this PC');
+  await expect(group).toContainText('On this PC');
   const all = await page.locator('.picker-list').innerText();
-  expect(all.indexOf('All models')).toBeLessThan(all.indexOf('Bunny local · on this PC'));
-  expect(all.slice(0, all.indexOf('Bunny local · on this PC'))).not.toContain('Qwen3 4B');
+  expect(all.indexOf('Qwen3 4B')).toBeGreaterThan(all.indexOf('On this PC'));
   await expect(page.locator('#model-get-more')).toContainText('Get more…');
   await page.locator('.picker-item', { hasText: 'Qwen3 4B' }).first().click();
   await expect(page.locator('#picker-button')).toContainText('Qwen3 4B · Bunny local');

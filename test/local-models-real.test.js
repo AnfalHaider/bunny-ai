@@ -225,18 +225,19 @@ test('S14: a laptop with an integrated chip and a 4 GB card counts the card only
   assert.ok(at >= 0 && missing.args[at + 1] === 'none', 'the model does not land on the integrated chip unannounced');
 });
 
-test('S4: SSD streaming is off in this build: a request for it is refused, and a state file saying true loads as off and is saved as off', async (t) => {
+test('the memory settings take only their own values; an old or hand-edited file switches nothing on', async (t) => {
   const { dir, lm } = await service(t);
   await lm.setUp(); await until(async () => (await lm.status()).installed);
-  await assert.rejects(lm.settings({ ssdStreaming: true }), (e) => e.code === 'local.ssdLater' && /next update/.test(e.message));
-  const s = await lm.settings({ ssdStreaming: false });
-  assert.deepEqual(s.runtime.ssd, { on: false, available: false });
+  for (const bad of [{ ssdStreaming: true }, { useSsd: 'yes' }, { modelShare: 'fast' }, { modelShare: 'layers', extra: 1 }]) await assert.rejects(lm.settings(bad), (e) => e.code === 'local.bad', JSON.stringify(bad));
+  const s = await lm.settings({ useSsd: false });
+  assert.deepEqual([s.runtime.ssd, s.runtime.modelShare], [{ on: false, available: true }, 'auto']);
   const saved = JSON.parse(await readFile(join(dir, 'local-models.json'), 'utf8'));
-  saved.ssdStreaming = true; await writeFile(join(dir, 'local-models.json'), JSON.stringify(saved));
+  saved.ssdStreaming = true; saved.modelShare = '--mlock'; await writeFile(join(dir, 'local-models.json'), JSON.stringify(saved));
   await lm.stopAll();
   const again = createRealLocalModels({ dataDir: dir, list: LIST, pins: PINS, fetchImpl: hub, trial: async () => true, gpuInfo: async () => null, pc: async () => ({ totalRam: 16 * GB, freeRam: 12 * GB, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }) });
   await again.load(); await again.settings({});
-  assert.equal(JSON.parse(await readFile(join(dir, 'local-models.json'), 'utf8')).ssdStreaming, false);
+  const after = JSON.parse(await readFile(join(dir, 'local-models.json'), 'utf8'));
+  assert.deepEqual([after.ssdStreaming, after.useSsd, after.modelShare], [undefined, false, 'auto']);
   await again.stopAll();
 });
 
@@ -265,6 +266,29 @@ test('a listed model without a recorded tool result is checked by itself after i
   assert.equal(s.models[0].tools, true);
   assert.equal(UNRECORDED[0].tools, false, 'the list itself is never written');
   assert.equal((await lm.pickerModels())[0].toolsOk, true);
+});
+
+test('after a runtime update the tool check starts by itself when the model is next used, not when the app starts', async (t) => {
+  let calls = 0;
+  const opts = { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async () => { calls += 1; return PASSED; } } };
+  const first = await service(t, opts);
+  await first.lm.setUp(); await until(async () => (await first.lm.status()).installed);
+  await first.lm.download('tiny', { useDefault: true });
+  await until(async () => (await first.lm.status()).models[0].check?.state === 'passed');
+  await first.lm.stopAll();
+  const file = join(first.dir, 'local-models.json'); // the saved result now belongs to another runtime
+  const state = JSON.parse(await readFile(file, 'utf8'));
+  state.listChecks.tiny.key = 'an-earlier-runtime';
+  await writeFile(file, JSON.stringify(state));
+  const again = await service(t, { ...opts, dataDir: first.dir });
+  t.after(() => again.lm.stopAll());
+  await again.lm.pickerModels();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(calls, 1, 'nothing starts before the model is used');
+  await again.lm.ensure('tiny', { who: 'window' });
+  await until(async () => (await again.lm.status()).models[0].tools === true);
+  assert.equal(calls, 2);
+  await again.lm.stopAll();
 });
 
 test('a listed model whose check has not passed stays chat only, and a model with a recorded result is never checked', async (t) => {
@@ -338,16 +362,17 @@ test('an entry with a measured card need starts straight in memory when the card
   };
   const withNeed = { ...LIST[0], cardNeedBytes: MODEL.length + 6 * GB };
   const small = await run(withNeed, 4096); // 4 GB free is less than the 6 GiB the card buffer needs
-  assert.equal(small.launched.length, 1, 'one start, no failed card attempt first');
+  assert.equal(small.launched.length, 1, 'one start, no failed ordinary attempt first');
   const at = small.launched[0].indexOf('--device');
   assert.ok(at >= 0 && small.launched[0][at + 1] === 'none');
+  assert.ok(!small.launched[0].includes('--no-op-offload') && !small.launched[0].includes('-ub'), 'the card settings are not used');
   assert.equal(small.running.note, "This model doesn't fit beside the graphics card, so it runs in memory only.");
   assert.notEqual(small.row.fit, 'slow', 'the row does not say "partly on your graphics card"');
   const roomy = await run(withNeed, 20480);
-  assert.ok(!roomy.launched[0].includes('--device'));
+  assert.ok(!roomy.launched[0].includes('--device') && !roomy.launched[0].includes('--no-op-offload'));
   assert.equal(roomy.running.note ?? null, null);
   const plain = await run(LIST[0], 4096);
-  assert.ok(!plain.launched[0].includes('--device'), 'an entry without the figure behaves as before');
+  assert.ok(!plain.launched[0].includes('--device') && !plain.launched[0].includes('--no-op-offload'), 'an entry without the figure behaves as before');
 });
 
 // ---- the first request of the check is judged by the runner's own reading speed
@@ -375,11 +400,11 @@ test('a fast reader goes on and can pass; no timings, or a short prompt, is not 
 
 test('a slow reader stops the check after the first answer, tools stay off with the words, nothing starts it again by itself, and a press runs it again under the same rule', async (t) => {
   const calls = [];
-  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: slowStub([[{ prompt_n: 900, prompt_per_second: 20 }], [{ prompt_n: 900, prompt_per_second: 200 }]], calls) } });
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: slowStub([[{ prompt_n: 900, prompt_per_second: 10 }], [{ prompt_n: 900, prompt_per_second: 200 }]], calls) } });
   await lm.setUp(); await until(async () => (await lm.status()).installed);
   await lm.download('tiny', { useDefault: true });
   const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.state === 'unfinished' ? x : null; });
-  assert.equal(s.models[0].check.note, 'Too slow on this PC to use tools: the first answer would take about 9 minutes. Chat still works.'); // 10,500 / 20 = 525 s
+  assert.equal(s.models[0].check.note, 'Too slow on this PC to use tools: the first answer would take about 18 minutes. Chat still works.'); // 10,500 / 10 = 1050 s
   assert.equal(s.models[0].tools, false);
   assert.notEqual(s.models[0].check.state, 'chat-only');
   await new Promise((r) => setTimeout(r, 500));
@@ -392,25 +417,38 @@ test('a slow reader stops the check after the first answer, tools stay off with 
 test('exactly at the limit is not too slow; one above is', async (t) => {
   const speedAt = (secs) => FIRST_FOLDER_CHAT_TOKENS / secs;
   const ok = [];
-  const a = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: slowStub([[{ prompt_n: 900, prompt_per_second: speedAt(300) }]], ok) } });
+  const a = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: slowStub([[{ prompt_n: 900, prompt_per_second: speedAt(600) }]], ok) } });
   await a.lm.setUp(); await until(async () => (await a.lm.status()).installed);
   await a.lm.download('tiny', { useDefault: true });
   await until(async () => (await a.lm.status()).models[0].check?.state === 'passed');
   const over = [];
-  const b = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: slowStub([[{ prompt_n: 900, prompt_per_second: speedAt(301) }]], over) } });
+  const b = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: slowStub([[{ prompt_n: 900, prompt_per_second: speedAt(601) }]], over) } });
   await b.lm.setUp(); await until(async () => (await b.lm.status()).installed);
   await b.lm.download('tiny', { useDefault: true });
   await until(async () => (await b.lm.status()).models[0].check?.tooSlow !== undefined || (await b.lm.status()).models[0].check?.state === 'unfinished');
-  assert.match((await b.lm.status()).models[0].check.note, /^Too slow on this PC to use tools: the first answer would take about 5 minutes\./);
+  assert.match((await b.lm.status()).models[0].check.note, /^Too slow on this PC to use tools: the first answer would take about 10 minutes\./);
 });
 
 test('a slow reader whose check ends by an error after the stop still reads "too slow", is marked, and is not started again', async (t) => {
   const calls = [];
-  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async ({ onTimings }) => { calls.push(1); onTimings({ prompt_n: 900, prompt_per_second: 20 }); throw new Error('stopped'); } } });
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async ({ onTimings }) => { calls.push(1); onTimings({ prompt_n: 900, prompt_per_second: 10 }); throw new Error('stopped'); } } });
   await lm.setUp(); await until(async () => (await lm.status()).installed);
   await lm.download('tiny', { useDefault: true });
   const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.state === 'unfinished' ? x : null; });
-  assert.match(s.models[0].check.note, /^Too slow on this PC to use tools: the first answer would take about 9 minutes\./);
+  assert.match(s.models[0].check.note, /^Too slow on this PC to use tools: the first answer would take about 18 minutes\./);
   await new Promise((r) => setTimeout(r, 400));
   assert.equal(calls.length, 1);
+});
+
+test('a sitting in which not even the first answer came in 10 minutes says the model is too slow for tools (not "could not run"), is not queued again, and is given the runner\'s own fetch', async (t) => {
+  const calls = []; const seen = [];
+  const { lm } = await service(t, { list: UNRECORDED, autoCheckDelayMs: 30, toolCheck: { makeTools: makeToolsStub, runToolCheck: async (o) => { calls.push(1); seen.push(o.fetchImpl); return { passed: false, finished: false, done: 0, total: 31, failures: [], state: { version: 1, results: [] } }; } } });
+  await lm.setUp(); await until(async () => (await lm.status()).installed);
+  await lm.download('tiny', { useDefault: true });
+  const s = await until(async () => { const x = await lm.status(); return x.models[0].check?.state === 'unfinished' ? x : null; });
+  assert.equal(s.models[0].check.note, 'Too slow on this PC to use tools: the first answer would take more than 10 minutes. Chat still works.');
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(calls.length, 1);
+  const { localFetch } = await import('../src/server/localFetch.js');
+  assert.equal(seen[0], localFetch);
 });

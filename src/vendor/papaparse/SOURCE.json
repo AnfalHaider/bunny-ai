@@ -1,0 +1,18 @@
+{
+  "name": "papaparse",
+  "version": "5.7.2",
+  "source": "https://registry.npmjs.org/papaparse/-/papaparse-5.7.2.tgz",
+  "licence": "MIT",
+  "tarballSha256": "06fa9b00eee7d9f606dcf1e2c1b3b3def321688f590191323b7fb96e7170241f",
+  "changed": "none",
+  "files": {
+    "LICENSE": {
+      "from": "LICENSE",
+      "sha256": "99aa68e4b42758b09828a46515f70369e5463458ab7a990189f641af2b8d9b4e"
+    },
+    "papaparse.js": {
+      "from": "papaparse.js",
+      "sha256": "b38e5af33de644665c8f8771a16cff05fc00c369bf93ef965e8a8c4776104320"
+    }
+  }
+}

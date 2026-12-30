@@ -101,6 +101,13 @@ test.beforeEach(async ({ request, page }) => {
   await request.put('/api/settings', { data: { modelFilter: 'all' } });
   const added = await request.post('/api/providers/custom', { data: { name: 'Scripted', baseUrl: `http://127.0.0.1:${port}/v1` } });
   expect(added.ok()).toBeTruthy();
+  // The scripted server stands for an online provider. Since the owner's "Yes, fix them first" (2026-12-29) a hand-picked model at an address on this PC
+  // is passed to no other model, so the page is given an outside address; the server still calls the scripted one.
+  await page.route(/\/api\/providers$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const list = await (await route.fetch()).json();
+    return route.fulfill({ json: list.map((p) => (p.name === 'Scripted' ? { ...p, baseUrl: 'https://scripted.invalid/v1' } : p)) });
+  });
   await page.goto('/');
   await page.evaluate(() => { localStorage.setItem('bunny.modelAuto', '0'); localStorage.setItem('bunny.workMode', 'chat'); });
   await page.goto('/');

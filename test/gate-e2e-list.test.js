@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { judgeReport, playwrightSummary } from '../scripts/gate-report.mjs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { judgeReport, playwrightSummary, keepFailures } from '../scripts/gate-report.mjs';
 
 // GATE-E2E-LIST: the gate used to show only the last 8 lines of the e2e output, which cut the list of failed tests and their count (a gate printed five failing pictures while other specs failed above them).
 // Now it asks Playwright for a JSON report and prints every failed test and the totals, and the step passes only when the report is read, clean and adds up (Tech Lead's G1 to G5). A canned report stands in for the run.
@@ -104,4 +106,35 @@ test('the gate asks Playwright for the JSON report, removes a stale one first, a
   const run = gate.indexOf("step('end-to-end tests'");
   const stale = gate.indexOf('rmSync(e2eJson', gate.indexOf('const e2eJson'));
   assert.ok(stale > 0 && stale < run, 'the old report is removed before the run');
+});
+
+// A failed test's whole error goes under "why it failed" (a click that never landed reads differently from a slow PC only in the Call log), and it is kept where the next run does not empty it.
+const timedOut = (context) => ({
+  stats: { expected: 0, unexpected: 1, flaky: 0, skipped: 0 }, errors: [],
+  suites: [{ title: 'offline.spec.js', file: 'offline.spec.js', specs: [{ title: 'offline chat', file: 'offline.spec.js', line: 260, tests: [one('unexpected', [{ status: 'timedOut',
+    errors: [{ message: '\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m' }, { message: "Error: locator.click: Test timeout of 30000ms exceeded.\nCall log:\n  - waiting for locator('.picker-item')\n  - element was detached from the DOM, retrying\n\n   at offline.spec.js:58" }],
+    attachments: context ? [{ name: 'error-context', path: context, contentType: 'text/markdown' }] : [] }])] }] }],
+});
+
+test('a failed test\'s whole error, with its Call log, is given under why it failed, without colour codes', () => {
+  const why = judgeReport(timedOut()).why.join('\n');
+  assert.match(why, /offline\.spec\.js:260 › offline chat/);
+  assert.match(why, /Call log:/);
+  assert.match(why, /element was detached from the DOM, retrying/);
+  assert.doesNotMatch(why, /\u001b\[/);
+  assert.deepEqual(judgeReport(clean()).why, []);
+});
+
+test('each failed test\'s error and error file are kept in a folder of their own', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bunny-gate-keep-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const context = join(dir, 'error-context.md');
+  writeFileSync(context, '# page snapshot\n- button "Model"\n');
+  const kept = keepFailures(judgeReport(timedOut(context)).failures, join(dir, 'kept'));
+  assert.equal(kept.length, 1);
+  const text = readFileSync(kept[0], 'utf8');
+  assert.match(text, /Call log:/);
+  assert.match(text, /# page snapshot/);
+  assert.deepEqual(keepFailures([], join(dir, 'none')), []);
+  assert.equal(existsSync(join(dir, 'none')), false, 'nothing failed, nothing made');
 });

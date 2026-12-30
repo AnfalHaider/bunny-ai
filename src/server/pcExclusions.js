@@ -44,11 +44,11 @@ const startsWith = (parts, prefix) => prefix.length > 0 && prefix.length <= part
 
 /**
  * @param {{
- *   dataDir?: string, electronData?: string, home?: string, users?: string, personal?: string[], env?: object,
+ *   dataDir?: string, electronData?: string, home?: string, users?: string, personal?: string[], env?: object, closed?: (p: string) => boolean,
  *   realpath?: (p: string) => Promise<string>, driveType?: (letter: string) => Promise<string|undefined>,
  * }} ctx
  */
-export function createExclusions({ dataDir = '', electronData = '', home = '', users = '', personal = [], env = process.env, realpath = realpathNative, driveType = null } = {}) {
+export function createExclusions({ dataDir = '', electronData = '', home = '', users = '', personal = [], env = process.env, realpath = realpathNative, driveType = null, closed = () => false } = {}) {
   const fixedRaw = [dataDir, electronData, env.APPDATA, env.LOCALAPPDATA, env.ProgramData, env.windir ?? env.SystemRoot, env.ProgramFiles, env['ProgramFiles(x86)']].filter(Boolean);
   let fixedResolved = null;
   const resolveAll = async (list) => {
@@ -86,7 +86,7 @@ export function createExclusions({ dataDir = '', electronData = '', home = '', u
     try { real = await realpath(text); } catch { return { ok: false, reason: 'it cannot be resolved' }; }
     if (/^[\\/]{2}/.test(real) || /^[A-Za-z]:/.test(real) === false) return { ok: false, reason: 'a network or device path' };
     if (real.slice(2).includes(':')) return { ok: false, reason: 'an alternate data stream' };
-    const verdict = await judge(real);
+    const verdict = closed(text) || closed(real) ? { ok: false, reason: 'a rule of yours that denies reading' } : await judge(real);
     return verdict ?? { ok: true, real };
   }
 

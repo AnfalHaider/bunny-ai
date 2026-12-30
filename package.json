@@ -1,7 +1,7 @@
 {
   "name": "bunny-ai",
   "private": true,
-  "version": "0.1.25",
+  "version": "0.1.26",
   "type": "module",
   "description": "Provider-agnostic AI workspace: your own keys, your own machine.",
   "author": "Anfal Haider",
@@ -36,6 +36,7 @@
       "electron/**",
       "src/**",
       "package.json",
+      "THIRD-PARTY-NOTICES.md",
       "build/icons/icon-256.png",
       "build/icons/icon-32.png",
       "!node_modules/docx/dist/*.{iife.js,umd.cjs,d.ts,d.cts}",

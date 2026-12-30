@@ -250,7 +250,7 @@ export function pageProblem(finalUrl, text, { html = true } = {}) {
 }
 
 /** Read a web page as text (README-friendly), for the model to check before installing. The result starts with "Address: ..." when the page ended somewhere else, and with a note when it looks like a sign-in, consent or empty page (E6). */
-export async function readUrl(url, { fetchImpl = null } = {}) {
+export async function readUrl(url, { fetchImpl = null, pageText = null } = {}) {
   let target = String(url ?? '').trim();
   if (!/^https?:\/\//i.test(target)) throw new Error('read_url needs an http or https address');
   const gh = parseGithubUrl(target);
@@ -274,7 +274,11 @@ export async function readUrl(url, { fetchImpl = null } = {}) {
     }
   }
   const wasHtml = /<html|<body|<div/i.test(text.slice(0, 2000));
-  if (wasHtml) {
+  // the article only (title first), when the hidden page finds one of at least 500 characters; else the cleaning below
+  const article = wasHtml && pageText && text.length <= 5 * 1024 * 1024 ? await pageText(text).catch(() => null) : null;
+  if (article && article.text.trim().length >= 500) {
+    text = `${[article.title, article.byline].map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')}\n\n${article.text.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim()}`;
+  } else if (wasHtml) {
     text = text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
       .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n');

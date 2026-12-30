@@ -19,7 +19,14 @@ const KINDS = new Set(['html', 'code', 'markdown']);
 const givenNameOf = (text) => [...String(text ?? '').replace(/[\p{Cc}\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]+/gu, (m) => (/[\n\r\t]/.test(m) ? ' ' : ''))
   .replace(/ {2,}/g, ' ').trim()].slice(0, 120).join('').trim();
 
-export function createArtifactStore({ dir }) {
+/** The word on a card: a drawing and a chart are told from their content, the rest from what it really is. */
+function labelOf(content, kind) {
+  if (/^\s*(```svg\b|<svg\b)/i.test(content)) return 'Drawing';
+  if (/^\s*```(chart|mermaid)\b/i.test(content)) return 'Chart';
+  return { html: 'Page', code: 'Code' }[resolveArtifact(content, kind).kind] ?? 'Document';
+}
+
+export function createArtifactStore({ dir, onRemoved = null }) {
   const fileFor = (id) => join(dir, `${id}.json`);
 
   function requireId(id) {
@@ -67,6 +74,7 @@ export function createArtifactStore({ dir }) {
       preview: String(current?.content ?? '').replace(/\s+/g, ' ').slice(0, 120),
       // what the content really is, and a readable name for lists
       shownKind: resolveArtifact(current?.content ?? '', artifact.kind).kind,
+      label: labelOf(current?.content ?? '', artifact.kind),
       name: artifact.givenName || artifactName(current?.content ?? '', artifact.title),
       ...(artifact.givenName ? { givenName: artifact.givenName } : {}),
       createdAt: artifact.createdAt,
@@ -141,9 +149,26 @@ export function createArtifactStore({ dir }) {
     return artifact;
   }
 
-  async function remove(id) {
-    await rm(fileFor(requireId(id)), { force: true });
+  /** Whatever hangs on an artifact (its picture) goes here, so every way of deleting takes it along. False: kept, being starred. */
+  async function remove(id, { unlessStarred = false } = {}) {
+    const artifact = await get(requireId(id));
+    if (unlessStarred && artifact?.starred) return false;
+    await rm(fileFor(id), { force: true });
+    if (artifact) await onRemoved?.(artifact);
+    return true;
   }
 
-  return { list, get, create, update, restore, remove };
+  /** The group delete: a starred one is never part of it. */
+  async function removeMany(ids) {
+    const deleted = [];
+    const kept = [];
+    for (const id of ids) {
+      const artifact = ID_PATTERN.test(String(id)) ? await get(id) : null;
+      if (!artifact) continue;
+      (await remove(id, { unlessStarred: true }) ? deleted : kept).push(id);
+    }
+    return { deleted, kept };
+  }
+
+  return { list, get, create, update, restore, remove, removeMany };
 }

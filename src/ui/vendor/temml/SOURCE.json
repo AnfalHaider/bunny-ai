@@ -1,0 +1,22 @@
+{
+  "name": "temml",
+  "version": "0.14.1",
+  "source": "https://registry.npmjs.org/temml/-/temml-0.14.1.tgz",
+  "licence": "MIT",
+  "files": {
+    "temml.js": {
+      "from": "dist/temml.js",
+      "sha256": "edff299a56cf990826354eabe48c0e90549ad158e61c5d7aa89e5131b3a9b725"
+    },
+    "LICENSE": {
+      "from": "LICENSE",
+      "sha256": "12b4e5592a12baaf50637881f2cb9d66667b26b8d51a73cd8f0d6bcefe176ab6"
+    },
+    "Temml-Local.css": {
+      "from": "dist/Temml-Local.css",
+      "sha256": "597768045ab2c3f00cc1babbd78e9ca66f5c9ae41be7f382e3d9d36e9a2cfb94",
+      "originalSha256": "544f4e3fee4c36f4568e4f145fa626dc9573c5f4c96c523aadcc433c3989a239",
+      "changed": "the @font-face, math .mathscr font-family and both mo.tml-prime font rules removed"
+    }
+  }
+}

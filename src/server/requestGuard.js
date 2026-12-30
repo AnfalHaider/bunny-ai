@@ -18,6 +18,7 @@ const HEADERLESS = [
   /^\/api\/profile\/photo$/,
   /^\/api\/screens\/[a-f0-9-]{36}\.png$/,
   /^\/api\/artifacts\/[a-f0-9-]{36}\/raw$/,
+  /^\/api\/artifacts\/[a-f0-9-]{36}\/picture$/, // shown with an img tag, which sends no header
   /^\/api\/audio\/[a-f0-9-]{36}\.wav$/,
 ];
 

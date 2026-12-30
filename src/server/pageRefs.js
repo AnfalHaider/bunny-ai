@@ -4,6 +4,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isLinkedElsewhere } from './linked.js';
 
 const PAGES = new Set(['.html', '.htm', '.css']);
 const MAX_FILES = 20;
@@ -137,7 +138,7 @@ export function pageRefs(root, written, maySay = () => true, mayName = () => tru
     const folders = upTo(base, dirname(file));
     let text; let refs;
     try {
-      if (folders.some((d) => existsSync(join(d, 'package.json'))) || statSync(file).size > MAX_BYTES) continue;
+      if (folders.some((d) => existsSync(join(d, 'package.json'))) || isLinkedElsewhere(file) || statSync(file).size > MAX_BYTES) continue;
       text = readFileSync(file, 'utf8');
       if (!maySay(name, text)) continue;
       refs = new Set(referencesIn(text, extname(file).toLowerCase() === '.css').map(localPath).filter(Boolean));

@@ -46,13 +46,16 @@ export function createCheckpoints({ dir, maxPerChat = MAX_PER_CHAT, maxBytes = M
       });
       return writing;
     };
+    // A record with no copy left is removed: one still on disk would let Rewind put old text over a newer file.
+    const drop = () => { writing = writing.then(() => rm(fileFor(sessionId, id), { force: true })); return writing; };
     const handle = {
       id,
-      /** Copy the file before its first change in this reply. */
-      async capture(abs) {
-        if (files.has(abs)) return;
+      /** Copy the file before its first change in this reply. `known` is what the writer read through its own handle: { existed, data } or { existed, skipped }. */
+      async capture(abs, known = null, { later = false } = {}) { // later: the record is written by flush(), once for many files
+        if (files.has(abs)) return false;
         let entry;
-        try {
+        if (known) entry = { path: abs, ...known, ...(known.data ? { data: known.data.toString('base64') } : {}) };
+        else try {
           const info = await stat(abs);
           entry = info.size > MAX_FILE
             ? { path: abs, existed: true, skipped: true }
@@ -61,8 +64,12 @@ export function createCheckpoints({ dir, maxPerChat = MAX_PER_CHAT, maxBytes = M
           entry = { path: abs, existed: false };
         }
         files.set(abs, entry);
-        await persist();
+        if (!later) await persist();
+        return true;
       },
+      flush: () => (files.size ? persist() : drop()),
+      /** For a copy taken ahead of a write that then did not happen. */
+      forget(abs) { files.delete(abs); },
       /** The reply ran a command (Bunny's run_command / start_process, or an engine's command step): rewind warns that it cannot put that back. */
       async markCommands() {
         if (state.commands) return;
@@ -73,7 +80,7 @@ export function createCheckpoints({ dir, maxPerChat = MAX_PER_CHAT, maxBytes = M
       /** The reply is over (done, stopped or failed): record what every captured file looks like now, and which message holds it. */
       async finish(messageId = null) {
         await writing;
-        if (!files.size) { live.delete(id); return null; }
+        if (!files.size) { await drop(); live.delete(id); return null; }
         const after = {};
         for (const f of files.values()) after[f.path] = await hashOf(f.path) ?? { hash: 'refused', size: 0 };
         state.after = after;

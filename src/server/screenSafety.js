@@ -113,6 +113,48 @@ const MESSAGE_BOX = /\b(comment|reply|message|chat|caption|post|tweet|write|say 
 const SIGN_IN_LIKE = /\b(sign[\s-]?in|log[\s-]?in|sign[\s-]?up|register|create (an )?account|continue with|password|captcha|verify)\b/i;
 const CORNER = 2; // a click this close to the screen's edge is a guess
 
+/** What the card says about a choice from a list: the option's visible words, and its value when that differs. The page picks by words first, then value, as here. */
+function optionWords(el, wanted) {
+  const low = (t) => String(t ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const open = (el.options ?? []).filter((o) => !o.disabled);
+  const hit = open.find((o) => low(o.text) === low(wanted)) ?? open.find((o) => o.value === wanted) ?? open.find((o) => low(o.value) === low(wanted));
+  if (!hit) return `option "${String(wanted).slice(0, 80)}" (not in the list as last read)`;
+  return `option "${hit.text}"${hit.value && hit.value !== hit.text ? ` (value "${hit.value}")` : ''}`;
+}
+
+/** A password, card or code field, as the last read of the page told it. */
+const secretKind = (el) => el?.sensitive || (/\(password\)/i.test(String(el?.kind ?? '')) ? 'password' : '');
+export const MAX_FIELDS = 20;
+export const MAX_FIELD_CHARS = 2000;
+
+/** browser_type with `fields`: null to go ahead (password, card and code fields are left out by the page), or why nothing was done. */
+function checkFields(args, elements) {
+  const { fields } = args;
+  if (args.ref !== undefined || args.text !== undefined) return 'Nothing was done: browser_type takes either fields or ref and text, not both.';
+  if (args.submit) return 'Nothing was done: a call with fields never submits. Call it without submit, check what was typed, then click the button.';
+  if (!Array.isArray(fields) || !fields.length || !fields.every((f) => Number.isInteger(f?.ref) && typeof f.text === 'string')) return 'Nothing was done: fields is a list of {"ref": <number from browser_read>, "text": "..."}.';
+  if (fields.length > MAX_FIELDS) return `Nothing was done: fields takes at most ${MAX_FIELDS} in one call.`;
+  if (fields.some((f) => f.text.length > MAX_FIELD_CHARS)) return 'Nothing was done: each text in fields is at most 2,000 characters.';
+  if (new Set(fields.map((f) => f.ref)).size !== fields.length) return 'Nothing was done: fields names the same element twice.';
+  const found = fields.map((f) => elements.find((e) => Number(e.ref) === f.ref));
+  const unknown = found.findIndex((e) => !e);
+  if (unknown >= 0) return `Nothing was done. Element ${fields[unknown].ref} is not in the last read of the page. Read the page with browser_read, then use numbers from it.`;
+  if (found.every(secretKind)) return 'Nothing was done. Every field in the call is a password, card or code field, and Bunny never types into those. Tell the person, in plain words, to type them in the panel, then carry on.';
+  return null;
+}
+
+export const LONG_TEXT = 200;
+/** A long text going to a site that the person's own messages do not name, or typed after a page of another site was read in this reply. */
+export function longTextElsewhere({ text, host, turns = [], hostsRead = [], before = 0 }) { // before: characters already typed on this site in this reply
+  if (before + String(text ?? '').length <= LONG_TEXT) return false;
+  const bare = (h) => String(h ?? '').toLowerCase().replace(/^www\./, '');
+  const site = bare(host);
+  if (!site || [...hostsRead].some((h) => bare(h) !== site)) return true;
+  // the name as a whole name: not the end of a longer one, not the start of one
+  const named = new RegExp(`(^|[^a-z0-9.-])(www\\.)?${site.replace(/[.[\]]/g, '\\$&')}(?![a-z0-9-]|\\.[a-z0-9])`, 'i');
+  return !turns.some((t) => named.test(String(t)));
+}
+
 /** One per chat run. */
 export function createScreenGuard() {
   let looked = false; // a screenshot is on record, and nothing changed the screen since
@@ -199,6 +241,7 @@ export function createScreenGuard() {
         if (!lastPage) return 'Nothing was done. No page has been read in this reply yet, so there are no element numbers. Use browser_read (or browser_open), then use the numbers it gives.';
         if (pageRound !== null && pageRound >= round) return 'Nothing was done. The page changed in this same step (an earlier click, typing or read), so the element numbers you have are out of date and may now be a different button. Read the page again with browser_read, then use the new numbers, one action at a time.';
       }
+      if (name === 'browser_type' && args.fields !== undefined) return checkFields(args, lastPage?.elements ?? []);
       // no element number at all (the call is normalised first, so this means the model sent none in any form): say what to send, and do nothing
       if (args.ref === undefined || args.ref === null) return `Nothing was done: ${name} needs {"ref": <number from browser_read>${name === 'browser_type' ? ', "text": "..."' : ''}}; your call had no element number.`;
       // a number that is not in the last read is not an element Bunny has seen
@@ -207,7 +250,8 @@ export function createScreenGuard() {
       }
       if (name === 'browser_type') {
         const el = (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(args.ref));
-        const secret = el?.sensitive || (/\(password\)/i.test(String(el?.kind ?? '')) ? 'password' : '');
+        const secret = secretKind(el);
+        if (args.text === undefined || args.text === null) return 'Nothing was done: browser_type needs "text" with the element number (or fields for several).';
         if (secret) return `Nothing was done. Element ${args.ref} is a ${secret} field. Bunny never types passwords, card numbers or one-time codes, and does not press Enter on them. Tell the person, in plain words, to type it themselves in the panel, then carry on.`;
       }
       return null;
@@ -220,11 +264,25 @@ export function createScreenGuard() {
       if (name === 'browser_click' || name === 'browser_type') {
         let host = '';
         try { host = new URL(String(lastPage?.url ?? '')).hostname.replace(/^www\./, ''); } catch { host = ''; }
+        if (name === 'browser_type' && Array.isArray(args.fields)) {
+          const line = (f) => {
+            const el = (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(f.ref));
+            const named = String(el?.label || el?.hint || el?.near || `element ${f.ref}`).slice(0, 80);
+            const secret = secretKind(el);
+            if (secret) return `- "${named}": left out (${secret} field, never typed into)`;
+            if (el?.kind === 'select') return `- The list "${named}", ${optionWords(el, f.text)}`;
+            return `- "${named}": ${JSON.stringify(f.text)}`; // the whole text, on one line
+          };
+          return [`Type into these fields${host ? ` on ${host}` : ''} (nothing is submitted):`, ...args.fields.map(line), ...(lastPage?.url ? [`Page: ${String(lastPage.url).slice(0, 200)}`] : [])].join('\n');
+        }
         const el = (lastPage?.elements ?? []).find((e) => Number(e.ref) === Number(args.ref));
         const named = el ? (el.label || el.hint || el.near || '') : '';
         const where = host ? ` on ${host}` : '';
         if (!el) return `Element ${args.ref} (it is not in the last read of the page)${where}`;
-        return `The ${String(el.kind ?? 'element')}${named ? ` "${String(named).slice(0, 80)}"` : ''}${where}${lastPage?.url ? `\nPage: ${String(lastPage.url).slice(0, 200)}` : ''}`;
+        const what = el.kind === 'select' && name === 'browser_type'
+          ? `The list${named ? ` "${String(named).slice(0, 80)}"` : ''}, ${optionWords(el, String(args.text ?? ''))}`
+          : `The ${String(el.kind ?? 'element')}${named ? ` "${String(named).slice(0, 80)}"` : ''}`;
+        return `${what}${where}${lastPage?.url ? `\nPage: ${String(lastPage.url).slice(0, 200)}` : ''}`;
       }
       if (name === 'computer_click' || name === 'computer_scroll') {
         const x = Number(args.x); const y = Number(args.y);

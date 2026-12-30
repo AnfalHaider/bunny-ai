@@ -10,7 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { join, win32 as wp } from 'node:path';
 import { homedir } from 'node:os';
 
-import { readGguf, GgufError, cleanLabel, looksSplitOrProjector, fileTypeName } from './ggufHeader.js';
+import { readGguf, GgufError, cleanLabel, looksSplitOrProjector, fileTypeName, kvBytesPerToken, UNKNOWN_KV_BYTES } from './ggufHeader.js';
 import { FolderError, MESSAGES, isInside } from './localFolderRules.js';
 import { scanFile, damagedWords } from './ggufScan.js';
 import { templateVerdict } from './localFound.js';
@@ -34,15 +34,21 @@ export function createPlaces({
 } = {}) {
   const file = join(dataDir, 'local-places.json');
   let st = { downloadFolder: null, modelFolders: [], lmRemoved: false, own: [], downloads: {} };
-  let loaded = false;
+  let loading = null;
   const tokens = new Map(); // token -> { real, name, facts, source, folderId, at }
   const listings = new Map(); // entry id -> { real, folderId } from the last listing: the only way a page names a file in a folder
 
-  async function load() {
-    if (loaded) return;
-    loaded = true;
+  const load = () => (loading ??= (async () => {
     try { st = { ...st, ...JSON.parse(await readFile(file, 'utf8')) }; } catch { /* first run */ }
-  }
+    // a figure stored by an earlier version may be too low: worked out again from a file that is still there, and only ever raised
+    let raised = false;
+    for (const o of st.own) {
+      let now = 0;
+      try { now = kvBytesPerToken(await readHeader(o.real, { mode: 'list' })); } catch { continue; }
+      if (now !== UNKNOWN_KV_BYTES && now > o.kvBytesPerToken) { o.kvBytesPerToken = now; raised = true; }
+    }
+    if (raised) await save().catch(() => {});
+  })());
   const save = async () => { await mkdir(dataDir, { recursive: true }); await writeFile(file, JSON.stringify(st, null, 1), 'utf8'); };
 
   const statKey = async (real) => { const s = await stat(real, { bigint: true }); return { dev: asText(s.dev), ino: asText(s.ino), size: Number(s.size), mtimeMs: Number(s.mtimeMs), ctimeMs: Number(s.ctimeMs) }; }; // ctime is the change time: a write moves it and no program can set it back
@@ -245,7 +251,7 @@ export function createPlaces({
       id: idOf('own', t.key.dev, t.key.ino), name: t.name, real: t.real, ...t.key, source: t.source, folderId: t.folderId,
       architecture: t.facts.architecture, fileType: t.facts.fileType, license: t.facts.license ?? null,
       templates: Object.fromEntries(Object.entries(t.facts.templates).map(([k, v]) => [k, v.sha256])), format: formatOf(t.facts.templates).kind,
-      contextLength: t.facts.contextLength, kvBytesPerToken: kvBytes(t.facts), toolsOn: false, addedAt: clock(),
+      contextLength: t.facts.contextLength, kvBytesPerToken: kvBytesPerToken(t.facts), toolsOn: false, addedAt: clock(),
     };
     st.own.push(rec); await save();
     return publicOwn(rec);
@@ -263,7 +269,7 @@ export function createPlaces({
       id: idOf('own', key.dev, key.ino), name: cleanLabel(name, 120), real, ...key, source: 'found', folderId: null, sha256: found.sha256, found,
       architecture: facts.architecture, fileType: facts.fileType, license: facts.license ?? null,
       templates: Object.fromEntries(Object.entries(facts.templates).map(([k, v]) => [k, v.sha256])), format: formatOf(facts.templates).kind,
-      contextLength: facts.contextLength, kvBytesPerToken: kvBytes(facts), toolsOn: false, addedAt: clock(),
+      contextLength: facts.contextLength, kvBytesPerToken: kvBytesPerToken(facts), toolsOn: false, addedAt: clock(),
       chatOnly: templateVerdict(facts.templates, formatOf(facts.templates).kind).note,
     };
     st.own.push(rec); await save();
@@ -280,7 +286,6 @@ export function createPlaces({
     return publicOwn(o);
   }
   const ownRecord = async (id) => { await load(); return st.own.find((x) => x.id === id) ?? null; };
-  const kvBytes = (f) => (f.blockCount && f.embeddingLength && f.headCount && f.headCountKv ? Math.round(2 * f.blockCount * (f.embeddingLength / f.headCount) * f.headCountKv * 2) : 131072);
   const publicOwn = (o) => ({ id: o.id, name: o.name, size: o.size, architecture: o.architecture, quant: fileTypeName(o.fileType), format: o.format, toolsOn: o.toolsOn, kvBytesPerToken: o.kvBytesPerToken, contextLength: o.contextLength, sha256: o.sha256 ?? null, damaged: o.damaged ?? null,
     chatOnly: o.chatOnly ?? null,
     found: o.found ? { repo: o.found.repo, revision: o.found.revision, uploader: o.found.uploader, original: o.found.original ?? null, licence: o.found.licence ?? null } : null, check: o.check ? { state: o.check.state, done: o.check.done ?? 0, total: o.check.total ?? 31, note: o.check.note ?? null } : null });

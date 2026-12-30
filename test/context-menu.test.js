@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildContextMenuTemplate } from '../electron/context-menu.js';
+import { buildContextMenuTemplate, spellLanguages } from '../electron/context-menu.js';
 
 const allFlags = { canUndo: true, canRedo: true, canCut: true, canCopy: true, canPaste: true, canSelectAll: true };
 const labels = (t) => t.map((i) => i.label || i.role || i.type);
 
-test('misspelled word: suggestions, then Add to dictionary, then edit items', () => {
+test('misspelled word: a heading, suggestions, then Add to dictionary, then edit items', () => {
   const t = buildContextMenuTemplate({ isEditable: true, misspelledWord: 'teh', dictionarySuggestions: ['the', 'tea'], editFlags: allFlags }, {});
-  assert.deepEqual(labels(t), ['the', 'tea', 'Add to dictionary', 'separator', 'undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'selectAll']);
+  assert.equal(t[0].enabled, false);
+  assert.deepEqual(labels(t), ['Change to', 'the', 'tea', 'Add to dictionary', 'separator', 'undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'selectAll']);
 });
 
 test('no suggestions gives a disabled item', () => {
@@ -19,7 +20,7 @@ test('no suggestions gives a disabled item', () => {
 
 test('at most 5 suggestions', () => {
   const t = buildContextMenuTemplate({ isEditable: true, misspelledWord: 'x', dictionarySuggestions: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], editFlags: allFlags }, {});
-  assert.deepEqual(labels(t).slice(0, 6), ['a', 'b', 'c', 'd', 'e', 'Add to dictionary']);
+  assert.deepEqual(labels(t).slice(0, 7), ['Change to', 'a', 'b', 'c', 'd', 'e', 'Add to dictionary']);
 });
 
 test('editFlags disable Cut/Copy/Paste', () => {
@@ -60,4 +61,18 @@ test('clicks call the right action with the right argument', () => {
   const l = buildContextMenuTemplate({ linkURL: 'https://example.com/x' }, actions);
   l[0].click();
   assert.deepEqual(calls, [['replace', 'the'], ['add', 'teh'], ['link', 'https://example.com/x']]);
+});
+
+test('Paste stays usable when the clipboard holds only a picture', () => {
+  const paste = (has) => buildContextMenuTemplate({ isEditable: true, editFlags: { canPaste: false } }, { clipboardHasPicture: () => has }).find((i) => i.role === 'paste').enabled;
+  assert.equal(paste(true), true);
+  assert.equal(paste(false), false);
+});
+
+test('spell checking uses the Windows languages that have a dictionary, else en-US', () => {
+  const available = ['en-US', 'en-GB', 'fr', 'de', 'es-ES'];
+  assert.deepEqual(spellLanguages(['en-GB', 'fr-FR'], available), ['en-GB', 'fr']);
+  assert.deepEqual(spellLanguages(['de-AT'], available), ['de']);
+  assert.deepEqual(spellLanguages(['ur-PK'], available), ['en-US']);
+  assert.deepEqual(spellLanguages([], []), ['en-US']);
 });

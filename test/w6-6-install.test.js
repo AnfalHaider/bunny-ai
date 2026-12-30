@@ -58,7 +58,8 @@ async function makeRepo(t, { lock = true, postinstall = null, bin = 'server.mjs'
       if (u.pathname === '/repos/acme/carrot-server/commits/main') return json({ sha: state.sha });
       if (u.pathname === `/repos/acme/carrot-server/git/trees/${state.sha}`) return json({ tree: files().map((path) => ({ path, type: 'blob' })) });
     }
-    if (u.hostname === 'raw.githubusercontent.com' && u.pathname === `/acme/carrot-server/${state.sha}/package.json`) return new Response(await readFile(join(repo, 'package.json'), 'utf8'), { status: 200 });
+    const raw = `/acme/carrot-server/${state.sha}/`;
+    if (u.hostname === 'raw.githubusercontent.com' && u.pathname.startsWith(raw) && files().includes(u.pathname.slice(raw.length))) return new Response(await readFile(join(repo, u.pathname.slice(raw.length)), 'utf8'), { status: 200 });
     return json({ message: 'Not Found' }, 404);
   };
   return { dir, repo, state, fetchImpl, cloneUrl: () => pathToFileURL(repo).href };
@@ -122,7 +123,7 @@ test('W6-6: install registers a connector whose tool answers, from the folder in
   const folder = join(dataDir, 'tools', plan.folder);
   assert.ok(server.args[0].startsWith(folder), 'the program is inside the tool folder');
   assert.equal(git(folder, 'rev-parse', 'HEAD'), plan.sha, 'the installed commit is the one on the card');
-  assert.deepEqual(await readdir(join(dataDir, 'tools')), [plan.folder], 'nothing else is in the tools folder');
+  assert.deepEqual(await readdir(join(dataDir, 'tools')), ['.programs', plan.folder], 'nothing else is in the tools folder but the empty settings and cache for npm and git');
   const local = createLocalMcp({});
   t.after(() => local.stopAll());
   const listed = await local.listTools(server);
@@ -398,7 +399,7 @@ test('W6-6 (hardening): POST /api/mcp ignores a source in the body: only the ins
   assert.ok(!(await (await fetch(base + '/api/mcp')).json()).some((c) => c.source));
 });
 
-test('W6-6 (hardening): a git dependency with a prepare script does not run it while installing', async (t) => {
+test('W6-6 (hardening): a git dependency is refused before anything is cloned, so its prepare script cannot run', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'bunny-w66g-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const marker = join(dir, 'prepare-ran.txt').replace(/\\/g, '/');
@@ -416,9 +417,8 @@ test('W6-6 (hardening): a git dependency with a prepare script does not run it w
   git(r.repo, 'add', '-A'); git(r.repo, 'commit', '-q', '-m', 'dependency');
   r.state.sha = git(r.repo, 'rev-parse', 'HEAD');
   const { dataDir, tools } = await installer(t, r);
-  const plan = await tools.inspect('acme/carrot-server');
-  await tools.install({ repo: 'acme/carrot-server', expectSha: plan.sha });
-  assert.equal(existsSync(join(dataDir, 'tools', plan.folder, 'node_modules', 'dep', 'package.json')), true, 'the git dependency really was installed');
+  await assert.rejects(tools.inspect('acme/carrot-server'), /points at addresses other than the public npm registry/);
+  assert.equal(existsSync(join(dataDir, 'tools')), false, 'nothing was cloned');
   assert.equal(existsSync(marker), false, 'its prepare script did not run');
 });
 

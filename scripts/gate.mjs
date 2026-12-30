@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditStep, exceptionsSource } from './audit-exceptions.mjs';
-import { failureDetail, judgeReport } from './gate-report.mjs';
+import { failureDetail, judgeReport, keepFailures } from './gate-report.mjs';
 import { FAIL_MARKS } from './gate-marks.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -35,7 +35,7 @@ function step(name, cmd, args, { tail = 6, ok = (r) => r.status === 0, failures 
   // GATE-WHY: every failed step says how it ended (exit status, signal, spawn error such as ENOBUFS, and any HUNG:/EXIT: lines).
   if (!pass) {
     console.log('   -- why it failed --');
-    console.log(failureDetail(r, out).map((l) => `   ${l}`).join('\n'));
+    console.log([...failureDetail(r, out), ...(extraInfo?.why ?? [])].map((l) => `   ${l}`).join('\n'));
   }
   // GATE-NAMES: a failed test run names what failed (the last few lines hid it three times): every failing-test line, each failure's assertion line, and the totals.
   if (failures && !pass) {
@@ -108,7 +108,10 @@ if (!quick) {
       try { report = JSON.parse(readFileSync(e2eJson, 'utf8')); } catch { /* missing or unreadable: judgeReport fails the step */ }
       try { rmSync(e2eJson, { force: true }); } catch { /* a temp file */ }
       const verdict = judgeReport(report);
-      return { lines: verdict.lines, fail: !verdict.pass }; // the step passes only when the exit status is 0 AND the report is clean
+      // kept outside test-results, which the next run empties
+      const kept = keepFailures(verdict.failures, join(root, 'gate-failures', new Date().toISOString().replace(/[:.]/g, '-')));
+      const lines = kept.length ? [...verdict.lines, `kept: ${kept.length} error file(s) in ${dirname(kept[0])}`] : verdict.lines;
+      return { lines, why: verdict.why, fail: !verdict.pass }; // the step passes only when the exit status is 0 AND the report is clean
     },
   });
 }

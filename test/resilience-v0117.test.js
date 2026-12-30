@@ -119,3 +119,21 @@ test('N2: the tool list counts against the window: many tools leave less room fo
   const withFew = await size(TOOL); const withMany = await size(many);
   assert.ok(withMany < withFew, `with 40 tools the conversation is kept smaller (${withMany} < ${withFew})`);
 });
+
+test('the 3 request limit for server errors counts errors in a row: a success sets it back to zero', async (t) => {
+  const p = await provider(t, [{ tool: true }, 500, { tool: true }, 500, { tool: true }, 500, { text: 'finished' }]);
+  const serverErrors = { left: 3, max: 3 };
+  assert.equal(await run({ baseUrl: p.baseUrl, onRetry: () => {}, serverErrors }), 'finished', 'three separate errors in a long job do not end it');
+  assert.equal(p.seen.length, 7);
+  assert.equal(3 - serverErrors.left, 0, 'nothing in a row after the answer');
+});
+
+test('a message with nothing but server errors gets 3 requests, counting what earlier models used', async (t) => {
+  const p = await provider(t, [500]);
+  const serverErrors = { left: 3, max: 3 };
+  await assert.rejects(run({ baseUrl: p.baseUrl, onRetry: () => {}, serverErrors }), /answered 500/);
+  assert.equal(p.seen.length, 3);
+  const q = await provider(t, [500]);
+  await assert.rejects(run({ baseUrl: q.baseUrl, onRetry: () => {}, serverErrors: { left: 1, max: 3 } }), /answered 500/);
+  assert.equal(q.seen.length, 1);
+});

@@ -175,6 +175,10 @@
         </select></div>
       </div>
       <div class="row">
+        <div class="meta-col"><div class="name">Bunny reacts to the mouse</div><div class="desc">She follows the pointer with her eyes, shows moods, and sometimes has a carrot or glasses. Off gives you the calm bunny. Nothing is saved or sent: she only sees where the pointer is, while this window is open.</div></div>
+        <div class="right"><label class="switch"><input type="checkbox" class="pref" data-key="bunnyReacts" data-default="true" aria-label="Bunny reacts to the mouse" /><span class="pref-state"></span></label></div>
+      </div>
+      <div class="row">
         <div class="meta-col"><div class="name" data-i18n="settings.zoom">Page zoom</div><div class="desc" data-i18n="settings.zoomDesc">How big everything is. Ctrl and + or −, or Ctrl+0 to reset.</div></div>
         <div class="right"><select class="appearance" data-key="uiZoom" aria-label="Page zoom">
           <option value="0.5">50%</option><option value="0.67">67%</option><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="1.75">175%</option><option value="2">200%</option><option value="2.5">250%</option><option value="3">300%</option>
@@ -871,6 +875,31 @@
         <div class="right"><button id="check-update" class="primary">Check for updates</button> <button id="restart-update" class="ghost" hidden>Restart to update</button></div>
         <div class="meta-col"><div class="desc" id="update-note"></div>
           <details id="update-notes" hidden><summary data-i18n="places.n.whatsNew">What is new</summary><pre id="update-notes-text" style="white-space:pre-wrap;overflow:auto;max-height:320px;margin:8px 0 0;font:inherit"></pre></details></div>
+      </div>
+      <div class="row" id="thanks-row">
+        <div class="meta-col">
+          <div class="name">Thanks</div>
+          <div class="desc">Bunny is built with these open projects, and some of its code is adapted from them. The full licence texts are in the file THIRD-PARTY-NOTICES.md that comes with the app.</div>
+          <details id="thanks"><summary>Projects and their licences</summary><ul id="thanks-list" class="licence-list">
+            <li><b>OpenCode</b>: MIT, Copyright (c) 2025 opencode</li>
+            <li><b>DeepSeek Harness</b>: MIT, Copyright (c) 2026 DeepSeek</li>
+            <li><b>Ollama</b>: MIT, Copyright (c) Ollama</li>
+            <!-- vendored: written by scripts/build-thanks.mjs -->
+            <li><b>Temml</b>: MIT, Copyright (c) 2020 Ron Kok</li>
+            <li><b>Axe-core</b>: MPL-2.0, no copyright line of its own</li>
+            <li><b>Dijkstrajs</b>: MIT, Copyright (C) 2008 Wyatt Baldwin &lt;self@wyattbaldwin.com&gt;</li>
+            <li><b>Papaparse</b>: MIT, Copyright (c) 2015 Matthew Holt</li>
+            <li><b>Pngjs</b>: MIT, Copyright (c) 2015 Luke Page &amp; Original Contributors</li>
+            <li><b>Qrcode</b>: MIT, Copyright (c) 2012 Ryan Day</li>
+            <li><b>Readability</b>: Apache-2.0, Copyright (c) 2010 Arc90 Inc</li>
+            <!-- /vendored -->
+            <li><b>Electron</b>: MIT, Copyright (c) Electron contributors</li>
+            <li><b>docx</b>: MIT, Copyright (c) 2016 Dolan</li>
+            <li><b>pptxgenjs</b>: MIT, Copyright (c) 2015-2022 Brent Ely</li>
+            <li><b>unpdf</b>: MIT, Copyright (c) 2023-PRESENT Johann Schopplich</li>
+            <li><b>write-excel-file</b>: MIT, Copyright (c) 2018 gitlab.com/catamphetamine</li>
+          </ul></details>
+        </div>
       </div>
       <div class="row" id="licences-row">
         <div class="meta-col">

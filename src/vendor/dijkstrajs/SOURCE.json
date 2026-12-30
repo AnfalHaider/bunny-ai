@@ -1,0 +1,18 @@
+{
+  "name": "dijkstrajs",
+  "version": "1.0.3",
+  "source": "https://registry.npmjs.org/dijkstrajs/-/dijkstrajs-1.0.3.tgz",
+  "licence": "MIT",
+  "tarballSha256": "07149886ab98299c227b8de61912770b24b8a17b250996a4b5727c9f8bff4c00",
+  "changed": "none",
+  "files": {
+    "LICENSE.md": {
+      "from": "LICENSE.md",
+      "sha256": "c46324e45a005413535a6fb7a97e9eacd3cc6bf30335b7d5c10b8ee3af9e60c2"
+    },
+    "dijkstra.js": {
+      "from": "dijkstra.js",
+      "sha256": "7f5721e77332370a71314f1536b8c552f4f9dbd99bbc6c5aa10df3253eacfd5c"
+    }
+  }
+}

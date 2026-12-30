@@ -48,10 +48,10 @@ export function windowsDriveTypes({ execFileImpl = execFile } = {}) {
 }
 
 /**
- * @param {{ dataDir: string, electronData?: string, getSettings: () => object, run?: Function, readDocument?: Function, driveType?: Function, home?: string, now?: () => number }} options
+ * @param {{ dataDir: string, electronData?: string, getSettings: () => object, run?: Function, readClosed?: (p: string) => boolean, readDocument?: Function, driveType?: Function, home?: string, now?: () => number }} options
  */
-export function createPcService({ dataDir, electronData = '', getSettings, run, readDocument, driveType = windowsDriveTypes(), home = homedir(), env = process.env, now = () => Date.now() }) {
-  const exclusions = createExclusions({ dataDir, electronData, home, users: dirname(home), env, driveType, personal: getSettings().pcSearchExcluded ?? [] });
+export function createPcService({ dataDir, electronData = '', getSettings, run, readDocument, driveType = windowsDriveTypes(), home = homedir(), env = process.env, now = () => Date.now(), readClosed = () => false }) {
+  const exclusions = createExclusions({ dataDir, electronData, home, users: dirname(home), env, driveType, personal: getSettings().pcSearchExcluded ?? [], closed: readClosed });
   const searcher = createPcSearch(run ? { run } : {});
   const activity = createPcActivity({ file: join(dataDir, 'pcsearch-activity.json'), now });
   /** ref -> result, kept across replies so Open, Show in folder and Copy path can name a result (never a raw path from a page). */

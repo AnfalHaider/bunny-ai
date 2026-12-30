@@ -7,12 +7,13 @@
  *  - the code goes only into <data folder>\tools\<owner>-<repo>-<sha7>, never into the chat's folder, and nothing outside it is touched;
  *  - npm runs with --ignore-scripts (flag and environment): no preinstall, install or postinstall script of the repository or of its
  *    dependencies runs while installing; the server's own code runs only when the person switches the connector on and it starts;
+ *  - npm and git read none of the person's own settings files, and every address a lock file or package.json names must be the public npm registry;
  *  - removing the connector removes the folder, after checking the saved name still points inside the tools folder.
  * Only public repositories, only Node.js servers. A Python or other server is added by the person in Settings, Customize.
  */
 import { execFile } from 'node:child_process';
-import { statSync } from 'node:fs';
-import { lstat, mkdir, readdir, rm, rmdir, stat, unlink } from 'node:fs/promises';
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { lstat, mkdir, readdir, readFile, rm, rmdir, stat, unlink } from 'node:fs/promises';
 import { basename, delimiter, dirname, join, resolve, relative, isAbsolute, sep } from 'node:path';
 
 export const TOOLS_DIR = 'tools';
@@ -22,6 +23,73 @@ const STEP_TIMEOUT_MS = 5 * 60_000;
 const REGISTRY = 'https://registry.npmjs.org/';
 // A repository's own npm settings can run its code even with --ignore-scripts (git=, script-shell=, a .pnpmfile): they are deleted before npm runs.
 const SETTINGS_FILES = ['.npmrc', '.yarnrc', '.yarnrc.yml', '.pnpmfile.cjs'];
+// npm reads addresses from a yarn.lock too, and from a committed node_modules: both go before it runs.
+const NOT_FOR_NPM = ['yarn.lock', 'node_modules'];
+const LOCK_FILES = ['package-lock.json', 'npm-shrinkwrap.json'];
+const LOCK_MAX = 5 << 20; // a lock file is read up to here; a longer one is refused
+const DEPENDENCY_MAPS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'overrides'];
+// a version, a range, a tag or an npm: alias; never an address, a folder or a file
+const PLAIN_SPEC = /^(?:npm:(?:@[\w.-]+\/)?[\w.-]+(?:@[\w.^~<>=*|+\s-]*)?|\$(?:@[\w.-]+\/)?[\w.-]+|(?!\.+$)(?![^]*\.(?:tgz|tar\.gz|tar)$)[\w.^~<>=*|+\s-]+)$/;
+const NOT_PUBLIC = 'points at addresses other than the public npm registry, so Bunny will not install it';
+
+/** What may be shown of an address: its host, or else its kind. Never a path. */
+function hostOf(value) {
+  const text = String(value);
+  try { const { host } = new URL(text); if (host) return host; } catch { /* not an address */ }
+  return /^[a-z+.-]{2,20}:/i.exec(text)?.[0] ?? 'a folder or repository';
+}
+
+/** The first dependency in these maps (overrides nest) that is not a plain version, or null. */
+function badSpec(holder) {
+  const walk = (value) => {
+    if (typeof value === 'string') return PLAIN_SPEC.test(value) ? null : value;
+    for (const inner of Object.values(value ?? {})) { const bad = walk(inner); if (bad !== null) return bad; }
+    return null;
+  };
+  for (const key of DEPENDENCY_MAPS) { const bad = walk(holder?.[key]); if (bad !== null) return bad; }
+  return null;
+}
+
+const fromRegistry = (url) => { try { const u = new URL(url); return u.protocol === 'https:' && u.host === 'registry.npmjs.org' && !u.username && !u.password; } catch { return false; } };
+
+/** The first thing in a lock file that npm would fetch from anywhere but the public registry, as it may be shown; or null. */
+function badInLock(lock) {
+  const check = (entry, name) => {
+    if (entry?.link) return 'link:';
+    if (entry?.resolved !== undefined && !fromRegistry(entry.resolved)) return hostOf(entry.resolved);
+    if (name && entry?.version !== undefined && !PLAIN_SPEC.test(String(entry.version))) return hostOf(entry.version);
+    return null;
+  };
+  for (const [name, entry] of Object.entries(lock.packages ?? {})) {
+    const spec = badSpec(entry);
+    const bad = check(entry, name) ?? (spec === null ? null : hostOf(spec));
+    if (bad) return bad;
+  }
+  const queue = [...Object.entries(lock.dependencies ?? {})]; // the older form nests
+  for (let i = 0; i < queue.length; i += 1) {
+    const [name, entry] = queue[i];
+    const bad = check(entry, name);
+    if (bad) return bad;
+    queue.push(...Object.entries(entry?.dependencies ?? {}));
+  }
+  return null;
+}
+
+/** After an install, with a lock file or without: everything in node_modules came from the public registry, or the install is refused. */
+async function checkInstalled(target) {
+  const dir = join(target, 'node_modules');
+  const unchecked = () => new Error('What npm installed for this tool could not be checked, so Bunny did not install it.');
+  const names = await readdir(dir).catch((err) => { if (err.code === 'ENOENT') return []; throw unchecked(); });
+  if (!names.length) return; // nothing was installed
+  const file = join(dir, '.package-lock.json'); // npm's own record of what it put there
+  let packages = null;
+  try { if ((await stat(file)).size <= LOCK_MAX) packages = JSON.parse(await readFile(file, 'utf8')).packages; } catch { packages = null; }
+  if (!packages || typeof packages !== 'object') throw unchecked();
+  for (const entry of Object.values(packages)) {
+    const bad = entry?.link ? 'link:' : entry?.resolved !== undefined && !fromRegistry(entry.resolved) ? hostOf(entry.resolved) : null;
+    if (bad) throw new Error(`This tool's dependencies would be installed from addresses other than the public npm registry, so Bunny did not install it (first: ${bad}).`);
+  }
+}
 
 /** Remove a folder and everything in it WITHOUT ever following a link: a link (a symbolic link or a junction) is removed as a link, never its target. */
 export async function removeTree(path) {
@@ -49,13 +117,35 @@ export function toolFolderName(full, sha) {
   return `${full.replace('/', '-')}-${String(sha).slice(0, 7)}`.replace(/[^\w.-]/g, '-');
 }
 
+/** The text of an answer, or null when it is longer than `max` bytes: reading stops there. */
+async function textUpTo(res, max) {
+  const parts = [];
+  let size = 0;
+  for await (const part of res.body ?? []) {
+    size += part.length;
+    if (size > max) return null;
+    parts.push(part);
+  }
+  return Buffer.concat(parts).toString('utf8');
+}
+
+/** Settings files of Bunny's own in its tools folder: npm and git are pointed at them instead of the person's. On Windows git's names the system's certificate store. */
+function emptySettings(home) {
+  const dir = join(home, '.programs');
+  mkdirSync(join(dir, 'npm-cache'), { recursive: true });
+  const [user, global, git] = ['npm-user', 'npm-global', 'gitconfig'].map((name) => join(dir, name)); // npm refuses one file for both of its two
+  for (const file of [user, global]) writeFileSync(file, '');
+  writeFileSync(git, process.platform === 'win32' ? '[http]\n\tsslBackend = schannel\n' : '');
+  return { npm_config_userconfig: user, npm_config_globalconfig: global, npm_config_cache: join(dir, 'npm-cache'), GIT_CONFIG_GLOBAL: git, GIT_CONFIG_NOSYSTEM: '1' };
+}
+
 /** Where the programs run: the environment is a short list, never the person's tokens, and npm is told twice not to run scripts. */
-function installEnv() {
+export function installEnv(home) {
   const keep = ['PATH', 'Path', 'PATHEXT', 'SystemRoot', 'SYSTEMROOT', 'ComSpec', 'TEMP', 'TMP', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'ProgramFiles', 'ProgramData', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY'];
   const env = {};
   for (const k of keep) if (process.env[k] !== undefined) env[k] = process.env[k];
   // NoDefaultCurrentDirectoryInExePath: Windows does not look in the current folder (the clone) for a program first
-  return { ...env, NoDefaultCurrentDirectoryInExePath: '1', GIT_TERMINAL_PROMPT: '0', npm_config_ignore_scripts: 'true', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false' };
+  return { ...env, ...emptySettings(home), NoDefaultCurrentDirectoryInExePath: '1', GIT_TERMINAL_PROMPT: '0', npm_config_ignore_scripts: 'true', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false' };
 }
 
 /**
@@ -93,7 +183,7 @@ export function locatePrograms() {
 }
 
 /** Run one fixed program with fixed arguments: 'git' and 'npm' are looked up ONCE as absolute paths (see findOnPath), npm runs as `node npm-cli.js`, no shell anywhere. */
-export function runCommand(file, args, { cwd }) {
+export function runCommand(file, args, { cwd, home = cwd }) {
   return new Promise((resolveRun, reject) => {
     const where = locatePrograms();
     let program = file;
@@ -106,7 +196,9 @@ export function runCommand(file, args, { cwd }) {
       program = where.node;
       argv = [where.npmCli, ...args];
     }
-    execFile(program, argv, { cwd, env: installEnv(), timeout: STEP_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 << 20, shell: false }, (err, stdout, stderr) => {
+    // npm is given no git: a dependency of a dependency could name a git address, which nothing checks beforehand. Bunny's own clone keeps its git.
+    const env = file === 'npm' ? { ...installEnv(home), npm_config_git: join(home, '.programs', 'no-git-for-npm') } : installEnv(home);
+    execFile(program, argv, { cwd, env, timeout: STEP_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 << 20, shell: false }, (err, stdout, stderr) => {
       if (err) reject(new Error(String(stderr || err.message).replace(/\s+/g, ' ').trim().slice(0, 400)));
       else resolveRun(String(stdout));
     });
@@ -148,7 +240,20 @@ export function createToolInstaller({ dataDir, mcp, fetchImpl = globalThis.fetch
     if (!entry || entry.startsWith('/') || entry.split('/').includes('..') || !/^[\w@./-]{1,200}$/.test(entry)) {
       throw new Error('The package.json does not name a program to start (no "bin" or "main"), so Bunny AI does not know how to run this tool.');
     }
-    const lock = files.has('package-lock.json');
+    const locks = LOCK_FILES.filter((f) => files.has(f));
+    const lock = locks.length > 0;
+    for (const file of locks) {
+      const res = await fetchImpl(`${RAW}/${full}/${sha}/${file}`, { headers: { 'user-agent': 'Bunny-AI' }, redirect: 'error' });
+      if (!res.ok) throw new Error(`This tool's lock file could not be read (GitHub answered ${res.status}), so Bunny will not install it.`);
+      const text = await textUpTo(res, LOCK_MAX);
+      if (text === null) throw new Error('This tool\'s lock file is larger than Bunny reads, so Bunny will not install it.');
+      let parsed = null;
+      try { parsed = JSON.parse(text); } catch { parsed = null; }
+      const bad = parsed && typeof parsed === 'object' ? badInLock(parsed) : 'unreadable';
+      if (bad) throw new Error(`This tool's lock file ${NOT_PUBLIC} (first: ${bad}).`);
+    }
+    const spec = pkg.workspaces ? 'workspace:' : badSpec(pkg);
+    if (spec !== null) throw new Error(`This tool's package.json ${NOT_PUBLIC} (first: ${hostOf(spec)}).`);
     const install = lock ? ['ci', '--ignore-scripts', `--registry=${REGISTRY}`] : ['install', '--ignore-scripts', `--registry=${REGISTRY}`];
     const name = String(full.split('/')[1]).slice(0, 60);
     const folder = toolFolderName(full, sha);
@@ -179,11 +284,13 @@ export function createToolInstaller({ dataDir, mcp, fetchImpl = globalThis.fetch
     if (await stat(target).then(() => true, () => false)) throw new Error(`${plan.repo} at commit ${plan.sha.slice(0, 7)} is already installed.`);
     await mkdir(root, { recursive: true });
     try {
-      await runner('git', ['clone', '--depth', '1', '--no-tags', '--single-branch', cloneUrl(plan.repo), target], { cwd: root });
-      const head = String(await runner('git', ['rev-parse', 'HEAD'], { cwd: target })).trim();
+      await runner('git', ['clone', '--depth', '1', '--no-tags', '--single-branch', cloneUrl(plan.repo), target], { cwd: root, home: root });
+      const head = String(await runner('git', ['rev-parse', 'HEAD'], { cwd: target, home: root })).trim();
       if (head !== plan.sha) throw new Error('The repository changed after the card was shown (a newer commit), so nothing was installed. Ask again to see the new card.');
       for (const name of SETTINGS_FILES) await rm(join(target, name), { force: true, recursive: false }).catch(() => {}); // a file or a link, never a target
-      await runner('npm', plan.install, { cwd: target });
+      for (const name of NOT_FOR_NPM) await removeTree(join(target, name)).catch(() => {}); // a link is removed as a link
+      await runner('npm', plan.install, { cwd: target, home: root });
+      await checkInstalled(target);
       const entryPath = resolve(target, plan.entry);
       const inside = relative(target, entryPath);
       if (inside.startsWith('..') || isAbsolute(inside) || !(await stat(entryPath).then((s) => s.isFile(), () => false))) throw new Error(`The program ${plan.entry} is not in the repository, so the tool cannot be started.`);
@@ -202,7 +309,7 @@ export function createToolInstaller({ dataDir, mcp, fetchImpl = globalThis.fetch
     const root = toolsRoot();
     const target = resolve(root, name);
     const rel = relative(root, target);
-    if (name !== rel || name.includes('/') || name.includes('\\') || name === '.' || name === '..' || rel === '' || rel.startsWith('..') || isAbsolute(rel) || rel.includes(sep)) {
+    if (name !== rel || name.includes('/') || name.includes('\\') || name.startsWith('.') || rel === '' || rel.startsWith('..') || isAbsolute(rel) || rel.includes(sep)) {
       throw new Error('This tool\'s saved folder is not inside Bunny AI\'s tools folder, so nothing was removed. Check the connector list file.');
     }
     return target;

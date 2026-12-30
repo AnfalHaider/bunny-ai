@@ -3,7 +3,7 @@
 // then shows the UI in a native window. Data lives where the web version keeps it
 // (%LOCALAPPDATA%\BunnyAI), so the desktop app and `npm start` share chats and keys.
 import { app, BrowserWindow, WebContentsView, nativeTheme, Menu, Notification, Tray, dialog, ipcMain, shell, nativeImage, session, clipboard, globalShortcut, screen, desktopCapturer } from 'electron';
-import { buildContextMenuTemplate } from './context-menu.js';
+import { buildContextMenuTemplate, spellLanguages } from './context-menu.js';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { panelAllows } from '../src/server/pgRules.js';
 import { controlFrame } from './browserAgent.js';
 import { createBrowserViews, senderAllowed } from './browserViews.js';
 import { fromOwnFrame } from './own-ipc.js';
-import { createUpdater } from './updater.js';
+import { createUpdater, startFeed, updateLog } from './updater.js';
 import { clearOldWorkersOnce } from './clear-old-workers.js';
 import { createQuickAsk } from './quick-ask.js';
 import { DEFAULT_SHORTCUT, applyTrayRule, validateAccelerator } from './quick-ask-logic.js';
@@ -23,6 +23,8 @@ import { installMediaPermission } from './media-permission.js';
 import { createPcOpen } from './pc-open.js';
 import { createMadeFile, findMadeFile } from './made-file.js';
 import { createPdfSave } from './pdf-save.js';
+import { createPageText } from './page-text.js';
+import { createPageCheck } from './pageCheck.js';
 import { createPcAttach } from './pc-attach.js';
 import { takeScreenshot } from './screenshot.js';
 import { createStartFolders } from './start-folder.js';
@@ -84,8 +86,10 @@ let quitting = false;
 let bunnyApp = null;
 let addressNote = '';
 
+const pageCheck = createPageCheck({ BrowserWindow, fromPartition: (name) => session.fromPartition(name) }); // html artifacts, checked off screen
+
 async function startServer() {
-  const bunny = await createApp({ dataDir, electronData: app.getPath('userData'), folderPickerOnly: true });
+  const bunny = await createApp({ dataDir, electronData: app.getPath('userData'), folderPickerOnly: true, pageText: createPageText({ BrowserWindow, fromPartition: (name) => session.fromPartition(name) }), pageCheck });
   bunnyApp = bunny;
   // BROWSER: a free port, or the same one as last time when "Keep the same address after restart" is on (with a plain note when it is taken). Always 127.0.0.1.
   const listening = await listenWithFallback(bunny.server, '127.0.0.1', wantedPort(prefs));
@@ -114,6 +118,7 @@ function contextMenu(contents) {
       replaceMisspelling: (word) => contents.replaceMisspelling(word),
       addToDictionary: (word) => contents.session.addWordToSpellCheckerDictionary(word),
       copyLink: (url) => clipboard.writeText(url),
+      clipboardHasPicture: () => clipboard.availableFormats().some((f) => f.startsWith('image/')), // the formats only; the picture is not read
     });
     if (template.length) Menu.buildFromTemplate(template).popup();
   });
@@ -122,12 +127,12 @@ function contextMenu(contents) {
 // W6-24: the panel's tabs are views with a session of their own; they have their own rules (browserViews.js), not this guard's.
 // A view may only be put in a Bunny window, by the page of that window; and never shows Bunny's own server (its port).
 const windowOf = (sender) => { const w = BrowserWindow.fromWebContents(sender); return w && w.webContents === sender ? w : null; };
-const browserViews = createBrowserViews({ WebContentsView, session, BrowserWindow, nativeImage, getWindow: windowOf, getOwnPort: () => { try { return new URL(origin).port; } catch { return ''; } }, siteAllows: (details) => panelAllows(bunnyApp?.siteRules?.() ?? [], details) });
+const browserViews = createBrowserViews({ WebContentsView, session, BrowserWindow, nativeImage, getWindow: windowOf, getOwnPort: () => { try { return new URL(origin).port; } catch { return ''; } }, siteAllows: (details) => panelAllows(bunnyApp?.siteRules?.() ?? [], details), artifactPage: (id) => bunnyApp?.artifactPage?.(id) ?? null });
 
 function guard(contents) {
-  if (browserViews.ownsSession(contents.session)) return;
+  if (browserViews.ownsSession(contents.session) || pageCheck.ownsSession(contents.session)) return;
   contextMenu(contents);
-  try { contents.session.setSpellCheckerLanguages(['en-US']); } catch { /* dictionary unavailable: spell check stays off */ }
+  try { contents.session.setSpellCheckerLanguages(spellLanguages(app.getPreferredSystemLanguages(), contents.session.availableSpellCheckerLanguages)); } catch { /* dictionary unavailable: spell check stays off */ }
   // Bunny's own pages may open in new Bunny windows (pop-out chat); everything
   // else opens in the person's normal browser.
   contents.setWindowOpenHandler(({ url }) => {
@@ -464,9 +469,13 @@ app.whenReady().then(async () => {
   // is actually open (the page asks the server, the tray tooltip is synced when the resume ends and every 5 s), so neither says "open" before it is, and both say it as soon as it is.
   void resumeOpenToDevices();
   applyQuickAsk();
-  // Only the installed app updates itself (or a test pointing at its own feed).
-  if (app.isPackaged || process.env.BUNNY_UPDATE_FEED) {
+  // Updates run in the packaged app only, or in a copy started with a local feed argument. The feed is read from this start's own line, never from a later launch.
+  const record = updateLog(join(dataDir, 'logs', 'updates.log'));
+  const localFeed = startFeed(process.argv, process.env, (line) => { console.warn(line); void record(line); });
+  if (app.isPackaged || localFeed) {
     updater = createUpdater({
+      ...(localFeed ? { feed: localFeed } : {}),
+      log: record,
       currentVersion: app.getVersion(),
       enabled: () => bunnyApp?.getSettings().autoUpdate !== false,
       onStatus: sendUpdate,

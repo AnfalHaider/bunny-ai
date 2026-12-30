@@ -306,7 +306,7 @@ test('W6-24 (Security 7): the model\'s actions reach the view in a world of thei
   c.isolated.length = 0;
   let step = 0;
   c.executeJavaScriptInIsolatedWorld = async (world, parts) => { c.isolated.push([world, parts[0].code]); step += 1; return step === 1 ? { clicked: true } : { url: 'https://x/', title: 't', text: 'after', elements: [] }; };
-  const clicked = await views.control(page, 'bunny-tab-1', 'click', { ref: 7 });
+  const clicked = await (c.getURL = () => 'https://x/', views.control(page, 'bunny-tab-1', 'click', { ref: 7, expectHost: 'x' }));
   assert.equal(clicked.note, 'Clicked element 7.');
   assert.match(c.isolated[0][1], /"click"/);
   assert.match(c.isolated[0][1], /"ref":7/);

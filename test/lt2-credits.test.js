@@ -79,8 +79,10 @@ test('LT-2: when no model is left the saved note carries the same next step', as
 });
 
 // ---- automations (schedules): the model of the schedule goes first, the next best take over, and the result says what happened ----
+const promptSentTo = [];
 async function scheduleApp(t, { broke = ['rich'], settings = null } = {}) {
   const hits = [];
+  promptSentTo.length = 0;
   const server = createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => { raw += c; });
@@ -88,6 +90,7 @@ async function scheduleApp(t, { broke = ['rich'], settings = null } = {}) {
       if (req.url.endsWith('/models')) { res.writeHead(200, j); res.end(JSON.stringify({ data: ['rich', 'cheap'].map((id) => ({ id })) })); return; }
       const body = JSON.parse(raw);
       hits.push(body.model);
+      if (raw.includes('my private notes')) promptSentTo.push(body.model);
       if (broke.includes('*') || broke.includes(body.model)) { res.writeHead(402, j); res.end('{"error":{"message":"Insufficient credits"}}'); return; }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(`${sse({ content: `report from ${body.model}` })}data: [DONE]\n\n`);
@@ -238,4 +241,19 @@ test('LT-2 (Security, pre-existing): a provider error that holds a key is hidden
   const { redactSecrets } = await import('../src/server/secretLike.js');
   assert.equal(redactSecrets('plain words, no secret'), 'plain words, no secret');
   assert.match(redactSecrets('x'.repeat(200_000)), /^x+…$/);
+});
+
+test('a scheduled run whose model is on this PC asks only that model, with "when a model is busy" on', async (t) => {
+  const { app, base, hits } = await scheduleApp(t, { broke: ['*'] });
+  const listed = await (await fetch(`${base}/api/providers`)).json();
+  const openai = (listed.providers ?? listed).find((p) => p.id === 'openai');
+  assert.ok(openai, 'an online provider is connected too');
+  const made = await post(base, '/api/providers/ollama/connect', { baseUrl: openai.baseUrl });
+  assert.ok(made.status < 300, JSON.stringify(made.body));
+  const list = await (await fetch(`${base}/api/schedules`)).json();
+  await fetch(`${base}/api/schedules/${list[0].id}`, { method: 'DELETE' });
+  await post(base, '/api/schedules', { name: 'private', prompt: 'my private notes', everyMinutes: 1, providerId: 'ollama', model: 'cheap', permissionMode: 'plan' });
+  await app.runDueSchedules();
+  assert.deepEqual([...new Set(promptSentTo)], ['cheap'], 'no other model was sent the prompt');
+  assert.match(await lastResult(base), /^failed: /);
 });

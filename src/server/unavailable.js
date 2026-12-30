@@ -162,13 +162,51 @@ export function httpStatusOf(message) {
 
 /** LT-2: the provider says the text is longer than the model's window ("maximum context length is N tokens", "prompt is too long", "context window"). */
 export function tooLongForModel(message) {
-  return /maximum context length|context length|context window|context_length_exceeded|prompt is too long|input is too long|too many tokens|reduce the length|exceeds the (model's )?(maximum|limit)/i.test(String(message ?? ''));
+  const text = String(message ?? '');
+  if (NOT_A_SIZE.test(text) || httpStatusOf(text) === 429) return false; // a throttle or an output limit, whatever words it uses
+  return /maximum context length|context length|context window|context_length_exceeded|prompt is too long|input is too long|too many tokens|reduce the length|exceeds the (model's )?(maximum|limit)/i.test(text)
+    || MORE_TOO_LONG.some((pattern) => pattern.test(text));
 }
+
+// Wordings and exclusions adapted from OpenCode, packages/ai/src/provider-error.ts (commit 0bca64a). MIT, Copyright (c) 2025 opencode.
+const NOT_A_SIZE = /too many requests|too many tokens(?: per day)?, please wait|max[_ ]tokens must be less than|context window size must be/i;
+const MORE_TOO_LONG = [
+  /too large for the model'?s configured input limit/i,
+  /(?:input tokens(?:\s*\([\d,]+\))?|which) exceeds? the model'?s? context limit/i,
+  /\bmodel context limit(?:\s+[\d,]+\s+tokens?)?\s+exceeded\b/i,
+  /number of input tokens exceeds maximum length/i,
+  /tokens in request more than max tokens allowed/i,
+  /maximum prompt length is \d+/i,
+  /requested input length \d+ exceeds maximum input length/i,
+  /exceeds (?:the )?maximum allowed input length of [\d,]+ tokens?/i,
+  /exceeds the available context size/i,
+  /`inputs` tokens \+ `max_new_tokens` must be <= \d+/i,
+  /exceeded model token limit/i,
+  /prompt (?:too long|exceeds max length|超长)/i,
+  /model_context_window_exceeded/i,
+  /range of input length should be/i,
+  /^(?![\s\S]*(?:daily|per[\s_-]?(?:day|minute)))[\s\S]*token limit exceeded/i, // a daily or per-minute allowance is not this chat's size
+  /context[-_ ]window[-_ ]overflow/i,
+  /too large for (?:the )?model(?:'s)? context/i,
+];
 
 /** LT-2: the provider says the account cannot pay for this: HTTP 402, "payment required", "insufficient credits/balance", "exceeds your available credits" (OpenRouter-style), "add credits". */
 export function outOfCredits(message) {
-  return /\b402\b|payment required|insufficient (credits?|funds|balance|quota)|(out of|no|not enough|run out of|ran out of) credits|available credits|exceeds your (available )?(credits|balance)|(add|requires?|need) (more )?credits|billing (limit|hard limit)/i.test(String(message ?? ''));
+  const text = String(message ?? '');
+  if (!PASSING_LIMIT.test(text) && QUOTA_SPENT.some((pattern) => pattern.test(text))) return true;
+  return /\b402\b|payment required|insufficient (credits?|funds|balance|quota)|(out of|no|not enough|run out of|ran out of) credits|available credits|exceeds your (available )?(credits|balance)|(add|requires?|need) (more )?credits|billing (limit|hard limit)/i.test(text);
 }
+
+// Adapted from DeepSeek Harness, packages/llm/llm/src/error.ts isQuotaExceededError (commit c66d095). MIT, Copyright (c) 2026 DeepSeek. "Usage limit" is left to the rate-limit rest below.
+const QUOTA_SPENT = [
+  /\binsufficient[\s_-]+(?:quota|balance|credits?)\b/i,
+  /\bquota[\s_-]+(?:exceeded|exhausted|reached)\b/i,
+  /\bexceed(?:ed|s)?[\s_-]+(?:(?:your|the)[\s_-]+)?(?:current[\s_-]+)?quota\b/i,
+  /\b(?:balance|credits?)[\s_-]+(?:exhausted|depleted)\b/i,
+  /\bout[\s_-]+of[\s_-]+(?:credits?|budget)\b/i,
+];
+/** Words of a limit that lifts by itself: some providers call a per-minute throttle a quota. */
+const PASSING_LIMIT = /per[\s_-]?(?:minute|second)|rate[\s_-]?limits?|retry (?:in|after) \d|please wait/i;
 
 /**
  * Sort a failed reply into who is at fault, so the page knows what to do next (T-3):

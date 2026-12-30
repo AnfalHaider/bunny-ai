@@ -43,7 +43,7 @@ for (const [w, h] of [[360, 640], [390, 844], [412, 915], [720, 800]]) {
     await expect(page.locator('#send')).toBeInViewport();
     await page.locator('#picker-button').click();
     await expect(page.locator('.picker-panel #job-select')).toBeVisible();
-    await expect(page.getByRole('radiogroup', { name: 'Effort' })).toBeVisible();
+    await expect(page.locator('.picker-panel select[aria-label="Effort"]')).toBeVisible();
     await page.waitForTimeout(450); // the popup finishes its small entrance
     const m = await box(page, '.picker-panel');
     expect(m.left, 'menu left edge').toBeGreaterThanOrEqual(-0.5);

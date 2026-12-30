@@ -72,26 +72,29 @@ const describe = (def, extra) => ({ ...def, function: { ...def.function, descrip
 
 /**
  * @param {object[]} defs the reply's tool definitions @param {object} ctx
+ * folderRules: only the folder chat's two rules (no PC tools, no artifact tools unless the person's words ask), for any model.
  * @returns {object[]} `defs` itself outside a folder chat; in one, a new list of copies (the ones passed in are never changed), each linked to this reply so checkArgs can count a chat's failed checks
  */
-export function offeredTools(defs, ctx) {
+export function folderRules(defs, ctx) {
   if (ctx?.workMode !== 'code' || !ctx.root) return defs;
   const typed = ctx.typed ?? [];
   const outside = pointsOutside(typed, ctx.root);
   const wantsArtifact = typed.some((t) => WORDS_FOR_ARTIFACT.test(String(t)));
-  let changed = false;
+  return defs.filter((d) => !(PC_TOOL_NAMES.has(d?.function?.name) && !outside) && !(ARTIFACT_TOOL_NAMES.has(d?.function?.name) && !wantsArtifact));
+}
+
+export function offeredTools(defs, ctx) {
+  if (ctx?.workMode !== 'code' || !ctx.root) return defs;
+  const allowed = folderRules(defs, ctx);
   let list = [];
-  for (const def of defs) {
+  for (const def of allowed) {
     const name = def?.function?.name;
-    if (PC_TOOL_NAMES.has(name) && !outside) { changed = true; continue; }
-    if (ARTIFACT_TOOL_NAMES.has(name) && !wantsArtifact) { changed = true; continue; }
-    if (USE_THIS[name] && typeof def.function?.description === 'string' && !def.function.description.includes(USE_THIS[name].trim())) { list.push(describe(def, USE_THIS[name])); changed = true; } else list.push(def);
+    if (USE_THIS[name] && typeof def.function?.description === 'string' && !def.function.description.includes(USE_THIS[name].trim())) list.push(describe(def, USE_THIS[name])); else list.push(def);
   }
   if (smallProfile(ctx) && list.length > SMALL_PROFILE_MAX) {
     const byName = new Map(list.map((d) => [d?.function?.name, d]));
     const kept = SMALL_PROFILE_ORDER.filter((n) => byName.has(n)).slice(0, SMALL_PROFILE_MAX).map((n) => byName.get(n));
-    if (kept.length) { list = kept; changed = true; } // app.js defers whatever this leaves out behind find_tools (it compares the list before and after)
+    if (kept.length) list = kept; // app.js defers whatever this leaves out behind find_tools (it compares the list before and after)
   }
-  void changed;
   return list.map((def) => registerCtx({ ...def }, ctx));
 }

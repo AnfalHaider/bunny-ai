@@ -17,6 +17,16 @@ import { randomUUID } from 'node:crypto';
 const ID_PATTERN = /^[a-f0-9-]{36}$/;
 const TITLE_MAX = 120;
 
+/** A chat's title from its first message: the first line, cut after a whole word when it is long. */
+export function titleFrom(text) {
+  const line = String(text ?? '').trim().split(/\r?\n/)[0].replace(/\s+/g, ' ').trim();
+  if (line.length <= 60) return line;
+  const room = line.slice(0, 59);
+  const space = line[59] === ' ' ? 59 : room.lastIndexOf(' ');
+  return `${room.slice(0, space > 30 ? space : 59).trimEnd()}…`;
+}
+
+
 /** Coarse token estimate. ~4 characters per token is close enough for a meter. */
 export function estimateTokens(text) {
   return Math.ceil(String(text ?? '').length / 4);
@@ -36,6 +46,21 @@ function attachmentTokens(file) {
 export function sinceSummary(messages = []) {
   for (let i = messages.length - 1; i >= 0; i -= 1) if (messages[i].kind === 'summary') return i;
   return 0;
+}
+
+/** How much of the last exchange before a summary the model still reads word for word, in characters. */
+export const KEPT_CHARS = 8_000;
+
+/** The person's last message before the latest summary and the reply to it: no steps, no cards, never past an earlier summary. */
+export function keptExchange(messages = []) {
+  let reply = null;
+  for (let i = sinceSummary(messages) - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m.kind === 'summary') break;
+    if (m.role === 'user' && m.kind !== 'tool_call') return reply ? [m, reply] : [m];
+    if (m.role === 'assistant' && !reply && (!m.kind || m.kind === 'text' || m.kind === 'partial')) reply = m;
+  }
+  return [];
 }
 
 /** @param {string} dir */
@@ -118,6 +143,9 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
       // An attachment costs the model context too.
       for (const file of m.attachments ?? []) used += attachmentTokens(file) + 4;
     }
+    // The last exchange before a summary is read too (history.js), up to its budget.
+    const kept = keptExchange(messages).reduce((n, m) => n + String(m.content ?? '').length, 0);
+    used += estimateTokens('x'.repeat(Math.min(kept, KEPT_CHARS)));
     // A model with a known window sets the limit; otherwise the default stands.
     const limit = session.contextLimit ?? contextLimit;
     return {
@@ -230,7 +258,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
       at: new Date().toISOString(),
     };
     // Optional details: tool steps (tool, status, result) and which model answered (Auto).
-    for (const key of ['tool', 'status', 'result', 'note', 'model', 'providerId', 'job', 'auto', 'fellBackFrom', 'fellBackReason', 'fellBackTries', 'needsSignIn', 'serverId', 'fellBackKind', 'fellBackProvider', 'noAutoLoad', 'shortAnswer', 'pcTainted', 'pcResults', 'pcSources', 'from', 'to', 'handover', 'origin']) {
+    for (const key of ['tool', 'status', 'result', 'note', 'model', 'providerId', 'job', 'auto', 'fellBackFrom', 'fellBackReason', 'fellBackTries', 'needsSignIn', 'serverId', 'fellBackKind', 'fellBackProvider', 'noAutoLoad', 'shortAnswer', 'pcTainted', 'pcResults', 'pcSources', 'from', 'to', 'handover', 'origin', 'sig', 'unfinished', 'command', 'program', 'closed', 'cut', 'answered', 'stopped', 'pictureNote']) {
       if (message[key] !== undefined && message[key] !== null) entry[key] = typeof message[key] === 'string' ? message[key].slice(0, 2000) : message[key];
     }
     // W6-18: the model's own, longer copy of a step's result, and where the whole of it was saved.
@@ -247,6 +275,8 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     }
     // The model's thinking, when it sent any (shown folded above the reply).
     if (typeof message.thinking === 'string' && message.thinking.trim()) entry.thinking = message.thinking.slice(0, 40_000);
+    // a step keeps the stretch of thinking that led to it, as it was (the view matches it against the reply's own)
+    if (typeof message.thought === 'string' && message.thought) { entry.thought = message.thought.slice(0, 40_000); if (message.thoughtMs > 0) entry.thoughtMs = Math.min(Math.round(message.thoughtMs), 24 * 3600 * 1000); }
     // ...and how long it thought, in milliseconds ("Thought for 21s"); old chats have none.
     if (entry.thinking && Number.isFinite(message.thinkingMs) && message.thinkingMs > 0) entry.thinkingMs = Math.min(Math.round(message.thinkingMs), 24 * 3600 * 1000);
     // The checklist the model kept while it worked (update_tasks).
@@ -284,7 +314,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     session.messages.push(entry);
     // First user line becomes the title, so the sidebar is useful immediately.
     if (session.title === 'New chat' && message.role === 'user') {
-      session.title = String(message.content).trim().slice(0, 60) || 'New chat';
+      session.title = titleFrom(message.content) || 'New chat';
     }
     await save(session);
     // REWIND: the reply that holds a checkpoint is saved, so the checkpoint can record which message it belongs to and what its files look like now
@@ -360,14 +390,27 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
    * Take the "could not finish" notes off the end of the transcript. A failed attempt leaves one so a reload
    * still says why the reply stopped; once a fallback model has answered, they are noise and go (T-3).
    */
-  async function dropTrailingErrors(id) {
+  async function dropTrailingErrors(id, keepNote = null) {
     const session = await get(requireId(id));
     if (!session) throw new Error('Session not found');
     let keep = session.messages.length;
     while (keep > 0 && session.messages[keep - 1].kind === 'error') keep -= 1;
-    const dropped = session.messages.length - keep;
-    if (dropped) { session.messages = session.messages.slice(0, keep); await save(session); }
+    const stay = session.messages.slice(keep).filter((m) => m.unfinished || keepNote?.(m)); // a line about a program left running stays
+    const dropped = session.messages.length - keep - stay.length;
+    if (dropped) { session.messages = [...session.messages.slice(0, keep), ...stay]; await save(session); }
     return dropped;
+  }
+
+  /** The person's answer about a step a close left open: 'done' (it happened) or 'again' (it did not, do it). The model reads it as the step's result. */
+  async function answerStep(id, messageId, answer) {
+    const session = await get(requireId(id));
+    const m = session?.messages.find((x) => x.id === messageId && x.kind === 'tool_call' && x.unfinished && !x.answered);
+    if (!m) return false;
+    m.answered = answer;
+    m.result = m.modelResult = answer === 'done' ? 'The person says this did happen. Do not do it again.' : 'The person says this did not happen and wants it done.';
+    if (answer === 'again') delete m.sig; // asked for: no second question
+    await save(session);
+    return true;
   }
 
   /** v0.1.14.3 (Quick ask): when Bunny shows its own words or results after a model's refusal, they are what the chat keeps as the reply. Only a quick-ask chat, only the last reply (an assistant message with no step
@@ -394,8 +437,9 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     while (keep > 0 && session.messages[keep - 1].role !== 'user') keep -= 1;
     if (keep === 0) return 0;
     const dropped = session.messages.length - keep;
-    if (dropped) { session.messages = session.messages.slice(0, keep); await save(session); }
-    return dropped;
+    const stay = session.messages.slice(keep).filter((m) => m.kind === 'error' && m.unfinished); // a line about a program left running stays
+    if (dropped - stay.length) { session.messages = [...session.messages.slice(0, keep), ...stay]; await save(session); }
+    return dropped - stay.length;
   }
 
   /** Replace a message's text and cut everything after it. */
@@ -407,6 +451,8 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     const text = String(content ?? '').trim();
     if (!text) throw Object.assign(new Error('Message cannot be empty'), { code: 'message.empty' });
     session.messages[index].content = text;
+    delete session.messages[index].thinking; // rewritten words: the old thinking is not theirs (and is never sent back as if it were)
+    delete session.messages[index].thinkingMs;
     session.messages = session.messages.slice(0, index + 1);
     await save(session);
     return session;
@@ -570,7 +616,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
   return {
     allowKindsOf, setAllowKinds: locked(setAllowKinds), forgetAllowKind: locked(forgetAllowKind),
     list, get, create, remove, fork, children, exportSession, context, summary,
-    append: locked(append), update: locked(update), truncateFrom: locked(truncateFrom), dropTrailingErrors: locked(dropTrailingErrors), dropAfterLastUser: locked(dropAfterLastUser), replaceLastReply: locked(replaceLastReply),
+    append: locked(append), update: locked(update), truncateFrom: locked(truncateFrom), dropTrailingErrors: locked(dropTrailingErrors), dropAfterLastUser: locked(dropAfterLastUser), answerStep: locked(answerStep), replaceLastReply: locked(replaceLastReply),
     editMessage: locked(editMessage), compact: locked(compact), compactIfFull: locked(compactIfFull),
     markCheckpointRestored: locked(markCheckpointRestored), setSuggestionState: locked(setSuggestionState), setWorktree: locked(setWorktree),
   };

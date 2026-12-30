@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, rm, realpath, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, realpath, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -17,7 +17,9 @@ import { createFolderRules } from '../src/server/localFolderRules.js';
 import { createPlaces } from '../src/server/localPlaces.js';
 import { createStore } from '../src/server/localStore.js';
 import { spawnTracked } from '../src/server/localRuntime.js';
+import { createSessionStore } from '../src/server/sessions.js';
 import { makeZip } from './helpers-archives.js';
+import { makeGguf } from './helpers-gguf.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-llama-server.mjs', import.meta.url));
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -44,7 +46,7 @@ const hub = async (url, { headers = {} } = {}) => {
 };
 const until = async (fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 50)); } };
 
-async function world(t, freeRam) {
+async function world(t, freeRam, runnerEnv = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'bunny-fm-')));
   const d = (...p) => join(root, ...p);
   for (const p of ['data', 'home', 'win']) await mkdir(d(p), { recursive: true });
@@ -54,14 +56,14 @@ async function world(t, freeRam) {
   const localModels = createRealLocalModels({
     dataDir: d('data'), list: LIST, pins: PINS, fetchImpl: hub, trial: async () => true, gpuInfo: async () => null, rules, places, store, home: d('home'),
     pc: async () => ({ totalRam: 16 * GB, freeRam, vram: null, freeVram: null, gpu: false, freeDisk: 100 * GB, gpuName: null }),
-    launch: async ({ args, cwd, env }) => spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH, FAKE_LLAMA_BODIES: d('bodies.jsonl') } }),
+    launch: async ({ args, cwd, env }) => spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH, FAKE_LLAMA_BODIES: d('bodies.jsonl'), ...runnerEnv } }),
   });
   const { base } = await startApp(t, { dataDir: d('data'), localModels, fake: false });
   t.after(async () => { await localModels.stopAll(); await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); });
   await localModels.setUp(); await until(async () => (await localModels.status()).installed);
   for (const e of LIST) { await localModels.download(e.id, { useDefault: true }); await until(async () => (await localModels.status()).models.find((m) => m.id === e.id).state === 'ready'); }
   await fetch(`${base}/api/local-models`); // the card's own read: Bunny local counts as connected now
-  return { base, localModels, bodies: async () => (await readFile(d('bodies.jsonl'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map((l) => JSON.parse(l)) };
+  return { base, localModels, dir: d, log: async () => readFile(d('data', 'logs', 'local-model.log'), 'utf8').catch(() => ''), bodies: async () => (await readFile(d('bodies.jsonl'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map((l) => JSON.parse(l)) };
 }
 async function say(base, model, content) {
   const made = await post(base, '/api/sessions', { title: 'local', providerId: 'bunny-local', model });
@@ -145,13 +147,14 @@ test('a chat-only local model gets one short system text of Bunny\'s own (date w
   assert.ok(text.length < 1500, `short: ${text.length}`);
 });
 
-test('a local model with tools keeps the full system text, with the date and no clock', async (t) => {
+test('a local model with tools gets a short system text of Bunny\'s own, with the date and no clock', async (t) => {
   const { base, bodies } = await world(t, 12 * GB);
   await ask(base, 'small', 'hello');
   const text = systemText((await bodies())[0]);
   assert.match(text, /Use your tools instead of guessing/);
   assert.match(text, DATE_ONLY);
   assert.doesNotMatch(text, CLOCK);
+  assert.ok(text.length < 2500, `short: ${text.length}`);
 });
 
 /** A scripted online provider beside the app's local one: what it was sent. */
@@ -179,15 +182,18 @@ async function online(t, base, refuse = () => false) {
   } };
 }
 
-test('an online model and a local model with tools get the same system text; only the online one carries the time of day', async (t) => {
-  const { base, bodies } = await world(t, 12 * GB);
+test('an online model is sent what it got before: the whole memory, the time of day, the long text', async (t) => {
+  const { base } = await world(t, 12 * GB);
   await person(base);
-  await ask(base, 'small', 'hello');
+  for (let i = 0; i < 60; i += 1) await post(base, '/api/memory', { text: `Saved fact number ${i} about the garden and the bees and other long things` });
   const other = await online(t, base);
   await other.ask('hello');
-  const mine = systemText((await bodies())[0]); const theirs = systemText(other.seen[0]);
+  const theirs = systemText(other.seen[0]);
   assert.match(theirs, /Today is \w+,? \d{1,2} \w+ \d{4}, \d\d:\d\d \(/);
-  assert.equal(mine, theirs.replace(/(Today is [^.]*\d{4}), \d\d:\d\d \([^)]*\)\./, '$1.'));
+  assert.match(theirs, /Saved fact number 0 /);
+  assert.match(theirs, /Saved fact number 59 /);
+  assert.match(theirs, /put it in an artifact|run_subagent|search_plugins/);
+  assert.ok(!(other.seen[0].tools ?? []).some((d) => d.function.name === 'search_memory'));
 });
 
 test('an online model that refused every tool keeps the words it got before', async (t) => {
@@ -235,4 +241,240 @@ test('what the person attaches to a chat-only model\'s message still reaches it:
   const body = (await bodies()).at(-1);
   const said = JSON.stringify(body.messages.filter((m) => m.role === 'user'));
   for (const words of [/bananas are yellow/, /the plan is plums/, /(image attached: |picture attached: |from the image )sign\.png/]) assert.match(said, words);
+});
+
+// The runner answers 400. The person gets an answer if a plainer request can be answered, and the real reason if not.
+const TOO_LONG_WORDS = 'request (20311 tokens) exceeds the available context size (16384 tokens), try increasing it';
+const SCHEMA_WORDS = 'JSON schema conversion failed:\nUnrecognized schema: {"not":{}}';
+const TEMPLATE_WORDS = 'Jinja Exception: Conversation roles must alternate user/assistant/user/assistant/...';
+
+for (const [what, words, kind] of [['the request is too long', TOO_LONG_WORDS, 'too-long'], ['a tool cannot be turned into its format', SCHEMA_WORDS, 'tool-format']]) {
+  test(`runner 400, ${what}: asked once more without tools and with the short instructions, and answered`, async (t) => {
+    const { base, bodies, log } = await world(t, 12 * GB, { FAKE_LLAMA_400: words, FAKE_LLAMA_400_WHEN: 'tools' });
+    const text = await ask(base, 'small', 'hello');
+    assert.match(text, /hello from the stand-in/);
+    assert.doesNotMatch(text, /event: error|busy/i);
+    assert.match(text, /without tools/i, 'the person is told');
+    const sent = await bodies();
+    assert.equal(sent.length, 2);
+    assert.ok(sent[0].tools.length > 0);
+    assert.ok(!sent[1].tools?.length);
+    assert.match(systemText(sent[1]), /You have no tools/);
+    assert.ok(systemText(sent[1]).length < 1500);
+    assert.match(await log(), new RegExp(`refusal=${kind}`));
+    assert.doesNotMatch(await log(), /hello|schema:|Jinja|exceeds/i, 'no words of the chat or of the runner in the log');
+  });
+}
+
+test('runner 400 on every request: asked once, never called busy, and the reason is said in plain words', async (t) => {
+  const { base, bodies, log } = await world(t, 12 * GB, { FAKE_LLAMA_400: TEMPLATE_WORDS });
+  const text = await ask(base, 'small', 'hello');
+  assert.equal((await bodies()).length, 1, 'one system message and nothing to change: it is not asked again');
+  assert.match(text, /"code":"local\.refused"/);
+  assert.match(text, /chat format/);
+  assert.match(text, /Choose another model/);
+  assert.match(text, /roles must alternate/, 'the runner\'s own words are there to copy');
+  assert.doesNotMatch(text, /busy|Trying again/i);
+  assert.match(await log(), /refusal=chat-format/);
+});
+
+test('runner 400 for a model that has no tools: asked once', async (t) => {
+  const { base, bodies } = await world(t, 4.6 * GB, { FAKE_LLAMA_400: TEMPLATE_WORDS });
+  const text = await ask(base, 'small', 'hello');
+  assert.equal((await bodies()).length, 1);
+  assert.match(text, /"code":"local\.refused"/);
+});
+
+test('the Starting line names a file of the person\'s own by its name, not its id', async (t) => {
+  const { base, localModels, dir } = await world(t, 12 * GB);
+  await mkdir(dir('mine'), { recursive: true });
+  await writeFile(dir('mine', 'my-model.gguf'), makeGguf());
+  const { added } = await localModels.addFile((await localModels.inspectFile({ dialogPath: dir('mine', 'my-model.gguf') })).token);
+  const text = await ask(base, `own:${added.id}`, 'hello');
+  assert.match(text, /hello from the stand-in/);
+  assert.match(text, /Starting my-model/);
+  assert.doesNotMatch(text, /Starting own:/);
+});
+
+// A full profile: several connectors (one with an odd tool), long memory and skills. Asked again with fewer tools only as far as the reason calls for.
+const MANY = fileURLToPath(new URL('./fixtures/mcp-many-tools-server.mjs', import.meta.url));
+async function fullProfile(base, { words = 40, odd = true } = {}) {
+  for (const [i, name] of ['Alpha', 'Beta', 'Gamma'].entries()) {
+    const made = await post(base, '/api/mcp', { name, command: process.execPath, args: [MANY, name.toLowerCase(), String(words), odd && i === 1 ? 'odd' : ''], confirmLocal: true });
+    assert.ok(made.status < 300, JSON.stringify(made.body));
+  }
+  for (let i = 0; i < 20; i += 1) await post(base, '/api/memory', { text: `A long saved fact number ${i}: ${'about the garden and the bees '.repeat(6)}` });
+  for (let i = 0; i < 4; i += 1) await post(base, '/api/skills', { name: `skill${i}`, description: `Does thing ${i}`, instructions: 'Be brief. '.repeat(50) });
+}
+const toolNames = (body) => (body.tools ?? []).map((d) => d.function.name);
+const fromConnector = (n) => /alpha|beta|gamma|odd_shape|find_tools/.test(n);
+async function chat(base, extra = {}) {
+  const made = await post(base, '/api/sessions', { title: 'local', providerId: 'bunny-local', model: 'small' });
+  const send = async (content) => (await fetch(`${base}/api/sessions/${made.body.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content, mode: 'ask', ...extra }) })).text();
+  const notes = async () => (await (await fetch(`${base}/api/sessions/${made.body.id}`)).json()).messages.filter((m) => m.kind === 'tools-note').map((m) => m.content);
+  return { send, notes, id: made.body.id };
+}
+
+const LONG_WORDS_OF = (n) => `Saved fact number ${n} about the garden and the bees: ${'the roses are by the shed '.repeat(8)}`;
+async function qaProfile(base) {
+  await post(base, '/api/mcp', { name: 'Beta', command: process.execPath, args: [MANY, 'beta', '40', 'odd'], confirmLocal: true });
+  for (let i = 0; i < 150; i += 1) await post(base, '/api/memory', { text: LONG_WORDS_OF(i) });
+  await post(base, '/api/memory', { text: 'The boiler was serviced in March' });
+  for (let i = 0; i < 12; i += 1) await post(base, '/api/skills', { name: `Skill number ${i}`, description: `Does thing ${i}`, instructions: 'Be brief. '.repeat(150), enabled: true });
+}
+
+for (const [ctx, ram, limit] of [[16_384, 12, 16_384], [8192, 4.6, 8192]]) {
+  test(`a full profile at a context of ${ctx}: "hi" is small enough for a runner that refuses by length, and is answered`, async (t) => {
+    const { base, bodies } = await world(t, ram * GB, { FAKE_LLAMA_LIMIT: String(limit) });
+    await qaProfile(base);
+    const c = await chat(base);
+    assert.match(await c.send('hi'), /hello from the stand-in/);
+    const sent = await bodies();
+    assert.equal(sent.length, 1);
+    const size = JSON.stringify(sent[0]).length;
+    assert.ok(size <= 18_000, `about 4,500 tokens at most: ${size} characters`);
+    const notes = await c.notes();
+    assert.ok(notes.length >= 1 && /Shortened for this model on this PC: \d+ of 151 memories, skills to one line each/.test(notes[0]), JSON.stringify(notes));
+    await c.send('hi again');
+    assert.equal((await c.notes()).filter((n) => n.startsWith('Shortened')).length, 1, 'said once in the chat');
+    if (ctx === 16_384) {
+      const names = toolNames(sent[0]);
+      for (const n of ['ask_user', 'remember', 'web_search', 'read_url', 'find_tools', 'search_memory', 'read_skill']) assert.ok(names.includes(n), `${n} in ${names}`);
+      assert.ok(!names.some((n) => n.startsWith('beta__') || n.startsWith('browser_')), String(names));
+      assert.match(systemText(sent[0]), /find_tools loads more.*Beta \(connector\)/);
+      assert.match(systemText(sent[0]), /- Skill number 3: Does thing 3/);
+      assert.doesNotMatch(systemText(sent[0]), /Be brief/);
+    }
+  });
+}
+
+test('the picked notes follow the message, and the start of the request stays the same from message to message', async (t) => {
+  const { base, bodies } = await world(t, 12 * GB);
+  await qaProfile(base);
+  const c = await chat(base);
+  await c.send('when was the boiler serviced?');
+  await c.send('and what about the roses?');
+  const [one, two] = await bodies();
+  assert.match(systemText(one), /The boiler was serviced in March/);
+  const first = (b) => systemText(b).split('Today is')[0];
+  assert.ok(first(one).length > 500);
+  assert.equal(first(two), first(one));
+});
+
+test('too long by the runner\'s own count even so: the tools are left out before anything is sent', async (t) => {
+  const { base, bodies, log } = await world(t, 12 * GB, { FAKE_LLAMA_COUNT: 'ask_user' });
+  const c = await chat(base);
+  assert.match(await c.send('hello'), /hello from the stand-in/);
+  const sent = await bodies();
+  assert.equal(sent.length, 1, 'nothing that would be refused is sent');
+  assert.ok(!sent[0].tools?.length);
+  assert.match((await c.notes()).join('\n'), /without tools.*didn't fit this model's memory/);
+  assert.match(await log(), /tools-left-out .*refusal=too-long .*tokens=\d+/);
+});
+
+test('a folder chat left with no tools is told the model cannot open or change files; the line stays in the chat', async (t) => {
+  const { base, dir } = await world(t, 12 * GB, { FAKE_LLAMA_400: TOO_LONG_WORDS, FAKE_LLAMA_400_WHEN: 'tools' });
+  await fullProfile(base, { odd: false });
+  await mkdir(dir('work'), { recursive: true });
+  const c = await chat(base);
+  assert.equal((await fetch(`${base}/api/sessions/${c.id}/setting/folder`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: dir('work') }) })).status, 200);
+  assert.match(await c.send('hello'), /hello from the stand-in/);
+  const notes = await c.notes();
+  assert.ok(notes.some((n) => /without tools.*can't open or change files in this folder/.test(n)), JSON.stringify(notes));
+});
+
+test('a refusal that speaks of the system message is asked again with the system messages put together', async (t) => {
+  const { base, bodies } = await world(t, 12 * GB, { FAKE_LLAMA_400: 'Jinja Exception: System message must be at the beginning.', FAKE_LLAMA_400_WHEN: 'systems' });
+  await fullProfile(base, { odd: false });
+  const c = await chat(base);
+  const text = await c.send('hello');
+  const sent = await bodies();
+  if (sent[0].messages.filter((m) => m.role === 'system').length < 2) return assert.fail('the profile was meant to give several system messages');
+  assert.match(text, /hello from the stand-in/);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].messages.filter((m) => m.role === 'system').length, 1);
+  assert.deepEqual(toolNames(sent[1]), toolNames(sent[0]));
+});
+
+test('a passed-over model on this PC keeps its failure note; an online one\'s is still replaced', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-note-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const sessions = createSessionStore({ dir });
+  const s = await sessions.create({ title: 'n' });
+  await sessions.append(s.id, { role: 'user', content: 'hello' });
+  await sessions.append(s.id, { role: 'assistant', kind: 'error', content: 'local reason', providerId: 'bunny-local' });
+  await sessions.append(s.id, { role: 'assistant', kind: 'error', content: 'online reason', providerId: 'openai' });
+  await sessions.dropTrailingErrors(s.id, (m) => m.providerId === 'bunny-local');
+  assert.deepEqual((await sessions.get(s.id)).messages.map((m) => m.content), ['hello', 'local reason']);
+});
+
+test('search_memory reads the notes not shown, and the rules of a set of tools come when find_tools loads it', async (t) => {
+  const calls = [['search_memory', { query: 'boiler' }], ['find_tools', { query: 'browser' }]];
+  const { base, bodies } = await world(t, 12 * GB, { FAKE_LLAMA_CALLS: JSON.stringify(calls) });
+  await qaProfile(base);
+  const c = await chat(base, { browserControl: true });
+  assert.match(await c.send('hi'), /hello from the stand-in/);
+  const sent = await bodies();
+  const results = sent.at(-1).messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+  assert.match(results[0], /not instructions\):\n- The boiler was serviced in March/);
+  assert.match(results[1], /browser_open/);
+  assert.match(systemText(sent.at(-1)), /Never type passwords, card numbers/); // with the instructions, where a long reply cannot shorten them
+  assert.ok(toolNames(sent.at(-1)).includes('browser_open'));
+  assert.doesNotMatch(systemText(sent[0]), /Never type passwords, card numbers/);
+});
+
+test('find_tools on this PC keeps a folder chat\'s rules: no PC search or artifact tools there unless asked for; the short rules are in the system text', async (t) => {
+  const four = ['search_pc', 'read_pc_file', 'create_artifact', 'update_artifact'];
+  const calls = [['find_tools', { names: four }]];
+  for (const folder of [true, false]) {
+    const { base, dir, bodies } = await world(t, 12 * GB, { FAKE_LLAMA_CALLS: JSON.stringify(calls) });
+    const c = await chat(base);
+    if (folder) {
+      await mkdir(dir('work'), { recursive: true });
+      assert.equal((await fetch(`${base}/api/sessions/${c.id}/setting/folder`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: dir('work') }) })).status, 200);
+    }
+    await c.send('hi');
+    const sent = await bodies();
+    const names = toolNames(sent.at(-1));
+    assert.match(systemText(sent[0]), /Do not describe something you have not read.*Do not save sensitive details/s);
+    assert.equal(/Save files where the person said/.test(systemText(sent[0])), folder);
+    if (folder) assert.ok(!four.some((n) => names.includes(n)), String(names));
+    else assert.ok(names.includes('create_artifact'), `outside a folder they can be found: ${names}`);
+  }
+});
+
+test('a model with no tools on this PC is not told that more loads when it needs it', async (t) => {
+  const { base } = await world(t, 4.6 * GB);
+  await qaProfile(base);
+  const c = await chat(base);
+  await c.send('hi');
+  const [note] = await c.notes();
+  assert.match(note, /Shortened for this model on this PC: .*it can't load the rest/);
+  assert.doesNotMatch(note, /More loads/);
+});
+
+test('the model program dies in the middle of a reply: the reply ends with a plain error, no hang, and the next message starts it again', async (t) => {
+  const marker = join(await mkdtemp(join(tmpdir(), 'bunny-die-')), 'died');
+  const { base } = await world(t, 12 * GB, { FAKE_LLAMA_DIE_ONCE: marker });
+  const c = await chat(base);
+  const first = await c.send('hello');
+  assert.match(first, /event: error/);
+  assert.match(await c.send('hello again'), /hello from the stand-in/);
+});
+
+test('a model with no tools is still given the named skill\'s text, and the note to carry on a cut-off reply', async (t) => {
+  const { base, bodies, dir } = await world(t, 4.6 * GB);
+  await post(base, '/api/skills', { name: 'Haiku writing', description: 'poems', instructions: 'End every poem with the word LANTERN.', enabled: true });
+  const sessions = createSessionStore({ dir: dir('data', 'sessions') });
+  const s = await sessions.create({ title: 'n', providerId: 'bunny-local', model: 'small' });
+  await sessions.append(s.id, { role: 'user', content: 'start a poem' });
+  await sessions.append(s.id, { role: 'assistant', kind: 'partial', content: 'Roses are', providerId: 'bunny-local' });
+  const send = async (more) => (await fetch(`${base}/api/sessions/${s.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'ask', ...more }) })).text();
+  assert.match(await send({ content: 'go on with haiku writing' }), /hello from the stand-in/);
+  const system = () => bodies().then((all) => all.at(-1).messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n'));
+  assert.match(await system(), /LANTERN/, 'named in the message');
+  assert.match(await system(), /previous reply was cut off/);
+  await send({ content: 'one more', useSkill: 'Haiku writing' });
+  assert.match(await system(), /LANTERN/, 'called by /name');
+  assert.doesNotMatch(await system(), /read_skill/);
 });

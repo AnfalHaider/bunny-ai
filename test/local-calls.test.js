@@ -69,3 +69,53 @@ test('F4: stop still ends a local call that is waiting', async () => {
   await assert.rejects(run, /stopped/);
   assert.equal(lm.log.at(-1), 'end');
 });
+
+test('only a call to Bunny local\'s own address is given the fetch without the 300-second give-up; every other call keeps what it had', async () => {
+  const lm = service();
+  const seen = [];
+  const mine = async () => 'x';
+  const call = trackLocalCalls({ streamChat: async function* (opts) { seen.push(opts.fetchImpl); yield 'x'; }, localModels: lm });
+  await all(call({ baseUrl: 'http://127.0.0.1:50000/v1', model: 'qwen3-4b' }));
+  await all(call({ baseUrl: 'https://api.example.com/v1', model: 'x', fetchImpl: mine }));
+  await all(call({ baseUrl: 'https://api.example.com/v1', model: 'x' }));
+  assert.equal(typeof seen[0], 'function');
+  await assert.rejects(seen[0]('http://127.0.0.1:50001/v1/chat/completions', { method: 'POST', body: '{}' }), TypeError); // pinned to the runner's own port (50000 here)
+  await assert.rejects(seen[0]('http://127.0.0.1:50000.example.com/x'), TypeError);
+  assert.equal(seen[1], mine);
+  assert.equal(seen[2], undefined);
+});
+
+test('a call to Bunny local is not retried when it stalls, and a stall says what happened in plain words; other calls keep their own behaviour and errors', async () => {
+  const lm = service();
+  const seen = [];
+  const stall = Object.assign(new Error('The provider did not answer in time'), { code: 'chat.stalled' });
+  const call = trackLocalCalls({ streamChat: async function* (opts) { seen.push(opts.retryWaits); throw stall; }, localModels: lm });
+  await assert.rejects(all(call({ baseUrl: 'http://127.0.0.1:50000/v1', model: 'qwen3-4b' })), (e) => e.code === 'local.stalled' && e.message === 'The model on this PC was still reading after 10 minutes. Try a shorter chat or a smaller model.');
+  await assert.rejects(all(call({ baseUrl: 'https://api.example.com/v1', model: 'x' })), (e) => e === stall);
+  assert.deepEqual(seen, [[], undefined]);
+});
+
+test('through the real streamChat: a stall in a later round (after a tool step) is tried once and ends with the plain words; an online provider keeps its own retries', async () => {
+  const { createServer } = await import('node:http');
+  const { streamChat } = await import('../src/server/chat.js');
+  const line = (o) => `data: ${JSON.stringify(o)}\n\n`;
+  const callFrame = line({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'look', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }) + 'data: [DONE]\n\n';
+  let requests = 0; const sockets = new Set();
+  const srv = createServer((req, res) => { req.resume(); req.on('end', () => { requests += 1; if (requests === 1) { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(callFrame); } /* every later request is never answered */ }); });
+  srv.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}/v1`;
+  const lm = service({ base });
+  const call = trackLocalCalls({ streamChat, localModels: lm });
+  const tools = [{ type: 'function', function: { name: 'look', parameters: {} } }];
+  const run = (b, extra = {}) => all(call({ baseUrl: b, model: 'qwen3-4b', messages: [{ role: 'user', content: 'hi' }], tools, runTool: async () => 'seen', stallMs: 400, sleep: async () => {}, ...extra }));
+  try {
+    await assert.rejects(run(base), (e) => e.code === 'local.stalled' && /still reading after 10 minutes/.test(e.message));
+    assert.equal(requests, 2, 'one request for the tool step and one, only one, for the round that stalled');
+    // the same stall against an address that is not Bunny local's own keeps the ordinary retries (fetchImpl is the same real server, so only the options differ)
+    requests = 0;
+    const other = base.replace('127.0.0.1', 'localhost');
+    await assert.rejects(run(other, { fetchImpl: (u, init) => fetch(String(u).replace('localhost', '127.0.0.1'), init), retryWaits: [1, 1, 1] }), (e) => e.code === 'chat.stalled');
+    assert.ok(requests > 2, `online providers still retry (${requests})`);
+  } finally { for (const s of sockets) s.destroy(); srv.close(); }
+});

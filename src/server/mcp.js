@@ -364,11 +364,47 @@ export function relistReason(server, now = Date.now(), { localRetried = false } 
   return null;
 }
 
+// Shapes some providers refuse (Gemini, Kimi) in published tool schemas, restated so that nothing a tool accepted is refused.
+// Adapted from OpenCode (anomalyco/opencode), packages/ai/src/protocols/utils/gemini-json-schema.ts and tool-schema.ts (commit 0bca64a), MIT, Copyright (c) 2025 opencode.
+const SCHEMA_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies']);
+const SCHEMA_VALUES = new Set(['const', 'default', 'enum', 'examples', 'dependentRequired']);
+const MAX_SCHEMA_DEPTH = 40;
+const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const oneOrAny = (items) => (items.length === 0 ? {} : items.length === 1 ? items[0] : { anyOf: items });
+function enumType(values) {
+  const types = [...new Set(values.map((v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)))];
+  if (types.length === 1) return types[0];
+  return types.length === 2 && types.includes('null') ? [...types.filter((t) => t !== 'null'), 'null'] : undefined;
+}
+function restate(node, depth) {
+  if (depth > MAX_SCHEMA_DEPTH) return {};
+  if (Array.isArray(node)) return node.map((n) => restate(n, depth + 1));
+  if (!isRecord(node)) return node;
+  const out = {};
+  const type = node.type === undefined && Array.isArray(node.enum) ? enumType(node.enum) : undefined;
+  if (type !== undefined) out.type = type;
+  for (const [key, value] of Object.entries(node)) {
+    if (SCHEMA_VALUES.has(key)) out[key] = value;
+    else if (SCHEMA_MAPS.has(key) && isRecord(value)) out[key] = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, restate(v, depth + 1)]));
+    else if (key === 'required' && Array.isArray(value)) out[key] = value.filter((name) => isRecord(node.properties) && Object.hasOwn(node.properties, name));
+    else if ((key === 'exclusiveMinimum' || key === 'exclusiveMaximum') && typeof value === 'boolean') {
+      const bound = node[key === 'exclusiveMinimum' ? 'minimum' : 'maximum'];
+      if (value && typeof bound === 'number') out[key] = bound;
+    } else if ((key === 'minimum' && node.exclusiveMinimum === true) || (key === 'maximum' && node.exclusiveMaximum === true)) continue;
+    else if (key === 'items' && Array.isArray(node.prefixItems)) continue;
+    else if (key === 'items' && Array.isArray(value)) out[key] = oneOrAny(restate(value, depth + 1));
+    else if (key === 'prefixItems' && Array.isArray(value)) out.items = oneOrAny(restate([...value, ...(isRecord(node.items) ? [node.items] : [])], depth + 1));
+    else if (key === 'additionalItems' && Array.isArray(node.items)) continue;
+    else out[key] = restate(value, depth + 1);
+  }
+  return out;
+}
+
 /** R-8: a tool's input schema in the form providers accept: an object with a type, without $schema. */
 export function cleanSchema(schema) {
-  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return { type: 'object', properties: {} };
+  if (!isRecord(schema)) return { type: 'object', properties: {} };
   const { $schema, ...rest } = schema;
-  return { ...rest, type: 'object', properties: rest.properties && typeof rest.properties === 'object' ? rest.properties : {} };
+  return restate({ ...rest, type: 'object', properties: isRecord(rest.properties) ? rest.properties : {} }, 0);
 }
 
 /** A tool name prefix that is safe to use in a function name. */

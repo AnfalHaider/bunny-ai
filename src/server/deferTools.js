@@ -14,6 +14,7 @@ export const DEFER_CHARS = 30_000;
 export const DEFER_MIN = 15; // fewer deferrable tools than this are always sent in full
 export const FIND_LIMIT = 15;
 export const NAMES_LINE_MAX = 3000;
+export const ON_DEMAND = new Set(['make_qr']); // never in a reply's first list: found with find_tools
 export const SAFE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Text from outside (a connector's description): control characters gone, one line, at most `n` characters. */
@@ -42,6 +43,7 @@ export function splitDeferred(definitions, sourceOf) {
   const deferred = new Map();
   for (const def of definitions) {
     const name = def?.function?.name;
+    if (ON_DEMAND.has(name)) continue;
     const source = SAFE_NAME.test(String(name ?? '')) ? sourceOf(name) : null;
     if (source) deferred.set(name, { def, source: clean(source, 60) });
     else core.push(def);
@@ -51,7 +53,13 @@ export function splitDeferred(definitions, sourceOf) {
   const share = [...deferred.values()].map((d) => d.def);
   const tooMany = definitions.length > DEFER_COUNT && deferred.size > DEFER_MIN;
   const tooBig = sizeOf(share) > DEFER_CHARS;
-  if (!deferred.size || !(tooMany || tooBig)) return null;
+  const onDemand = definitions.filter((d) => ON_DEMAND.has(d?.function?.name));
+  if (!deferred.size || !(tooMany || tooBig)) {
+    if (!onDemand.length) return null;
+    core.push(...[...deferred.values()].map((d) => d.def)); // a small setup keeps everything else in full
+    deferred.clear();
+  }
+  for (const def of onDemand) deferred.set(def.function.name, { def, source: 'Files' });
   core.push(findToolsDefinition());
   return { core, deferred };
 }

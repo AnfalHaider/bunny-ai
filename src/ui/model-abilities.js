@@ -42,7 +42,9 @@ export function modelAbilities(m) {
   if (makesSpeech) abilities.add('speech');
 
   // Pure generators (an image or video model without text output) are not chat models.
-  const pureGenerator = (makesImage || makesVideo || makesSpeech) && !out.has('text') && (out.size > 0 || !has(/gemini|gpt|omni/, id));
+  // A name that says it is a speech, picture or video maker is believed over the family name: gemini-…-tts and gpt-image-1 are not chat models.
+  const saysMaker = has(/(^|[-_./\s])(tts|audio|image|imagen|image-gen|sora|veo-?\d|lyria|dall-?e)([-_./:\s]|$)|text-to-speech/, id);
+  const pureGenerator = (makesImage || makesVideo || makesSpeech) && !out.has('text') && (out.size > 0 || saysMaker || !has(/gemini|gpt|omni/, id));
   if (!pureGenerator) {
     abilities.add('chat'); runs.add('chat');
     abilities.add('research'); runs.add('research');

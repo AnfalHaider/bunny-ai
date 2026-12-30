@@ -108,6 +108,16 @@ export function createScheduleStore({ file, now: clock = () => Date.now() }) {
     return schedule;
   }
 
+  /** Switch a task off with the reason; the page tells the person once. */
+  async function pause(id, reason) {
+    await load();
+    const schedule = schedules.find((s) => s.id === id);
+    if (!schedule) return null;
+    Object.assign(schedule, { enabled: false, pausedAt: new Date(clock()).toISOString(), pausedReason: String(reason).slice(0, 300), noticeSeen: false });
+    await persist();
+    return schedule;
+  }
+
   async function remove(id) {
     await load();
     const before = schedules.length;
@@ -177,5 +187,5 @@ export function createScheduleStore({ file, now: clock = () => Date.now() }) {
     return schedule;
   }
 
-  return { list, get, add, update, remove, due, start, markRun };
+  return { list, get, add, update, pause, remove, due, start, markRun };
 }

@@ -325,12 +325,7 @@ test('LT-3h: a birth-date or age page is an age wall: click and type are refused
   assert.match(s.checkComputer('computer_click', { x: 500, y: 500 }, SHOWN), /ask_user/);
 });
 
-test('LT-3h: app.js gives both rule sets to the model', () => {
-  const app = readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
-  assert.match(app, /if \(aiComputerOn\) history\.unshift\(\{ role: 'system', content: COMPUTER_RULES \}\)/);
-  assert.match(app, /\$\{BANNER_RULES\} If a page shows a CAPTCHA or bot check/);
-  assert.match(app, /You can now control this computer: start with computer_screenshot to see the screen\. \$\{COMPUTER_RULES\}/);
-});
+// what is sent to each kind of model: computer-rules-sent.test.js
 
 // ---- LT-3 follow-up F1: sends with no card ----
 

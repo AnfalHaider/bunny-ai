@@ -158,7 +158,7 @@ test('permission menu and effort are saved to the chat once it exists', async ({
     await expect.poll(async () => (await (await request.get(`/api/sessions/${sid}`)).json()).permissionMode).toBe(key);
   }
   await page.locator('#picker-button').click();
-  await page.getByRole('radio', { name: 'High' }).click(); // effort is chosen in the model popup
+  await page.locator('.picker-panel select[aria-label="Effort"]').selectOption('high'); // effort is chosen in the model popup
   await expect.poll(async () => (await (await request.get(`/api/sessions/${sid}`)).json()).effort).toBe('high');
 });
 

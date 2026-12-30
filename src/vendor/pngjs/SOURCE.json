@@ -1,0 +1,102 @@
+{
+  "name": "pngjs",
+  "version": "5.0.0",
+  "source": "https://registry.npmjs.org/pngjs/-/pngjs-5.0.0.tgz",
+  "licence": "MIT",
+  "tarballSha256": "4d960bbbe078022d7a36822e2874f884c7410ead111f3603d69d70fc7af36f20",
+  "changed": "none",
+  "files": {
+    "LICENSE": {
+      "from": "LICENSE",
+      "sha256": "176b07a18c0bb3836aaeb61088fd0bf11a38f66e6f15e3fbda85faa225250d6e"
+    },
+    "lib/bitmapper.js": {
+      "from": "lib/bitmapper.js",
+      "sha256": "3f2f720e3a2b4e41cdc03e9f58bb1794bec26dcd1b22568e41ce0b84ab20aeb5"
+    },
+    "lib/bitpacker.js": {
+      "from": "lib/bitpacker.js",
+      "sha256": "3f7bfabcbc82bedd0cc8551bc210b44dc1fb179fa2ce3b8b1d39fa307d8af204"
+    },
+    "lib/chunkstream.js": {
+      "from": "lib/chunkstream.js",
+      "sha256": "43c5507901554a29c5a29e555aaeb3c3987b84fb3aa8c681c1b30794a477aa85"
+    },
+    "lib/constants.js": {
+      "from": "lib/constants.js",
+      "sha256": "9e3b4f994ac93751e9ccb4d453e85e4f25a0b086a9f24ec92c7dcb06995bdf6c"
+    },
+    "lib/crc.js": {
+      "from": "lib/crc.js",
+      "sha256": "57e2328cfa361fb54f1f4b3a59e071c1ccc864095e4f3759a957cd15aa2a8b65"
+    },
+    "lib/filter-pack.js": {
+      "from": "lib/filter-pack.js",
+      "sha256": "500c1b3b34702c895e9e689143f44280687cac363447523679ec13d12bd564f6"
+    },
+    "lib/filter-parse-async.js": {
+      "from": "lib/filter-parse-async.js",
+      "sha256": "328b6173f1a2a4d91425220a0fa421699552f254006a57ede9f4018ced50a7ee"
+    },
+    "lib/filter-parse-sync.js": {
+      "from": "lib/filter-parse-sync.js",
+      "sha256": "201a08dfab26a2903c0dabcbdfe0406b3fa33d60f59b591878329f590fac48ff"
+    },
+    "lib/filter-parse.js": {
+      "from": "lib/filter-parse.js",
+      "sha256": "b8aad6f29371f5b13b232643781a7c49f7d36d565136ddda1ed7fbaca987ce2c"
+    },
+    "lib/format-normaliser.js": {
+      "from": "lib/format-normaliser.js",
+      "sha256": "1a6602c8fd0ecbe2c340954af4ae4e3446c98acd98c8211ab4b27a7553fb4a7f"
+    },
+    "lib/interlace.js": {
+      "from": "lib/interlace.js",
+      "sha256": "3bb5d57153078ff586667e9a9d2c06db993c8ff1638e0521a9883cdeea6e1e3f"
+    },
+    "lib/packer-async.js": {
+      "from": "lib/packer-async.js",
+      "sha256": "f50df0610749ce7b1a99abbe9e4596df7c16f96efd3848f12dd632b22cb02b45"
+    },
+    "lib/packer-sync.js": {
+      "from": "lib/packer-sync.js",
+      "sha256": "1b516238168a42704e62ba44528406188864a6ddda2ae92d1b91e5e078cdaa2d"
+    },
+    "lib/packer.js": {
+      "from": "lib/packer.js",
+      "sha256": "b5f9956364c80d67c28d615ace639a5fb4d4d79d3acb235237f3050dca220e03"
+    },
+    "lib/paeth-predictor.js": {
+      "from": "lib/paeth-predictor.js",
+      "sha256": "48555b909af708593dade8e8df75d18ecdffdb6577e362eac01eae357ef1e0e9"
+    },
+    "lib/parser-async.js": {
+      "from": "lib/parser-async.js",
+      "sha256": "3f9f14c61e5c313e522d21352eb4ed1dc6ce9f3f62e02e59df0340c0c431eefd"
+    },
+    "lib/parser-sync.js": {
+      "from": "lib/parser-sync.js",
+      "sha256": "040cba5289f75be9946076c19d1310b86bf4113a4257b09133c61e04d0b7f0c0"
+    },
+    "lib/parser.js": {
+      "from": "lib/parser.js",
+      "sha256": "574e43fea28a28cc6feb7ab62a480a86bb75411ee4bfaba76a7e9d7310b6e94c"
+    },
+    "lib/png-sync.js": {
+      "from": "lib/png-sync.js",
+      "sha256": "867b1a78dcd3e45458eb4f0af01acd48f38d3a31225bd7cb8dd8ee3966ab54be"
+    },
+    "lib/png.js": {
+      "from": "lib/png.js",
+      "sha256": "e02cecbd36327829758386dc3f0ca4a36a2339ccb5d5e824ca3556e2c3f89726"
+    },
+    "lib/sync-inflate.js": {
+      "from": "lib/sync-inflate.js",
+      "sha256": "08cb8afb79a4c0ab58e94601dab22261daf6638382b211d6a7f6bfbc16d27a0b"
+    },
+    "lib/sync-reader.js": {
+      "from": "lib/sync-reader.js",
+      "sha256": "fa8997f47f5dcd998b6a0873099de7f575673ea2af6eac9517be4abb180761c5"
+    }
+  }
+}

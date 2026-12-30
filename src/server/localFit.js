@@ -21,7 +21,7 @@ export const FIT_TEXT = {
   fits: 'Fits on this PC',
   'fits-gpu': 'Runs on your graphics card',
   tight: 'Fits, but close other apps first',
-  slow: 'Partly on your graphics card: slower',
+  slow: 'Part on your graphics card, part in memory: slower',
   'too-big': 'Too big for this PC',
 };
 
@@ -73,6 +73,22 @@ export function fitFor(model, ctx, pc) {
   const commit = { need: cNeed, free: freeCommit };
   if (freeCommit !== null && result !== 'too-big' && cNeed > freeCommit) return { result: 'too-big', need, text: COMMIT_WORDS, canDownload: false, reason: 'commit', commit };
   return { result, need, text: FIT_TEXT[result], canDownload: result !== 'too-big', commit };
+}
+
+export const SSD_SIZE_CAP = 2; // "Use the SSD too": a model file up to this many times the PC's memory may start
+export const SSD_CAP_WORDS = "This model is more than twice this PC's memory, so Bunny won't start it. Choose a smaller one.";
+export const SSD_BIG_WORDS = 'This model is about as large as this PC\'s memory or larger: answers are very slow, the disk works hard and the PC may stutter.';
+
+/**
+ * With "Use the SSD too": the weights are read from the file as needed, so they are not counted as memory the model needs; the context and buffers still are, and so is what Windows
+ * must be able to promise. `fileSize` is the file's real size.
+ */
+export function chooseSsdContext(model, pc, { fileSize, totalRam }) {
+  if (totalRam > 0 && fileSize > SSD_SIZE_CAP * totalRam) return { ctx: 8192, tools: false, toolsNote: null, fit: { result: 'too-big', reason: 'size-cap', need: fileSize, text: SSD_CAP_WORDS, canDownload: false } };
+  const c = chooseContext({ ...model, size: 0 }, { ...pc, freeCommit: null });
+  const need = commitNeed({ ...model, size: fileSize }, c.ctx, pc);
+  if (c.fit.result !== 'too-big' && Number.isFinite(pc.freeCommit) && need > Math.max(0, pc.freeCommit)) return { ...c, fit: { result: 'too-big', reason: 'commit', need: c.fit.need, text: COMMIT_WORDS, canDownload: false, commit: { need, free: pc.freeCommit } } };
+  return c;
 }
 
 /**

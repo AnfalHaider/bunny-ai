@@ -37,12 +37,12 @@ export function parseVideoControllers(raw) {
   const cards = rows.map((r) => {
     const text = `${r?.AdapterCompatibility ?? ''} ${r?.Name ?? ''}`.toLowerCase();
     const vendor = KNOWN.find(([k]) => text.includes(k))?.[1] ?? null;
-    return { vendor, name: String(r?.Name ?? '').trim(), virtual: VIRTUAL.test(String(r?.Name ?? '')) };
+    return { vendor, driver: String(r?.DriverVersion ?? '').trim(), name: String(r?.Name ?? '').trim(), virtual: VIRTUAL.test(String(r?.Name ?? '')) };
   }).filter((c) => c.name && !c.virtual);
   // a separate NVIDIA/AMD card is preferred to the processor's own graphics
   const rank = (c) => (isIntegratedName(c.name) ? 0 : c.vendor === 'NVIDIA' ? 4 : c.vendor === 'AMD' ? 3 : c.vendor === 'Intel' ? 2 : 1); // an integrated chip is never preferred to a separate card, whoever makes either
   const best = cards.sort((a, b) => rank(b) - rank(a))[0];
-  return best ? { vendor: best.vendor, name: best.name } : null;
+  return best ? { vendor: best.vendor, name: best.name, ...(best.driver ? { driver: best.driver } : {}) } : null;
 }
 
 /** The two short commands of a trial: neither listens, loads a model or reads a key, so they carry none of a start's other arguments. */
@@ -60,10 +60,10 @@ export async function readFreeCommit({ run = exec, powershell = powershellPath()
   return Number.isSafeInteger(kb) && kb >= 0 ? kb * 1024 : null;
 }
 
-/** { vendor, name } of this PC's graphics card, or null (not Windows, no real card, or the question failed). */
+/** { vendor, name, driver? } of this PC's graphics card, or null (not Windows, no real card, or the question failed). */
 export async function detectGpu({ run = exec, powershell = powershellPath() } = {}) {
   if (!powershell) return null;
-  const r = await run(powershell, ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_VideoController | Select-Object Name,AdapterCompatibility | ConvertTo-Json -Compress']);
+  const r = await run(powershell, ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_VideoController | Select-Object Name,AdapterCompatibility,DriverVersion | ConvertTo-Json -Compress']);
   return r.ok ? parseVideoControllers(r.stdout) : null;
 }
 

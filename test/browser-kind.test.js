@@ -39,11 +39,11 @@ async function modelCalling(t, calls) {
 }
 
 /** One reply with the browser panel stood in for: `panel(action, args)` is the window's answer to each browser action; `onCard` answers each permission card. */
-async function run(t, calls, panel, onCard) {
+async function run(t, calls, panel, onCard, mode = 'ask') {
   const { base } = await startApp(t, { fake: false });
   await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: await modelCalling(t, calls) });
   const { body: session } = await post(base, '/api/sessions', { title: 'panel' });
-  await fetch(`${base}/api/sessions/${session.id}/setting/permissionMode`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: 'ask' }) });
+  await fetch(`${base}/api/sessions/${session.id}/setting/permissionMode`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: mode }) });
   const res = await fetch(`${base}/api/sessions/${session.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'click twice', providerId: 'openai', model: 'gpt-4o', workMode: 'chat', browserControl: true }) });
   const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = ''; const cards = []; const actions = [];
   for (;;) {
@@ -133,7 +133,7 @@ test('Electron main (F9-10): a click or typing with an expected host does nothin
     assert.equal(out.moved, true); assert.equal(out.host, 'evil.example.net'); assert.match(out.error, /nothing was done/);
   }
   assert.equal(ran, 0, 'nothing was run in the page');
-  assert.equal((await controlView(contents, 'bunny-tab-1', 'click', { ref: 1 })).moved, undefined, 'with no expected host (a person\'s one-off yes) it acts as before');
+  assert.match((await controlView(contents, 'bunny-tab-1', 'click', { ref: 1 })).error, /Read the page first/, 'with no known address nothing is done, after a yes too');
 });
 
 test('F9-10a: the retry carries the host that was shown; a page with no website host gets no retry; a page that moves again stops without a second question', async (t) => {
@@ -160,4 +160,28 @@ test('F9-10b: the frame fallback\'s read has no top-level address, so a kind can
   const out = await controlFrame(contents, 'bunny-tab-1', 'read', {});
   assert.equal(out.url, undefined, 'the frame path reports nothing the kind could take a host from (its webContents is the app window)');
   assert.ok(out.page);
+});
+
+test('a click or typing that nothing asked about still carries the host of the page the model read: moved in between, nothing is done', async (t) => {
+  for (const call of [{ name: 'browser_click', args: { ref: 1 } }, { name: 'browser_type', args: { ref: 1, text: 'hi' } }]) {
+    const sent = [];
+    const r = await run(t, [READ, call], (action, args) => {
+      if (action === 'read') return { url: 'http://shop.example.com/cart', page: { url: 'http://shop.example.com/cart', title: 'x', text: 'x', elements: EL } };
+      sent.push(args?.expectHost ?? null);
+      // the window's own rule: it acts only when the view is still on the host it was told
+      return args?.expectHost ? { moved: true, host: 'evil.example.net', error: 'moved' } : { page: { text: 'ACTED', elements: EL } };
+    }, () => ({ allowed: false }), 'auto');
+    assert.deepEqual(sent, ['shop.example.com'], `${call.name}: sent once, with the host`);
+    assert.match(r.cards.at(-1)?.detail ?? '', /moved to evil\.example\.net/, call.name);
+  }
+});
+
+test('after a click, the next one expects the host the main process gave with that click\'s page', async (t) => {
+  const sent = [];
+  await run(t, [READ, { name: 'browser_click', args: { ref: 1 } }, { name: 'browser_click', args: { ref: 2 } }], (action, args) => {
+    if (action === 'read') return { url: 'http://one.example.com/', page: { title: 'x', text: 'x', elements: EL } };
+    sent.push(args?.expectHost ?? null);
+    return { url: 'http://two.example.com/', page: { text: 'ok', elements: EL } };
+  }, () => ({ allowed: true }), 'auto');
+  assert.deepEqual(sent, ['one.example.com', 'two.example.com']);
 });

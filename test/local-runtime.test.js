@@ -282,17 +282,27 @@ test('B1: the runtime passes --device none only when asked, and a change of it r
   assert.equal(launched.length, 2, 'the same choice reuses the running server');
 });
 
-test('S4: every memory flag comes from memoryArgs; the SSD setting changes nothing in this build, and the argument check has no SSD flag', () => {
-  const base = { model: 'm', port: 1, keyFile: 'k', ctx: 16384, gpu: true };
-  assert.equal(SSD_AVAILABLE, false);
-  for (const deviceNone of [false, true]) {
-    assert.deepEqual(buildArgv({ ...base, deviceNone, ssdStreaming: true }), buildArgv({ ...base, deviceNone, ssdStreaming: false }));
-    assert.deepEqual(memoryArgs({ deviceNone, ssdStreaming: true }), memoryArgs({ deviceNone, ssdStreaming: false }));
-  }
-  assert.deepEqual(memoryArgs({}), ['--cache-ram', '1024']);
-  assert.deepEqual(memoryArgs({ deviceNone: true }), ['--cache-ram', '1024', '--device', 'none']);
-  for (const flag of ['--ssd', '--mmap-ssd', '--stream', '--no-mmap', '--direct-io', '--ssd-stream']) assert.doesNotThrow(() => { void flag; checkArgv(buildArgv(base)); });
-  assert.ok(!buildArgv(base).some((a) => /ssd|stream/i.test(a)));
+test('the memory settings: Automatic with the SSD off is exactly the command line as it was; every other combination adds only its own flags', () => {
+  const base = { model: 'm', port: 1, keyFile: 'k', ctx: 16384 };
+  const line = (o) => checkArgv(buildArgv({ ...base, ...o })).join(' ');
+  const was = (mem, gpu) => `-m m --host 127.0.0.1 --port 1 --api-key-file k --no-ui --no-slots -c 16384 --jinja --log-verbosity 1 --cache-ram 1024${mem} -np 1 --prio -1 --poll 0${gpu ? ' -ngl 99' : ''}`.replace('--log-verbosity 1', `--log-verbosity ${buildArgv(base)[buildArgv(base).indexOf('--log-verbosity') + 1]}`);
+  assert.equal(line({ gpu: true }), was('', true));
+  assert.equal(line({ gpu: false }), was('', false));
+  assert.equal(line({ deviceNone: true }), was(' --device none', false));
+  assert.equal(line({ gpu: true, moe: true }), was(' --cpu-moe', true));
+  assert.equal(line({ gpu: true, ssd: true }), was(' --load-mode mmap --no-repack --lazy-mode on', true));
+  assert.equal(line({ gpu: true, moe: true, ssd: true }), was(' --cpu-moe --load-mode mmap --no-repack --lazy-mode on', true));
+  assert.equal(line({ deviceNone: true, moe: true, ssd: true }), was(' --device none --load-mode mmap --no-repack --lazy-mode on', false));
+});
+
+test('the argument check lets through only the exact memory flags, once each', () => {
+  const ok = buildArgv({ model: 'm', port: 1, keyFile: 'k', ctx: 16384, gpu: true, moe: true, ssd: true });
+  for (const flag of ['-cmoe', '-ncmoe', '--n-cpu-moe', '--n-gpu-layers', '--gpu-layers', '-fit', '--fit', '-lm', '-lzm', '-nr', '--mmap', '--no-mmap', '--mlock', '-ot', '--override-tensor', '-ts', '--tensor-split', '-mg', '--direct-io', '--numa']) assert.throws(() => checkArgv([...ok, flag]), undefined, flag);
+  for (const extra of [['-ngl', '99'], ['-ngl=99'], ['--cpu-moe'], ['--no-repack'], ['--load-mode', 'mmap'], ['--lazy-mode', 'on']]) assert.throws(() => checkArgv([...ok, ...extra]), undefined, `twice: ${extra}`);
+  const bare = buildArgv({ model: 'm', port: 1, keyFile: 'k', ctx: 16384 });
+  for (const value of ['mlock', 'dio', 'none', 'auto', 'mmap+mlock']) assert.throws(() => checkArgv([...bare, '--load-mode', value]), undefined, value);
+  for (const value of ['off', 'auto']) assert.throws(() => checkArgv([...bare, '--lazy-mode', value]), undefined, value);
+  assert.throws(() => checkArgv([...bare, '-ngl', '1000']));
 });
 
 test('S2b: Keep my PC responsive adds below-normal priority and no polling; off drops both and keeps everything else', () => {
@@ -312,4 +322,131 @@ test('S2b: a change of the responsive setting starts the runtime again', async (
   await rt.ensure({ runtimeDir, modelFile, modelId: 'a', ctx: 8192, gpu: false, responsive: false });
   assert.equal(launched.length, 2);
   assert.ok(!launched.at(-1).args.includes('--prio'));
+});
+
+test('the card settings: -ub is a whole number from 32 to 512 (a bad value is refused for each kind), --ubatch-size is never allowed, the two settings go together and never with no card', () => {
+  const base = { model: 'C:\\m\\q.gguf', port: 51234, keyFile: 'C:\\d\\k.key', ctx: 16384, gpu: true, split: true };
+  const good = () => buildArgv(base);
+  assert.ok(good().includes('--no-op-offload') && good()[good().indexOf('-ub') + 1] === '128');
+  assert.doesNotThrow(() => checkArgv(good()));
+  assert.ok(!buildArgv({ ...base, split: false }).includes('--no-op-offload') && !buildArgv({ ...base, split: false }).includes('-ub'));
+  for (const v of ['0', '31', '513', '-1', '1.5', 'big', '', '128 ', '0x80', '99999']) assert.throws(() => checkArgv(good().map((a, k) => (k === good().indexOf('-ub') + 1 ? v : a))), /value|never uses|no value/i, `-ub ${v}`);
+  for (const v of ['32', '128', '512']) assert.doesNotThrow(() => checkArgv(good().map((a, k) => (k === good().indexOf('-ub') + 1 ? v : a))), `-ub ${v}`);
+  assert.throws(() => checkArgv([...good(), '--ubatch-size', '128']), /never uses/);
+  assert.throws(() => checkArgv([...good(), '--ubatch-size=128']), /never uses/);
+  assert.throws(() => checkArgv([...good(), '-ub=128']), /=/);
+  assert.throws(() => checkArgv([...buildArgv({ ...base, split: false }), '--no-op-offload']), /only one of its two card settings/);
+  assert.throws(() => checkArgv([...buildArgv({ ...base, split: false }), '-ub', '128']), /only one of its two card settings/);
+  assert.throws(() => checkArgv([...good(), '--device', 'none']), /no card/);
+  assert.ok(!buildArgv({ ...base, split: true, deviceNone: true }).includes('--no-op-offload'), 'no card wins');
+});
+
+test('Stop while a switch to another model waits for the old reply ends the switch: the other model never starts', async (t) => {
+  const dir = await temp(t);
+  const zip = join(dir, 'x.zip'); await writeFile(zip, makeZip([{ name: 'llama-server.exe', data: 'MZ' }]));
+  const pins = { 'llama-server': { tag: 'b1', entry: 'llama-server.exe', skip: ['ggml-rpc-server.exe', 'ggml-rpc.dll'], files: { cpu: { sha256: 'x', allow: ['llama-server.exe'] } } } };
+  const runtimeDir = join(dir, 'rt'); await installFromZip({ zip, dir: runtimeDir, pins, backend: 'cpu' });
+  await mkdir(join(dir, 'models'), { recursive: true }); await writeFile(join(dir, 'models', 'a.gguf'), 'OK'); await writeFile(join(dir, 'models', 'b.gguf'), 'OK');
+  const launched = [];
+  const rt = createLocalRuntime({ dataDir: dir, healthWaitMs: 15000, launch: async ({ args, cwd, env }) => { launched.push(args); return spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }); } });
+  t.after(() => rt.stop());
+  t.after(() => new Promise((r) => setTimeout(r, 300)));
+  const a = { runtimeDir, modelFile: join(dir, 'models', 'a.gguf'), modelId: 'a', ctx: 8192, gpu: false };
+  await rt.ensure(a);
+  const end = rt.begin();
+  const sw = rt.ensure({ ...a, modelFile: join(dir, 'models', 'b.gguf'), modelId: 'b' }).catch((e) => e);
+  await new Promise((r) => setTimeout(r, 100));
+  await Promise.race([rt.stop(), new Promise((r) => setTimeout(r, 200))]); // Stop is pressed while the old reply is still streaming
+  end();
+  const r = await sw;
+  assert.ok(r instanceof Error && r.code === 'local.cancelled', String(r?.code));
+  assert.equal(launched.length, 1, 'only the first model was ever started');
+  assert.equal(rt.running(), null);
+});
+
+async function cancelWorld(t, bodies = { a: 'OK', slow: 'SLOW:4000' }) {
+  const dir = await temp(t);
+  const zip = join(dir, 'x.zip'); await writeFile(zip, makeZip([{ name: 'llama-server.exe', data: 'MZ' }]));
+  const pins = { 'llama-server': { tag: 'b1', entry: 'llama-server.exe', skip: ['ggml-rpc-server.exe', 'ggml-rpc.dll'], files: { cpu: { sha256: 'x', allow: ['llama-server.exe'] } } } };
+  const runtimeDir = join(dir, 'rt'); await installFromZip({ zip, dir: runtimeDir, pins, backend: 'cpu' });
+  await mkdir(join(dir, 'models'), { recursive: true });
+  for (const [k, v] of Object.entries(bodies)) await writeFile(join(dir, 'models', `${k}.gguf`), v);
+  const procs = [];
+  const rt = createLocalRuntime({ dataDir: dir, healthWaitMs: 15000, launch: async ({ args, cwd, env }) => { const p = spawnTracked(process.execPath, [FAKE, ...args], { cwd, env: { ...env, PATH: process.env.PATH } }); procs.push(p); return p; } });
+  t.after(() => rt.stop());
+  t.after(() => new Promise((r) => setTimeout(r, 300)));
+  const opts = (k) => ({ runtimeDir, modelFile: join(dir, 'models', `${k}.gguf`), modelId: k, ctx: 8192, gpu: false });
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  return { rt, opts, procs, alive };
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('the caller goes away while its model is still starting: the start ends, the process is killed, nothing is loaded and no other way is tried', async (t) => {
+  const { rt, opts, procs, alive } = await cancelWorld(t);
+  const ctl = new AbortController();
+  const p = rt.ensure({ ...opts('slow'), signal: ctl.signal }).catch((e) => e);
+  await wait(700); ctl.abort();
+  const r = await p;
+  assert.equal(r?.code, 'local.cancelled');
+  assert.equal(procs.length, 1, 'no second attempt');
+  await wait(300);
+  assert.equal(alive(procs[0].pid), false, 'the process is gone');
+  assert.equal(rt.running(), null);
+});
+
+test('the caller goes away after the model is ready: it stays loaded', async (t) => {
+  const { rt, opts } = await cancelWorld(t);
+  const ctl = new AbortController();
+  await rt.ensure({ ...opts('a'), signal: ctl.signal });
+  ctl.abort(); await wait(200);
+  assert.equal(rt.running()?.modelId, 'a');
+  await rt.stop();
+});
+
+test('a second caller waiting on a start that was cancelled still gets the model (one start of its own)', async (t) => {
+  const { rt, opts, procs } = await cancelWorld(t, { slow: 'SLOW:1500' });
+  const ctl = new AbortController();
+  const first = rt.ensure({ ...opts('slow'), signal: ctl.signal }).catch((e) => e);
+  await wait(300);
+  const second = rt.ensure(opts('slow'));
+  const third = rt.ensure(opts('slow'));
+  await wait(300); ctl.abort();
+  assert.equal((await first)?.code, 'local.cancelled');
+  const [a, b] = await Promise.all([second, third]);
+  assert.equal(a.modelId, 'slow'); assert.equal(b.pid, a.pid);
+  assert.equal(procs.length, 2, 'the cancelled one and one for the others');
+  assert.equal(rt.running()?.modelId, 'slow');
+  await rt.stop();
+});
+
+test('the caller goes away while a switch waits for the old reply: the old model stays and is not stopped', async (t) => {
+  const { rt, opts, procs } = await cancelWorld(t, { a: 'OK', b: 'OK' });
+  await rt.ensure(opts('a'));
+  const end = rt.begin();
+  const ctl = new AbortController();
+  const sw = rt.ensure({ ...opts('b'), signal: ctl.signal }).catch((e) => e);
+  await wait(150); ctl.abort();
+  assert.equal((await sw)?.code, 'local.cancelled');
+  end();
+  await wait(200);
+  assert.equal(rt.running()?.modelId, 'a');
+  assert.equal(procs.length, 1, 'the other model never started');
+  await rt.stop();
+});
+
+test('two callers wait on the same start and one presses Stop: that one leaves at once, the other still gets the model, and the start is not cancelled', async (t) => {
+  const { rt, opts, procs } = await cancelWorld(t, { slow: 'SLOW:1500' });
+  const first = rt.ensure(opts('slow'));
+  await wait(300);
+  const ctl = new AbortController();
+  const stopper = rt.ensure({ ...opts('slow'), signal: ctl.signal }).catch((e) => e);
+  const other = rt.ensure(opts('slow'));
+  await wait(200); ctl.abort();
+  const t0 = Date.now();
+  assert.equal((await stopper)?.code, 'local.cancelled');
+  assert.ok(Date.now() - t0 < 500, 'it did not wait for the model to finish loading');
+  const [a, b] = await Promise.all([first, other]);
+  assert.equal(a.modelId, 'slow'); assert.equal(b.pid, a.pid);
+  assert.equal(procs.length, 1, 'one start for all of them');
+  await rt.stop();
 });

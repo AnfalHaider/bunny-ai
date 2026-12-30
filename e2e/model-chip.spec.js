@@ -73,7 +73,7 @@ for (const [label, size] of [['desktop', { width: 1280, height: 800 }], ['phone'
         await expect(page.locator('.picker-panel .picker-auto')).toBeVisible();
         await page.keyboard.type('otter');
         await expect(page.locator('.picker-panel .picker-auto')).toHaveCount(0);
-        await expect(page.locator('.picker-panel .picker-group')).toHaveCount(0);
+        await expect(page.locator('.picker-panel .picker-group', { hasText: /This chat|Your picks|Suggested/ })).toHaveCount(0); // a search shows the groups that hold a match only
         await expect(page.locator('.picker-count')).toBeVisible();
         await expect(page.locator('.picker-panel .picker-model')).toHaveCount(1);
         await expect(page.locator('.picker-panel .picker-model').first()).toHaveAttribute('aria-selected', 'true');

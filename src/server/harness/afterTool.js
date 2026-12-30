@@ -270,6 +270,21 @@ function unchangedLine(ctx, path) {
   return `${name} is unchanged since you read it (it is still as shown above in this chat). ${how}${job === 'check' ? '' : next}`;
 }
 
+/** Did the tool give the page? A browser open shows it under "Page:"; a fetch gives text that is neither an error nor a refusal. */
+function wasRead(name, result) {
+  const text = typeof result === 'string' ? result : String(result?.content ?? '');
+  if (name === 'browser_open') return /^Page: /m.test(text);
+  return !REFUSED.test(text) && !DECLINED.test(text);
+}
+/** Bunny AI's own address on this PC (`port` is the one it serves on): never a source. */
+function isOwnAddress(url, port) {
+  if (!port) return false;
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `http://${url}`);
+    return /^(127\.0\.0\.1|localhost|\[::1\])$/i.test(u.hostname) && u.port === String(port);
+  } catch { return false; }
+}
+
 /** The compaction or a cut of the conversation took earlier reads out of the model's sight: a reread gives the content as normal. */
 export function forgetReads(ctx, scope = 'main') { if (ctx?.state?.b?.readSeen) delete ctx.state.b.readSeen[scope]; }
 
@@ -278,7 +293,10 @@ export function forgetReads(ctx, scope = 'main') { if (ctx?.state?.b?.readSeen) 
  * It also ticks the plan from the record (ctx.state.tasks, ctx.state.tasksTicked): the caller shows the new list.
  */
 export function afterTool(ctx, name, args, result, scope = 'main') {
-  if (URL_TOOLS.has(name) && typeof args?.url === 'string') sawSource(ctx, args.url, result); // the page text feeds piece G's link and name checks
+  if (URL_TOOLS.has(name) && typeof args?.url === 'string' && wasRead(name, result)) {
+    const url = /^https?:/i.test(args.url) ? args.url : /^Page: .* — (\S+)$/m.exec(String(result?.content ?? result))?.[1] ?? args.url; // typed without http://: the address the page itself gives
+    if (!isOwnAddress(url, ctx.ownPort)) sawSource(ctx, url, result); // the page text feeds piece G's link and name checks
+  }
   const b = (ctx.state.b ??= { tools: 0, written: [], readFiles: [], ran: 0, shots: 0, doingAt: {}, wroteAt: {}, refused: {}, forced: false, nudged: false });
   if (NOT_WORK.has(name)) { tickFromEvidence(ctx); return undefined; }
   const text = typeof result === 'string' ? result : '';

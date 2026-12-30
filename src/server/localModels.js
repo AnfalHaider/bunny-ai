@@ -89,7 +89,7 @@ export function createLocalModels({ dataDir, fake = false, list = FAKE_LIST, pc 
       program: PROGRAM,
       installed: state.installed,
       setup: setup ? { step: setup.step } : null,
-      runtime: state.installed ? { backend: state.backend, useGpu: state.useGpu, idleMinutes: state.idleMinutes, idleChoices: IDLE_CHOICES } : null,
+      runtime: state.installed ? { backend: state.backend, useGpu: state.useGpu, modelShare: state.modelShare ?? 'auto', ssd: { on: state.useSsd === true, available: true }, idleMinutes: state.idleMinutes, idleChoices: IDLE_CHOICES } : null,
       running: state.running ? { id: state.running.id, name: entry(state.running.id)?.name, usedBytes: state.running.usedBytes, lastUsed: state.running.lastUsed } : null,
       pc: { totalRam: p.totalRam, freeRam: p.freeRam, vram: p.vram, freeVram: p.freeVram, freeDisk: p.freeDisk, gpuName: p.gpuName },
       models: fake ? list.map(view) : [],
@@ -150,6 +150,8 @@ export function createLocalModels({ dataDir, fake = false, list = FAKE_LIST, pc 
   async function settings(patch = {}) {
     await load();
     if (Object.hasOwn(patch, 'useGpu')) { if (typeof patch.useGpu !== 'boolean') throw new LocalError('local.bad', 'Use graphics card is on or off.'); state.useGpu = patch.useGpu; }
+    if (Object.hasOwn(patch, 'useSsd')) { if (typeof patch.useSsd !== 'boolean') throw new LocalError('local.bad', 'Use the SSD too is on or off.'); state.useSsd = patch.useSsd; state.running = null; }
+    if (Object.hasOwn(patch, 'modelShare')) { if (!['auto', 'layers', 'experts'].includes(patch.modelShare)) throw new LocalError('local.bad', 'Choose Automatic, Split by layers or Experts in memory.'); state.modelShare = patch.modelShare; state.running = null; }
     if (Object.hasOwn(patch, 'idleMinutes')) { if (!IDLE_CHOICES.includes(patch.idleMinutes)) throw new LocalError('local.bad', 'Choose 5, 10, 30 or 60 minutes, or only when Bunny closes.'); state.idleMinutes = patch.idleMinutes; }
     await save();
     return status();

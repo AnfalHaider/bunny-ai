@@ -469,7 +469,8 @@ test('11. /api/folder/check warns about a folder as wide as a drive or the home 
   const ordinary = await (await post(w.base, '/api/folder/check', { folder: w.folderDir })).body;
   assert.equal(ordinary.wide, null);
   const home = (await post(w.base, '/api/folder/check', { folder: process.env.USERPROFILE ?? process.env.HOME })).body;
-  assert.match(String(home.wide), /home folder|holds/);
+  assert.equal(home.code, 'folder.invalid'); // the home folder itself is refused now (workFolder.js)
+  assert.match(home.message, /your whole user folder/);
 });
 
 test('who writes workMode: only the window\'s folder write, create, the schedule run, a helper and the demo route (a new caller fails here and goes to Security)', async () => {

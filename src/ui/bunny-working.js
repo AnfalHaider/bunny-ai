@@ -21,6 +21,7 @@ export const WORDS = {
   retry: ['Asking nicely, one more time'],
   fallback: ['Not speaking to that model'],
   starting: ['Starting your local model…'],
+  prompt: ['Reading your message. On this PC that can take a few minutes.'], // Bunny's own model, running, with nothing sent yet
 };
 
 const pick = (list, not) => {
@@ -134,7 +135,8 @@ export function createWorking(start = 'waiting', { model = '', openThinking = fa
     // a slow model: the word stays readable ("Hmph…") and the tail says what it waits on
     const base = kind === 'slow' ? 'Hmph' : pick(WORDS[kind] ?? WORDS.waiting, (wanted || word.textContent).replace(/ .*|…$/g, ''));
     // exactly one ellipsis, at the end of the step target (a target already cut with one does not get a second)
-    show(phrase(base, about));
+    show(kind === 'prompt' ? base : phrase(base, about));
+    el.classList.toggle('is-prompt', kind === 'prompt'); // a whole sentence: it wraps instead of being cut
     lastChange = Date.now();
     paintTail();
     paintTime();
@@ -152,7 +154,7 @@ export function createWorking(start = 'waiting', { model = '', openThinking = fa
     if (Date.now() < grumpyUntil) return;
     if (el.classList.contains('is-grumpy')) { el.classList.remove('is-grumpy'); kind = 'waiting'; about = ''; say(); return; }
     // Nothing has happened for a while: the model is slow, and the bunny lets you know.
-    if (Date.now() - lastEvent > 25_000 && kind !== 'slow' && kind !== 'asking') { kind = 'slow'; about = ''; say(); return; }
+    if (Date.now() - lastEvent > 25_000 && kind !== 'slow' && kind !== 'asking' && kind !== 'prompt') { kind = 'slow'; about = ''; say(); return; }
     // A long step keeps its kind; only the playful word changes now and then (the slow state keeps "Hmph…").
     if (Date.now() - lastChange > 4000 && kind !== 'asking' && kind !== 'slow') {
       if (kind === 'fallback' || kind === 'retry') { kind = 'waiting'; about = ''; }
@@ -183,7 +185,7 @@ export function createWorking(start = 'waiting', { model = '', openThinking = fa
       say();
     },
     /** Words arrived: the model is alive again. */
-    alive() { lastEvent = Date.now(); if (kind === 'slow' || kind === 'starting') { kind = 'waiting'; about = ''; say(); } },
+    alive() { lastEvent = Date.now(); if (kind === 'slow' || kind === 'starting' || kind === 'prompt') { kind = 'waiting'; about = ''; say(); } },
     /** The model named, for "waiting for <model>" when it is slow. */
     setModel(name) { modelName = name; paintTail(); },
     /** A piece of the model's thinking: it streams under the line, which opens to show it. */

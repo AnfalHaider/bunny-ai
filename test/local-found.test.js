@@ -319,6 +319,24 @@ test('a changed runtime program or check version turns the tools off until the c
   assert.equal((await other.pickerModels()).find((m) => m.id === `own:${own.id}`).toolsOk, false);
 });
 
+test('tools the person switched off stay off after a runtime change: that file is not checked again by itself', async (t) => {
+  const { lm, again, hub } = await service(t, { search: fakeSearch([result()]) });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => (await lm.placesView()).own[0]);
+  await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: async () => ({ passed: true, finished: true, done: 31, total: 31, failures: [], state: {} }) });
+  await until(async () => (await lm.placesView()).own[0].check?.state === 'passed');
+  await lm.setFileTools(own.id, false);
+  await new Promise((r) => setTimeout(r, 300));
+  const NEWPINS = JSON.parse(JSON.stringify(PINS)); NEWPINS['llama-server'].tag = 'b99999';
+  const other = await again(hub, NEWPINS);
+  await other.pickerModels();
+  const file = (await other.placesView()).own[0];
+  assert.equal(file.toolsOn, false);
+  const { readFile } = await import('node:fs/promises');
+  assert.match(await readFile(new URL('../src/server/localModelsReal.js', import.meta.url), 'utf8'), /rec\.check\.state === 'passed' && rec\.toolsOn !== true/);
+});
+
 test('a start refused because Windows has too little free commit says so, and the log keeps the free commit', async (t) => {
   const { lm, d } = await service(t, { search: fakeSearch([result()]), pcOver: { freeCommit: 1 * GB } });
   const key = (await lm.searchModels('x')).results[0].key;
@@ -441,8 +459,9 @@ test('a sitting that ends at its time limit having made progress starts again by
   const { lm } = await service(t, { search: fakeSearch([result()]), toolCheck: { makeTools: () => ({}), runToolCheck: async () => { n += 1; return n === 1 ? { passed: false, finished: false, done: 6, total: 31, failures: [], state: { version: 1, results: [null, null, null, null, null, null] } } : n === 2 ? { passed: false, finished: false, done: 6, total: 31, failures: [], state: { version: 1, results: [null, null, null, null, null, null] } } : { passed: false, finished: true, done: 31, total: 31, failures: [{ case: 'read', run: 1, why: 'x' }, { case: 'file-line', run: 2, why: 'y' }], state: {} }; } } });
   const key = (await lm.searchModels('x')).results[0].key;
   await lm.downloadFound(key, { confirmed: true });
-  const first = await until(async () => { const c = await checkOf(lm); return c?.state === 'unfinished' ? c : null; });
-  assert.match(first.note, /took too long on this PC for one sitting \(6 of 31 done\)\. It carries on by itself\./);
+  const notes = new Set(); // the first sitting's words are on screen only until the second one starts, so every state seen on the way is kept
+  for (const end = Date.now() + 15000; Date.now() < end;) { const c = await checkOf(lm); if (c?.note) notes.add(c.note); if (n >= 2 && /more than 10 minutes/.test(c?.note ?? '')) break; await new Promise((r) => setTimeout(r, 2)); }
+  assert.ok([...notes].some((x) => /took too long on this PC for one sitting \(6 of 31 done\)\. It carries on by itself\./.test(x)), [...notes].join(' | '));
   // the second sitting made no progress (6 again): it is not queued a third time
   await new Promise((r) => setTimeout(r, 600));
   assert.equal(n, 2, 'a sitting with no progress is not repeated by itself');

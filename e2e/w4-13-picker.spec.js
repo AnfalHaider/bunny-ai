@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// W4-13: the model picker shows one row per model with every provider as a tag (Free, Free daily), filters that combine with AND,
+// W4-13: the model picker shows one row per model under its first provider (its Details list them all), filters that combine with AND,
 // and "N of M models". The models are invented (Falcon Flash, Harbor and so on); /api/models is answered by the test.
 const row = (providerId, providerName, id, displayName, freeKind, contextLength = 256000) => ({ providerId, providerName, id, displayName, freeKind, free: freeKind === 'free', contextLength });
 const MODELS = [
@@ -27,10 +27,12 @@ test.beforeEach(async ({ page, request }) => {
 // the rows of All models: the Best for / Favourites / Recent rows carry a data-section
 const models = (page) => page.locator('.picker-panel .picker-model:not([data-section])');
 
-test('one row per model, every provider a tag, Free first, then Free daily, then the rest', async ({ page }) => {
+test('one row per model under its first provider, with what differs on the row', async ({ page }) => {
   await expect(models(page)).toHaveCount(5);
-  const falcon = page.locator('.picker-panel .picker-model', { hasText: 'Falcon Flash' }).first();
-  await expect(falcon.locator('.picker-tag')).toHaveText(['HarborFree', 'MeadowFree daily', 'Quill']);
+  const falcon = page.locator('.picker-panel .picker-model:not([data-section])', { hasText: 'Falcon Flash' });
+  await expect(falcon).toHaveAttribute('data-provider', 'harbor');
+  await expect(falcon.locator('.picker-free')).toHaveText('Free');
+  await expect(page.locator('.picker-panel .picker-group', { hasText: 'Harbor' })).toBeVisible();
   // the same model on Meadow only: Free daily; a model with no tag at all (unknown or paid) shows only its providers
   await expect(page.locator('.picker-panel .picker-model', { hasText: 'Birch Large' }).first().locator('.picker-free')).toHaveCount(0);
   // Auto is there when nothing is filtered
@@ -74,23 +76,22 @@ test('details: the providers in the order Bunny tries them; the arrows change th
   await expect(orderNames(page)).toHaveText(['MeadowFree daily', 'HarborFree', 'Quill']);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bunny.providerOrder')).models['falcon-flash'])).toEqual(['meadow', 'harbor', 'quill']);
   await page.getByRole('button', { name: '‹ Back' }).click();
-  await expect(page.locator('.picker-panel .picker-model', { hasText: 'Falcon Flash' }).first().locator('.picker-tag').first()).toContainText('Meadow');
+  await expect(page.locator('.picker-panel .picker-model:not([data-section])', { hasText: 'Falcon Flash' })).toHaveAttribute('data-provider', 'meadow');
   await page.locator('.picker-panel .picker-model', { hasText: 'Falcon Flash' }).first().click();
   await expect(page.locator('#picker-button')).toHaveAttribute('title', /Meadow/);
 });
 
-test('favourites and recent: a favourite is starred and listed first; a chosen model is listed under Recent', async ({ page }) => {
-  await expect(page.locator('.picker-group', { hasText: 'Favourites' })).toHaveCount(0);
+test('favourites and recent: a favourite is starred and listed first; the chat\'s model is at the top', async ({ page }) => {
+  await expect(page.locator('.picker-group', { hasText: 'Your picks' })).toHaveCount(0);
   await details(page, 'Willow 7B').click();
   await page.getByRole('button', { name: 'Add to favourites' }).click();
   await expect(page.getByRole('button', { name: 'Remove from favourites' })).toBeVisible();
   await page.getByRole('button', { name: '‹ Back' }).click();
-  await expect(page.locator('.picker-group', { hasText: 'Favourites' })).toBeVisible();
-  await expect(page.locator('.picker-panel .picker-model:not([data-section="best"]) .picker-star')).toHaveCount(2); // in Favourites and again in All models
+  await expect(page.locator('.picker-group', { hasText: 'Your picks' })).toBeVisible();
+  await expect(page.locator('.picker-panel .picker-model[data-section="fav"]')).toContainText('Willow 7B');
   await page.locator('.picker-panel .picker-model', { hasText: 'Otter 3 Coder' }).first().click();
   await page.locator('#picker-button').click();
-  await expect(page.locator('.picker-group', { hasText: 'Recent' })).toBeVisible();
-  await expect(page.locator('.picker-group', { hasText: 'Recent' }).locator('xpath=following-sibling::div[1]')).toContainText('Otter 3 Coder');
+  await expect(page.locator('.picker-panel .picker-model[data-section="current"]')).toContainText('Otter 3 Coder');
 });
 
 test('Can do chips filter by ability and combine with the other filters', async ({ page }) => {
@@ -117,23 +118,16 @@ test('no horizontal scroll at 390 px', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-// slice 2c: Best for is one row per model like All models, Sort, context size on the right, Speech only for models that make sound
-test('Best for Chat: one row per model with the same provider tags, and the arrow keys follow the Free-first order', async ({ page }) => {
+// slice 2c: the suggestions are one row per model, Sort, Speech only for models that make sound
+test('Suggested for chat: at most three models, none twice, and one can be chosen', async ({ page }) => {
   const best = page.locator('.picker-panel .picker-model[data-section="best"]');
   await expect(best.first()).toBeVisible(); // wait for the rows: a list drawn before the models arrive is empty for a moment
   const ids = await best.evaluateAll((els) => els.map((e) => e.dataset.model));
-  expect(new Set(ids).size).toBe(ids.length); // no model twice
-  const second = best.nth(1);
-  const model = await second.getAttribute('data-model');
-  const allRow = page.locator('.picker-panel .picker-model:not([data-section])[data-model="' + model + '"]');
-  expect(await second.locator('.picker-tag').allTextContents()).toEqual(await allRow.locator('.picker-tag').allTextContents());
-  const shownName = ((await second.locator('.model-name').first().textContent()) ?? '').replace('★', '').trim();
-  const firstProvider = await second.locator('.picker-tag').first().evaluate((t) => t.firstChild.textContent);
-  await page.keyboard.press('ArrowDown'); // Auto -> first Best for row
-  await page.keyboard.press('ArrowDown'); // second Best for row
-  await page.keyboard.press('Enter');
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids.length).toBeLessThanOrEqual(3);
+  const shownName = ((await best.first().locator('.model-name').textContent()) ?? '').replace('★', '').trim();
+  await best.first().click();
   await expect(page.locator('#picker-button')).toContainText(shownName);
-  await expect(page.locator('#picker-button')).toHaveAttribute('title', new RegExp(firstProvider));
 });
 
 test('Sort: Name, and Context size (largest first); Recommended keeps the order', async ({ page }) => {
@@ -149,13 +143,10 @@ test('Sort: Name, and Context size (largest first); Recommended keeps the order'
   expect(await names()).toEqual(recommended);
 });
 
-test('the context size is on the right beside Details, compact, and not repeated as a token count', async ({ page }) => {
-  const falcon = page.locator('.picker-panel .picker-row', { hasText: 'Falcon Flash' }).first();
-  await expect(falcon.locator('.picker-ctx')).toHaveText('1M');
-  await expect(page.locator('.picker-panel .picker-row', { hasText: 'Willow 7B' }).first().locator('.picker-ctx')).toHaveText('128K');
-  await expect(page.locator('.picker-panel .picker-row', { hasText: 'Otter 3 Coder' }).first().locator('.picker-ctx')).toHaveText('256K');
-  await expect(page.locator('.picker-panel')).not.toContainText('tokens ·');
-  await expect(page.locator('.picker-panel .picker-row', { hasText: 'Reef Image' }).first().locator('.picker-ctx')).toHaveCount(0);
+test('the context size is under Details, in pages and tokens, and not on the row', async ({ page }) => {
+  await expect(page.locator('.picker-panel .picker-ctx')).toHaveCount(0);
+  await details(page, 'Falcon Flash').click();
+  await expect(page.locator('.picker-details')).toContainText('Reads about 769 pages at once (1,000,000 tokens)');
 });
 
 test('Speech is shown only for models that make sound themselves, not for every chat model', async ({ page }) => {

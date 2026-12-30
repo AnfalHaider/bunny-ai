@@ -9,8 +9,12 @@ import { askConfirm } from './confirm.js';
 import { contextPartCount, openContextView } from './project-context.js';
 import { loadView, openViewRead } from './folder-rules-ui.js';
 import { JOBS, whyPicked } from './model-abilities.js';
+import { deviceLevel, isDevicePage } from './browser-mode.js';
 
 export function createWorkbench({ $, state, element, button, icon, say, flashStatus, projectName, showSettingsSection, currentView, openView, syncPaneButtons }) {
+  // a signed-in device below Everything may not change or delete an artifact (the server refuses it), so those actions are not offered there
+  let mayChangeArtifacts = !isDevicePage();
+  if (!mayChangeArtifacts) deviceLevel().then((level) => { mayChangeArtifacts = level === 'everything'; });
   // ---- the one Workbench button and its named tabs (R5) ----
   // chat.js wires every [data-view] to openView and marks the open one; here that mark becomes the tab's "selected" and the button's "pressed".
   const BENCH = 'bunny.bench.tab';
@@ -535,11 +539,11 @@ export function createWorkbench({ $, state, element, button, icon, say, flashSta
       // A real URL rather than a blob, so the tab can be shared and reloaded.
       ['Open in browser', () => window.open(`/api/artifacts/${artifact.id}/raw`, '_blank', 'noopener')],
       ['Save or print', print],
-      [artifact.starred ? 'Remove from favourites' : 'Add to favourites', star],
-      ['Rename', startRename],
-      ['Edit', () => renderArtifactView(artifact, { mode: 'edit' })],
+      mayChangeArtifacts ? [artifact.starred ? 'Remove from favourites' : 'Add to favourites', star] : null,
+      mayChangeArtifacts ? ['Rename', startRename] : null,
+      mayChangeArtifacts ? ['Edit', () => renderArtifactView(artifact, { mode: 'edit' })] : null,
       artifact.versions.length > 1 ? ['Versions…', () => { versions.hidden = false; restore.hidden = Number(versions.value) === artifact.versions.length - 1; versions.focus(); }] : null,
-      ['Delete', remove, 'danger'],
+      mayChangeArtifacts ? ['Delete', remove, 'danger'] : null,
     ].filter(Boolean));
     bar.append(element('span', { className: 'spacer' }), actions);
     host.append(head, bar, stage);

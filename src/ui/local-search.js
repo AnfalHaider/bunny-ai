@@ -3,7 +3,7 @@
 const GB = 1024 ** 3;
 const gb = (n) => `${(n / GB).toFixed(1)} GB`;
 const BADGE = { fits: 'ok', 'fits-gpu': 'ok', tight: 'tight', slow: 'slow', 'too-big': 'big' };
-const SHORT = { fits: 'Fits', 'fits-gpu': 'Fits', tight: 'Tight', slow: 'Slow', 'too-big': 'Too big' }; // the same short words as the listed rows; the sentence stands once, on the line below
+const SHORT = { fits: 'Fits', 'fits-gpu': 'Fits', tight: 'Tight', slow: 'Slower', 'too-big': 'Too big' }; // the same short words as the listed rows; the sentence stands once, on the line below
 
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);

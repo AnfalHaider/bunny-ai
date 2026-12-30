@@ -7,18 +7,74 @@
  * Nothing is installed behind the person's back: the window offers "Restart to
  * update", and an update that is ready is also installed when the app quits.
  *
- * BUNNY_UPDATE_FEED points the check somewhere else (tests use a local server that
- * answers like GitHub's API).
+ * The check uses the public feed. A local one that answers like GitHub's API is used only
+ * when the app is started with --bunny-update-feed=<http address on this computer>.
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 
 export const RELEASES_FEED = 'https://api.github.com/repos/AnfalHaider/bunny-ai/releases/latest';
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+export const FEED_ARG = '--bunny-update-feed=';
+const LOG_LINES = 200;
+
+/** Appends a line with the time to a small file that keeps its last 200 lines. A write that fails is left at that: it never stops anything. */
+export function updateLog(file) {
+  let last = Promise.resolve();
+  return (line) => {
+    const at = new Date().toISOString();
+    last = last.then(async () => {
+      await mkdir(dirname(file), { recursive: true });
+      const old = await readFile(file, 'utf8').catch(() => '');
+      const lines = [...old.split('\n').filter(Boolean), `${at} ${line}`].slice(-LOG_LINES);
+      await writeFile(file, `${lines.join('\n')}\n`, 'utf8');
+    }).catch(() => {});
+    return last;
+  };
+}
+
+/** An http address on this computer, by exactly these names, with no user or password. */
+function isLocalFeed(value) {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost') && !u.username && !u.password;
+  } catch { return false; }
+}
+
+/** The local feed this start names, or null for the public one. Only the start line counts: the BUNNY_UPDATE_FEED variable is not used. */
+export function startFeed(argv = [], env = {}, log = () => {}) {
+  if (env.BUNNY_UPDATE_FEED) log('update feed variable ignored');
+  const named = argv.find((a) => String(a).startsWith(FEED_ARG));
+  if (named === undefined) return null;
+  const value = String(named).slice(FEED_ARG.length);
+  if (isLocalFeed(value)) return value;
+  log('update feed argument refused, public feed used');
+  return null;
+}
+
+/**
+ * fetch that follows redirects itself, so that each address on the way is looked at. With a local feed, every address is on the feed's own
+ * origin. Otherwise every address is https (GitHub sends a download on to another host, which is followed).
+ */
+function guardedFetch(feed, fetchImpl) {
+  const local = isLocalFeed(feed) ? new URL(feed).origin : null;
+  return async (url, init = {}) => {
+    let at = new URL(url);
+    for (let hop = 0; hop <= 10; hop += 1) {
+      if (local && at.origin !== local) throw new Error('A download left the address of the local update feed, so it was not fetched.');
+      if (!local && at.protocol !== 'https:') throw new Error('A download address is not https, so it was not fetched.');
+      const res = await fetchImpl(at.href, { ...init, redirect: 'manual' });
+      const next = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+      if (!next) return res;
+      at = new URL(next, at);
+    }
+    throw new Error('The download was sent on too many times.');
+  };
+}
 
 /**
  * E11: is this answer GitHub saying "too many checks from your address"? Anonymous requests get 60 an hour. Returns the sentence for the person, or null.
@@ -85,20 +141,23 @@ export async function readRelease(release, fetchImpl = globalThis.fetch) {
   return { version, notes: String(release.body ?? '').slice(0, MAX_NOTES), url: installer.browser_download_url, size: installer.size, name: installer.name, sha512 };
 }
 
-export function createUpdater({ currentVersion, feed = process.env.BUNNY_UPDATE_FEED || RELEASES_FEED, enabled = () => true, onStatus = () => {}, fetchImpl = globalThis.fetch, spawnImpl = spawn, downloadDir = join(tmpdir(), 'bunny-ai-update') }) {
+export function createUpdater({ currentVersion, feed = RELEASES_FEED, enabled = () => true, onStatus = () => {}, fetchImpl = globalThis.fetch, spawnImpl = spawn, downloadDir = join(tmpdir(), 'bunny-ai-update'), log = () => {} }) {
   let status = { state: 'idle', current: currentVersion };
   let ready = null; // { path, version }
   let busy = null;
   let timer = null;
   const markerFile = join(downloadDir, 'pending-install.json');
   const set = (patch) => { status = { ...status, ...patch, current: currentVersion }; onStatus(status); };
+  const get = guardedFetch(feed, fetchImpl);
+  // for the log: fixed words, never an address
+  const record = (result) => log(`update check: feed=${isLocalFeed(feed) ? 'local' : 'public'} result=${result}`);
 
   async function download(release) {
     await mkdir(downloadDir, { recursive: true, mode: 0o700 });
     const target = join(downloadDir, basename(String(release.name))); // SUPD-2: the asset's name is only a file name, never a path
     // Already downloaded and checked on an earlier run: use it.
     if (ready?.version === release.version) return ready.path;
-    const res = await fetchImpl(release.url);
+    const res = await get(release.url);
     if (!res.ok || !res.body) throw new Error(`GitHub answered ${res.status} for the installer`);
     // S-UPD: an installer with no published SHA-512 is never installed. The checksum is the only proof it is the one that was released.
     if (!release.sha512) throw new Error('This release has no published checksum (latest.yml with a sha512), so it will not be installed.');
@@ -132,14 +191,19 @@ export function createUpdater({ currentVersion, feed = process.env.BUNNY_UPDATE_
     busy = (async () => {
       if (!manual && !enabled()) return status;
       set({ state: 'checking', message: null });
+      let recorded = false;
+      const result = (words) => { recorded = true; return record(words); };
       try {
-        const res = await fetchImpl(feed, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Bunny-AI-updater' } });
-        if (res.status === 404) { set({ state: 'none', latest: currentVersion, message: 'No releases are published yet.' }); return status; }
+        const res = await get(feed, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Bunny-AI-updater' } });
+        if (res.status === 404) { await result('current'); set({ state: 'none', latest: currentVersion, message: 'No releases are published yet.' }); return status; }
         const limited = rateLimitText(res);
-        if (limited) { set({ state: 'error', message: limited }); return status; }
+        if (limited) { await result('unreachable'); set({ state: 'error', message: limited }); return status; }
         if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-        const release = await readRelease(await res.json(), fetchImpl);
-        if (!release || compareVersions(release.version, currentVersion) <= 0) {
+        const release = await readRelease(await res.json(), get);
+        const newer = Boolean(release) && compareVersions(release.version, currentVersion) > 0;
+        // only the version's own characters: the name comes from the feed
+        await result(newer ? `newer ${/^[0-9A-Za-z.+-]{1,40}/.exec(release.version)?.[0] ?? ''}` : 'current');
+        if (!newer) {
           set({ state: 'none', latest: release?.version ?? currentVersion, message: `You have the latest version (${currentVersion}).` });
           return status;
         }
@@ -150,6 +214,7 @@ export function createUpdater({ currentVersion, feed = process.env.BUNNY_UPDATE_
         ready = { path, version: release.version, sha512: release.sha512 };
         set({ state: 'ready', latest: release.version, progress: 100, message: `Bunny AI ${release.version} is ready. Restart to update.` });
       } catch (err) {
+        if (!recorded) await result('unreachable');
         set({ state: 'error', message: `The update check failed: ${err.message}` });
       }
       return status;

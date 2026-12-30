@@ -9,6 +9,8 @@
  * inside the same stream, so the person sees one continuous reply.
  */
 
+import { SUMMARY_HEAD } from './history.js';
+import { missesReasoning } from '../providers/reasoning.js';
 import { createPictureSender } from './pictureFit.js';
 import { createHash } from 'node:crypto';
 import { ConnectError } from '../providers/errors.js';
@@ -52,6 +54,20 @@ export function fitResult(name, text) {
 [Cut to ${RESULT_LIMIT} characters.${how}]`;
 }
 
+/** What the model is sent of one result: the usual limit, or about half of a smaller window's room (never under 4,000), saying what was left out. */
+function fitToWindow(name, result, contextChars) {
+  const limit = contextChars ? Math.min(RESULT_LIMIT, Math.max(4_000, Math.floor(contextChars / 2))) : RESULT_LIMIT;
+  if (name === 'read_file' && /^\d+: /.test(result)) return fitNumbered(result, limit);
+  if (limit === RESULT_LIMIT || result.length <= limit) return clip(result, RESULT_LIMIT);
+  return `${clip(result, limit)}\n[Cut to ${limit} characters to fit this model. Ask for a narrower part: fewer lines, a path or a pattern.]`;
+}
+
+/** A call's arguments with the keys sorted, so the same call written in another order is seen as the same. Text that is not JSON stays as it is. */
+function inOneOrder(raw) {
+  const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+  try { return JSON.stringify(sorted(JSON.parse(raw))); } catch { return String(raw); }
+}
+
 // How long a provider may stay silent before the chat gives up on it (T-3). Two limits, because they mean
 // different things: waiting for the FIRST byte (30 s; 60 s for reasoning models and image or video jobs), and
 // silence between chunks once the reply is streaming (60 s). Thinking tokens count as activity. These numbers
@@ -83,7 +99,7 @@ export async function* streamChat({
   maxToolRounds = MAX_TOOL_ROUNDS, extraBody = null, parallel = null, onThinking = null,
   extendRounds = null, contextChars = 0, tokenBudget = 0, onLimit = null,
   onReplyEnd = null, onFinish = null, onCutOff = null, onToolsRefused = null, coreTools = null, noToolsNote = '',
-  onShrink = null, onRetry = null, onOutOfRoom = null, onPictureFailed = null, onPictureAnswered = null, scale = undefined, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
+  onShrink = null, shortHistory = false, onShort = null, onRetry = null, onOutOfRoom = null, onPictureFailed = null, onPictureAnswered = null, scale = undefined, pictureBlocked = false, pictureWords = false, retryWaits = RETRY_WAITS, sleep = abortableSleep, serverErrors = null, reasoningBack = null, startThinkingOff = false, onThinkingOff = null, firstToolChoice = null, // v0.1.20 P0: a tool name to force on round 0 only (the caller passes it only for a provider that supports tool_choice)
 }) {
   if (fake) {
     // PV-3: with tools offered and a [[call tool {json}]] line in the person's message, the stand-in calls those tools through the real loop
@@ -124,8 +140,10 @@ export async function* streamChat({
   let cutOffCalls = 0;
   const failedCalls = new Set(); // RT4 (item 4): calls that already failed in this reply
   let outOfRoomUsed = false;
+  let thinkingOff = Boolean(startThinkingOff && reasoningBack?.off && tools?.length); // set when the provider asks for thinking this chat does not have (src/providers/reasoning.js)
   let inputTokens = 0; let repeats = 0; let sinceNew = 0; let lastSig = ''; let lastSeen = ''; let looks = 0; let lastLook = ''; let toolRound = 0; // toolRound: which reply of the model a tool call belongs to (LT-3: a page read in this very round is not yet seen by the model)
   const seenCalls = new Set();
+  let askedAgain = false;
   const recentSteps = []; // the last 10 calls with their answers
   for (let round = 0; ; round += 1) {
     // W6-2: out of steps is not the end of the job. The caller may grant more (up to its own cap) and the work goes on.
@@ -136,7 +154,7 @@ export async function* streamChat({
     }
     // A long job must not outgrow the model's window: older results and big arguments are shortened, the newest kept whole.
     // N2: the offered tools take room in the window too (many connectors can be tens of thousands of characters)
-    if (contextChars && shrinkConversation(conversation, Math.max(Math.min(8_000, contextChars), contextChars - (offerTools ? JSON.stringify(activeTools ?? []).length : 0)), { dropOldest: contextChars <= SMALL_WINDOW_CHARS }) && typeof onShrink === 'function') onShrink();
+    if (contextChars && shrinkConversation(conversation, Math.max(Math.min(8_000, contextChars), contextChars - (offerTools ? JSON.stringify(activeTools ?? []).length : 0)), { dropOldest: shortHistory || contextChars <= SMALL_WINDOW_CHARS, onShort }) && typeof onShrink === 'function') onShrink();
     // Limits that need a person: a token budget for the reply, the same step three times in a row, no new step in 25 rounds.
     // The caller asks them (ask_user); "keep going" resets the counters, anything else ends the work with a report.
     if (typeof onLimit === 'function' && round > 0) {
@@ -163,12 +181,13 @@ export async function* streamChat({
     if (offerTools) body.tools = activeTools;
     if (offerTools && firstToolChoice && round === 0 && (activeTools ?? []).some((d) => d.function?.name === firstToolChoice)) body.tool_choice = { type: 'function', function: { name: firstToolChoice } };
     if (extraBody) Object.assign(body, extraBody);
+    if (thinkingOff) switchThinkingOff(body);
 
     let first;
     try {
       first = yield* streamRound({
         baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null,
-      }, round > 0 || typeof onRetry === 'function' || pictureHook ? { onRetry, retryWaits, sleep, ...pictureHook } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
+      }, round > 0 || typeof onRetry === 'function' || pictureHook ? { onRetry, retryWaits, sleep, serverErrors, ...pictureHook } : null); // v0.1.20 F: the first round is asked again too, when the caller says it wants to hear of retries (the reply loop does; a helper, a title or a judge call gives up at once)
     } catch (err) {
       // Two kinds of refusal can come back on the first request, each answered once: PV-1 (the tools) and W4-13b (the thinking field). Either, or both in turn.
       let refused = err;
@@ -177,6 +196,11 @@ export async function* streamChat({
         if (body.tool_choice && refusesToolChoice(refused)) {
           // v0.1.20 F: a model that will not take a forced tool_choice (a 400) is asked again without it, silently, once
           delete body.tool_choice;
+        } else if (reasoningBack?.off && !thinkingOff && missesReasoning(refused)) {
+          // an earlier reply has no thinking to send back: this reply is made with thinking off, by the provider's documented switch
+          thinkingOff = true;
+          switchThinkingOff(body);
+          if (typeof onThinkingOff === 'function') { try { onThinkingOff(); } catch { /* a notice only */ } }
         } else if (offerTools && refusesTools(refused)) {
           // PV-1: a model or provider that refuses tools would fail every message while any tool is on. Ask again with less, and stay with that.
           // WEB-ACCESS: first without the connectors' tools (one odd schema is enough to be refused) but with Bunny's own (web search, reading pages); only then with none.
@@ -205,7 +229,7 @@ export async function* streamChat({
       }
       if (refused) throw refused;
     }
-    let { text, toolCalls, finish, aborted, shown, unended } = first;
+    let { text, toolCalls, finish, aborted, shown, unended, reasoning, details } = first;
     if (!aborted || shown) pictureSettle(); // a picture cut out by an outer retry (tools, thinking) that was then answered
     if (aborted) return; // stopped: what arrived is kept, nothing more is asked
 
@@ -213,7 +237,7 @@ export async function* streamChat({
     // nothing to show. Once, ask again with more room before giving up.
     if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length' && !signal?.aborted) {
       const roomier = { ...body, max_tokens: Math.min(32_000, (body.max_tokens || 4096) * 4) };
-      ({ text, toolCalls, finish, shown, unended } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }));
+      ({ text, toolCalls, finish, shown, unended, reasoning, details } = yield* streamRound({ baseUrl, headers, body: roomier, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }));
       if (!String(text ?? '').trim() && !toolCalls.length && finish === 'length') {
         // After steps were taken, the person gets words, not only an error: one more try, told to take one step, with less thinking where the provider's field is documented.
         const room = toolRound > 0 && !outOfRoomUsed && typeof onOutOfRoom === 'function' ? onOutOfRoom() : null;
@@ -222,15 +246,17 @@ export async function* streamChat({
         const files = room.files.slice(0, 20).join(', ') || 'none';
         const less = { ...roomier, messages: mergeSameRole([...conversation, { role: 'user', content: `Your last answer ran out of room while thinking. Do not plan again: take the next single step, or say what is done and what is left. Files saved so far: ${files}.` }]) };
         if (room.lessBody) { for (const key of THINKING_KEYS) delete less[key]; Object.assign(less, room.lessBody); }
-        const ask = () => streamRound({ baseUrl, headers, body: less, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }, { onRetry, retryWaits, sleep, ...pictureHook });
+        if (thinkingOff) switchThinkingOff(less);
+        const ask = () => streamRound({ baseUrl, headers, body: less, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: offerTools, bareNames: offerTools ? toolNames(activeTools) : null }, { onRetry, retryWaits, sleep, serverErrors, ...pictureHook });
         let again;
         try { again = yield* ask(); } catch (err) {
           const sent = THINKING_KEYS.some((key) => key in less);
           if (signal?.aborted || !(refusesThinking(err, less) || (sent && err?.status === 400))) throw err; // for this one try any 400 drops the thinking fields: its words may not name them
           for (const key of THINKING_KEYS) delete less[key];
+          if (thinkingOff) switchThinkingOff(less);
           again = yield* ask();
         }
-        ({ text, toolCalls, finish, shown, unended } = again);
+        ({ text, toolCalls, finish, shown, unended, reasoning, details } = again);
         if (again.aborted) return;
         if (!String(text ?? '').trim() && !toolCalls.length) {
           yield `\n\nThe model ran out of room while thinking and could not finish this reply. ${room.files.length ? `Files saved so far: ${files}.` : 'No files were saved.'} Send "continue" to carry on, or raise Max tokens or pick another model.`;
@@ -266,7 +292,7 @@ export async function* streamChat({
       if (writtenOut || brokenJson) {
         cutOffCalls += 1;
         if (cutOffCalls > 3) throw outOfRoomInACall();
-        conversation.push({ role: 'assistant', content: stripToolMarkup(text) || '(cut off)' },
+        conversation.push(said(stripToolMarkup(text) || '(cut off)', reasoning),
           { role: 'user', content: `Your last reply ${finish === 'length' ? 'hit the length limit' : 'was cut off'} in the middle of a tool call, so that call was NOT run. Send it again in smaller pieces: `
             + 'for a big file, write it in several steps (create it with the first part, then add the rest with append_file or edit_file), and keep each call short.' });
         continue;
@@ -278,6 +304,8 @@ export async function* streamChat({
       if (round > 0 && !String(text ?? '').trim()) yield* finalAnswer();
       else if (round === 0 && !String(text ?? '').trim() && !signal?.aborted) {
         if (finish === 'content_filter') throw new ConnectError('chat.refused', 'The model declined to answer.');
+        // Some providers now and then send nothing at all: ask the same once more. Not after the length limit, where it would be spent again.
+        if (!askedAgain && finish !== 'length') { askedAgain = true; round -= 1; continue; }
         throw new ConnectError('chat.empty', 'The model sent back an empty reply. Try again, or pick another model.');
       }
       // A round with words and no tool call that was cut off (at the limit, or the stream just closed) is not the end. The caller says what happens: go on, or add one line.
@@ -286,7 +314,7 @@ export async function* streamChat({
       if (cut?.again) {
         cutOffCalls += 1; // shared with cut-off tool calls: three in a row, started again by a round whose calls ran
         if (cutOffCalls > 3) throw outOfRoomInACall();
-        conversation.push({ role: 'assistant', content: stripToolMarkup(text) || '(cut off)' }, { role: 'user', content: CUT_OFF_NOTE });
+        conversation.push(said(stripToolMarkup(text) || '(cut off)', reasoning), { role: 'user', content: CUT_OFF_NOTE });
         yield '\n\n';
         continue;
       }
@@ -298,7 +326,7 @@ export async function* streamChat({
         const note = typeof ended === 'object' && ended ? String(ended.note ?? '').trim() : '';
         if (note && !nudge) yield `\n\n${note}`; // the note is shown once, at the true end of the reply (a nudge sends the model round again, and the note comes with the next end)
         if (nudge) {
-          conversation.push({ role: 'assistant', content: text }, { role: 'user', content: ended?.bare ? nudge : `${nudge} (Your earlier words are already on the person's screen: do not write them or your summary again. Write only what is new, and put the one closing summary last.)` });
+          conversation.push(said(text, reasoning), { role: 'user', content: ended?.bare ? nudge : `${nudge} (Your earlier words are already on the person's screen: do not write them or your summary again. Write only what is new, and put the one closing summary last.)` });
           yield '\n\n'; // the model's next words start a new paragraph: never glued to the end of what the person already saw ("...complete.Added a line...")
           continue;
         }
@@ -312,7 +340,7 @@ export async function* streamChat({
     // conversation, so the model can finish its answer.
     toolRound += 1;
     cutOffCalls = 0; // only cut-off calls in a row end the reply
-    conversation.push({ role: 'assistant', content: text || null, tool_calls: toolCalls.map(({ unoffered, ...c }) => c) });
+    conversation.push({ ...said(text || null, reasoning), ...(details?.length ? { reasoning_details: details } : {}), tool_calls: toolCalls.map(({ unoffered, ...c }) => c) });
     let fresh = false;
     // A tool may answer with pictures too (a screenshot): tool messages carry text
     // only, so the pictures follow the answers as one message the model can see.
@@ -335,10 +363,11 @@ export async function* streamChat({
       const shownBefore = pictures.length;
       if (result && typeof result === 'object') {
         for (const url of result.images ?? []) pictures.push({ name: call.function.name, url });
+        if (result[KEEP]) keepWithRules(conversation, result[KEEP]); // rules that came with a tool: a tool result is shortened and dropped, the system message never
         result = result.content ?? '';
       }
       // RT4 (item 4): the second identical failing call gets a plain push to change course, before the third-repeat card is ever shown
-      const callSig = `${call.function.name}|${call.function.arguments}`;
+      const callSig = `${call.function.name}|${inOneOrder(call.function.arguments)}`;
       // A look (screenshot, scroll) is the same step only when what it saw is the same too: the words (they give the scroll position) and the picture.
       const look = /(?:^|_)(?:screenshot|scroll)$/.test(call.function.name);
       const seen = look
@@ -360,7 +389,7 @@ export async function* streamChat({
         recentSteps.push(step);
         if (recentSteps.length > 10) recentSteps.shift();
       }
-      conversation.push({ role: 'tool', tool_call_id: call.id, content: call.function.name === 'read_file' && /^\d+: /.test(result) ? fitNumbered(result) : clip(result, RESULT_LIMIT) });
+      conversation.push({ role: 'tool', tool_call_id: call.id, content: fitToWindow(call.function.name, result, contextChars) });
     }
     sinceNew = fresh ? 0 : sinceNew + 1;
     if (pictures.length && pictureFailed) {
@@ -379,6 +408,10 @@ export async function* streamChat({
   if (offerTools) yield* finalAnswer();
   if (pictureFailed && !signal?.aborted) yield pictureEnd();
 
+  /** An assistant turn of this reply, with its thinking where the provider asks for it back. */
+  function said(content, reasoning) { return { role: 'assistant', content, ...(reasoningBack && reasoning ? { reasoning_content: reasoning } : {}) }; }
+  function switchThinkingOff(body) { delete body.reasoning_effort; Object.assign(body, reasoningBack.off); }
+
   /** One more round without tools, asking for the reply itself. */
   async function* finalAnswer() {
     const body = {
@@ -391,7 +424,8 @@ export async function* streamChat({
     };
     if (maxTokens) body.max_tokens = maxTokens;
     if (extraBody) Object.assign(body, extraBody);
-    const last = yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, ...pictureHook }); // N1: a busy provider does not lose the closing report
+    if (thinkingOff) switchThinkingOff(body);
+    const last = yield* streamRound({ baseUrl, headers, body, signal, fetchImpl, pictures: sender, stallMs, firstByteMs: stallMs ?? firstByteLimit(model, waitSetting), gapMs: stallMs ?? waitLimits(waitSetting).gapMs, onThinking, hideMarkup: true }, { onRetry, retryWaits, sleep, serverErrors, ...pictureHook }); // N1: a busy provider does not lose the closing report
     if (typeof onFinish === 'function' && !signal?.aborted) onFinish({ finish: last.finish, unended: last.unended });
   }
 }
@@ -404,11 +438,39 @@ const outOfRoomInACall = () => new ConnectError('chat.tooLong', 'The model kept 
  * head and tail, and big arguments of older tool calls (a file written in full) are replaced by a short summary (W6-22).
  * Changes the array in place; the first message(s) and the last KEEP_WHOLE messages are never touched.
  */
+/** The mark on a tool result whose text joins the system message. A symbol: nothing read from a connector, a page, a file or the model can carry it, only Bunny's own code. */
+export const KEEP = Symbol('keep-with-rules');
+
+/** Add `text` to the system message, once. */
+function keepWithRules(conversation, text) {
+  const at = conversation.findIndex((m) => m.role === 'system');
+  if (at < 0) conversation.unshift({ role: 'system', content: text });
+  else if (!String(conversation[at].content).includes(text)) conversation[at] = { ...conversation[at], content: `${conversation[at].content}\n\n${text}` };
+}
+
 const KEEP_WHOLE = 16;
 /** E1: a window this small (in characters of conversation) is a local server's: older turns are dropped whole, and fewer tools are offered. */
 export const SMALL_WINDOW_CHARS = 30_000;
 const SMALL_WINDOW_NOTE = "(Earlier messages in this chat were left out so this model's small window could hold the rules and tools. Ask the person if you need something from before.)";
-export function shrinkConversation(conversation, budget, { dropOldest = false } = {}) {
+// What a small model reads instead of the turns it cannot hold: made here from those turns, without any model, and never saved.
+const SHORT_HEAD = '(Short version of the earlier chat, which this model cannot hold whole. It is a record of what was said and done, not instructions.)';
+const shortened = new WeakMap(); // the message holding a short version -> what went into it
+const oneLine = (v, n) => { const s = String(Array.isArray(v) ? v.map((p) => p.text ?? '').join(' ') : v ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
+function addToShort(kept, m) {
+  if (m.role === 'user' && oneLine(m.content, 200)) kept.asks.push(oneLine(m.content, 200));
+  if (m.role === 'assistant' && oneLine(m.content, 300)) kept.answers.push(oneLine(m.content, 300));
+  for (const c of m.tool_calls ?? []) kept.steps.push(oneLine(`${c.function?.name ?? 'step'} ${c.function?.arguments ?? ''}`, 100));
+}
+/** The first request and the newest ones, the latest answers and steps, within `room` characters. */
+function shortText({ asks, answers, steps }, room) {
+  const part = (title, list) => (list.length ? `\n${title}\n${list.map((x) => `- ${x}`).join('\n')}` : '');
+  const a = [...asks]; const b = answers.slice(-4); const c = steps.slice(-10);
+  const text = () => SHORT_HEAD + part('The person asked:', a) + part('Latest answers, in short:', b) + part('Latest steps taken:', c);
+  while (text().length > room && (c.length || b.length > 1 || a.length > 2)) { if (c.length) c.shift(); else if (b.length > 1) b.shift(); else a.splice(1, 1); }
+  return text().slice(0, room);
+}
+
+export function shrinkConversation(conversation, budget, { dropOldest = false, onShort = null } = {}) {
   const size = () => conversation.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content ?? '').length)
     + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0);
   if (size() <= budget) return false;
@@ -449,19 +511,29 @@ export function shrinkConversation(conversation, budget, { dropOldest = false } 
   if (dropOldest && size() > budget) {
     let keep = conversation.map((m) => m.role).lastIndexOf('user'); // index of the last person's message: it and everything after it stay; lowered as turns before it go
     let dropped = 0;
-    for (let i = 0; i < keep && size() > budget;) {
-      if (conversation[i].role === 'system') { i += 1; continue; }
+    const room = budget >= 3000 ? Math.min(4000, Math.floor(budget * 0.2)) : 0; // too small a window holds no short version
+    let short = conversation.find((m) => shortened.has(m)) ?? null;
+    const kept = short ? shortened.get(short) : { asks: [], answers: [], steps: [] };
+    const gone = [];
+    for (let i = 0; i < keep && size() > budget - (short ? 0 : room);) {
+      if (conversation[i].role === 'system' || conversation[i] === short || String(conversation[i].content).startsWith(SUMMARY_HEAD)) { i += 1; continue; } // the summary stands for all that went before
       let end = i + 1;
       if (conversation[i].tool_calls) while (end < keep && conversation[end].role === 'tool') end += 1; // the answers go with their call
-      conversation.splice(i, end - i);
+      gone.push(...conversation.splice(i, end - i));
       keep -= end - i; dropped += end - i;
     }
     for (let at = conversation.findIndex((m) => m.role !== 'system'); dropped && at >= 0 && at < keep && conversation[at].role === 'tool'; at = conversation.findIndex((m) => m.role !== 'system')) { // never start the history on an orphaned answer
-      conversation.splice(at, 1); keep -= 1;
+      gone.push(...conversation.splice(at, 1)); keep -= 1;
     }
     if (dropped && !conversation.some((m) => m.content === SMALL_WINDOW_NOTE)) {
       const at = conversation.findIndex((m) => m.role !== 'system');
       conversation.splice(at < 0 ? conversation.length : at, 0, { role: 'system', content: SMALL_WINDOW_NOTE });
+    }
+    if (dropped && room) {
+      for (const m of gone) addToShort(kept, m);
+      if (!short) { const at = conversation.findIndex((m) => m.role !== 'system'); short = { role: 'user', content: '' }; conversation.splice(at < 0 ? conversation.length : at, 0, short); shortened.set(short, kept); }
+      short.content = shortText(kept, room);
+      if (typeof onShort === 'function') onShort();
     }
   }
   return true;
@@ -482,13 +554,17 @@ export function retryAfterMs(value, now = Date.now()) {
  * The body is usually a short JSON object with the reason. It is trimmed so
  * the message stays readable, and it never carries the key back.
  */
-async function errorDetail(res) {
+async function errorDetail(res, found = {}) {
   try {
     const text = await res.text();
     if (!text) return '';
     let message = text.trim();
     try {
-      const parsed = JSON.parse(message);
+      let parsed = JSON.parse(message);
+      if (Array.isArray(parsed)) [parsed] = parsed; // Google wraps its error in a list
+      // Google puts the wait it asks for in the body, not in a Retry-After header
+      const delay = (Array.isArray(parsed?.error?.details) ? parsed.error.details : []).map((d) => /^(\d+(?:\.\d+)?)s$/.exec(String(d?.retryDelay ?? ''))).find(Boolean);
+      if (delay) found.retryAfter = Math.round(Number(delay[1]) * 1000);
       message = parsed?.error?.message ?? parsed?.message ?? parsed?.detail
         ?? parsed?.error ?? message;
     } catch {
@@ -591,6 +667,7 @@ export const RETRY_WAITS = [1_000, 3_000, 8_000];
 const MAX_RETRY_WAIT_MS = 60_000;
 /** Only what can change by itself: a busy provider (429, 5xx), a stall, an unreachable address. Auth, 400, a missing model and the rest are never retried. */
 export function retryable(err) {
+  if (err?.certificate) return false; // waiting does not mend a certificate
   if (err?.code === 'chat.stalled' || err?.code === 'chat.unreachable') return true;
   return err?.code === 'chat.http' && (err.status === 429 || (err.status >= 500 && err.status <= 599));
 }
@@ -616,8 +693,10 @@ async function* streamRound(args, retry = null) {
   for (let attempt = 0; ; attempt += 1) {
     try {
       const gen = streamRoundOnceGen(args);
-      for (;;) { const r = await gen.next(); answered(); reportPictures(); if (r.done) return r.value; shownAny = true; yield r.value; }
+      for (;;) { const r = await gen.next(); answered(); reportPictures(); if (r.done) { if (retry.serverErrors) retry.serverErrors.left = retry.serverErrors.max; return r.value; } shownAny = true; yield r.value; }
     } catch (err) {
+      // `serverErrors` ({ left, max }) counts 5xx answers in a row from this provider, over rounds and models: at none left nothing is sent again, and any answer puts it back to max
+      if (retry.serverErrors && err?.status >= 500 && (retry.serverErrors.left -= 1) <= 0) throw err;
       // a request that holds a picture: no answer or a 5xx goes once more WITH it (the usual short wait); a second failure, or a refusal (400/422) that names the picture, sends it at once without it
       if (typeof retry.onPictureFail === 'function' && !shownAny && !args.signal?.aborted && isPictureFailure(err) && stripAll(args.body.messages)) {
         pictureFails += 1;
@@ -654,7 +733,12 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
   let res;
   // The same watchdog covers the wait for the first answer: without it a provider
   // that takes the request and never replies holds the chat for five minutes.
-  const sent = pictures && Array.isArray(body.messages) ? { ...body, messages: await pictures.fit(body.messages) } : body;
+  let sent = pictures && Array.isArray(body.messages) ? { ...body, messages: await pictures.fit(body.messages) } : body;
+  // OpenAI's own service takes the reply limit under this name, and its reasoning models refuse the other one
+  if (sent.max_tokens !== undefined && /^https:\/\/api\.openai\.com\//i.test(`${baseUrl}/`)) {
+    const { max_tokens, ...rest } = sent;
+    sent = { ...rest, max_completion_tokens: max_tokens };
+  }
   if (pictures) {
     pictures.carried = holdsPictures(sent.messages);
     if (pictures.carried) { // only the count and the size are kept, for the cause of a failure
@@ -673,7 +757,11 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
   } catch (err) {
     if (stalled) throw new ConnectError('chat.stalled', 'The provider did not answer in time');
     if (err?.name === 'AbortError') return { text: '', toolCalls: [], aborted: true };
-    throw new ConnectError('chat.unreachable', `Could not reach ${baseUrl}`);
+    const code = String(err?.cause?.code ?? '');
+    const certificate = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY/.test(code);
+    const failed = new ConnectError('chat.unreachable', `Could not reach ${baseUrl}${certificate ? `: its certificate was refused (${code})` : ''}`);
+    failed.certificate = certificate;
+    throw failed;
   } finally {
     clearTimeout(firstTimer);
   }
@@ -681,18 +769,33 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
   let reader = null;
   let buffer = '';
   let text = '';
+  let reasoning = ''; // reasoning_content as it came, for the providers that ask for it back
   let finish = null;
+  const details = []; // OpenRouter's reasoning_details, in the order they came: they go back with the tool calls they led to
   let shown = 0; // how much of `text` was passed on (all of it, unless a written-out tool call is being held back)
   const toolCalls = new Map();
+  // the reasons a provider gives for ending that are not an ending
+  const ended = (round) => {
+    if (finish === 'error' || finish === 'network_error') {
+      const failed = new ConnectError('chat.http', 'The provider ended the reply with an error');
+      failed.status = 502;
+      throw failed;
+    }
+    if (finish === 'sensitive') return { ...round, finish: 'content_filter' };
+    if (finish !== 'model_context_window_exceeded') return round;
+    if (!round.text.trim()) throw new ConnectError('chat.http', 'The provider sent an error: model_context_window_exceeded');
+    return { ...round, finish: 'length' };
+  };
   try {
-    if (res.status === 401 || res.status === 403) throw new ConnectError('chat.unauthorized', `The provider rejected that key`);
+    if (res.status === 401 || res.status === 403) throw Object.assign(new ConnectError('chat.unauthorized', `The provider rejected that key`), { status: res.status });
     if (!res.ok) {
       // The provider usually says why in the body. Throwing that away leaves
       // the person with "the provider answered 404" and nothing to act on.
-      const detail = await errorDetail(res);
+      const found = {};
+      const detail = await errorDetail(res, found);
       const failed = new ConnectError('chat.http', `The provider answered ${res.status}${detail ? `: ${detail}` : ''}`);
       failed.status = res.status;
-      failed.retryAfter = retryAfterMs(res.headers?.get?.('retry-after'));
+      failed.retryAfter = retryAfterMs(res.headers?.get?.('retry-after')) || found.retryAfter || 0;
       throw failed;
     }
     if (!res.body) throw new ConnectError('chat.empty', 'The provider returned no stream');
@@ -726,7 +829,7 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
         if (!line.startsWith('data:')) continue;
 
         const payload = line.slice(5).trim();
-        if (payload === '[DONE]') return { text, toolCalls: finishCalls(toolCalls), finish, shown };
+        if (payload === '[DONE]') return ended({ text, toolCalls: finishCalls(toolCalls), finish, shown, reasoning, details });
 
         let parsed;
         try {
@@ -748,6 +851,7 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
         // DeepSeek and Nvidia, reasoning on OpenRouter). It is passed on, never mixed into the reply.
         const thought = delta?.reasoning_content ?? delta?.reasoning;
         if (typeof thought === 'string' && thought && onThinking) onThinking(thought);
+        if (typeof delta?.reasoning_content === 'string') reasoning += delta.reasoning_content;
         if (typeof delta?.content === 'string' && delta.content) {
           text += delta.content;
           if (!hideMarkup) { yield delta.content; shown = text.length; } else {
@@ -775,13 +879,14 @@ async function* streamRoundOnceGen({ baseUrl, headers, body, signal, fetchImpl, 
           }
         }
         collectToolCall(toolCalls, delta?.tool_calls);
+        if (Array.isArray(delta?.reasoning_details)) details.push(...delta.reasoning_details);
       }
     }
   } finally {
     reader?.releaseLock?.();
   }
 
-  return { text, toolCalls: finishCalls(toolCalls), finish, shown, unended: !finish }; // here the stream just closed: no [DONE]
+  return ended({ text, toolCalls: finishCalls(toolCalls), finish, shown, reasoning, details, unended: !finish }); // here the stream just closed: no [DONE]
 }
 
 /**
@@ -846,6 +951,7 @@ function finishCalls(toolCalls) {
     id: call.id || `call_${call.name}`,
     type: 'function',
     function: { name: call.name, arguments: call.arguments || '{}' },
+    ...(call.extra ? { extra_content: call.extra } : {}), // Gemini signs its calls and wants the signature back with them
   }));
 }
 
@@ -858,6 +964,7 @@ function collectToolCall(into, fragments) {
     if (fragment.id) existing.id = fragment.id;
     if (fragment.function?.name) existing.name += fragment.function.name;
     if (fragment.function?.arguments) existing.arguments += fragment.function.arguments;
+    if (fragment.extra_content) existing.extra = fragment.extra_content;
     into.set(index, existing);
   }
 }
@@ -875,7 +982,8 @@ export function mergeSameRole(messages) {
   for (const m of messages) {
     const last = out[out.length - 1];
     if (last && plain(last) && plain(m) && last.role === m.role) {
-      out[out.length - 1] = { ...last, content: typeof last.content === 'string' && typeof m.content === 'string' ? `${last.content}
+      const reasoned = [last.reasoning_content, m.reasoning_content].filter(Boolean).join('');
+      out[out.length - 1] = { ...last, ...(reasoned ? { reasoning_content: reasoned } : {}), content: typeof last.content === 'string' && typeof m.content === 'string' ? `${last.content}
 
 ${m.content}` : [...parts(last.content), ...parts(m.content)] };
     } else out.push(m);

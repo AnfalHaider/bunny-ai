@@ -1,5 +1,5 @@
 // v0.1.23 C: the end check for a written document, in ONE nudge, once per reply; silent for a question, code, one source, Plan mode, no tools, helpers, a card, a late reply.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
@@ -9,9 +9,11 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { endCheckApplies, endCheckText, settleReply } from '../src/server/harness/endCheck.js';
 import { inventedValues } from '../src/server/harness/inventedValues.js';
-import { finishCheck, taskUpdate } from '../src/server/harness/checklist.js';
+import { finishCheck as checkNow, taskUpdate } from '../src/server/harness/checklist.js';
 import { startApp, post } from './helpers.js';
 
+// The dates written here are invented against one fixed day: the check accepts the real day's date, so it is given that day.
+function finishCheck(ctx, text) { mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 25, 12).getTime() }); try { return checkNow(ctx, text); } finally { mock.timers.reset(); } }
 const ctxOf = ({ written = ['out/summary.md'], read = ['notes/a.md', 'notes/b.md'], mode = 'code', perm = 'default', noTools = false, doc = '# Summary\nowner: Sara, due 23 Dec, 45 tasks\n', readText = ['1: owner: Ravi'] } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'bunny-endc-')); mkdirSync(join(root, 'out'), { recursive: true }); for (const w of written) { try { writeFileSync(join(root, w), doc); } catch { /* a path with no folder */ } }
   return { root, typed: ['Summarise the notes'], workMode: mode, permissionMode: perm, state: { tasks: [], checklist: [], noTools, b: { written: [...written], readFiles: [...read], readText: [...readText], addedText: [doc], tools: 0, ran: 0 } } };

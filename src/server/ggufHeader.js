@@ -30,8 +30,31 @@ const NOT_GGUF = (name) => `${name} doesn't start like a real GGUF model file. N
 
 const SCALAR = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8 };
 const WANT = new Set(['general.architecture', 'general.file_type', 'general.license', 'general.name', 'general.type', 'general.alignment', 'split.count', 'general.quantization_version']);
-const wantedKey = (k, arch) => WANT.has(k) || (arch && /^[a-z0-9_.-]+\.(context_length|block_count|embedding_length|attention\.head_count|attention\.head_count_kv)$/.test(k) && k.startsWith(`${arch}.`));
+const wantedKey = (k, arch) => WANT.has(k) || (arch && /^[a-z0-9_.-]+\.(context_length|block_count|expert_count|embedding_length|attention\.head_count|attention\.head_count_kv|attention\.key_length|attention\.value_length)$/.test(k) && k.startsWith(`${arch}.`));
 const utf8 = new TextDecoder('utf-8', { fatal: true });
+/** The only settings kept when they are a list (one number per layer), and the longest such list that is kept. */
+const PER_LAYER = /\.attention\.head_count(_kv)?$/;
+const MAX_LAYERS = 4096n;
+/** The memory one token of a chat needs when the header does not say enough to work it out. */
+export const UNKNOWN_KV_BYTES = 131072;
+
+/** Bytes of chat memory per token (16-bit keys and values), worked out from the header's facts. Per-layer head counts are added up layer by layer. */
+export function kvBytesPerToken(f) {
+  const { blockCount, embeddingLength, headCount, headCountKv } = f ?? {};
+  if (!blockCount || !embeddingLength || !headCount || !headCountKv) return UNKNOWN_KV_BYTES;
+  const at = (v, i) => (Array.isArray(v) ? v[i] : v);
+  if ([headCount, headCountKv].some((v) => Array.isArray(v) && v.length !== blockCount)) return UNKNOWN_KV_BYTES;
+  let total = 0;
+  for (let i = 0; i < blockCount; i += 1) {
+    const heads = at(headCount, i);
+    const kv = at(headCountKv, i);
+    if (!(heads > 0) || !(kv > 0)) return UNKNOWN_KV_BYTES;
+    const width = embeddingLength / heads;
+    // the wider of the two: a file may name keys wider than embedding/heads (Qwen3 does), and a figure too low can freeze the PC
+    total += kv * (Math.max(width, f.keyLength ?? 0) + Math.max(width, f.valueLength ?? 0)) * 2;
+  }
+  return Math.round(total);
+}
 
 /** A sequential reader that never reads past the file, the byte cap or what is left. */
 function reader(handle, size, cap, name) {
@@ -65,12 +88,13 @@ function reader(handle, size, cap, name) {
   };
 }
 
-async function value(r, type, keep) {
+async function value(r, type, keep, asList = false) {
   if (type === 8) { const b = await r.str(); return keep ? (() => { try { return utf8.decode(b); } catch { return refuse('bad-text', 'This file holds text that is not valid. Bunny won\'t run it.'); } })() : null; }
   if (type === 9) {
     const it = await r.u32(); const n = await r.u64();
     if (n > LIMITS.array) refuse('array-too-long', 'This file has a list that is far too long. Bunny won\'t run it.');
     if (it === 9) refuse('nested', 'This file has lists inside lists. Bunny won\'t run it.');
+    if (asList && n <= MAX_LAYERS && [0, 1, 2, 3, 4, 5].includes(it)) { const list = []; for (let i = 0n; i < n; i++) list.push(await value(r, it, true)); return list; }
     if (it === 8) { for (let i = 0n; i < n; i++) await r.str(); } else { const sz = SCALAR[it]; if (!sz) refuse('bad-type', 'This file uses a value type Bunny doesn\'t know.'); await r.skip(n * BigInt(sz)); }
     return null;
   }
@@ -124,7 +148,7 @@ export async function readGguf(file, { mode = 'full', name = null } = {}) {
         continue;
       }
       const keep = wantedKey(key, arch);
-      const v = await value(r, type, keep);
+      const v = await value(r, type, keep, keep && PER_LAYER.test(key));
       if (keep) kv[key] = v;
       if (key === 'general.architecture') {
         if (typeof v !== 'string' || !/^[a-z0-9_.-]{1,64}$/.test(v)) refuse('bad-arch', 'This file names no model type Bunny recognises.');
@@ -144,10 +168,12 @@ export async function readGguf(file, { mode = 'full', name = null } = {}) {
       if (a <= 0n || (a & (a - 1n)) !== 0n || a > BigInt(LIMITS.alignment)) refuse('alignment', 'This file has an odd internal layout. Bunny won\'t run it.');
       alignment = a;
     }
+    const heads = (v) => (Array.isArray(v) ? v : Number(v ?? 0) || null);
     const facts = {
       version, architecture: arch, fileType: kv['general.file_type'] ?? null, license: kv['general.license'] ?? null, modelName: kv['general.name'] ?? null,
-      contextLength: Number(kv[`${arch}.context_length`] ?? 0) || null, blockCount: Number(kv[`${arch}.block_count`] ?? 0) || null,
-      embeddingLength: Number(kv[`${arch}.embedding_length`] ?? 0) || null, headCount: Number(kv[`${arch}.attention.head_count`] ?? 0) || null, headCountKv: Number(kv[`${arch}.attention.head_count_kv`] ?? 0) || null,
+      contextLength: Number(kv[`${arch}.context_length`] ?? 0) || null, blockCount: Number(kv[`${arch}.block_count`] ?? 0) || null, expertCount: Number(kv[`${arch}.expert_count`] ?? 0) || 0,
+      embeddingLength: Number(kv[`${arch}.embedding_length`] ?? 0) || null, headCount: heads(kv[`${arch}.attention.head_count`]), headCountKv: heads(kv[`${arch}.attention.head_count_kv`]),
+      keyLength: Number(kv[`${arch}.attention.key_length`] ?? 0) || null, valueLength: Number(kv[`${arch}.attention.value_length`] ?? 0) || null,
       tensorCount: Number(tensorCount), templates, size,
     };
     if (mode === 'list') return facts;

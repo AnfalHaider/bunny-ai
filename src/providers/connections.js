@@ -158,7 +158,8 @@ async function defaultProbe({ baseUrl, apiKey, local = false, auth = null }, fet
     throw new ConnectError('probe.unauthorized', 'The provider rejected that key');
   }
   if (signed.status >= 500) throw new ConnectError('probe.unavailable', `Provider returned ${signed.status}`);
-  if (guarded) return { ok: true, keyVerified: true };
+  // refused or unknown without the key and answered with it (Google: 404, then 200): the key was accepted
+  if (guarded || signed.status === 200) return { ok: true, keyVerified: true };
   // The anonymous list was 404 and the signed one was not a clear yes or no:
   // the key may still be fine, so connect without claiming it was verified.
   return { ok: true, keyVerified: false };
@@ -180,6 +181,9 @@ export function onThisNetwork(provider, baseUrl) {
  *   catalog?: ReadonlyArray<any>
  * }} deps
  */
+/** The providers known to answer no chat, a free model's included, without a valid key. An added provider is not known. */
+const KEY_REQUIRED = new Set(['nvidia', 'anthropic', 'openai', 'google', 'openrouter', 'deepseek', 'groq', 'together', 'mistral', 'xai', 'fireworks', 'cerebras']);
+
 export function createProviderRegistry({ secrets, probe = defaultProbe, catalog: builtIn = PROVIDERS, discover = discoverModels, windows = withLocalWindows, modelTtlMs = 5 * 60_000, managed = null }) {
   // The built-in providers, then any the person added (custom: true).
   const catalog = [...builtIn];
@@ -220,6 +224,8 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
         lastError: s.lastError,
         connectedAt: s.connectedAt,
         keyVerified: s.status === 'connected' ? s.keyVerified : false,
+        keyRefused: s.status === 'connected' && s.keyRefused === true, // kept for this run only
+        keyCheckable: KEY_REQUIRED.has(provider.id) && !provider.custom, // whether an answered chat can prove the key
       };
     });
   }
@@ -299,7 +305,7 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
     catch (err) { throw err instanceof ConnectError ? err : new ConnectError('probe.failed', 'Could not verify this provider'); }
     if (local) return { ok: true, message: 'Connected. The server answered.' };
     // an accepted key is no longer 'unverified'; not when the connection changed while the probe was out (every change replaces the object)
-    if (result?.keyVerified && state.get(id) === current) state.set(id, { ...current, keyVerified: true });
+    if (result?.keyVerified && state.get(id) === current) state.set(id, { ...current, keyVerified: true, keyRefused: false });
     return { ok: true, message: result?.keyVerified ? 'Connected. The key was accepted.' : 'Reached, but this provider does not check keys on this call.' };
   }
 
@@ -320,7 +326,7 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
     if (!keyVerified && !unverified) return { saved: false, unverified: true };
     try { await secrets.set(`provider:${id}`, key); }
     catch { throw new ConnectError('secret.failed', 'The new key could not be saved. The old one is still in use.'); }
-    state.set(id, { ...current, maskedKey: maskSecret(key), keyVerified, lastError: null });
+    state.set(id, { ...current, maskedKey: maskSecret(key), keyVerified, keyRefused: false, lastError: null });
     modelCache.delete(id);
     return { saved: true, provider: list().find((p) => p.id === id) };
   }
@@ -430,6 +436,26 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
 
   const find = (id) => catalog.find((p) => p.id === id) ?? null;
 
+  /**
+   * Before a chat request: the connection whose key is about to be used, or null when its answer could say nothing about the key
+   * (no single connection at this address). Only a provider known to refuse a chat without a key can prove it; a 401 counts for any.
+   */
+  function keyTicket(baseUrl) {
+    const at = catalog.filter((p) => p.kind === 'apiKey' && state.get(p.id)?.status === 'connected' && state.get(p.id).baseUrl === baseUrl);
+    return at.length === 1 ? { id: at[0].id, current: state.get(at[0].id), proves: KEY_REQUIRED.has(at[0].id) && !at[0].custom } : null;
+  }
+
+  /** How the provider answered that request. Says whether the mark changed; nothing changes when the connection did in the meantime. */
+  function keyAnswered(ticket, status) {
+    if (!ticket || state.get(ticket.id) !== ticket.current) return false;
+    const { current } = ticket;
+    if (status === 200 && ticket.proves && (!current.keyVerified || current.keyRefused)) state.set(ticket.id, { ...current, keyVerified: true, keyRefused: false });
+    else if (status === 200 && current.keyRefused) state.set(ticket.id, { ...current, keyRefused: false }); // answered again (a 401 can be about credit too); it still proves nothing
+    else if (status === 401 && !current.keyRefused) state.set(ticket.id, { ...current, keyVerified: false, keyRefused: true });
+    else return false;
+    return true;
+  }
+
   // Whatever writes a provider's secret or state takes its turn, per provider: a Disconnect pressed while a new key is still being tried
   // comes after it, so it can never be undone by it.
   const turns = new Map();
@@ -441,7 +467,7 @@ export function createProviderRegistry({ secrets, probe = defaultProbe, catalog:
 
   return {
     list, connect: inTurn(connect), test, replaceKey: inTurn(replaceKey), connectWithToken: inTurn(connectWithToken), disconnect: inTurn(disconnect),
-    models, hydrate, addProvider, removeProvider: inTurn(removeProvider), find,
+    models, hydrate, addProvider, removeProvider: inTurn(removeProvider), find, keyTicket, keyAnswered,
   };
 }
 
