@@ -34,14 +34,15 @@ test('Not set up: one button, the size and place on the card, nothing downloaded
 
 test('Ready: the PC line, the graphics switch, the idle choice and a row with a fit badge for every model; Too big has no Download', async ({ page }) => {
   await ready(page);
-  await expect(card(page).locator('.lm-pc')).toContainText('This PC:');
+  await expect(card(page).locator('.lm-pc')).toContainText('Memory:');
+  await expect(card(page).locator('.lm-pc')).toContainText('Graphics card:');
   await expect(card(page).getByLabel('Use graphics card')).toBeChecked();
   await expect(card(page).getByLabel('Stop after idle')).toHaveValue('10');
   await expect(card(page).locator('.lm-model')).toHaveCount(5);
   await expect(card(page).locator('.lm-fit.big')).toHaveText('Too big');
   await expect(card(page).locator('.lm-model[data-model="gpt-oss-20b"]')).toContainText('is available');
-  await expect(card(page).locator('.lm-state')).toContainText('Ready · Runs on:');
-  await expect(card(page)).toContainText('not a phone, not another PC, and not Bunny itself');
+  await expect(card(page).locator('.lm-state')).toContainText('Ready. Runs on your graphics card.');
+  await expect(card(page)).toContainText('can be done only in this window, not from a phone or another PC.');
   await expect(card(page)).toContainText('Nothing downloaded yet');
   await expect(card(page).getByRole('button', { name: 'Download gpt-oss 20B' })).toBeDisabled();
   await expect(card(page).locator('.lm-model[data-model="qwen3-4b"]')).toContainText('Uses tools');
@@ -81,7 +82,8 @@ test('the chat menu lists a downloaded model under Bunny local, with what it can
   await page.goto('/');
   await page.locator('#picker-button').click();
   await expect(page.locator('.picker-panel')).toContainText('Ministral 3 3B');
-  await expect(page.locator('.picker-panel')).toContainText('Bunny local · chat only');
+  await expect(page.locator('.picker-panel')).toContainText('On this PC');
+  await expect(page.getByRole('option', { name: /Ministral 3 3B/ })).toContainText('Chat only');
   await expect(page.locator('#model-get-more')).toBeVisible();
 });
 
@@ -197,7 +199,7 @@ test('the chat\'s memory error is a card with two buttons; a missing program sho
   await page.reload();
   await card(page).getByRole('button', { name: 'Manage' }).click();
   await expect(card(page).getByRole('button', { name: 'Download again Qwen3 8B' })).toBeVisible();
-  await expect(card(page)).toContainText("Show in folder: Bunny's window only"); // a browser tab has no folder to show
+  await expect(card(page)).toContainText('To open it, use the Bunny window.'); // a page that is not the window says why there is no button // a browser tab has no folder to show
   await request.post('/api/local-models/fake', { data: { raise: 'none' } });
 });
 

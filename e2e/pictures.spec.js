@@ -34,10 +34,21 @@ async function begin(page, request, entry) {
     // the e2e profile shows every model (every spec sets this to 'all'; the committed pictures were drawn that way), and no model, allow-list or alias carried over from a spec
     modelFilter: 'all', providerId: null, model: null, allowlist: [], aliases: {},
     confineCommands: 'auto', pcSearchEnabled: true, pcSearchAfter: 'show', pcSearchExcluded: [], pcSearchNoticeShown: false, autoJudgeModel: '', updateUrl: '',
+    // the live bunny draws its moves from the same fixed sequence on timers, which would move the words picked after it: pictures are taken with it still
+    bunnyReacts: false,
   } });
   // the folders an earlier spec trusted for Auto are listed in Settings, Permissions: none on a fresh profile
   for (const f of (await (await request.get('/api/folder-trust')).json()).folders ?? []) await request.delete('/api/folder-trust', { data: { folder: f.folder } });
   await page.clock.setFixedTime(new Date(FIXED_TIME));
+  // the calm bunny from before the first script: the chat starts her before the settings arrive, and the live one would draw from that sequence
+  await page.addInitScript(() => {
+    const calm = () => {
+      const root = document.documentElement;
+      root.dataset.bunny = 'calm';
+      new MutationObserver((records) => { if (root.dataset.bunny !== 'calm' || records.some((r) => r.oldValue !== 'calm')) window.bunnyWoke = true; }).observe(root, { attributeFilter: ['data-bunny'], attributeOldValue: true });
+    };
+    if (document.documentElement) calm(); else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); calm(); } }).observe(document, { childList: true });
+  });
   // the app's own random picks (the working-line words, greetings) come from a fixed sequence: the same screen every run
   await page.addInitScript(() => { let seed = 20260115; Math.random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; }; });
   await page.addInitScript(() => { try { localStorage.setItem('bunny.workMode', 'chat'); localStorage.setItem('bunny.modelAuto', '1'); localStorage.setItem('bunny.rail', '1'); } catch { /* storage blocked */ } });
@@ -81,6 +92,7 @@ for (const [name, entry] of entries) {
       };
       try { await scene(page, api, entry);
       await settle(page);
+      expect(await page.evaluate(() => ({ bunny: document.documentElement.dataset.bunny, woke: Boolean(window.bunnyWoke), live: Boolean(document.querySelector('.is-live')) })), 'the calm bunny, from start to picture').toEqual({ bunny: 'calm', woke: false, live: false });
       // PIC-OFFSET: a page or panel scrolled to a fraction of a pixel (a scene scrolls an element into view) draws its text on half-pixel lines, so a picture could differ from run to run by that.
       // Every scroll position is made a whole number of pixels before the picture is taken.
       await page.evaluate(() => {

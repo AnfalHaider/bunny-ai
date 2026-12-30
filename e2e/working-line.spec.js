@@ -6,6 +6,9 @@ import { resetProfile } from './helpers.js';
 // W4-5b: the "Thinking…" row and the hopping bunny are ONE live line, always the last thing in the reply. It opens to the streaming
 // thinking, settles into a quiet "Thought for Ns" row when the model moves on, and a saved reply shows the same row.
 
+// the finished row: how long it took, then the first sentence of the thought
+const THOUGHT = /^Thought for \d+s · The page has three price cards and a comparison table\.$/;
+
 const frame = (d) => `data: ${JSON.stringify({ choices: [{ delta: d }] })}\n\n`;
 let server; let port;
 test.beforeAll(async () => {
@@ -93,27 +96,27 @@ test('when the model moves on the thinking settles into "Thought for Ns", which 
   await expect(page.locator('.bunny-working')).toHaveCount(0);
   const row = page.locator('details.thinking').last();
   await expect(row).toBeVisible();
-  await expect(row.locator('summary')).toHaveText(/^Thought for \d+s$/);
+  await expect(row.locator('summary')).toHaveText(THOUGHT);
   await expect(row).not.toHaveAttribute('open', '');
   await row.locator('summary').click();
   await expect(row.locator('.thinking-text')).toContainText('Keep the card order.');
 });
 
-test('a reopened chat shows the same "Thought for Ns" row, and an old chat without the time shows just "Thought"', async ({ page, request }) => {
+test('a reopened chat shows the same "Thought for Ns" row, and an old chat without the time shows "Thought" with no time', async ({ page, request }) => {
   await ask(page);
   await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
-  await expect(page.locator('details.thinking summary').last()).toHaveText(/^Thought for \d+s$/);
+  await expect(page.locator('details.thinking summary').last()).toHaveText(THOUGHT);
   const id = new URL(page.url()).searchParams.get('s') ?? (await (await request.get('/api/sessions')).json())[0].id;
   await page.goto(`/src/ui/index.html?s=${id}`);
   await expect(page.locator('#messages .msg').first()).toBeVisible();
-  await expect(page.locator('details.thinking summary').last()).toHaveText(/^Thought for \d+s$/);
+  await expect(page.locator('details.thinking summary').last()).toHaveText(THOUGHT);
   // a chat saved before the time was kept
   const old = await request.post('/api/sessions', { data: { title: 'Old', messages: [
     { id: 'u1', role: 'user', kind: 'text', content: 'hi', at: new Date().toISOString() },
     { id: 'a1', role: 'assistant', kind: 'text', content: 'hello', thinking: 'Let me think.', at: new Date().toISOString() },
   ] } });
   await page.goto(`/src/ui/index.html?s=${(await old.json()).id}`);
-  await expect(page.locator('details.thinking summary').last()).toHaveText('Thought');
+  await expect(page.locator('details.thinking summary').last()).toHaveText('Thought · Let me think.');
 });
 
 test('"Show thinking" (transcript view Thinking) opens the line by default', async ({ page, request }) => {

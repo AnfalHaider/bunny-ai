@@ -119,7 +119,11 @@ test.describe('F8: on a touch screen the controls are at least 32 px high', () =
       await load(page, w, h);
       expect((await box(page, '#mode-button')).height, '#mode-button').toBeGreaterThanOrEqual(31.5);
       await page.locator('#picker-button').click();
-      for (const sel of ['#job-select', '.picker-foot .picker-chip >> nth=0']) expect((await box(page, sel)).height, sel).toBeGreaterThanOrEqual(31.5);
+      // every control of the model list: search, Filters, the rows with their Details, and Job and Effort
+      await expect(page.locator('.picker-foot select')).toHaveCount(2);
+      const low = await page.locator('.picker-panel').evaluate((panel) => [...panel.querySelectorAll('button:not(.picker-handle), input, select')]
+        .map((el) => ({ what: el.className || el.id || el.tagName, height: el.getBoundingClientRect().height })).filter((c) => c.height > 0 && c.height < 31.5));
+      expect(low, 'controls under 32 px').toEqual([]);
     });
   }
 });

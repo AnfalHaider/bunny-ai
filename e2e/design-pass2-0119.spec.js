@@ -1,9 +1,15 @@
 import { test, expect } from '@playwright/test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { resetProfile } from './helpers.js';
 
 // 0.1.19 design pass 2 (Design's AUDIT.md, findings 12 to 21), on an invented profile.
 
 test.beforeEach(async ({ request }) => { await resetProfile(request); });
+
+// A folder of its own: the temp folder itself holds the test run's data folder, and Bunny does not work in a folder that holds it.
+const workDir = () => mkdtempSync(join(tmpdir(), 'bunny-pick-'));
 
 test('12: the connector safety words show on the Connectors tab only, in one line with the rest behind a link', async ({ page }) => {
   await page.goto('/src/ui/customize.html');
@@ -68,13 +74,14 @@ test('14: first-run card on a phone: the empty chat is padded by the message box
 });
 
 test('15: first-run card with a folder picked: step 2 is "Choose a folder" with no "(optional)"; a new chat (no folder) keeps it', async ({ page, request }) => {
-  await request.put('/api/settings', { data: { firstRunDone: false } });
+  // Auto mode: an ordinary folder has a line to confirm there (in other modes it is saved at once)
+  await request.put('/api/settings', { data: { firstRunDone: false, defaultPermissionMode: 'auto' } });
   await page.goto('/');
   const step2 = page.locator('#first-run .fr-step').nth(1);
   await expect(step2).toContainText('Choose a folder, if you like');
   // R4: there is no Chat/Code switch; picking a folder is what makes the second step read as plain 'Choose a folder'
   await page.evaluate(() => { window.bunnyDesktop = { ...(window.bunnyDesktop ?? {}), pickFolder: async () => (window.__dir ?? null) }; });
-  await page.evaluate((d) => { window.__dir = d; }, process.env.TEMP || '/tmp');
+  await page.evaluate((d) => { window.__dir = d; }, workDir());
   await page.locator('#first-run').getByRole('button', { name: 'Choose a folder' }).click();
   await page.locator('.folder-confirm').getByRole('button', { name: 'Use this folder' }).click(); // R4: the pick is confirmed before it is written
   await expect(step2).not.toContainText('if you like');
@@ -188,8 +195,8 @@ test('26 + 28 + 22: on a phone the delete dialog is centred and its buttons are 
 });
 
 test('15: the first-run card "Choose a folder" opens the same native folder dialog as the chip, and on a pick the chip shows the folder (also in Code mode)', async ({ page, request }) => {
-  await request.put('/api/settings', { data: { firstRunDone: false } });
-  const dir = process.env.TEMP || '/tmp';
+  await request.put('/api/settings', { data: { firstRunDone: false, defaultPermissionMode: 'auto' } }); // Auto: the pick has a line to confirm
+  const dir = workDir();
   await page.addInitScript((d) => { window.__picks = 0; window.bunnyDesktop = { ...(window.bunnyDesktop ?? {}), pickFolder: async () => { window.__picks += 1; return d; } }; }, dir);
   for (const code of [false, true]) {
     await page.goto('/');
@@ -202,6 +209,20 @@ test('15: the first-run card "Choose a folder" opens the same native folder dial
     await expect(page.locator('#error')).toHaveText('');
     await request.put('/api/settings', { data: { firstRunDone: false } });
   }
+});
+
+test('15: picking a folder that holds Bunny\'s own data is refused with a notice that says why, and no folder is set', async ({ page, request }) => {
+  await request.put('/api/settings', { data: { firstRunDone: false } });
+  // the temp folder holds the test run's data folder
+  await page.addInitScript((d) => { window.bunnyDesktop = { ...(window.bunnyDesktop ?? {}), pickFolder: async () => d }; }, tmpdir());
+  await page.goto('/');
+  await page.locator('#first-run').getByRole('button', { name: 'Choose a folder' }).click();
+  const notice = page.getByRole('alert').filter({ hasText: 'Choose a smaller folder' });
+  await expect(notice).toBeVisible();
+  await expect(notice).toBeInViewport();
+  await expect(notice).toContainText('This one holds Windows, your whole user folder or Bunny\'s own data.');
+  await expect(page.locator('.folder-confirm')).toHaveCount(0);
+  await expect(page.locator('#folder-text')).toHaveText(/No folder/i);
 });
 
 test('disabled buttons in a Settings row keep 3:1 contrast (the greyed Install on Desktop app)', async ({ page }) => {

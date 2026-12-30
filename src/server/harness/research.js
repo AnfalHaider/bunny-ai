@@ -1,6 +1,6 @@
 /**
  * v0.1.20 piece G: web research that follows the sites the person gave.
- *   - researchGate: web_search is refused until each given site's front page was read; a search for a name that only the person's files or the given pages carry is refused;
+ *   - researchGate: web_search is refused until each given site's front page was tried; a search for a name that only the person's files or the given pages carry is refused;
  *     a guessed address on a given site (one no read page linked to) is allowed once.
  *   - the source ledger: every address actually fetched or read in this chat (ctx.state.sources). uncitedLinks finds links in the final text that were never read.
  * Nothing here fetches or writes: it reads ctx and the work folder only.
@@ -65,7 +65,17 @@ export function givenSites(ctx) {
 }
 
 const seenUrl = (ctx, url) => { const n = normUrl(url); return n ? ledger(ctx).some((s) => s.norm === n) : false; };
-const frontRead = (ctx, site) => ledger(ctx).some((s) => originOf(s.url) === site.origin && /^\/?$/.test(new URL(s.url).pathname.replace(/\/+$/, '')) || s.norm === normUrl(site.start));
+/** Is this address the site's front page, or the address as the person wrote it? */
+const isFront = (url, site) => originOf(url) === site.origin && /^\/?$/.test(new URL(trimUrl(url)).pathname.replace(/\/+$/, '')) || normUrl(url) === normUrl(site.start);
+/** Read, or at least tried: a dead, refused or private address must not hold the web search back for good. */
+const frontDone = (ctx, site) => [...ledger(ctx).map((s) => s.url), ...(ctx.state.tried ?? [])].some((u) => isFront(u, site));
+
+/** An attempt to open an address, whatever came back. Only the research rule reads it: it is no source, and no name or link comes from it. */
+export function triedUrl(ctx, url) {
+  const written = String(url ?? '').trim();
+  const forms = /^[a-z][a-z0-9+.-]*:\/\//i.test(written) ? [written] : [`https://${written}`, `http://${written}`]; // typed without http://
+  for (const form of forms) if (normUrl(form)) (ctx.state.tried ??= []).push(trimUrl(form));
+}
 
 /** Capitalised names in some text: two or more capitalised words in a row, or a single capitalised word that is not the first of its sentence. */
 function namesIn(text) {
@@ -88,7 +98,7 @@ export function researchGate(ctx, name, args) {
   if (!sites.length) return null;
   const g = bucket(ctx);
   if (SEARCH_TOOLS.has(name)) {
-    const unread = sites.filter((s) => !frontRead(ctx, s));
+    const unread = sites.filter((s) => !frontDone(ctx, s));
     if (unread.length) return { error: `ERROR: the person gave you ${unread[0].start}; follow its links (browser_read numbers) first. Next step: open that address, read it, and open the pages it links to before any web search.` };
     // a name that only the person's files or the given pages carry: the real web has other things under it
     const query = String(args?.query ?? args?.q ?? '');

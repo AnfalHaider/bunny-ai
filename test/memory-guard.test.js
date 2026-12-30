@@ -33,13 +33,16 @@ test('only one body over 1 MB is read at a time: a second gets 429 and a plain m
   const { base } = await startApp(t);
   const { body: session } = await post(base, '/api/sessions', { title: 'big' });
   const path = `/api/sessions/${session.id}/messages`;
+  // a chat takes one reply at a time (409), so the second large message goes to another chat: what stops it is the slot
+  const { body: other } = await post(base, '/api/sessions', { title: 'big too' });
+  const otherPath = `/api/sessions/${other.id}/messages`;
   // the first: declares 3 MB and has sent only a part, so it holds the one slot
   const holder = http.request({ host: new URL(base).hostname, port: new URL(base).port, path, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': 3 * 1024 * 1024 } });
   holder.on('error', () => {});
   holder.write('x'.repeat(10));
   await settle(300);
   const second = await new Promise((resolve) => {
-    const req = http.request({ host: new URL(base).hostname, port: new URL(base).port, path, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': 2 * 1024 * 1024 } }, (res) => {
+    const req = http.request({ host: new URL(base).hostname, port: new URL(base).port, path: otherPath, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': 2 * 1024 * 1024 } }, (res) => {
       let text = '';
       res.on('data', (c) => { text += c; });
       res.on('end', () => { resolve({ status: res.statusCode, text }); });
@@ -93,6 +96,7 @@ test('v0.1.10 (QA 4c-8): the slot is per request type: a slow large message does
   const { base } = await startApp(t);
   const url = new URL(base);
   const { body: session } = await post(base, '/api/sessions', { title: 'types' });
+  const { body: other } = await post(base, '/api/sessions', { title: 'types too' }); // a chat takes one reply at a time, so the second message has its own
   const open = (path, declared) => {
     const out = { status: null, text: '' };
     const req = http.request({ host: url.hostname, port: url.port, path, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': declared } }, (res) => {
@@ -107,10 +111,16 @@ test('v0.1.10 (QA 4c-8): the slot is per request type: a slow large message does
   const message = open(`/api/sessions/${session.id}/messages`, 3 * 1024 * 1024); // holds the message slot
   await settle(300);
   const importing = open('/api/import', 2 * 1024 * 1024); // a different type: not told to wait
-  const secondMessage = open(`/api/sessions/${session.id}/messages`, 2 * 1024 * 1024);
+  const secondMessage = open(`/api/sessions/${other.id}/messages`, 2 * 1024 * 1024);
   await settle(400);
   assert.equal(secondMessage.status, 429, 'the same type waits');
+  assert.match(secondMessage.text, /Another large message is being sent/);
   assert.notEqual(importing.status, 429, 'a different type is not blocked by it');
   assert.doesNotMatch(importing.text, /request\.busy/);
-  for (const o of [message, importing, secondMessage]) o.req.destroy();
+  message.req.destroy();
+  await settle(300);
+  const after = open(`/api/sessions/${other.id}/messages`, 2 * 1024 * 1024);
+  await settle(400);
+  assert.equal(after.status, null, 'the slot was given back: the next large message is being read, not told to wait');
+  for (const o of [importing, secondMessage, after]) o.req.destroy();
 });

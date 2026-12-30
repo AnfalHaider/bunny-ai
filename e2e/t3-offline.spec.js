@@ -174,7 +174,8 @@ test('a model on this PC picked by hand: its failure is its own, never "you are 
   await request.post('/api/providers/custom', { data: { name: 'PC app', baseUrl: `http://127.0.0.1:${app.address().port}/v1` } });
   await page.goto('/');
   await page.locator('#picker-button').click();
-  await page.locator('.picker-panel [role="option"]').filter({ hasText: 'PC app' }).first().click();
+  // the provider's name stands once, in the heading of its group (the approved model list), so the row is picked from under that heading
+  await page.locator('.picker-group', { hasText: 'PC app' }).locator('+ .picker-row .picker-model').click();
   await request.put('/api/network', { data: { offline: true } });
   const posted = sends(page);
   await page.locator('#input').fill('for this PC only');

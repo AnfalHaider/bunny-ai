@@ -1430,6 +1430,9 @@ button.pc-chip:hover { background: var(--hover); }
   .mode-tab { min-height: 44px; }
   .side-projects #new-project, #new-project { min-height: 44px; }
   .toggle { min-height: 44px; }
+  /* the model list's small controls take a finger: 32 px at least (the drag handle stays a handle) */
+  .picker-panel .picker-filters-btn, .picker-panel .picker-details-link, .picker-panel .picker-chip, .picker-panel .picker-clear, .picker-panel .picker-back, .picker-panel .picker-fav, .picker-panel .ghost.sm { min-height: 32px; }
+  .picker-panel .picker-move { width: 32px; height: 32px; }
   /* the Settings switches are a checkbox inside a label: the label (what a tap lands on) is 44 px high and the box a little larger, the look is the same */
   label.switch, label.account-check, .row .right > label { display: inline-flex; align-items: center; gap: var(--sp-3); min-height: 44px; min-width: 44px; }
   label.account-check input[type="checkbox"] { width: 20px; height: 20px; }

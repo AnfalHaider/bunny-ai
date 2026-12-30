@@ -33,6 +33,23 @@ for (const [name, width, height] of [['360', 360, 780], ['landscape', 740, 360]]
   });
 }
 
+for (const [name, width, height] of [['360', 360, 780], ['landscape', 740, 360]]) {
+  test(`${name}: on the Artifacts page the Select bar and the Undo message stand above the phone bar`, async ({ page, request }) => {
+    await resetProfile(request);
+    for (let i = 1; i <= 12; i += 1) await request.post('/api/artifacts', { data: { title: `Allotment note ${i}`, content: 'sow the beans', kind: 'markdown' } });
+    await page.setViewportSize({ width, height });
+    await page.goto('/src/ui/artifacts.html');
+    const barTop = () => page.locator('#phone-places').evaluate((el) => el.getBoundingClientRect().top);
+    const bottom = (sel) => page.locator(sel).evaluate((el) => el.getBoundingClientRect().bottom);
+    await page.locator('#art-select').click();
+    expect(await bottom('#art-bar'), 'the Select bar').toBeLessThanOrEqual(await barTop());
+    await page.locator('#art-select').click();
+    await page.getByRole('button', { name: 'Delete Allotment note 12' }).click();
+    await expect(page.locator('.art-toast')).toBeVisible();
+    expect(await bottom('.art-toast'), 'the Undo message').toBeLessThanOrEqual(await barTop());
+  });
+}
+
 test('inside the app the open place marks its entry', async ({ page, request }) => {
   await resetProfile(request);
   await page.setViewportSize({ width: 360, height: 780 });

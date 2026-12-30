@@ -2,7 +2,7 @@
  * v0.1.20 piece B: called after every tool result. It feeds the evidence the checklist, the plan and the questions work from (what ran, what was written, what was read), and passes
  * the address of a page the tools read to the source ledger (piece G's sawSource). A hook never stops the reply: it only records.
  */
-import { sawSource } from './research.js';
+import { sawSource, triedUrl } from './research.js';
 import { tickFromEvidence } from './checklist.js';
 import { readFileSync, opendirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -293,6 +293,7 @@ export function forgetReads(ctx, scope = 'main') { if (ctx?.state?.b?.readSeen) 
  * It also ticks the plan from the record (ctx.state.tasks, ctx.state.tasksTicked): the caller shows the new list.
  */
 export function afterTool(ctx, name, args, result, scope = 'main') {
+  if (URL_TOOLS.has(name) && typeof args?.url === 'string') triedUrl(ctx, args.url); // the search rule waits for the attempt, not for success
   if (URL_TOOLS.has(name) && typeof args?.url === 'string' && wasRead(name, result)) {
     const url = /^https?:/i.test(args.url) ? args.url : /^Page: .* — (\S+)$/m.exec(String(result?.content ?? result))?.[1] ?? args.url; // typed without http://: the address the page itself gives
     if (!isOwnAddress(url, ctx.ownPort)) sawSource(ctx, url, result); // the page text feeds piece G's link and name checks

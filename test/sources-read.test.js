@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { afterTool } from '../src/server/harness/afterTool.js';
-import { sourcesLine } from '../src/server/harness/research.js';
+import { sourcesLine, researchGate } from '../src/server/harness/research.js';
 import { emptyState } from '../src/server/harness/index.js';
 import { declinedText, toolErrorText } from '../src/server/chat.js';
 import { browserResultText } from '../src/server/browserTools.js';
@@ -35,4 +35,35 @@ test('an open that failed, was refused or gave no page is not', () => {
 test('Bunny AI\'s own address is never listed, another port on this PC is', () => {
   for (const url of ['http://127.0.0.1:7700/api/artifacts/x/raw', 'http://localhost:7700/', 'http://[::1]:7700/a', '127.0.0.1:7700']) assert.equal(listed('read_url', url, 'text'), '', url);
   assert.match(listed('read_url', 'http://127.0.0.1:5173/', 'text'), /5173/);
+});
+
+// The research rule waits for an ATTEMPT at each address the person gave, whatever came back; the list still holds only pages read.
+const asked = (url, extra = {}) => ({ ...ctx(), typed: [`please read ${url} and then look around`], ...extra });
+const search = (c) => researchGate(c, 'web_search', { query: 'allotment beans' });
+
+test('a given address that was tried lets the search go on: dead, 404, private, declined, and Bunny AI\'s own', () => {
+  for (const [url, result] of [
+    ['https://dead.example/a', toolErrorText('fetch failed')],
+    ['https://site.example/gone', toolErrorText('Could not read the page (404)')],
+    ['https://site.example/slow', toolErrorText('The page took too long')],
+    ['http://10.0.0.5/', toolErrorText('That address is on a private network')],
+    ['https://site.example/b', declinedText('Open the page')],
+    ['http://127.0.0.1:7700/api/artifacts/x/raw', 'text'],
+  ]) {
+    const c = asked(url);
+    assert.ok(search(c)?.error, `not tried yet, the search waits: ${url}`);
+    afterTool(c, 'read_url', { url }, result);
+    assert.equal(search(c), null, result);
+    assert.equal(sourcesLine(c), '', 'nothing was read');
+    assert.equal(c.state.g?.names.size ?? 0, 0, 'no name is taken from a failed attempt');
+    assert.equal(c.state.g?.links.size ?? 0, 0, 'no link is taken from a failed attempt');
+  }
+});
+
+test('an address given without being tried still holds the search back, also after another one was tried', () => {
+  const c = asked('https://one.example/ and https://two.example/');
+  afterTool(c, 'read_url', { url: 'https://one.example/' }, toolErrorText('fetch failed'));
+  assert.match(search(c).error, /two\.example/);
+  afterTool(c, 'browser_open', { url: 'two.example' }, 'The browser panel did not answer.');
+  assert.equal(search(c), null, 'typed without http:// by the model, it still counts');
 });
