@@ -41,6 +41,7 @@ test('the folder card: the model\'s reason is plain text; a pick with nothing to
     { final: 'Done.' },
   ]);
   await page.goto('/');
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await ask(page, 'fix my notes');
   const card = page.locator('.folder-card');
   await expect(card).toBeVisible({ timeout: 15_000 });
@@ -63,6 +64,7 @@ test('10: Not now before a pick, and after a pick that showed the Auto line, wri
     { final: 'Understood.' },
   ]);
   await page.goto('/');
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await ask(page, 'edit files please');
   const card = page.locator('.folder-card');
   await expect(card).toBeVisible({ timeout: 15_000 });
@@ -118,6 +120,7 @@ test('26: the files are copied only after the folder\'s trust question is answer
     { final: 'Copied.' },
   ]);
   await page.goto('/');
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await ask(page, 'write a note');
   await expect(page.getByText('Here is a note.')).toBeVisible({ timeout: 20_000 });
   const id = new URL(page.url()).searchParams.get('s');
@@ -175,6 +178,7 @@ test('a Chats-level device has no folder chip, and the card says to choose the f
   await connectModel(request, [{ tool: ['request_capability', { capability: 'code_mode', reason: 'edit files' }] }, { final: 'ok' }]);
   await asDevice(page, 'chats');
   await page.goto('/');
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await expect(page.locator('#folder-chip')).toBeHidden();
   await ask(page, 'edit my files');
   const card = page.locator('.folder-card');
@@ -211,6 +215,7 @@ test('after a pick in Smart mode the chat shows the folder it works in, and the 
   await request.put('/api/settings', { data: { defaultPermissionMode: 'smart' } });
   await connectModel(request, [{ tool: ['request_capability', { capability: 'code_mode', reason: 'edit your notes' }] }, { final: 'Done.' }]);
   await page.goto('/');
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await ask(page, 'fix my notes');
   const card = page.locator('.folder-card');
   await expect(card).toBeVisible({ timeout: 15_000 });
@@ -228,6 +233,7 @@ test('while the reply is held back, the card stays and says which folder it now 
   await request.put('/api/settings', { data: { defaultPermissionMode: 'smart' } });
   await connectModel(request, [{ tool: ['request_capability', { capability: 'code_mode', reason: 'edit your notes' }] }, { think: 'Reading the folder' }]);
   await page.goto('/');
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await ask(page, 'fix my notes');
   const card = page.locator('.folder-card');
   await expect(card).toBeVisible({ timeout: 15_000 });
@@ -242,6 +248,7 @@ test('Stop after the folder was saved keeps the folder and the tools on for the 
   await request.put('/api/settings', { data: { defaultPermissionMode: 'ask' } });
   await connectModel(request, [{ tool: ['request_capability', { capability: 'code_mode', reason: 'edit your notes' }] }, { think: 'Reading the folder' }]);
   await page.goto('/');
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await ask(page, 'fix my notes');
   const card = page.locator('.folder-card');
   await expect(card).toBeVisible({ timeout: 15_000 });

@@ -238,6 +238,7 @@ const replying = new Set(); // chats with a reply running (a rewind waits for it
 const answering = new Map(); // chat id -> the response answering it: one reply per chat
 // A response that has ended or lost its reader no longer holds the chat.
 const stillAnswering = (id) => { const res = answering.get(id); return Boolean(res && !res.writableEnded && !res.destroyed); };
+const unsaved = new Map(); // chat id -> the request whose reply is not yet saved: a page whose connection broke reads the chat only once this is empty
 
 function readBody(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
@@ -2980,11 +2981,12 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
 
     const sessionMatch = path.match(/^\/api\/sessions\/([a-f0-9-]{36})$/);
     if (sessionMatch && method === 'GET') {
+      const busy = stillAnswering(sessionMatch[1]) || unsaved.has(sessionMatch[1]); // looked at BEFORE the chat is read, so an old chat never goes out as finished
       const session = await dropRefusedFolder(await sessions.get(sessionMatch[1]));
       // Opening a finished chat is reading it: it is no longer "ready".
       if (['ready', 'failed'].includes(replyStatus.get(sessionMatch[1])) && url.searchParams.get('seen') === '1') replyStatus.delete(sessionMatch[1]);
       return session
-        ? sendJson(res, 200, { ...session, context: sessions.context(session), answering: stillAnswering(session.id) || undefined })
+        ? sendJson(res, 200, { ...session, context: sessions.context(session), answering: busy || undefined })
         : sendJson(res, 404, { code: 'session.notFound', message: 'No such session' });
     }
     if (sessionMatch && method === 'PATCH') {
@@ -5768,7 +5770,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
       res.once('close', () => { if (replyAborts.get(id) === controller) replyAborts.delete(id); });
       replying.add(id); // REWIND: the chat is busy until this reply is over
       if (!session.incognito) await drafts.begin(id, { model, providerId });
-      req.draftOf = id; // however this reply ends, its draft goes (createServer, below)
+      req.draftOf = id; // however this reply ends, its draft goes (replyOver, below)
+      unsaved.set(id, req);
       res.on('close', () => {
         replying.delete(id);
         if (!res.writableEnded) clientGone = true;
@@ -6364,8 +6367,14 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
     }
   }
 
+  /** A reply's request is over, however it ended and from wherever it came: its draft goes, and the chat stops counting as answering. */
+  async function replyOver(req) {
+    if (!req.draftOf) return;
+    try { await drafts.done(req.draftOf); } finally { if (unsaved.get(req.draftOf) === req) unsaved.delete(req.draftOf); }
+  }
+
   const server = createServer((req, res) => {
-    route(req, res).finally(() => (req.draftOf ? drafts.done(req.draftOf) : undefined)).catch((err) => {
+    route(req, res).finally(() => replyOver(req)).catch((err) => {
       if (!res.headersSent) {
         const status = err?.status === 409 || err?.status === 400 ? err.status : err?.code === 'request.tooLarge' ? 413 : err?.code === 'request.busy' ? 429 : err instanceof ConnectError ? 400 : 500;
         sendJson(res, status, { code: err?.code ?? 'server.error', message: err.message });
@@ -6492,7 +6501,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
   async function openLan(lan, passcode) {
     await stopRemote(); // starting again ends any earlier session
     const server2 = createServer((req, res2) => {
-      remoteRoute(req, res2).catch((err) => { if (!res2.headersSent) sendJson(res2, 500, { code: 'server.error', message: 'Something went wrong.' }); res2.end(); void err; });
+      remoteRoute(req, res2).finally(() => replyOver(req)).catch((err) => { if (!res2.headersSent) sendJson(res2, 500, { code: 'server.error', message: 'Something went wrong.' }); res2.end(); void err; });
     });
     const listenAt = (port) => new Promise((resolve, reject) => { const onError = (err) => reject(err); server2.once('error', onError); server2.listen(port, lan, () => { server2.off('error', onError); resolve(); }); });
     try { await listenAt(server.address()?.port ?? 0); } catch { await listenAt(0).catch((err) => { throw Object.assign(new Error('Bunny could not open to other devices: ' + err.message), { code: 'remote.listen' }); }); }

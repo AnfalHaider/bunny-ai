@@ -57,7 +57,9 @@ for (const how of ['window', 'window-line', 'device-chats', 'device-everything']
         expect(m.docH, 'no vertical scroll').toBeLessThanOrEqual(m.vh + 1);
         inside('the app', m.app); inside('the composer', m.composer); inside('the row under the box', m.under); inside('Send', m.send);
         expect(m.send.width, 'Send keeps its size').toBeGreaterThanOrEqual(35);
-        if (m.chip && m.chip.width > 0) expect(m.chip.right, 'the chip ends before Send').toBeLessThanOrEqual(m.send.left - 4);
+        // owner-b3 (approved): on an upright phone the model has its own row above Send; elsewhere it ends before Send on the same row
+        if (m.chip && m.chip.width > 0 && w <= 700 && h >= 501) { expect(m.chip.bottom, 'the model row is above Send').toBeLessThanOrEqual(m.send.top - 4); inside('the model button', m.chip); }
+        else if (m.chip && m.chip.width > 0) expect(m.chip.right, 'the chip ends before Send').toBeLessThanOrEqual(m.send.left - 4);
         expect(m.input.width, 'the message box has room to type').toBeGreaterThan(120);
       });
     }

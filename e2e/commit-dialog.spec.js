@@ -27,6 +27,7 @@ test('Commit in the Changes tab commits the ticked file and nothing is pushed', 
   await request.post('/api/providers/custom', { data: { name: 'F3 model', baseUrl: model.url } });
   const made = await (await request.post('/api/sessions', { data: { title: 'commit chat', folder: dir, permissionMode: 'accept' } })).json();
   await page.goto(`/?s=${made.id}`);
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await page.locator('#input').fill('write a note');
   await page.locator('#send').click();
   await expect(page.getByText('Written.')).toBeVisible({ timeout: 30_000 });

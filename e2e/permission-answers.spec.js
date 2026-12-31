@@ -19,6 +19,7 @@ async function start(request, page, { permissionMode, steps }) {
   await request.post('/api/folder/check', { data: { folder: dir } });
   const made = await (await request.post('/api/sessions', { data: { title: 'answers', folder: dir, workMode: 'code', permissionMode } })).json();
   await page.goto(`/?s=${made.id}`);
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await page.locator('#input').fill('run it');
   await page.locator('#send').click();
   const card = page.locator('.live-permission:not(.question-card)').first();

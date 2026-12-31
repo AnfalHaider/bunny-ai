@@ -21,6 +21,7 @@ for (const language of ['en', 'es', 'fr', 'ar']) {
       await page.goto(`/?s=${made.id}`);
       await expect(page.locator('#picker-button')).toContainText('A Rather Long Model Name');
       await page.locator('#input').fill('x'); // Send, not Stop
+      await expect(page.locator('#branch-chip')).toBeVisible(); // Code mode is applied when the chat has loaded
       // one look at the page for all of them: the box moves while the new-chat screen settles
       const [picker, branch, ...row] = await page.evaluate(() => ['#picker-button', '#branch-chip', '#attach', '#voice', '#folder-chip', '#mode-button', '#send'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.width ? { x: r.x, y: r.y, width: r.width, height: r.height } : null; }));
       for (const b of row) { expect(b.height).toBeGreaterThanOrEqual(44); expect(b.width).toBeGreaterThanOrEqual(44); expect(b.x + b.width).toBeLessThanOrEqual(width + 0.5); expect(b.x).toBeGreaterThanOrEqual(-0.5); }

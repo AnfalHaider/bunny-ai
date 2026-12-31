@@ -73,6 +73,7 @@ test.describe('a folder change while a reply runs', () => {
     const made = await (await request.post('/api/sessions', { data: { title: 'Busy', ...(folder ? { folder } : {}) } })).json();
     await fakeWindow(page);
     await page.goto(`/?s=${made.id}`);
+    await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
     await page.locator('#input').fill('please keep going');
     await page.locator('#send').click();
     await expect(page.locator('#stop')).toBeVisible({ timeout: 15_000 });

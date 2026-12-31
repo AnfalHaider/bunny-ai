@@ -23,6 +23,7 @@ async function start(page, request, width, height, { steps, trust = false, mode 
   const made = await (await request.post('/api/sessions', { data: { title: 'arrives', folder: dir, workMode: 'code', permissionMode: mode } })).json();
   await page.setViewportSize({ width, height });
   await page.goto(`/?s=${made.id}`);
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   if (trust) await expect(page.locator('#fr-trust-card')).toBeVisible({ timeout: 20_000 });
   await page.locator('#input').fill('write a lot, then ask');
   await page.locator('#send').click();
