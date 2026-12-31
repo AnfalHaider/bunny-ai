@@ -266,6 +266,7 @@ function renderComposerHeader() {
     const modelAbilities = ab ? ab.abilities : [];
     indicator.textContent = state.selected.model + (modelAbilities.length ? ` · ${modelAbilities.join(', ')}` : '');
   }
+  state.workPanes?.folderChanged?.(); // the Changes panel's empty words follow the chat's folder
 }
 
 // ---------------------------------------------------------------------------
@@ -5529,6 +5530,7 @@ async function boot() {
     copy: async (text) => { flashStatus((await copyText(text)) ? 'Path copied' : 'Could not copy'); },
     rewindCtx,
     say,
+    folderChoice: () => (devicePicks() && !((state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder) ? chooseFolder : null), // the Changes panel's button: the folder chip's own picker
     canCommit: () => !isDevicePage(), // the server refuses a device too; the button is not drawn for one
   });
   $('sidebar-toggle')?.addEventListener('click', (e) => {
