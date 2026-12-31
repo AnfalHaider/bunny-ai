@@ -3015,7 +3015,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
     // Any failure of the model itself (busy, refused, empty, cut off mid-work, unreachable)
     // goes to the next model. What was already done is saved, so the next one carries on from there.
     // offline, any failure moves on: a model that cannot start (no memory, file gone) says nothing about the next one
-    const errored = Boolean(result.errorCode) && !result.broken && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && !result.errorCode.startsWith('attachment.') && result.errorInfo?.scope !== 'other'));
+    const errored = Boolean(result.errorCode) && !result.broken && !result.errorCode.startsWith('attachment.') && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other'));
     if (!errored || result.aborted) break;
     // W6-5: what the server just learned is applied here at once, so Auto does not offer a dead model or a cooling provider again.
     if (result.errorInfo?.unavailable) { const dead = state.models.find((m) => m.providerId === pick.providerId && m.id === pick.id); if (dead) dead.unavailable = result.errorInfo.message ?? 'not available for this account'; }
@@ -3757,7 +3757,7 @@ async function sendTurn(forced, text, done) {
   let { result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal });
   let resent = false; // sent again for a turn the server may already hold
   // the network dropped under this reply: the same pick as before a send, on the turn the server already has
-  if (!result.aborted && !result.broken && result.errorCode && !ranStep && !offlineLocal && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
+  if (!result.aborted && !result.broken && result.errorCode && !result.errorCode.startsWith('attachment.') && !ranStep && !offlineLocal && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
     const local = await offlineModels();
     if (local.length) {
       $('error').textContent = '';

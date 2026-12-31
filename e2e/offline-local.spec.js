@@ -638,3 +638,22 @@ test('the waiting line names a file of the person\'s own by its name, not its id
   await expect(page.locator('.bunny-working')).not.toContainText('own:');
   let_go();
 });
+
+for (const [how, offlineFirst] of [['offline', true], ['with the network gone under the send', false]]) {
+  test(`${how}, a file Bunny refuses is not sent on without it to another model`, async ({ page, request }) => {
+    await connectAnthropic(page);
+    await download(request, MINISTRAL, QWEN);
+    await open(page);
+    let posts = 0;
+    await page.route(/\/api\/sessions\/[^/]+\/messages$/, (route) => { posts += 1; return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'attachment.tooLarge', message: 'big.txt is too large.' }) }); });
+    if (offlineFirst) await goOffline(page, request);
+    else await request.put('/api/network', { data: { offline: true } });
+    await page.locator('#file-input').setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+    await say(page, 'read this');
+    await expect(page.locator('#error')).toContainText('big.txt is too large.');
+    await expect(page.locator('#input')).toHaveValue('read this');
+    await expect(page.locator('#pending-files')).toContainText('big.txt');
+    await page.waitForTimeout(1000);
+    expect(posts).toBe(1);
+  });
+}

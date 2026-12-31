@@ -438,3 +438,29 @@ test('the "could not save" line stays under the reply after it ends, and goes wi
   await send(page, 'next');
   await expect(page.locator('#not-saved')).toHaveCount(0);
 });
+
+test('/help during Try again after a reply that ran steps: the steps are not doubled', async ({ page, request }) => {
+  await readyStepping(page, request);
+  await send(page, 'make a page');
+  await expect(page.locator('#messages')).toContainText('The page is made.');
+  await expect(page.locator('#stop')).toBeHidden();
+  await page.evaluate(() => { // from here on the reply is written by the test
+    const real = window.fetch;
+    window.fetch = async (url, options = {}) => {
+      if (options.method !== 'POST' || !/\/messages$/.test(String(url))) return real(url, options);
+      const text = new TextEncoder();
+      return new Response(new ReadableStream({ start(body) { window.push = (event, data) => body.enqueue(text.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    };
+  });
+  await page.locator('#messages .msg.assistant').getByRole('button', { name: 'Retry' }).last().click();
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.evaluate(() => window.push('delta', { text: 'Second try.' }));
+  await expect(page.locator('#messages')).toContainText('Second try.');
+  const groups = await page.locator('#messages .tool-group').count();
+  const people = await page.locator('#messages .msg.user').count();
+  await send(page, '/help');
+  await expect(page.locator('#messages')).toContainText('Commands');
+  await expect(page.locator('#messages .tool-group')).toHaveCount(groups);
+  await expect(page.locator('#messages .msg.user')).toHaveCount(people);
+  await expect(page.locator('#messages')).toContainText('Second try.');
+});
