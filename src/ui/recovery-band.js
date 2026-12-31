@@ -13,13 +13,15 @@ const when = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', 
 
 /** What the band says for these rows. `say(key)` gives the words. */
 export function bandWords(rows, say) {
+  const many = rows.length > 1;
   const about = (r) => {
     if (r.store === 'settings') {
       const rest = r.held ? say('recovery.held') : r.copyFrom ? say('recovery.good').replace('{date}', when(r.copyFrom)) : say('recovery.none');
-      return { first: say(r.held ? 'recovery.firstHeld' : 'recovery.first'), rest };
+      return { first: r.held ? `${say('recovery.inUse')} ${say('recovery.firstHeld')}` : say('recovery.first'), rest };
     }
     // a held file has nothing to choose, so its sentence does not ask for a choice
-    return { first: say(r.held && r.store !== 'connections' ? `recovery.heldBody.${r.store}` : `recovery.body.${r.store}`), rest: say(r.held ? 'recovery.held' : 'recovery.kept') };
+    if (r.held) return { first: `${say('recovery.inUse')} ${say(`recovery.heldBody.${r.store}`)}`, rest: say('recovery.heldShort') };
+    return { first: say(`recovery.body.${r.store}`), rest: many ? '' : say('recovery.kept') };
   };
   const acts = (r) => {
     if (r.held) return [];
@@ -27,15 +29,15 @@ export function bandWords(rows, say) {
     const fresh = { choice: 'fresh', label: say('recovery.fresh'), primary: !r.copyFrom };
     return r.copyFrom ? [restore, fresh] : [fresh];
   };
-  const title = rows.length === 1 ? say(`recovery.title.${rows[0].store}`) : say('recovery.title.many').replace('{n}', String(rows.length));
-  return { title, rows: rows.map((r) => ({ store: r.store, label: rows.length > 1 ? say(`recovery.label.${r.store}`) : '', ...about(r), acts: acts(r) })) };
+  const title = many ? say('recovery.title.many').replace('{n}', String(rows.length)) : say(`recovery.${rows[0]?.held ? 'heldTitle' : 'title'}.${rows[0]?.store}`);
+  return { title, under: many ? say('recovery.manyKept') : '', rows: rows.map((r) => ({ store: r.store, label: many ? say(`recovery.label.${r.store}`) : '', ...about(r), acts: acts(r) })) };
 }
 
 const make = (tag, className, textContent) => Object.assign(document.createElement(tag), { className, ...(textContent ? { textContent } : {}) });
 
 async function choose(store, choice, say) {
   if (choice === 'fresh') {
-    const { ok } = await askConfirm({ title: say('recovery.freshAsk'), lines: [say(`recovery.freshLine.${store}`), say('recovery.freshKept')], action: say('recovery.fresh') });
+    const { ok } = await askConfirm({ title: say('recovery.freshAsk'), lines: [say(`recovery.freshLine.${store}`), say(store === 'connections' ? 'recovery.freshKept.connections' : 'recovery.freshKept')], action: say('recovery.fresh') });
     if (!ok) return false;
   }
   try {
@@ -65,6 +67,7 @@ function draw(host, told, say) {
   }
   const band = bandWords(rows, say);
   words.append(make('h2', '', band.title));
+  if (band.under) words.append(make('p', '', band.under));
   for (const row of band.rows) {
     const line = make('div', 'recovery-row');
     const text = make('p', '', `${row.label ? `${row.label}: ` : ''}${row.first} `);
