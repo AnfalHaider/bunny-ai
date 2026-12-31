@@ -15,7 +15,7 @@ const when = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', 
 export function bandWords(rows, say) {
   const many = rows.length > 1;
   // the settings sentences already say Auto is off; otherwise it is said once
-  const auto = rows.some((r) => r.store === 'settings') ? '' : say('recovery.autoAsks');
+  const auto = rows.some((r) => r.store === 'settings') ? '' : say(rows.every((r) => r.held) ? 'recovery.autoAsks' : 'recovery.autoUntilChoose');
   const alone = (text) => (many || !auto ? text : `${text} ${auto}`);
   const about = (r) => {
     if (r.store === 'settings') {
