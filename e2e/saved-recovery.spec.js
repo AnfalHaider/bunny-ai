@@ -5,13 +5,14 @@ import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { createApp } from '../src/server/app.js';
 import { memorySecretStore } from '../src/providers/connections.js';
+import { E2E_TOKEN } from './setup.js';
 
 const HALF = '{"permissionRules":{"global":[{"kind":"command"';
 
 async function bunny(files) {
   const dataDir = await mkdtemp(join(tmpdir(), 'bunny-e2e-recovery-'));
   for (const [name, text] of Object.entries(files)) await writeFile(join(dataDir, name), text);
-  const app = await createApp({ dataDir, fake: true, secretStore: memorySecretStore(), discover: async () => [] });
+  const app = await createApp({ dataDir, fake: true, apiToken: E2E_TOKEN, secretStore: memorySecretStore(), discover: async () => [] });
   await new Promise((done) => app.server.listen(0, '127.0.0.1', done));
   const stop = async () => {
     await new Promise((done) => { app.server.close(() => done()); app.server.closeAllConnections?.(); });
