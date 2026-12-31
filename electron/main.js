@@ -260,6 +260,7 @@ const pcAttach = createPcAttach({
   allowedSender: mainFrameOnly,
 });
 ipcMain.handle('pcsearch:attach', (event, ref) => pcAttach(event, ref));
+ipcMain.handle('data:show-folder', async (event) => (mainFrameOnly(event) && !(await shell.openPath(dataDir)) ? { ok: true } : { ok: false }));
 // LOCAL-MODELS: Show in folder for Bunny local's models folder. No argument: the main process knows the folder itself, and only Bunny's own window may ask.
 ipcMain.handle('local:show-folder', async (event) => {
   if (!isOwn(event.senderFrame?.url ?? '')) return { ok: false, message: 'Not allowed' };

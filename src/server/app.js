@@ -3324,7 +3324,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       let saveSaid = false;
       const orSaid = (write) => write.catch((err) => {
         console.warn(`chat: not saved (${err.code ?? err.message})`);
-        if (!saveSaid) { saveSaid = true; send('notice', { text: 'Bunny could not save part of this chat. Check that the disk has room.' }); }
+        if (!saveSaid) { saveSaid = true; send('notice', { kind: 'chat.notSaved', text: 'Bunny could not save part of this chat. Check that the disk has room.' }); }
       });
       if (localStarting) send('notice', body.textOnly === true ? { text: QUICK_ASK_STARTING, localStarting: true } : { text: `Starting ${localStarting}… (first message after a start takes longer)` }); // LM-9: the Starting line
       // A helper's own steps are kept in its own chat; the main chat keeps its own.

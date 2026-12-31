@@ -2283,3 +2283,16 @@ html.embedded main.page:has(.place-head) { max-width: calc(940px + 2 * var(--sp-
   .art-acts .icon-btn { width: 36px; height: 36px; }
 }
 .picker-model .model-name { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A saved file that was set aside (store-notices.js): calm, no red, stays until closed. */
+.kept-list { display: grid; gap: var(--sp-4); margin: var(--sp-6) var(--sp-7) 0; max-height: 45vh; overflow: auto; flex: none; }
+.kept-list[hidden] { display: none; }
+.kept { display: flex; gap: var(--sp-6); align-items: flex-start; padding: var(--sp-6) var(--sp-7); background: var(--accent-soft); border: 1px solid var(--line-strong); border-radius: var(--r-xl); }
+.kept-mark { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--accent); font-weight: var(--fw-semibold); }
+.kept-words { flex: 1; min-width: 0; display: grid; gap: var(--sp-3); }
+.kept h2 { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.kept p, .kept ul { margin: 0; font-size: var(--fs-sm); }
+.kept ul { padding-left: 18px; }
+.kept-file { font-family: var(--font-mono); font-size: var(--fs-xs); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; overflow-wrap: anywhere; }
+.kept-acts { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+@media (max-width: 700px) { .kept { flex-direction: column; gap: var(--sp-4); } .kept-words { width: 100%; } .kept-acts button { flex: 1; min-height: 44px; } }

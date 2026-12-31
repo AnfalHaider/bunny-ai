@@ -40,6 +40,10 @@ contextBridge.exposeInMainWorld('bunnyDesktop', {
     copy: (ref) => ipcRenderer.invoke('pcsearch:copy', ref),
   },
   // OFFICE-MAKE: Open, Save as… and Show in folder for a file made in a chat with no folder, by the chat's id and the file's id (the main process asks the server; no path comes from the page)
+  // Bunny's own data folder, where a set-aside file is kept. No argument: the main process knows the folder.
+  dataFolder: {
+    show: () => ipcRenderer.invoke('data:show-folder'),
+  },
   localModels: {
     showFolder: () => ipcRenderer.invoke('local:show-folder'),
     chooseDownloadFolder: () => ipcRenderer.invoke('local:choose-download-folder'),

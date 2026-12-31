@@ -286,6 +286,7 @@ Plugins, skills and downloads from other apps are shown in my words: a `SKILL.md
 - **I can control the desktop** when you allow it: look at the screen, click, type and press keys.
 - **I build my own tools** when nothing else fits: small scripts you read and approve before I save them.
 - **I remember** lasting facts you share (read, change or remove them in **Settings → Memory**), and **I run tasks on a schedule** (**Schedules** in the sidebar).
+- **A saved file I can't read is kept, not written over:** if your memory, projects, skills, scheduled tasks, usage counts, account details, connectors or model folders are damaged, I start that list afresh, keep the old file in my data folder under a name ending in `.unreadable-` and the time, and show a card until you close it. If I can't save part of a chat, I say so in the chat.
 - **Auto picks the model** for each message, moves on when one doesn't answer, and tells you who answered.
 - **Branches, search, incognito chats, voice input, read-aloud, import and export.** A chat exports as Markdown, JSON or **PDF**.
 - **Search everything** (**Ctrl+K**) finds chats, places, actions and settings.
