@@ -487,3 +487,46 @@ test('a running model keeps the context it was started with in the chat\'s model
   assert.equal(after.contextLength, ctx);
   assert.equal(after.toolsOk, true, 'tools stay on while it runs at the context it was started with');
 });
+
+// ---- a result that cannot be saved while nobody is waiting for it is logged, never left uncaught (node:test fails a test on an uncaught rejection)
+const full = () => Object.assign(new Error('full'), { code: 'ENOSPC' });
+const failing = (places, when) => {
+  const save = places.setCheck.bind(places);
+  const lost = [];
+  places.setCheck = async (id, check, o) => { if (when(check)) { lost.push(check); throw full(); } return save(id, check, o); };
+  return lost;
+};
+
+test('a progress count that cannot be saved does not stop the check', async (t) => {
+  const { lm, places } = await service(t, { search: fakeSearch([result()]) });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => (await lm.placesView()).own[0]);
+  const lost = failing(places, (check) => check.state === 'running' && check.done === 7);
+  await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: async ({ onProgress }) => { onProgress(7); await new Promise((r) => setTimeout(r, 100)); return PASS; } });
+  await until(async () => (await checkOf(lm))?.state === 'passed');
+  assert.equal(lost.length, 1);
+});
+
+test('an automatic check whose note cannot be saved is logged, not left uncaught', async (t) => {
+  const pcOver = {};
+  const { lm, places } = await service(t, { search: fakeSearch([result()]), pcOver, toolCheck: { makeTools: () => ({}), runToolCheck: async () => PASS } });
+  const read = places.ownRecord.bind(places);
+  places.ownRecord = async (id) => { const rec = await read(id); if (rec?.found) pcOver.freeRam = 0.1 * GB; return rec; }; // by the time the check looks, the memory is gone
+  const lost = failing(places, (check) => String(check.note ?? '').startsWith('Not checked yet'));
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  await until(async () => lost.length);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(lost.length, 1);
+});
+
+test('once set-up shows as done, it is done: nothing still counts as busy while the result is being saved', async (t) => {
+  const { lm } = await service(t, { search: fakeSearch([result()]) });
+  await lm.removeAll();
+  await lm.setUp();
+  let seen = await lm.status();
+  for (const end = Date.now() + 15000; !seen.installed && Date.now() < end; seen = await lm.status()) await new Promise((r) => setImmediate(r));
+  assert.equal(seen.installed, true);
+  assert.equal(seen.setup, null);
+});
