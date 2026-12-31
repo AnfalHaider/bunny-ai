@@ -3882,15 +3882,16 @@ async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text
   }
   line.remove();
   state.streaming = null;
-  state.unsettledFiles = 0;
   setStreaming(false);
   if (state.sessionId !== sentTo) { // left in place (/new, /clear): what Bunny never got waits in its chat
     if (held) session = (await fetch(`/api/sessions/${sentTo}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) ?? session;
     if (held && !held(session)) keepForLater(sentTo, forced, text, files);
+    state.unsettledFiles = 0; // now with their chat (or with the message Bunny took)
     sessionStorage.removeItem(UNSENT);
     return;
   }
   sessionStorage.removeItem(UNSENT);
+  state.unsettledFiles = 0;
   if (held && !held(session)) {
     state.messages.splice(-2);
     const back = putRefusedBack(forced, text, files);
@@ -5938,7 +5939,8 @@ async function boot() {
   if (state.sessionId) { await openSession(state.sessionId); restoreUnsent(); }
   else { if (!state.streaming) paintMessages(); renderContext(null); } // a message sent while the page was starting keeps its live reply
   restoreDrafts();
-  setBeforeReload(keepUnsentForReload);
+  // not reloading: the chat list may have been read while Bunny was away, and the chat that holds the words has to be on it
+  setBeforeReload(() => { const reload = keepUnsentForReload(); if (!reload) loadSessions().catch(() => {}); return reload; });
   if (!state.sessionId && new URLSearchParams(location.search).has('incognito')) startNewChat({ incognito: true }); // asked for while a reply was being written
   paintFirstRun();
   renderMode();

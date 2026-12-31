@@ -131,3 +131,23 @@ test('a message sent while the reply is just ending waits, then goes once', asyn
   await expect(page.locator('#input')).toHaveValue('');
   expect(model.asked.length).toBe(2);
 });
+
+// Tech Lead's probe: the message with a file never arrives, the chat is left with /new, and the page's own "not running" reload comes a moment later.
+test('a send that never arrived, left with /new while Bunny cannot be reached: words and file are still there after it is back', async ({ page, request }) => {
+  await ready(page, request, { endMs: 1500 });
+  await send(page, 'an earlier message');
+  await expect(page.locator('#messages')).toContainText('The whole answer.');
+  const chat = chatId(page);
+  const gone = /\/api\/sessions\/[a-f0-9-]{36}(\/messages|\/stop)?$/;
+  await page.route(gone, (route) => route.abort());
+  await attach(page, 'kept.txt');
+  await send(page, 'never arrived'); // the reply is just ending: it waits in line, then goes and fails
+  await expect(page.locator('#broken-line')).toBeVisible({ timeout: 10_000 });
+  await send(page, '/new');
+  await page.waitForTimeout(5000);
+  await page.unroute(gone);
+  await page.waitForTimeout(1000);
+  await open(page, chat);
+  await expect(page.locator('#input')).toHaveValue('never arrived');
+  await expect(page.locator('#pending-files')).toContainText('kept.txt');
+});
