@@ -278,7 +278,7 @@ test('a connection of your own stays in the saved list while its definitions can
   await writeFile(join(dir, 'connections.json'), JSON.stringify([mine]));
   await writeFile(join(dir, 'custom-providers.json'), '[{');
   const { base } = await startApp(t, { dataDir: dir });
-  await connectProvider(base);
+  assert.equal((await post(base, '/api/providers/anthropic/connect', { apiKey: KEY })).status, 409);
   for (const name of ['connections.json', 'connections.json.lastgood']) assert.match(await text(dir, name), /custom-invented/, name);
 });
 
