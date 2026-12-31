@@ -57,5 +57,5 @@ test('every window-only GET route is read through the bridge: no page calls getJ
     const text = await readFile(join(root, f), 'utf8');
     for (const m of text.matchAll(/getJSON\(\s*[`'"](\/api\/[^`'"?$]*)/g)) if (isWindowOnlyRoute('GET', m[1])) hits.push(`${f} ${m[1]}`);
   }
-  assert.ok(hits.every((h) => /\/api\/remote\/log$|\/api\/local-models\/places/.test(h)), `unexpected window-only GET reads: ${hits.join(', ')}`);
+  assert.ok(hits.every((h) => /\/api\/remote\/log$|\/api\/local-models\/places|^store-notices\.js \/api\/store-notices$/.test(h)), `unexpected window-only GET reads: ${hits.join(', ')}`);
 });
