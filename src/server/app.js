@@ -1270,7 +1270,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
     // before every handler that changes a provider or a connection: nothing half done, no key stored or sent
     if (method !== 'GET' && /^\/api\/(providers|oauth)\//.test(path)) {
       try {
-        if (/^\/api\/providers\/custom/.test(path)) recovery.refuse('providers');
+        recovery.refuse('providers'); // the connection list is not saved while either is unreadable
         recovery.refuse('connections');
       } catch (err) { return sendJson(res, err.status, { code: err.code, message: err.message }); }
     }
