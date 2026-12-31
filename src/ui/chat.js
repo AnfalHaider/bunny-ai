@@ -2121,7 +2121,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
       if (!partLost && !cardLost) console.error(err);
       if (['permission', 'question', 'capability'].includes(event)) {
         if (!cardLost) { cardLost = true; state.cardNote = say('send.cardNotShown'); $('error').textContent = state.cardNote; } // it stays: Bunny waits for that answer without a limit
-      } else if (!partLost) { partLost = true; sayToast(say('send.partNotShown')); }
+      } else if (!partLost) { partLost = true; state.partNote = say('send.partNotShown'); if (!state.cardNote) $('error').textContent = state.partNote; }
     },
   };
   function flushNote() {
@@ -2162,8 +2162,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     state.openQuestion = null;
     setStreaming(false);
     bodyEl.classList.remove('is-streaming');
-    if (cardLost && $('error').textContent === state.cardNote) $('error').textContent = '';
-    if (cardLost) state.cardNote = null;
+    if (cardLost) { const shown = $('error').textContent === state.cardNote; state.cardNote = null; if (shown) $('error').textContent = ''; }
   }
 
   state.replyFailed = Boolean(aborted || errorInfo || errorCode); // a waiting message is not sent after that
@@ -3604,7 +3603,12 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
   const mine = {};
   answering = mine;
   const done = () => { if (answering === mine) answering = null; }; // a turn that ends late never opens the door a newer one closed
-  try { await sendTurn(forced, text, done); } finally { done(); setTimeout(() => waitLine.ended(), 0); }
+  state.partNote = null;
+  try { await sendTurn(forced, text, done); } finally {
+    done();
+    if (state.partNote && !$('error').textContent) $('error').textContent = state.partNote; // the read-back after the reply clears the line: said again
+    setTimeout(() => waitLine.ended(), 0);
+  }
 }
 
 /** Every change of chat comes through here (openSession and startNewChat): the waiting message stays with its own chat, as words in its box; a private or not yet made chat's is dropped. */
@@ -4521,9 +4525,15 @@ function bindErrorToast() {
   const el = $('error');
   if (!el) return;
   let timer = null;
-  const arm = () => { clearTimeout(timer); if (el.textContent && el.childElementCount === 0) timer = setTimeout(() => { if (el.childElementCount === 0) el.textContent = ''; }, 12_000); };
+  // The notice of a card that could not be shown is not an ordinary one: Bunny waits for that answer without a limit, so no timer or click takes it, and it comes back after anything else has used the line.
+  const held = () => Boolean(state.cardNote) && el.textContent === state.cardNote;
+  const arm = () => {
+    clearTimeout(timer);
+    if (state.cardNote && !el.textContent) { el.textContent = state.cardNote; return; }
+    if (el.textContent && !held() && el.childElementCount === 0) timer = setTimeout(() => { if (el.childElementCount === 0) el.textContent = ''; }, 12_000);
+  };
   new MutationObserver(arm).observe(el, { childList: true, characterData: true, subtree: true });
-  el.addEventListener('click', () => { if (el.childElementCount === 0) el.textContent = ''; });
+  el.addEventListener('click', () => { if (el.childElementCount === 0 && !held()) el.textContent = ''; });
   el.title = 'Click to dismiss';
 }
 

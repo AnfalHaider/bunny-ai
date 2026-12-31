@@ -98,12 +98,11 @@ test('a part of a reply the page cannot show is skipped with one notice, and the
   await ready(page, request, {});
   const body = 'event: tool\ndata: null\n\nevent: tool\ndata: null\n\nevent: delta\ndata: {"text":"Still here."}\n\nevent: done\ndata: {}\n\n';
   await page.route('**/messages', (route) => route.fulfill({ status: 200, contentType: 'text/event-stream', body }));
-  await page.evaluate(() => { window.toasts = 0; new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.classList?.contains('toast')) window.toasts += 1; }).observe(document.body, { childList: true }); });
   await send(page, 'a question');
-  await expect(page.locator('.toast')).toContainText('could not be shown');
+  await expect(page.locator('#error')).toContainText('could not be shown'); // in the notice line: a long sentence for a toast
   await page.waitForTimeout(1000);
   expect(await posts(page)).toBe(1);
-  expect(await page.evaluate(() => window.toasts)).toBe(1);
+  await expect(page.locator('.toast', { hasText: 'could not be shown' })).toHaveCount(0);
 });
 
 test('a refused second try of a message the chat already holds does not put it back in the box', async ({ page, request }) => {
@@ -344,8 +343,9 @@ for (const [event, data] of [['permission', { id: 'p1', title: 'Run a command', 
     await expect(page.locator('#error')).toContainText('Bunny is asking something');
     await expect(page.locator('.live-permission')).toHaveCount(0);
     await send(page, 'typed while it waits'); // it waits in line; the notice is still wanted
-    await page.waitForTimeout(10_000);
-    await expect(page.locator('#error')).toContainText('Bunny is asking something');
+    await page.locator('#error').click(); // a click does not dismiss it: Bunny is still waiting
+    await page.waitForTimeout(14_000); // longer than an ordinary notice lasts (12 s)
+    await expect(page.locator('#error')).toContainText('Bunny is asking something', { timeout: 100 });
     await page.locator('#stop').click();
     await expect(page.locator('#error')).not.toContainText('Bunny is asking something');
     expect(await page.evaluate(() => window.sends)).toBe(1);
@@ -378,8 +378,10 @@ test('a second waiting message that would take the line past 8 files stays in th
   await send(page, 'do something');
   await expect(page.locator('#stop')).toBeVisible();
   await page.locator('#file-input').setInputFiles(files(1, 5));
+  await expect(page.locator('#pending-files')).toContainText('note-5.txt'); // files are read before they are attached
   await send(page, 'first in line');
   await page.locator('#file-input').setInputFiles(files(6, 4));
+  await expect(page.locator('#pending-files')).toContainText('note-9.txt');
   await send(page, 'second in line');
   await expect(page.locator('#error')).toContainText('Only the first 8 files');
   await expect(page.locator('#input')).toHaveValue('second in line');

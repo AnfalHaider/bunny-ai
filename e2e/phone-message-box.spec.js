@@ -21,17 +21,18 @@ for (const language of ['en', 'es', 'fr', 'ar']) {
       await page.goto(`/?s=${made.id}`);
       await expect(page.locator('#picker-button')).toContainText('A Rather Long Model Name');
       await page.locator('#input').fill('x'); // Send, not Stop
-      const box = async (sel) => page.locator(sel).boundingBox();
-      const picker = await box('#picker-button');
-      const row = await Promise.all(['#attach', '#voice', '#folder-chip', '#mode-button', '#send'].map(box));
+      // one look at the page for all of them: the box moves while the new-chat screen settles
+      const [picker, branch, ...row] = await page.evaluate(() => ['#picker-button', '#branch-chip', '#attach', '#voice', '#folder-chip', '#mode-button', '#send'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.width ? { x: r.x, y: r.y, width: r.width, height: r.height } : null; }));
       for (const b of row) { expect(b.height).toBeGreaterThanOrEqual(44); expect(b.width).toBeGreaterThanOrEqual(44); expect(b.x + b.width).toBeLessThanOrEqual(width + 0.5); expect(b.x).toBeGreaterThanOrEqual(-0.5); }
       const middle = (b) => Math.round(b.y + b.height / 2);
       expect(Math.max(...row.map(middle)) - Math.min(...row.map(middle))).toBeLessThanOrEqual(1);
       expect(picker.y + picker.height).toBeLessThanOrEqual(Math.min(...row.map((b) => b.y)));
       expect(picker.height).toBeGreaterThanOrEqual(44);
+      // the branch (Code mode only) has its own line under the row
+      if (branch) expect(branch.y).toBeGreaterThanOrEqual(Math.max(...row.map((b) => b.y + b.height)));
       await expect(page.locator('#folder-chip')).toHaveAccessibleName(/bunny-e2e-a-long-folder-name/);
       await expect(page.locator('#folder-chip')).toHaveAttribute('title', /bunny-e2e-a-long-folder-name/);
-      const name = await box('#folder-text');
+      const name = await page.locator('#folder-text').boundingBox();
       if (width <= 360) expect(name.width).toBeLessThanOrEqual(1);
       else expect(name.width).toBeGreaterThan(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

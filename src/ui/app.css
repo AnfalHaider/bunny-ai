@@ -3307,13 +3307,15 @@ body:has(> .recovery:not([hidden])) > .app { flex: 1; min-height: 0; height: aut
   .composer-row .offline-chip { order: -2; }
   .composer-row::after { content: ''; order: -1; flex: 0 0 100%; height: 0; margin-top: calc(-1 * var(--sp-3)); } /* ends the model's row */
   .composer .composer-row .picker-trigger { width: 100%; max-width: none; height: 44px; }
-  .composer-row .row-chips { flex: 1 1 0; min-width: 0; } /* Code mode's branch chip may take a second line; nothing runs past the edge */
+  .composer-row .row-chips { display: contents; } /* its chips stand in the row themselves */
+  .composer-row .row-chips #branch-chip { order: 1; max-width: 100%; } /* Code mode only: the branch has a line of its own under the row */
+  .composer-row .send-btn, .composer-row .stop-btn { order: 0; }
   .composer-row .spacer { display: none; }
   .composer-row .row-chips #folder-chip { flex: 1 1 0; min-width: 44px; justify-content: center; }
   .composer-row #folder-chip span { max-width: none; min-width: 0; }
   .composer-row .icon-btn, .composer-row .send-btn, .composer-row .stop-btn { flex: none; width: 44px; height: 44px; }
   .composer-row .send-btn, .composer-row .stop-btn { margin-left: auto; }
-  .composer.is-talking .row-chips { display: none; } /* "Listening" takes their place while the mic is held */
+  .composer.is-talking .composer-row .row-chips { display: none; } /* "Listening" takes their place while the mic is held */
 }
 /* the narrowest phones: the folder is its icon; its name stays for screen readers, and the button's tip says it */
 @media (max-width: 360px) and (min-height: 501px) {
