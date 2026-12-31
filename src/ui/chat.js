@@ -1256,6 +1256,7 @@ function paintMessages() {
   });
   flushRun();
   paintQueued(host);
+  paintNotSaved();
   if (state.messages.length) host.lastElementChild?.scrollIntoView({ block: 'end' });
 }
 
@@ -2109,7 +2110,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     onPermission: (info) => { heard(); settleThinking(); working.set('asking'); showLivePermission(bodyEl, info); },
     onBrowser: (info) => { heard(); runBrowserAction(info); },
     onCapability: (info) => { heard(); settleThinking(); working.set('asking'); showLiveCapability(bodyEl, info); },
-    onNotice: (info) => showLiveNotice(bodyEl, info),
+    onNotice: (info) => (info.kind === 'chat.notSaved' ? keepNotSaved(info) : showLiveNotice(bodyEl, info)),
     onTasks: (info) => showLiveTasks(bodyEl, info.tasks ?? []),
     onThinking: (info) => { heard(); working.alive(); working.addThinking(info.text ?? ''); },
     onQuestion: (info) => { heard(); settleThinking(); flushNote(); working.set('asking'); showLiveQuestion(bodyEl, info); },
@@ -2721,6 +2722,23 @@ function showLocalError(bodyEl, info) {
   }
   card.append(actions);
   foot.before(card);
+}
+
+/** Bunny could not save part of this chat: a line under the last reply, kept through repaints until the next message is sent. */
+function keepNotSaved(info) {
+  state.notSaved = { chat: state.sessionId, text: info.text };
+  paintNotSaved();
+}
+
+function paintNotSaved() {
+  $('not-saved')?.remove();
+  if (!state.notSaved || state.notSaved.chat !== state.sessionId) return;
+  const translated = say('chat.notSaved');
+  const host = $('messages');
+  const reply = [...host.children].findLast((n) => n.matches('.msg.assistant:not(.live-tool)'));
+  (reply ?? host).append(element('div', { id: 'not-saved', className: 'not-saved', role: 'status' },
+    element('b', { textContent: '!', 'aria-hidden': 'true' }),
+    element('span', { textContent: translated === 'chat.notSaved' ? state.notSaved.text : translated })));
 }
 
 /** W4-14e: a plain note in the chat from Bunny's server, with the folder picker when a folder is what is missing. */
@@ -3644,6 +3662,7 @@ async function sendTurn(forced, text, done) {
   if (!state.selected && !(state.modelAuto && state.autoPick)) { $('error').textContent = 'Choose a model first.'; return; }
 
   if (!forced) input.value = '';
+  state.notSaved = null; $('not-saved')?.remove(); // the next message is on its way
   endFirstRun(); // the first message was sent: the first-run card goes
   state.noAutoLoad = false;
   state.lastSent = text;

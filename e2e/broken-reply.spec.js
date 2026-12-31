@@ -419,3 +419,22 @@ test('a file Bunny refuses: the words and the file come back, and nothing is sen
   await expect(page.locator('#pending-files')).toContainText('big.txt');
   expect(posts).toBe(1);
 });
+
+test('the "could not save" line stays under the reply after it ends, and goes with the next message', async ({ page, request }) => {
+  await heldReply(page);
+  await ready(page, request, {});
+  await send(page, 'do something');
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.evaluate(() => {
+    window.push('delta', { text: 'Done it.' });
+    window.push('notice', { kind: 'chat.notSaved', text: 'Bunny could not save part of this chat. Check that the disk has room.' });
+    window.push('done', {});
+  });
+  await expect(page.locator('#not-saved')).toContainText('could not save part of this chat');
+  await page.locator('#stop').click().catch(() => {}); // the test's stream stays open
+  await expect(page.locator('#stop')).toBeHidden();
+  await expect(page.locator('#not-saved')).toHaveCount(1);
+  await expect(page.locator('.capability-card')).toHaveCount(0);
+  await send(page, 'next');
+  await expect(page.locator('#not-saved')).toHaveCount(0);
+});

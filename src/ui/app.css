@@ -3254,3 +3254,7 @@ html.embedded main.page:has(.place-head) { max-width: calc(940px + 2 * var(--sp-
   .art-acts .icon-btn { width: 36px; height: 36px; }
 }
 .picker-model .model-name { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* "could not save part of this chat", under the last reply */
+.not-saved { display: flex; gap: 8px; margin-top: 8px; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 12px; background: var(--warn-soft); color: var(--text); font-size: 14px; }
+.not-saved b { color: var(--warn-text); }
