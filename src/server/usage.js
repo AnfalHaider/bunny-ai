@@ -8,26 +8,26 @@
  * F9: beside the totals, messages and tokens per day of this PC's calendar, kept 90 days in their own file, with the day counting began.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { createJsonFile, isObject } from './jsonFile.js';
 import { estimateTokens } from './sessions.js';
 
 const KEEP_DAYS = 90;
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-export function createUsageStore({ file, now = () => new Date() }) {
+export function createUsageStore({ file, fs, onDamaged, now = () => new Date() }) {
   const daysFile = file.replace(/(\.json)?$/, '-days.json');
   let usage = {};
   let week = { since: null, days: {} };
   let loading = null;
 
-  const readJson = async (path) => { try { return JSON.parse(await readFile(path, 'utf8')); } catch { return null; } };
-  const persistDays = () => writeFile(daysFile, JSON.stringify(week), 'utf8');
+  const totalsDisk = createJsonFile({ file, fs, onDamaged, shape: isObject, empty: () => ({}) });
+  const daysDisk = createJsonFile({ file: daysFile, fs, onDamaged, shape: (v) => typeof v?.since === 'string' && isObject(v.days), empty: () => null });
+  const persistDays = () => daysDisk.write(week, 0);
 
   async function read() {
-    const parsed = await readJson(file);
-    if (parsed && typeof parsed === 'object') usage = parsed;
-    const saved = await readJson(daysFile); // a missing or damaged file starts empty, counting from today
-    if (typeof saved?.since === 'string' && saved.days && typeof saved.days === 'object') {
+    usage = await totalsDisk.read();
+    const saved = await daysDisk.read(); // a missing or damaged file starts empty, counting from today
+    if (saved) {
       const good = ([, v]) => Number.isFinite(v?.messages) && Number.isFinite(v?.tokens); // a hand-edited entry is dropped
       week = { since: saved.since, days: Object.fromEntries(Object.entries(saved.days).filter(good)) };
     }
@@ -39,11 +39,11 @@ export function createUsageStore({ file, now = () => new Date() }) {
   }
 
   // one read, shared: two callers at start must not read over each other's counts
-  const load = () => (loading ??= read());
-
-  async function persist() {
-    await writeFile(file, JSON.stringify(usage, null, 2), 'utf8');
-  }
+  const load = () => (loading ??= read().catch((err) => { loading = null; throw err; }));
+  const forget = (err) => { loading = null; throw err; };
+  const persist = () => totalsDisk.write(usage).catch(forget);
+  // a count that cannot be saved is logged, never the reason a reply fails
+  const counted = (work) => async (...args) => { try { await work(...args); } catch (err) { console.warn(`usage: not saved (${err.code ?? 'error'})`); } };
 
   /** Count one exchange against a provider. */
   async function record({ providerId, model = null, messages = [] }) {
@@ -70,7 +70,7 @@ export function createUsageStore({ file, now = () => new Date() }) {
     row.lastUsed = new Date().toISOString();
     usage[providerId] = row;
     await persist();
-    await persistDays();
+    await persistDays().catch(forget);
   }
 
   /** The days and the day counting began, for the chart. */
@@ -109,6 +109,6 @@ export function createUsageStore({ file, now = () => new Date() }) {
     await persistDays();
   }
 
-  load(); // counting begins when this version first runs, not at the first message
-  return { list, total, days, record, recordSession, reset };
+  load().catch(() => {}); // counting begins when this version first runs, not at the first message
+  return { list, total, days, record: counted(record), recordSession: counted(recordSession), reset };
 }

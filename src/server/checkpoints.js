@@ -8,9 +8,10 @@
  *
  * Limits (REWIND §4): at most 100 checkpoints per chat and 1 GB across the profile; the oldest go first. Deleting a chat removes its folder.
  */
+import { createJsonFile } from './jsonFile.js';
 import { createReadStream } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const MAX_FILE = 5 * 1024 * 1024; // larger files are noted, not copied
@@ -29,6 +30,7 @@ export async function hashOf(abs) {
 
 export function createCheckpoints({ dir, maxPerChat = MAX_PER_CHAT, maxBytes = MAX_TOTAL_BYTES } = {}) {
   const fileFor = (sessionId, id) => join(dir, sessionId, `${id}.json`);
+  const put = (sessionId, id, value) => createJsonFile({ file: fileFor(sessionId, id) }).write(value, 0);
   const safe = (v) => /^[a-f0-9-]{36}$/.test(String(v));
   const live = new Map(); // checkpoints still being written (this reply), by id
 
@@ -42,7 +44,7 @@ export function createCheckpoints({ dir, maxPerChat = MAX_PER_CHAT, maxBytes = M
     const persist = () => {
       writing = writing.then(async () => {
         await mkdir(join(dir, sessionId), { recursive: true });
-        await writeFile(fileFor(sessionId, id), JSON.stringify({ ...state, files: [...files.values()] }));
+        await put(sessionId, id, { ...state, files: [...files.values()] });
       });
       return writing;
     };
@@ -101,7 +103,7 @@ export function createCheckpoints({ dir, maxPerChat = MAX_PER_CHAT, maxBytes = M
     if (h) return h.finish(messageId);
     // a checkpoint from before this version: only note the message
     const cp = await get(sessionId, id);
-    if (cp && messageId && !cp.messageId) { cp.messageId = String(messageId); await writeFile(fileFor(sessionId, id), JSON.stringify(cp)); }
+    if (cp && messageId && !cp.messageId) { cp.messageId = String(messageId); await put(sessionId, id, cp); }
     return null;
   }
 
@@ -129,7 +131,7 @@ export function createCheckpoints({ dir, maxPerChat = MAX_PER_CHAT, maxBytes = M
       const cp = await get(sessionId, id);
       if (!cp) continue;
       cp.restored = value;
-      await writeFile(fileFor(sessionId, id), JSON.stringify(cp));
+      await put(sessionId, id, cp);
     }
   }
 
@@ -138,7 +140,7 @@ export function createCheckpoints({ dir, maxPerChat = MAX_PER_CHAT, maxBytes = M
     const cp = await get(sessionId, id);
     if (!cp) return;
     cp.rewound = ids.filter((x) => safe(x));
-    await writeFile(fileFor(sessionId, id), JSON.stringify(cp));
+    await put(sessionId, id, cp);
   }
 
   /** Delete a chat's checkpoints (the chat was deleted): its copies of the person's files go with it. */

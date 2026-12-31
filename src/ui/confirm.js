@@ -46,7 +46,7 @@ function shell(doc, { title, body, buttons, done }) {
  * @param {Document} [o.doc]
  * @returns {Promise<{ ok: boolean, ticked: boolean }>}
  */
-export function askConfirm({ title, lines = [], dim = '', code = '', tick = null, action, danger = true, stay = null, doc = document }) {
+export function askConfirm({ title, lines = [], dim = '', code = '', tick = null, action, danger = true, stay = null, stayPrimary = false, doc = document }) {
   return new Promise((resolve) => {
     const box = tick ? h(doc, 'input', { type: 'checkbox', class: 'confirm-tick' }) : null;
     const body = [
@@ -55,7 +55,7 @@ export function askConfirm({ title, lines = [], dim = '', code = '', tick = null
       tick ? h(doc, 'label', { class: 'confirm-tick-row' }, box, h(doc, 'span', {}, tick.label, tick.dim ? h(doc, 'span', { class: 'confirm-dim', text: tick.dim }) : null)) : null,
       dim ? h(doc, 'p', { class: 'confirm-dim', text: dim }) : null,
     ];
-    const cancel = h(doc, 'button', { type: 'button', class: 'btn btn-ghost confirm-cancel', text: stay ?? ux('confirm.cancel') });
+    const cancel = h(doc, 'button', { type: 'button', class: `btn ${stayPrimary ? 'btn-primary' : 'btn-ghost'} confirm-cancel`, text: stay ?? ux('confirm.cancel') });
     const go = h(doc, 'button', { type: 'button', class: `btn ${danger ? 'btn-danger confirm-danger' : 'btn-primary'} confirm-go`, text: action });
     const done = (ok) => { const ticked = Boolean(box?.checked); backdrop.remove(); resolve({ ok, ticked: ok && ticked }); };
     cancel.addEventListener('click', () => done(false));

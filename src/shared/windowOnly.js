@@ -59,6 +59,8 @@ export const WINDOW_ONLY_ROUTES = [
   [['PUT'], '^/api/providers/[a-z0-9-]+/key$'],              // F7: a new key for a connected provider
   [WRITES, '^/api/account/(github|google)(/.*)?$'],         // sign-ins and sign-outs
   [['POST'], '^/api/oauth/[a-z0-9-]+/(start|finish)$'],     // provider sign-in
+  [['GET', 'POST'], '^/api/store-notices(/seen)?$'],       // what was set aside from Bunny's data folder: told in Bunny's window
+  [['POST'], '^/api/store-recovery$'],                      // Restore or Start fresh for a file that cannot be read
   [['GET'], '^/api/remote/log$'],                           // DEVICE-FULL R-DF2: what devices did; read only in Bunny's window
   [WRITES, '^/api/engines(/.*)?$'],                         // ENGINES-OUT: the one-click delete of what Claude Code and Codex left on this PC
   [WRITES, '^/api/web-search(/.*)?$'],                      // F6: the Brave Search key is the window's alone

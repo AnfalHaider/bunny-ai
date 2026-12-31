@@ -22,6 +22,7 @@
 <body>
 <!-- Layout per docs/design/bunny-design-system.css: .app > .sidebar + .main + .pane
      Every id is kept: chat.js finds elements by id. -->
+<div class="recovery" id="recovery-band" role="alert" hidden></div>
 <div class="app" id="app">
 
   <!-- the phone drawer's close mark: on the dim area beside the drawer (outside the scrolling sidebar) -->
@@ -148,6 +149,8 @@
         </button>
       </div>
     </header>
+
+    <div class="kept-list" id="store-notices" role="status" hidden></div>
 
     <div class="thread" id="thread">
       <div class="thread-col">
@@ -473,5 +476,7 @@
 
 <script src="./vendor/temml/temml.js"></script>
 <script type="module" src="./chat.js"></script>
+<script type="module" src="./store-notices.js"></script>
+<script type="module" src="./recovery-band.js"></script>
 </body>
 </html>

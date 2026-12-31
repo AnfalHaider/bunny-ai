@@ -5,7 +5,7 @@
  *   - the download folder the person chooses for what Bunny downloads (the writing itself is in localDownload.js and localMove.js).
  * Paths live only here and in the data folder's `local-places.json`. A caller never passes a path from a request: it passes an entry id or a token this module made.
  */
-import { lstat, mkdir, open, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, stat } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { join, win32 as wp } from 'node:path';
 import { homedir } from 'node:os';
@@ -14,6 +14,7 @@ import { readGguf, GgufError, cleanLabel, looksSplitOrProjector, fileTypeName, k
 import { FolderError, MESSAGES, isInside } from './localFolderRules.js';
 import { scanFile, damagedWords } from './ggufScan.js';
 import { templateVerdict } from './localFound.js';
+import { createJsonFile, heldJson, isList, isObject } from './jsonFile.js';
 
 export class PlaceError extends Error {
   constructor(code, message, status = 409) { super(message); this.name = 'PlaceError'; this.code = code; this.status = status; }
@@ -30,16 +31,24 @@ const asText = (n) => (typeof n === 'bigint' ? n.toString() : String(n));
 /** Everything the person's own and downloaded files are remembered by lives in one small file in the data folder. */
 export function createPlaces({
   dataDir, rules, home = homedir(), curatedTemplates = () => new Map(), readHeader = readGguf, memory = async () => ({ freeRam: 0, freeVram: null, gpu: false }),
-  clock = Date.now, lmReadCap = 1024 * 1024, scan = scanFile,
+  clock = Date.now, lmReadCap = 1024 * 1024, scan = scanFile, onDamaged,
 } = {}) {
   const file = join(dataDir, 'local-places.json');
-  let st = { downloadFolder: null, modelFolders: [], lmRemoved: false, own: [], downloads: {} };
-  let loading = null;
+  const fresh = () => ({ downloadFolder: null, modelFolders: [], lmRemoved: false, own: [], downloads: {} });
+  let st = fresh();
   const tokens = new Map(); // token -> { real, name, facts, source, folderId, at }
   const listings = new Map(); // entry id -> { real, folderId } from the last listing: the only way a page names a file in a folder
 
-  const load = () => (loading ??= (async () => {
-    try { st = { ...st, ...JSON.parse(await readFile(file, 'utf8')) }; } catch { /* first run */ }
+  const shape = (v) => isObject(v) && ['modelFolders', 'own'].every((k) => v[k] === undefined || isList(v[k]));
+  const salvage = (v) => {
+    if (!isObject(v) || !['modelFolders', 'own'].every((k) => v[k] === undefined || Array.isArray(v[k]))) return null;
+    const value = { ...v };
+    let left = 0; let of = 0;
+    for (const k of ['modelFolders', 'own']) if (v[k]) { value[k] = v[k].filter(isObject); of += v[k].length; left += v[k].length - value[k].length; }
+    return left ? { value, left, of } : null;
+  };
+  const kept = heldJson(createJsonFile({ file, onDamaged, shape, salvage, empty: () => ({}) }), async (value) => {
+    st = { ...fresh(), ...value };
     // a figure stored by an earlier version may be too low: worked out again from a file that is still there, and only ever raised
     let raised = false;
     for (const o of st.own) {
@@ -48,8 +57,9 @@ export function createPlaces({
       if (now !== UNKNOWN_KV_BYTES && now > o.kvBytesPerToken) { o.kvBytesPerToken = now; raised = true; }
     }
     if (raised) await save().catch(() => {});
-  })());
-  const save = async () => { await mkdir(dataDir, { recursive: true }); await writeFile(file, JSON.stringify(st, null, 1), 'utf8'); };
+  });
+  const load = () => kept.load();
+  const save = async () => { await mkdir(dataDir, { recursive: true }); await kept.save(st, 1); };
 
   const statKey = async (real) => { const s = await stat(real, { bigint: true }); return { dev: asText(s.dev), ino: asText(s.ino), size: Number(s.size), mtimeMs: Number(s.mtimeMs), ctimeMs: Number(s.ctimeMs) }; }; // ctime is the change time: a write moves it and no program can set it back
 

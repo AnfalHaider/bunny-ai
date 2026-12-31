@@ -6,8 +6,8 @@ import { app, BrowserWindow, WebContentsView, nativeTheme, Menu, Notification, T
 import { buildContextMenuTemplate, spellLanguages } from './context-menu.js';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createApp } from '../src/server/app.js';
+import { createJsonFile, isObject } from '../src/server/jsonFile.js';
 import { isWindowOnlyRoute } from '../src/shared/windowOnly.js';
 import { panelAllows } from '../src/server/pgRules.js';
 import { controlFrame } from './browserAgent.js';
@@ -50,11 +50,18 @@ const dataDir = process.env.BUNNY_DATA_DIR
 // ---- desktop preferences (only the shell reads these) ----
 const prefsFile = join(app.getPath('userData'), 'desktop-prefs.json');
 let prefs = { theme: 'system', launchAtLogin: false, closeToTray: false, quickAskEnabled: false, quickAskShortcut: DEFAULT_SHORTCUT, keepAddress: false, fixedPort: null };
-try { prefs = { ...prefs, ...JSON.parse(readFileSync(prefsFile, 'utf8')) }; } catch { /* first run */ }
+const prefsDisk = createJsonFile({ file: prefsFile, shape: isObject, empty: () => ({}), onDamaged: ({ setAside }) => console.warn(`desktop settings: not readable, kept as ${setAside}`) });
+// While the file cannot be opened, Bunny runs on what it has and writes nothing over it.
+let prefsRead = false;
+function readPrefs() {
+  if (prefsRead) return;
+  try { prefs = { ...prefs, ...prefsDisk.readSync() }; prefsRead = true; } catch (err) { console.warn(`desktop settings: not read (${err.code ?? 'error'})`); }
+}
+readPrefs();
 function savePrefs(patch) {
+  readPrefs();
   prefs = { ...prefs, ...patch };
-  mkdirSync(dirname(prefsFile), { recursive: true });
-  writeFileSync(prefsFile, JSON.stringify(prefs, null, 2));
+  if (prefsRead) prefsDisk.writeSync(prefs);
   if ('launchAtLogin' in patch) app.setLoginItemSettings({ openAtLogin: Boolean(prefs.launchAtLogin) });
   return prefs;
 }
@@ -253,6 +260,7 @@ const pcAttach = createPcAttach({
   allowedSender: mainFrameOnly,
 });
 ipcMain.handle('pcsearch:attach', (event, ref) => pcAttach(event, ref));
+ipcMain.handle('data:show-folder', async (event) => (mainFrameOnly(event) && !(await shell.openPath(dataDir)) ? { ok: true } : { ok: false }));
 // LOCAL-MODELS: Show in folder for Bunny local's models folder. No argument: the main process knows the folder itself, and only Bunny's own window may ask.
 ipcMain.handle('local:show-folder', async (event) => {
   if (!isOwn(event.senderFrame?.url ?? '')) return { ok: false, message: 'Not allowed' };

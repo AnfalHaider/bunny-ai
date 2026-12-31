@@ -2,7 +2,7 @@
 // folder is the same key). Only the Auto answer lives here; trust in a folder's instruction files is FOLDER-RULES' own record (Follow, with the shas of the text shown), never this file.
 // A folder never seen has no entry, which is "never asked", not "no".
 import { execFile } from 'node:child_process';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createJsonFile, heldJson, isObject, logOnce } from './jsonFile.js';
 import { realpath } from 'node:fs/promises';
 import { gitPath, safeEnv } from './safeExec.js';
 
@@ -23,19 +23,12 @@ export function isGitWorkTree(folder) {
 export function createFolderTrust({ file }) {
   let entries = null;
   let queue = Promise.resolve();
-  const load = async () => {
-    if (entries) return entries;
-    try {
-      const raw = JSON.parse(await readFile(file, 'utf8'));
-      entries = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-    } catch { entries = {}; }
-    return entries;
-  };
+  const kept = heldJson(createJsonFile({ file, shape: isObject, empty: () => ({}) }), (value) => { entries = value; });
+  const load = async () => { await kept.load(); return entries; };
+  // a file that cannot be read is "never asked" for now, and nothing is written over it
+  const known = () => load().catch(() => ({}));
   const save = () => {
-    queue = queue.then(async () => {
-      const temp = `${file}.${process.pid}.tmp`;
-      try { await writeFile(temp, JSON.stringify(entries, null, 2), 'utf8'); await rename(temp, file); } catch { await rm(temp, { force: true }).catch(() => {}); }
-    });
+    queue = kept.save(entries).catch((err) => logOnce('folder trust', err));
     return queue;
   };
   const real = async (folder) => { try { return await realpath(String(folder)); } catch { return null; } };
@@ -44,7 +37,7 @@ export function createFolderTrust({ file }) {
     async get(folder) {
       const r = await real(folder);
       if (!r) return { folder: null, auto: null };
-      const e = (await load())[key(r)];
+      const e = (await known())[key(r)];
       return { folder: r, auto: typeof e?.auto === 'boolean' ? e.auto : null };
     },
     /** Record the Auto answer for a folder. */
@@ -70,7 +63,7 @@ export function createFolderTrust({ file }) {
     },
     /** Every folder with an answer (for Settings). */
     async list() {
-      return Object.values(await load()).map((e) => ({ folder: e.path, auto: e.auto ?? null, at: e.at ?? null })).sort((a, b) => String(a.folder).localeCompare(String(b.folder)));
+      return Object.values(await known()).map((e) => ({ folder: e.path, auto: e.auto ?? null, at: e.at ?? null })).sort((a, b) => String(a.folder).localeCompare(String(b.folder)));
     },
     async flush() { await queue; },
   };

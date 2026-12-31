@@ -2,6 +2,7 @@
  * The words of a reply while it is being written, one small file per chat. A reply that ends removes its file.
  * A file found at start belongs to a reply that never ended (Bunny was closed or crashed): its words go into the chat, marked as stopped.
  */
+import { logOnce } from './jsonFile.js';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,7 +28,7 @@ export function createDrafts(dir, { clean = (words) => words } = {}) {
   const write = (id, d) => {
     clearTimeout(d.timer); d.timer = null; d.at = Date.now();
     const body = JSON.stringify({ ...d.data, words: clean(d.data.words) }); // cleaned here, once a write, not at every piece of text
-    d.chain = d.chain.then(async () => { await mkdir(dir, { recursive: true }); await writeFile(`${file(id)}.tmp`, body, 'utf8'); await rename(`${file(id)}.tmp`, file(id)); }).catch(() => {}); // a draft that cannot be written never stops the reply
+    d.chain = d.chain.then(async () => { await mkdir(dir, { recursive: true }); await writeFile(`${file(id)}.tmp`, body, 'utf8'); await rename(`${file(id)}.tmp`, file(id)); }).catch((err) => logOnce('reply recovery copy', err)); // a draft that cannot be written never stops the reply
     return d.chain;
   };
   return {

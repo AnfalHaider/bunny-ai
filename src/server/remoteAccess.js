@@ -12,7 +12,8 @@
  * Pure of sockets and files except the passcode record (a salt and a scrypt hash: the passcode itself is never stored).
  */
 import { randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
+import { createJsonFile, isList, isObject, logOnce, soundEntries } from './jsonFile.js';
 import { dirname } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { execFile } from 'node:child_process';
@@ -216,7 +217,7 @@ export function findLanAddress(interfaces = networkInterfaces(), options = {}) {
 import { isWindowOnlyRoute } from './windowOnly.js';
 const UUID = '[a-f0-9-]{36}';
 const READ = [
-  /^\/api\/(health|version|models|providers|abilities|usage|search|projects|artifacts|profile\/photo|speech\/voices|settings|processes)$/,
+  /^\/api\/(health|version|models|providers|abilities|usage|search|projects|artifacts|profile\/photo|speech\/voices|settings|processes|store-recovery)$/,
   new RegExp(`^/api/sessions(/${UUID}(/.*)?)?$`),
   new RegExp(`^/api/artifacts/${UUID}(/raw|/picture)?$`),
   /^\/api\/remote\/me$/,
@@ -351,11 +352,12 @@ export function createRemoteAccess({ file = null, logFile = null, now = () => Da
   function loadActions() {
     loading ??= (async () => {
       if (!logFile) return;
-      try { const saved = JSON.parse(await readFile(logFile, 'utf8')); if (Array.isArray(saved)) actions = saved.concat(actions); } catch { /* none yet */ }
+      actions = (await logDisk.read()).concat(actions);
       prune();
-    })();
+    })().catch((err) => { loading = null; throw err; });
     return loading;
   }
+  const logDisk = logFile ? createJsonFile({ file: logFile, shape: isList, salvage: soundEntries, empty: () => [] }) : null;
   if (logFile) loadActions().catch(() => {}); // read the saved log at once; every write waits for it
   let saving = Promise.resolve();
   function logAction(device, entry) {
@@ -365,7 +367,7 @@ export function createRemoteAccess({ file = null, logFile = null, now = () => Da
     if (typeof entry.from === 'string') clean.from = entry.from;
     actions.push(clean);
     prune();
-    if (logFile) saving = saving.then(loadActions).then(async () => { prune(); await mkdir(dirname(logFile), { recursive: true }); await writeFile(logFile, JSON.stringify(actions)); }).catch(() => {});
+    if (logFile) saving = saving.then(loadActions).then(async () => { prune(); await mkdir(dirname(logFile), { recursive: true }); await logDisk.write(actions, 0); }).catch((err) => logOnce('device activity', err));
   }
   // WEBAPP-SIGNIN: a device that is refused is named in Activity: WHY (one of REFUSAL_REASONS) and what kind of device ("iPhone or iPad · Safari"). Never an address, a passcode or a path.
   // The same reason from the same kind of device is written once a minute, and at most 20 in a minute, so someone who is not signed in cannot fill the log.
@@ -385,6 +387,7 @@ export function createRemoteAccess({ file = null, logFile = null, now = () => Da
     logAction({ label }, { kind: 'refused', reason });
   }
   let record = null;       // the scrypt record of the saved passcode
+  const recordDisk = file ? createJsonFile({ file, shape: isObject }) : null;
   let loaded = false;
   let on = false;          // whether access is open right now: it starts OFF, and is turned on again at start only by resumeRemote() (REMOTE-STAY), which saves nothing but the flag, the address and the network's name; sessions are never saved
   let host = '';           // exactly "<lan address>:<port>" while on
@@ -398,14 +401,13 @@ export function createRemoteAccess({ file = null, logFile = null, now = () => Da
 
   async function load() {
     if (loaded) return;
-    loaded = true;
-    if (!file) return;
-    try { record = JSON.parse(await readFile(file, 'utf8')); } catch { record = null; }
+    if (!file) { loaded = true; return; }
+    try { const read = await recordDisk.read(); if (!loaded) record = read; loaded = true; } catch { record = null; } // held: no passcode for now, so devices stay shut
   }
   async function savePasscode(passcode) {
     record = await hashPasscode(passcode);
     loaded = true;
-    if (file) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, JSON.stringify(record)); }
+    if (file) { await mkdir(dirname(file), { recursive: true }); await recordDisk.write(record, 0).catch((err) => { loaded = false; throw err; }); }
   }
 
   const waitFor = (ip) => {

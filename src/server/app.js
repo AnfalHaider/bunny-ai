@@ -60,6 +60,8 @@ import { WEBAPP_PUBLIC_PATHS, isWebappPath, webappResponse } from './webapp.js';
 import { suggestMemories } from './suggestions.js';
 import { suggestionLines } from './suggestLines.js';
 import { createMemoryStore } from './memory.js';
+import { createRecovery, safeSettings, settingsShape } from './recovery.js';
+import { createJsonFile, createStoreNotices, isObject, logOnce } from './jsonFile.js';
 import { createMcpStore } from './mcpStore.js';
 import { COMPUTER_TOOLS, DEVICE_LINE, addKind, browserKind, browserMatches, commandKind, commandMatches, computerKind, connectorKind, connectorMatches, editKind, editMatches, reasonLine, saveRuleFor } from './allowKinds.js';
 import { redactDeep, redactError } from './redactKey.js';
@@ -219,10 +221,6 @@ async function readJson(file, fallback) {
   } catch {
     return fallback;
   }
-}
-
-async function writeJson(file, value) {
-  await writeFile(file, JSON.stringify(value, null, 2), 'utf8');
 }
 
 function sendJson(res, status, value) {
@@ -407,8 +405,11 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
     return true;
   };
   const secrets = secretStore ?? dpapiSecretStore({ dir: join(dataDir, 'secrets') });
-  const connectionsFile = join(dataDir, 'connections.json');
-  const settingsFile = join(dataDir, 'settings.json');
+  // Saved files that were damaged and set aside: the person is told once, about the ones they would miss.
+  const storeNotices = createStoreNotices({ file: join(dataDir, 'store-notices.json') });
+  const told = (what) => (info) => storeNotices.add({ what, ...info });
+  // settings, hooks, connections and custom providers: see recovery.js
+  const recovery = createRecovery({ dataDir });
 
   // Test mode has to be usable end to end, otherwise it only proves the page
   // renders. It gets offline stand-ins for the two network calls, so connect +
@@ -428,9 +429,9 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       run: (name, args) => { if (!CHECK_TOOLS.has(name)) throw new Error('No such tool.'); return ws.run(name, args); },
     };
   };
-  const localModels = localModelsOption ?? (localFake ? createLocalModels({ dataDir, fake: true }) : createRealLocalModels({ dataDir, toolCheck: { makeTools: checkTools, runToolCheck }, search: createLocalSearch({ fetchImpl: fetchHop, architectures: LOCAL_ARCHITECTURES }), installDirs: [process.resourcesPath, join(dirname(fileURLToPath(import.meta.url)), '..', '..')].filter(Boolean), projectFolders: () => [...chosenFolders] }));;
-  await localModels.load();
-  await localModels.refreshReady?.();
+  const localModels = localModelsOption ?? (localFake ? createLocalModels({ dataDir, fake: true }) : createRealLocalModels({ dataDir, toolCheck: { makeTools: checkTools, runToolCheck }, search: createLocalSearch({ fetchImpl: fetchHop, architectures: LOCAL_ARCHITECTURES }), installDirs: [process.resourcesPath, join(dirname(fileURLToPath(import.meta.url)), '..', '..')].filter(Boolean), projectFolders: () => [...chosenFolders], onPlacesDamaged: told('model folders') }));;
+  // held past the retries: Bunny starts without the local models and reads the file again when they are next asked for
+  await localModels.load().then(() => localModels.refreshReady?.()).catch((err) => logOnce('local models', err));
   const streamChat = watchKey(trackLocalCalls({ streamChat: streamChatRaw, localModels }), { keyTicket: (...a) => registry.keyTicket(...a), keyAnswered: (...a) => registry.keyAnswered(...a) }, () => { persistConnections().catch(() => {}); }); // T1, T2, T3: every model call is counted, and refuses a stopped or different local model
   /** The key for a provider's requests: Bunny local's is the running server's own, looked up per request and never stored (LM-2). */
   const providerKey = (id) => (id === 'bunny-local' ? (localModels.apiKey?.() ?? undefined) : secrets.get(`provider:${id}`));
@@ -447,7 +448,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
   const folderTrust = createFolderTrust({ file: join(dataDir, 'folder-trust.json') }); // F12: the folders trusted for Auto, by real path
   let judgeDownUntil = 0; // F12: while Bunny's check could not answer, Smart starts every chat in Ask (never plain Auto)
   const checkedSites = new Set(); // "chat host": sites whose accessibility check the person has allowed
-  const projects = createProjectStore({ file: join(dataDir, 'projects.json') });
+  const projects = createProjectStore({ file: join(dataDir, 'projects.json'), onDamaged: told('projects') });
   const projectFiles = createProjectFiles({ dataDir, rules: () => settings.permissionRules });
   const chosenFiles = new Set(); // F6: files the person chose in the file window this launch (desktop app)
   const chooseFile = async (path) => { const r = await projectFiles.readOne(path); const why = addRefusal(r); if (!why) chosenFiles.add(r.path.toLowerCase()); return why ? { ok: false, why } : { ok: true }; };
@@ -508,7 +509,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
     const meta = await readJson(join(dir, `${fileId}.json`), null).catch(() => null);
     return { file: join(dir, hit), mime: MADE_MIME[extname(hit).toLowerCase()], name: String(meta?.name ?? hit).slice(0, 120) };
   }
-  const usage = createUsageStore({ file: join(dataDir, 'usage.json') });
+  const usage = createUsageStore({ file: join(dataDir, 'usage.json'), onDamaged: told('usage') });
   const unavailable = createUnavailableStore({ file: join(dataDir, 'unavailable.json') });
   // Sign-in flows waiting for a person to finish. In memory only: a device
   // code is a short-lived secret and has no business on disk.
@@ -526,8 +527,8 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
     if (checked.error) return false;
     if (list.some((r) => r.kind === checked.rule.kind && r.effect === 'allow' && r.pattern === checked.rule.pattern && r.ops === checked.rule.ops)) return true;
     if (list.length >= MAX_RULES) return false;
-    settings = { ...settings, permissionRules: { global: stored.global, folders: { ...stored.folders, [key]: [...list, checked.rule] } } };
-    await writeJson(settingsFile, settings);
+    if (recovery.unreadable('settings')) return false;
+    await writeSettings({ ...settings, permissionRules: { global: stored.global, folders: { ...stored.folders, [key]: [...list, checked.rule] } } });
     return true;
   }
   // Browser actions waiting for the open window to do them and answer.
@@ -535,14 +536,17 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
   const wallReturns = new Map(); // v0.1.20: chat id -> { url, at }: the address Bunny was on before a sign-in or check wall; the next run reopens it once the person has answered. Server memory only: no request can set it.
   const screensDir = join(dataDir, 'screens');
   pruneScreens(screensDir).catch(() => {}); // LT-3: pictures older than 30 days go at startup
-  const memory = createMemoryStore({ file: join(dataDir, 'memory.json') });
-  const mcp = createMcpStore({ file: join(dataDir, 'mcp.json'), secrets });
-  const schedules = createScheduleStore({ file: join(dataDir, 'schedules.json') });
-  const hooks = createHookStore({ file: join(dataDir, 'hooks.json') });
-  const skills = createSkillStore({ file: join(dataDir, 'skills.json') });
+  const memory = createMemoryStore({ file: join(dataDir, 'memory.json'), onDamaged: told('memory') });
+  const mcp = createMcpStore({ file: join(dataDir, 'mcp.json'), secrets, onDamaged: told('connectors') });
+  const schedules = createScheduleStore({ file: join(dataDir, 'schedules.json'), onDamaged: told('schedules') });
+  const hooks = createHookStore({
+    guard: { read: () => recovery.read('hooks'), write: (rows) => recovery.write('hooks', rows), refuse: () => recovery.refuse('hooks'), unreadable: () => recovery.unreadable('hooks') },
+  });
+  await hooks.list(); // read now, so a file that cannot be read is said at start
+  const skills = createSkillStore({ file: join(dataDir, 'skills.json'), onDamaged: told('skills') });
   const speech = createSpeech({ dataDir });
   // Tools for Bunny AI itself and the web (search, read, install plugins and skills).
-  const saveSettings = async (patch) => { settings = { ...settings, ...patch }; await writeJson(settingsFile, settings); return settings; };
+  const saveSettings = async (patch) => { await writeSettings({ ...settings, ...patch }); return settings; };
   const computer = computerOverride ?? createComputerStore();
   const terminals = createTerminalStore();
   // Programs the model started and left running, and tools it built for itself.
@@ -617,8 +621,10 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
   const projectSeenBy = (req, p) => (p?.files && (req.bunnyRemote || req.bunnyDevice) ? { ...p, files: p.files.map((f) => ({ name: f.name })) } : p);
   // F6 (Security): a Chats device is meant to reach no file on this PC, and a model given the files would repeat them on request, so its turns go without them
   const projectContextFor = async (session, { freeze = false, folderText = '', chatsDevice = false } = {}) => {
-    const project = session.projectId ? await projects.get(session.projectId) : null;
-    let recent = typeof session.projectRecent === 'string' ? session.projectRecent : null;
+    const careful = recovery.unreadable('settings');
+    const found = session.projectId ? await projects.get(session.projectId) : null;
+    const project = found && careful ? { ...found, useMemory: false, shareRecent: false } : found;
+    let recent = careful ? '' : typeof session.projectRecent === 'string' ? session.projectRecent : null;
     if (project && recent === null) {
       recent = '';
       const firstTurn = (session.messages ?? []).filter((m) => m.role === 'user').length <= 1;
@@ -651,7 +657,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
   /** The folder the answer is keyed by: the project's own folder (the original of a W2-9 copy), by real path. */
   const frKey = async (session, folderInfo) => { const raw = session?.worktree?.repo ?? folderInfo?.folder ?? session?.folder ?? ''; try { return await realpath(raw); } catch { return String(raw); } };
   const frTrusted = (key) => (Array.isArray(settings.folderRulesTrusted) ? settings.folderRulesTrusted : []).find((e) => e?.folder === key) ?? null;
-  const frOn = (session) => settings.folderRulesEnabled !== false && session?.folderRules !== false;
+  const frOn = (session) => !recovery.unreadable('settings') && settings.folderRulesEnabled !== false && session?.folderRules !== false;
   const frFrozen = (entry) => (Array.isArray(entry?.frozen) ? entry.frozen : []).filter((f) => Array.isArray(entry?.files) && entry.files.includes(f.name));
   /** One hash for a whole set (names and file hashes in order): what an engine session was last told. */
   const frSetSha = (files) => createHash('sha256').update(JSON.stringify(files.map((f) => [f.name, f.sha256]))).digest('hex');
@@ -712,7 +718,9 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
   const toolInstaller = toolInstallerOverride ?? createToolInstaller({ dataDir, mcp }); // (a test may hand in its own)
   const appTools = createAppTools({ getSearchKey: () => secrets.get(BRAVE_SECRET), workDir: join(dataDir, 'installing'), ...(installSourceOverride ?? {}), pageText, toolInstaller, skills, mcp, getSettings: () => settings, saveSettings, stopConnector: (id) => localMcp.stop(id), signOutConnector: (server) => connectorSignIn.signOutQuietly(server), getGithubToken: () => accounts.githubToken() });
   // GitHub and Google sign-in; the GitHub device flow waiting for the person, in memory only.
-  const accounts = createAccounts({ file: join(dataDir, 'account.json'), secrets, getSettings: () => settings });
+  const accounts = createAccounts({ file: join(dataDir, 'account.json'), onDamaged: told('account'), secrets, getSettings: () => settings });
+  // The stores whose loss the person would notice are read once now, so it is said at start. One that cannot be read does not stop Bunny.
+  await Promise.allSettled([memory.list(), projects.list(), skills.list(), schedules.list(), mcp.list(), accounts.status(), usage.days()]);
   let githubDevice = null;
   // Capability cards waiting for the person's choice.
   const pendingCapabilities = new Map();
@@ -731,24 +739,47 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
 
 
   // Providers the person added come back before their connections do.
-  const customProvidersFile = join(dataDir, 'custom-providers.json');
   const thinkingOffChats = new Set(); // chats a provider refused for lack of earlier thinking (src/providers/reasoning.js); until the app closes
-  for (const def of await readJson(customProvidersFile, [])) {
-    try { registry.addProvider(def); } catch { /* a name a later built-in took: skipped */ }
-  }
-  registry.hydrate(await readJson(connectionsFile, []));
-  let settings = await readJson(settingsFile, {
+  const readList = async (store) => { const r = await recovery.read(store); return r.state === 'ok' ? r.value : []; };
+  const addCustom = (defs) => { for (const def of defs) { try { registry.addProvider(def); } catch { /* a name a later built-in took: skipped */ } } };
+  addCustom(await readList('providers'));
+  registry.hydrate(await readList('connections'));
+  const freshSettings = () => ({
     providerId: null,
     model: null,
     theme: 'system',
     aliases: {},        // short name -> real model id
     allowlist: [],      // model ids the picker is allowed to offer
   });
+  const readSettings = async () => {
+    const r = await recovery.read('settings');
+    if (r.state === 'ok') return r.value;
+    if (r.state === 'missing') return freshSettings();
+    return safeSettings((await recovery.lastGood('settings'))?.value ?? null);
+  };
+  let settings = await readSettings();
+  // every write of the settings goes through here, and none is made while the file cannot be read
+  const writeSettings = async (next) => {
+    recovery.refuse('settings');
+    if (!settingsShape(next)) throw Object.assign(new Error('One of those settings has the wrong kind of value. Not saved.'), { code: 'settings.badValue', status: 400 });
+    settings = next;
+    await recovery.write('settings', next);
+  };
+  // once your own providers are readable again, their saved connections are taken up too (only theirs: a built-in may have changed since)
+  const takeUpOwn = async () => registry.hydrate((await readList('connections')).filter((row) => String(row.id).startsWith('custom-')));
+  // a file that was only held is read again when next asked for
+  const readHeld = async () => {
+    for (const store of recovery.held()) {
+      if (store === 'settings') { settings = await readSettings(); pc.setPersonal(settings.pcSearchExcluded); }
+      else if (store === 'providers') { addCustom(await readList(store)); if (!recovery.unreadable('providers')) await takeUpOwn(); }
+      else if (store === 'connections') registry.hydrate(await readList(store));
+    }
+  };
 
   // ENGINES-OUT: chats that were on Claude Code or Codex continue on Bunny's engine (the hand-over runs on their next reply); a chat this misses moves when it is next sent to
   await moveEngineChats({ sessions }).catch(() => {});
   // the engine choices are gone: the three keys are dropped from the saved settings (once; a profile that never had them is not rewritten)
-  if (['engine', 'engines', 'useBunnyEngine'].some((k) => Object.hasOwn(settings, k))) { const { engine: _e, engines: _es, useBunnyEngine: _u, ...rest } = settings; settings = rest; await writeJson(settingsFile, settings).catch(() => {}); }
+  if (['engine', 'engines', 'useBunnyEngine'].some((k) => Object.hasOwn(settings, k))) { const { engine: _e, engines: _es, useBunnyEngine: _u, ...rest } = settings; await writeSettings(rest).catch(() => {}); }
 
   // ENGLISH ONLY (owner, 2026-11-24: "dont need language translations just yet, keep only english for now"): a saved language that is not English goes back to English.
   if (settings.language && settings.language !== 'en') settings = { ...settings, language: 'en' };
@@ -769,11 +800,12 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
   }
 
   async function persistConnections() {
+    if (recovery.unreadable('connections') || recovery.unreadable('providers')) return; // their rows would be dropped
     const rows = registry
       .list()
       .filter((p) => p.status === 'connected')
       .map((p) => ({ id: p.id, baseUrl: p.baseUrl, maskedKey: p.maskedKey, keyVerified: p.keyVerified, connectedAt: p.connectedAt }));
-    await writeJson(connectionsFile, rows);
+    await recovery.write('connections', rows);
   }
 
   /**
@@ -916,6 +948,8 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
 
   async function runDuePass() {
     const results = [];
+    await readHeld();
+    if (recovery.unreadable('settings')) return results;
     for (const schedule of await schedules.due()) {
       if (!schedulesInFlight.has(schedule.id)) await runOne(schedule, results);
     }
@@ -1218,7 +1252,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
           const folder = await mkdtemp(join(tmpdir(), 'bunny-local-demo-'));
           const made = await sessions.create({ title: { 'smart-asks': 'Local model: Smart asks', 'quick-ask': 'Local model: Quick ask', device: 'Local model: a device' }[name], providerId: 'bunny-local', model: 'qwen3-4b' });
           if (name === 'smart-asks') {
-            settings = { ...settings, autoJudgeEnabled: true, autoJudgeModel: '' }; await writeJson(settingsFile, settings);
+            await writeSettings({ ...settings, autoJudgeEnabled: true, autoJudgeModel: '' });
             await sessions.update(made.id, { folder, workMode: 'code', permissionMode: 'auto' });
             return sendJson(res, 200, { sessionId: made.id, message: '[[call run_command {"command":"echo hi"}]] run it', expect: "A card: Asked because Smart can't check this with a local model. Choose a checking model in Settings to let Smart decide." });
           }
@@ -1232,6 +1266,13 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
         if (err instanceof LocalError) return sendJson(res, err.status, { code: err.code, message: err.message });
         throw err;
       }
+    }
+    // before every handler that changes a provider or a connection: nothing half done, no key stored or sent
+    if (method !== 'GET' && /^\/api\/(providers|oauth)\//.test(path)) {
+      try {
+        recovery.refuse('providers'); // the connection list is not saved while either is unreadable
+        recovery.refuse('connections');
+      } catch (err) { return sendJson(res, err.status, { code: err.code, message: err.message }); }
     }
     if (path === '/api/providers' && method === 'GET') {
       // LM-2 / Security L2: Bunny local's runtime address is never sent to a page or a device (it is looked up per request, in the main process)
@@ -1304,7 +1345,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
         registry.addProvider(def);
         const result = await registry.connect(id, { apiKey, baseUrl: def.defaultBaseUrl });
         unavailable.clearKeyRest(id); // a new key ends the rest the old key's rejection caused
-        await writeJson(customProvidersFile, [...(await readJson(customProvidersFile, [])).filter((p) => p.id !== id), def]);
+        await recovery.write('providers', [...(await readList('providers')).filter((p) => p.id !== id), def]);
         await persistConnections();
         return sendJson(res, 200, result);
       } catch (err) {
@@ -1317,7 +1358,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
     if (customProviderMatch && method === 'DELETE') {
       try {
         await registry.removeProvider(customProviderMatch[1]);
-        await writeJson(customProvidersFile, (await readJson(customProvidersFile, [])).filter((p) => p.id !== customProviderMatch[1]));
+        await recovery.write('providers', (await readList('providers')).filter((p) => p.id !== customProviderMatch[1]));
         await persistConnections();
         return sendJson(res, 200, { ok: true });
       } catch (err) {
@@ -1459,9 +1500,8 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
           patch.pcSearchExcluded = resolved;
         }
       }
-      settings = { ...settings, ...patch };
+      await writeSettings({ ...settings, ...patch });
       if (Object.hasOwn(patch, 'pcSearchExcluded')) pc.setPersonal(settings.pcSearchExcluded);
-      await writeJson(settingsFile, settings);
       return sendJson(res, 200, settings);
     }
 
@@ -1564,8 +1604,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
         if (t.failed) return;
         if (t.out.length) folders[folder] = t.out;
       }
-      settings = { ...settings, permissionRules: { global: global.out, folders } };
-      await writeJson(settingsFile, settings);
+      await writeSettings({ ...settings, permissionRules: { global: global.out, folders } });
       return sendJson(res, 200, normaliseRules(settings.permissionRules));
     }
     if (path === '/api/permission-rules/read-only' && method === 'GET') return sendJson(res, 200, { commands: READ_ONLY_COMMANDS }); // PG-5: the fixed list, shown read-only in Settings
@@ -1607,16 +1646,16 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       if (!m) return sendJson(res, 400, { code: 'photo.type', message: 'Choose a PNG, JPEG or WebP picture.' });
       const bytes = Buffer.from(m[3], 'base64');
       if (bytes.length > 10 * 1024 * 1024) return sendJson(res, 400, { code: 'photo.size', message: 'That picture is over 10 MB.' });
+      recovery.refuse('settings');
       await writeFile(photoFile, bytes);
-      settings = { ...settings, profilePhoto: { mime: m[1], at: Date.now() } };
-      await writeJson(settingsFile, settings);
+      await writeSettings({ ...settings, profilePhoto: { mime: m[1], at: Date.now() } });
       return sendJson(res, 200, settings);
     }
     if (path === '/api/profile/photo' && method === 'DELETE') {
+      recovery.refuse('settings');
       await rm(photoFile, { force: true });
       const { profilePhoto, ...rest } = settings;
-      settings = rest;
-      await writeJson(settingsFile, settings);
+      await writeSettings(rest);
       return sendJson(res, 200, settings);
     }
 
@@ -1915,6 +1954,29 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
     }
 
     // ---- memory ----
+    if (path === '/api/store-recovery' && method === 'GET') {
+      await readHeld();
+      if (req.bunnyRemote || req.bunnyDevice) return sendJson(res, 200, { stores: [], device: recovery.any() });
+      return sendJson(res, 200, { stores: await recovery.report() });
+    }
+    if (path === '/api/store-recovery' && method === 'POST') {
+      // never a paired device, whatever its level
+      if (req.bunnyRemote || req.bunnyDevice) return sendJson(res, 403, { code: 'request.windowOnly', message: "Change this in Bunny's window." });
+      const body = await readBody(req);
+      const { store, choice } = body ?? {};
+      if (!['settings', 'hooks', 'connections', 'providers'].includes(store) || !['restore', 'fresh'].includes(choice)) return sendJson(res, 400, { code: 'recovery.bad', message: 'Choose Restore or Start fresh.' });
+      try {
+        const value = await recovery.choose(store, choice, { empty: store === 'settings' ? freshSettings() : [], loseOld: body.loseOld === true });
+        if (store === 'settings') { settings = value.language && value.language !== 'en' ? { ...value, language: 'en' } : value; pc.setPersonal(settings.pcSearchExcluded); }
+        if (store === 'providers') { addCustom(value); await takeUpOwn(); await persistConnections().catch(() => {}); }
+        if (store === 'connections') registry.hydrate(value);
+        return sendJson(res, 200, { ok: true });
+      } catch (err) {
+        return sendJson(res, err.status ?? 409, { code: err.code ?? 'recovery.failed', message: err.message });
+      }
+    }
+    if (path === '/api/store-notices' && method === 'GET') return sendJson(res, 200, await storeNotices.list());
+    if (path === '/api/store-notices/seen' && method === 'POST') { await storeNotices.seen(); return sendJson(res, 200, { ok: true }); }
     if (path === '/api/memory' && method === 'GET') {
       return sendJson(res, 200, await memory.list());
     }
@@ -2115,6 +2177,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       if (schedule.folder && !(await stat(schedule.folder).then((x) => x.isDirectory(), () => false))) return refuse('schedule.folderGone', 'The folder this task works in is gone.');
       // nothing may be awaited between this check and runOne adding the id, or two presses make two runs
       if (schedulesInFlight.has(schedule.id)) return refuse('schedule.running', 'This task is already running.');
+      if (recovery.unreadable('settings')) return refuse('settings.unreadable', 'Choose what to do about your settings first.');
       runOne({ ...schedule }, [], { manual: true }).catch(() => {});
       return sendJson(res, 202, { ok: true });
     }
@@ -2143,7 +2206,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       try {
         return sendJson(res, 200, await hooks.add(await readBody(req)));
       } catch (err) {
-        return sendJson(res, 400, { code: err.code ?? 'hook.failed', message: err.message });
+        return sendJson(res, err.status ?? 400, { code: err.code ?? 'hook.failed', message: err.message });
       }
     }
     const hookMatch = path.match(/^\/api\/hooks\/([a-f0-9-]{36})$/);
@@ -2151,7 +2214,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       try {
         return sendJson(res, 200, await hooks.update(hookMatch[1], await readBody(req)));
       } catch (err) {
-        return sendJson(res, 404, { code: err.code ?? 'hook.failed', message: err.message });
+        return sendJson(res, err.status ?? 404, { code: err.code ?? 'hook.failed', message: err.message });
       }
     }
     if (hookMatch && method === 'DELETE') {
@@ -3163,6 +3226,10 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       if (!providerId || !model) {
         return sendJson(res, 400, { code: 'model.notSelected', message: 'Choose a provider and model first' });
       }
+      // with settings unreadable and no good copy, the person's model limit is unknown: an online model is only used when they picked it
+      if ((body.auto === true || body.standIn === true || body.fellBackFrom) && !onThisPc(providerId) && recovery.unreadable('settings') && !(await recovery.lastGood('settings'))) {
+        return sendJson(res, 400, { code: 'model.choose', message: 'Choose a model for this chat. Bunny does not pick an online one while your settings cannot be read.' });
+      }
 
       let provider = registry.list().find((p) => p.id === providerId);
       if (!provider || provider.status !== 'connected') {
@@ -3267,9 +3334,9 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       const scopeFolder = scopeCheck?.ok ? scopeCheck.folder : null;
       let skillText = null;
       if (settings.skillsEnabled !== false) {
-        if (!lean) skillText = await skills.context({ folder: scopeFolder });
+        if (!lean) skillText = await skills.context({ folder: scopeFolder }).catch((err) => { logOnce('skills', err); return null; });
         else {
-          const rows = (await skills.list({ enabledOnly: true })).filter((k) => inScope(k.folders, scopeFolder));
+          const rows = (await skills.list({ enabledOnly: true }).catch((err) => { logOnce('skills', err); return []; })).filter((k) => inScope(k.folders, scopeFolder));
           if (rows.length) {
             skillText = skillLines(rows, budget.skillChars);
             shortened.push('skills to one line each');
@@ -3281,7 +3348,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       if (skillText) history.unshift({ role: 'system', content: skillText });
       // S-4: the person called a skill by name (/name in the message box): the model is told to load it first
       if (settings.skillsEnabled !== false && typeof body.useSkill === 'string' && body.useSkill) {
-        const called = await skills.find(body.useSkill.slice(0, 80));
+        const called = await skills.find(body.useSkill.slice(0, 80)).catch(() => null);
         if (called && called.enabled !== false && inScope(called.folders, scopeFolder)) { calledSkill = called; history.unshift({ role: 'system', content: `The person asked for the skill "${called.name}": call read_skill with that name first, then follow it for this request.` }); }
       }
 
@@ -3312,6 +3379,12 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
         if (helper && event === 'permission') out = { ...data, title: `${helper} › ${data.title}` };
         res.write(`event: ${event}\ndata: ${JSON.stringify(out)}\n\n`);
       };
+      // A part of this chat that could not be saved is logged and said once; the reply carries on.
+      let saveSaid = false;
+      const orSaid = (write) => write.catch((err) => {
+        console.warn(`chat: not saved (${err.code ?? err.message})`);
+        if (!saveSaid) { saveSaid = true; send('notice', { kind: 'chat.notSaved', text: 'Bunny could not save part of this chat. Check that the disk has room.' }); }
+      });
       if (localStarting) send('notice', body.textOnly === true ? { text: QUICK_ASK_STARTING, localStarting: true } : { text: `Starting ${localStarting}… (first message after a start takes longer)` }); // LM-9: the Starting line
       // A helper's own steps are kept in its own chat; the main chat keeps its own.
       // What the model said since its last step ("Checking the server log.") is kept with the
@@ -3352,7 +3425,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       for (const r of hookReports) {
         const step = hookStep(r);
         if (!step) continue;
-        if (!session.incognito) await sessions.append(id, { role: 'assistant', kind: 'tool_call', ...step, content: '' }).catch(() => {}); // an incognito chat leaves nothing behind; (not through logStep: it uses what is defined further down; the text is fixed, so there is nothing for looksSecret to find)
+        if (!session.incognito) await orSaid(sessions.append(id, { role: 'assistant', kind: 'tool_call', ...step, content: '' })); // an incognito chat leaves nothing behind; (not through logStep: it uses what is defined further down; the text is fixed, so there is nothing for looksSecret to find)
         send('tool', step);
       }
       // W6-18: the chat shows a short result; the model gets the whole one back if it has to take over. Past a size it
@@ -3412,7 +3485,8 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       // ---- the work mode decides what the model may do ----
       //   chat      conversation only, no tools
       //   code      works inside the chosen folder with file and command tools, plus connectors
-      const storedMode = session.permissionMode ?? (req.bunnyRemote || req.bunnyDevice ? 'ask' : settings.defaultPermissionMode) ?? 'ask'; // F12-6: from a device a missing mode is Ask, never the default
+      const chosenMode = session.permissionMode ?? (req.bunnyRemote || req.bunnyDevice ? 'ask' : settings.defaultPermissionMode) ?? 'ask'; // F12-6: from a device a missing mode is Ask, never the default
+      const storedMode = recovery.mode(chosenMode);
       const folder = await effectiveRoot(session);
       // A whole drive (one that holds none of the refused folders): this PC only, and every change and command asks, whatever the mode, a kind or a rule says
       let wholeDrive = Boolean(folder?.ok && !folder.copy && wholeDriveFolder(folder.folder)); // read again when Code mode is granted mid-reply
@@ -3674,7 +3748,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
           ? 'No workspace folder is chosen yet. Call request_capability with code_mode so the person can pick one.'
           : '';
       const artifactsOn = settings.artifactsEnabled !== false;
-      const aiComputerOn = settings.aiComputerUse === true && process.platform === 'win32';
+      const aiComputerOn = settings.aiComputerUse === true && process.platform === 'win32' && !recovery.any(); // not while a file waits for the person: it could press the buttons
       const buildOn = settings.customToolsEnabled === true && process.platform === 'win32';
       // Models do not know the date; without it "next new year" lands in the past.
       const now = new Date();
@@ -3736,7 +3810,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       }
 
       // Tools from the MCP servers the person has switched on, in Chat and in Code (M-2: the person wants Bunny to use them; Plan mode hides the ones that may write).
-      const inReach = settings.connectorsEnabled === false ? [] : (await mcp.list()).filter((s) => s.enabled && inScope(s.folders, scopeFolder));
+      const inReach = settings.connectorsEnabled === false ? [] : (await mcp.list().catch((err) => { logOnce('connectors', err); return []; })).filter((s) => s.enabled && inScope(s.folders, scopeFolder));
       // PG1-e: a connector whose host the person's website rules deny is not started, listed or offered at all (its calls are stopped too, in pgGate)
       const blockedServers = inReach.filter((s) => s.type !== 'local' && s.url && checkDomain(activeRules(), s.url)?.effect === 'deny');
       const servers = inReach.filter((s) => !blockedServers.includes(s));
@@ -3868,7 +3942,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       }
       // AGENT-FLOW F2: which abilities are on and off right now, and how to get each (fixed wording from the real state; no tool, no grant). Not for the quick bar or a scheduled run: nobody can answer there.
       if (!textOnly && !scheduledTask && !lean) {
-        const asleep = settings.connectorsEnabled === false ? [] : (await mcp.list()).filter((c) => inScope(c.folders, scopeFolder) && (!c.enabled || c.status === 'error' || c.status === 'needsSignIn'))
+        const asleep = settings.connectorsEnabled === false ? [] : (await mcp.list().catch(() => [])).filter((c) => inScope(c.folders, scopeFolder) && (!c.enabled || c.status === 'error' || c.status === 'needsSignIn'))
           .map((c) => ({ name: c.name, state: !c.enabled ? 'off' : c.status === 'needsSignIn' ? 'needsSignIn' : 'failed' }));
         // after the app's own main system text (which stays first), not in front of it
         const mainAt = history.findIndex((m) => m.role === 'system' && String(m.content).includes('You are Bunny AI'));
@@ -4069,6 +4143,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
           const ready = has() ? await confiner.use().catch(() => ({ ok: false })) : { ok: false };
           return ready.ok ? { wrap: (opts) => confiner.wrap({ root, ...opts }) } : { denied: true, words: CONFINE_REFUSED };
         }
+        if (!has() && recovery.unreadable('settings')) return { denied: true, words: 'Choose what to do about your settings first.' };
         const FOLDER_ANSWERS = "Allow: this chat's commands run normally from now on, without the limits.\nDeny: this command doesn't run, and later commands in this chat only run if they can be limited."; // fixed text, shown by the page apart from the card's text (the `answers` field)
         if (!has()) {
           const pre = await confiner.preflight?.(root).catch(() => null);
@@ -4242,6 +4317,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
         if (capability === 'code_mode' && workspace) return `Code mode is already on in ${workspace.root}.`;
         if (capability === 'leave_plan_mode' && permissionMode !== 'plan') return 'This chat is not in Plan mode.';
         if (capability === 'leave_plan_mode' && !workspace) return 'No folder is chosen, so there is nothing to run commands in yet. Call request_capability with code_mode instead.';
+        if (capability === 'computer_use' && recovery.any()) return 'Computer use waits until the person chooses about the file Bunny could not read.';
         if (capability === 'computer_use' && computerOn) return 'You can already control this computer.';
         if (capability === 'custom_tools' && buildEnabled) return 'You can already build tools with create_tool.';
         if ((capability === 'computer_use' || capability === 'custom_tools') && process.platform !== 'win32') return 'That needs Bunny AI on Windows.';
@@ -4654,7 +4730,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
         else if (NEVER_KIND[name]) made = { kind: null, reason: NEVER_KIND[name] };
         else return { covered: null, opts: {} };
         if (askRule) return { covered: null, opts: { reason: reasonLine('askRule') } }; // the person's own Ask rule asks every time, kind or not
-        const list = await sessions.allowKindsOf(id).catch(() => []);
+        const list = recovery.unreadable('settings') ? [] : await sessions.allowKindsOf(id).catch(() => []);
         const hit = made.kind && (made.kind.type === 'computer' ? (replyKinds.get(id) === true ? { label: made.kind.label } : null)
           : list.find((k) => (k.type === 'command' && commandMatches(k, parsed.command, { cwd: root }))
             || (k.type === 'edit' && editMatches(k, resolve(root ?? '.', String(parsed.path ?? '')), root))
@@ -4672,7 +4748,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
         if (!answer || typeof answer !== 'object' || !answer.kind) return;
         const kind = answer.kind;
         if (kind.type === 'computer') { replyKinds.set(id, true); return; }
-        await sessions.setAllowKinds(id, addKind(await sessions.allowKindsOf(id), kind));
+        if (!recovery.unreadable('settings')) await sessions.setAllowKinds(id, addKind(await sessions.allowKindsOf(id), kind));
         if (answer.saveRule && opts?._rule && workspace?.root) await saveAllowRule(session.folder ?? workspace.root, opts._rule);
       };
 
@@ -5612,7 +5688,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           return NO_NOTE;
         } finally {
           if (running.mark) { // the call ended: a stopped one leaves its mark in the chat before its note goes
-            if (stoppedHalfway() && !running.marked) await sessions.append(id, { role: 'assistant', kind: 'tool_call', tool: running.line, status: 'failed', content: '', result: MAY_HAVE, ...running.mark, model, providerId }).catch(() => {});
+            if (stoppedHalfway() && !running.marked) await orSaid(sessions.append(id, { role: 'assistant', kind: 'tool_call', tool: running.line, status: 'failed', content: '', result: MAY_HAVE, ...running.mark, model, providerId }));
             if (running.key) drafts.unnote(id, running.key);
           }
         }
@@ -5790,7 +5866,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           const chat = await sessions.get(id).catch(() => null);
           if (chat && !chat.messages.some((m) => m.kind === 'tools-note' && String(m.content).startsWith('Shortened for this model'))) {
             send('notice', { text: line });
-            await sessions.append(id, { role: 'assistant', kind: 'tools-note', content: line }).catch(() => {});
+            await orSaid(sessions.append(id, { role: 'assistant', kind: 'tools-note', content: line }));
           }
         }
       }
@@ -5831,7 +5907,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         try { localModels.logLeftOut?.({ model, refusal: kind, tools: before, tokens }); } catch { /* a note only */ }
         send('notice', { text: line });
         const chat = await sessions.get(id).catch(() => null);
-        if (chat && !chat.messages.some((m) => m.kind === 'tools-note' && m.content === line)) await sessions.append(id, { role: 'assistant', kind: 'tools-note', content: line }).catch(() => {});
+        if (chat && !chat.messages.some((m) => m.kind === 'tools-note' && m.content === line)) await orSaid(sessions.append(id, { role: 'assistant', kind: 'tools-note', content: line }));
         return true;
       }
       const ownModel = providerId === 'bunny-local' && !textOnly && !refusedLevel;
@@ -6092,7 +6168,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             await judgeSummary();
             send('done', { sessionId: id, lookups: textOnly ? quickLookups : undefined, lookupText: lookupFound ?? undefined, lookupStatus: lookupStatus ?? undefined, noAutoLoad: pcTurn.tainted || undefined, pcSources: pcTurn.files.length ? pc.sourcesOf(pcTurn) : undefined, model, messageId: savedSession.messages.at(-1)?.id, context: sessions.context(session) });
           }
-          await sessions.update(id, { providerId, model }).catch(() => {}); // the model that answered is the chat's model
+          await orSaid(sessions.update(id, { providerId, model })); // the model that answered is the chat's model
           await usage.record({
             providerId,
             model,
@@ -6183,9 +6259,9 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
           if (body.retry === true) await sessions.dropTrailingErrors(id, body.fellBackFrom ? (m) => m.providerId === 'bunny-local' : null).catch(() => {});
           // W3-8: the words that arrived before the model failed are kept (as a reply that was cut off), so the model that takes over carries on from them
           const cutOff = withFirstAnswer(stripToolMarkup(stepsTaken.length ? sinceStep : assembled));
-          if (cutOff.trim()) await sessions.append(id, { role: 'assistant', content: cutOff, kind: 'partial', cut: true, ...undoInfo() }).catch(() => {});
+          if (cutOff.trim()) await orSaid(sessions.append(id, { role: 'assistant', content: cutOff, kind: 'partial', cut: true, ...undoInfo() }));
           const noteName = providerId === 'bunny-local' ? (await localModels.pickerModels().catch(() => [])).find((m) => m.id === model)?.displayName ?? model : model;
-          await sessions.append(id, { role: 'assistant', kind: 'error', content: `${noteName} could not finish: ${redactSecrets(err.message)}${credits}`, model, providerId, ...(pictureNote ? { pictureNote } : {}) }).catch(() => {});
+          await orSaid(sessions.append(id, { role: 'assistant', kind: 'error', content: `${noteName} could not finish: ${redactSecrets(err.message)}${credits}`, model, providerId, ...(pictureNote ? { pictureNote } : {}) }));
           break;
         }
       }
@@ -6292,7 +6368,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
   const server = createServer((req, res) => {
     route(req, res).finally(() => (req.draftOf ? drafts.done(req.draftOf) : undefined)).catch((err) => {
       if (!res.headersSent) {
-        const status = err?.code === 'request.tooLarge' ? 413 : err?.code === 'request.busy' ? 429 : err instanceof ConnectError ? 400 : 500;
+        const status = err?.status === 409 || err?.status === 400 ? err.status : err?.code === 'request.tooLarge' ? 413 : err?.code === 'request.busy' ? 429 : err instanceof ConnectError ? 400 : 500;
         sendJson(res, status, { code: err?.code ?? 'server.error', message: err.message });
         return;
       }
@@ -6334,7 +6410,8 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
   }
   let lanServer = null;
   // REMOTE-STAY: whether device access is on is kept in the data folder (never the passcode: only the hash file remote-access.json has that), so it stays on across restarts until the person turns it off.
-  const remoteStateFile = join(dataDir, 'remote-state.json');
+  const remoteState = createJsonFile({ file: join(dataDir, 'remote-state.json'), shape: isObject }); // damaged or held reads as off
+  const savedRemoteState = () => remoteState.read().catch(() => null);
   let rememberedNetwork = null; // the network name access was turned on with (null: it could not be read)
   // E7: which adapter the person chose to open on (a NAME; the address always comes from this PC's own adapters, never from a request). '' = Bunny picks: the one with the default route, not a virtual one.
   let preferredAdapter = null; // null: not read from the state file yet
@@ -6342,7 +6419,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
   async function lanChoice(preferred) {
     if (lanAddressOverride) return { address: lanAddressOverride, adapter: '', candidates: [], auto: true, missing: false };
     if (preferred === undefined) {
-      if (preferredAdapter === null) { try { preferredAdapter = String(JSON.parse(await readFile(remoteStateFile, 'utf8'))?.adapter ?? ''); } catch { preferredAdapter = ''; } }
+      if (preferredAdapter === null) preferredAdapter = String((await savedRemoteState())?.adapter ?? '');
       preferred = preferredAdapter;
     }
     return chooseLan(lanInterfacesOverride ?? undefined, { defaultAlias: lanDefaultAliasOverride !== undefined ? lanDefaultAliasOverride : await defaultRouteAlias().catch(() => null), preferred });
@@ -6386,7 +6463,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
   }
   async function remoteSet(res, body) {
     remoteChanges += 1; // anything a resume that is still looking up the network was about to do is now out of date
-    if (body?.enabled === false) { await stopRemote(); notOpened = ''; await writeJson(remoteStateFile, { enabled: false, adapter: preferredAdapter || undefined }); return sendJson(res, 200, await remoteStatus()); } // RS-6: the off state is saved before the answer
+    if (body?.enabled === false) { await stopRemote(); notOpened = ''; await remoteState.write({ enabled: false, adapter: preferredAdapter || undefined }); return sendJson(res, 200, await remoteStatus()); } // RS-6: the off state is saved before the answer
     if (body?.enabled !== true) return sendJson(res, 400, { code: 'remote.invalid', message: 'Say whether to turn it on or off.' });
     // E7: an adapter named in the request must be one of this PC's own private-address adapters right now; otherwise it is refused (never opened somewhere else)
     if (body.adapter !== undefined && (typeof body.adapter !== 'string' || body.adapter.length > 120)) return sendJson(res, 400, { code: 'remote.invalid', message: 'Choose one of the adapters listed.' });
@@ -6408,7 +6485,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
     notOpened = '';
     rememberedNetwork = await networkProfile(lan).catch(() => null);
     if (asked !== undefined) preferredAdapter = asked;
-    await writeJson(remoteStateFile, { enabled: true, address: lan, network: rememberedNetwork, adapter: preferredAdapter || undefined }); // what it was turned on with: the network is checked against it at the next start (RS-4)
+    await remoteState.write({ enabled: true, address: lan, network: rememberedNetwork, adapter: preferredAdapter || undefined }); // what it was turned on with: the network is checked against it at the next start (RS-4)
     return sendJson(res, 200, { ...(await remoteStatus()), ...(generated ? { generatedPasscode: generated } : {}) });
   }
 
@@ -6436,8 +6513,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
     // that lookup, so it is read again after it, and a resume that the person has overtaken (an On or an Off through Settings, or a changed state file) does nothing.
     const mark = remoteChanges;
     const overtaken = () => remoteChanges !== mark;
-    let saved = null;
-    try { saved = JSON.parse(await readFile(remoteStateFile, 'utf8')); } catch { /* never turned on */ }
+    const saved = await savedRemoteState();
     if (saved?.enabled !== true || remote.enabled) return { resumed: false };
     if (!(await remote.hasPasscode())) { notOpened = NOT_OPENED_NO_PASSCODE; return { resumed: false, reason: notOpened }; }
     if (overtaken()) return { resumed: false };
@@ -6446,15 +6522,13 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
     if (choice.missing) { notOpened = 'Not opened: ' + ADAPTER_GONE; return { resumed: false, reason: notOpened }; }
     const lan = choice.address;
     const profile = lan ? await networkProfile(lan).catch(() => null) : null;
-    let now = null;
-    try { now = JSON.parse(await readFile(remoteStateFile, 'utf8')); } catch { /* gone */ }
+    const now = await savedRemoteState();
     if (overtaken() || remote.enabled || now?.enabled !== true) return { resumed: false }; // the person got there first: what they chose stands
     const verdict = canReopen(saved, lan, profile, process.platform);
     if (!verdict.ok) { notOpened = verdict.reason; return { resumed: false, reason: notOpened }; }
     const opened = await openLan(lan, null).catch((err) => ({ ok: false, message: err.message }));
     if (overtaken()) { // an On or an Off came in while it was opening: what they chose stands (an Off must not be undone by a resume that finished a moment later)
-      let after = null;
-      try { after = JSON.parse(await readFile(remoteStateFile, 'utf8')); } catch { /* gone */ }
+      const after = await savedRemoteState();
       if (after?.enabled !== true) await stopRemote();
       return { resumed: false };
     }
@@ -6525,7 +6599,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
     // 5. What a device may do is a short allow-list; a window-only route is never one of them.
     // DEVICE-FULL: a device the person gave 'everything' may do all the window can, except /api/remote* (the person's own switches for device access)
     const logWindowOnly = () => { if (writes && (isWindowOnlyRoute(method, path) || (method === 'PUT' && path === '/api/settings'))) remote.logAction(session, { kind: 'route', method, path }); }; // R-DF2: route and method, never the body
-    if (session.level === 'everything') {
+    if (session.level === 'everything' && !recovery.unreadable('settings')) {
       const refusal = deviceRefusal(method, path); // device access and every engines route (CE-6)
       if (refusal) return refuse(403, 'request.windowOnly', refusal);
       logWindowOnly();

@@ -6,8 +6,8 @@
  * person started by hand.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { createJsonFile, heldJson, isList, soundEntries } from './jsonFile.js';
 import { cleanWhen, decide, latestSlot } from './scheduleTimes.js';
 
 const MIN_INTERVAL_MINUTES = 1;
@@ -18,25 +18,11 @@ const badTime = () => Object.assign(new Error('Choose a time between 00:00 and 2
 /** An older build reads only everyMinutes: a timed task must not look hourly to it. */
 const everyOf = (when) => (when.type === 'weekly' ? 10_080 : 1440);
 
-export function createScheduleStore({ file, now: clock = () => Date.now() }) {
+export function createScheduleStore({ file, fs, onDamaged, now: clock = () => Date.now() }) {
   let schedules = [];
-  let loaded = false;
-
-  async function load() {
-    if (loaded) return schedules;
-    try {
-      const parsed = JSON.parse(await readFile(file, 'utf8'));
-      if (Array.isArray(parsed)) schedules = parsed;
-    } catch {
-      schedules = [];
-    }
-    loaded = true;
-    return schedules;
-  }
-
-  async function persist() {
-    await writeFile(file, JSON.stringify(schedules, null, 2), 'utf8');
-  }
+  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, salvage: soundEntries, empty: () => [] }), (value) => { schedules = value; });
+  const load = () => kept.load();
+  const persist = () => kept.save(schedules);
 
   async function list() {
     await load();

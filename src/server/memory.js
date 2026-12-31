@@ -10,31 +10,17 @@
  * switched off at once.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { createJsonFile, heldJson, isList, soundEntries } from './jsonFile.js';
 
 const MAX_ENTRIES = 200;
 const MAX_LENGTH = 400;
 
-export function createMemoryStore({ file }) {
+export function createMemoryStore({ file, fs, onDamaged }) {
   let memories = [];
-  let loaded = false;
-
-  async function load() {
-    if (loaded) return memories;
-    try {
-      const parsed = JSON.parse(await readFile(file, 'utf8'));
-      if (Array.isArray(parsed)) memories = parsed;
-    } catch {
-      memories = [];
-    }
-    loaded = true;
-    return memories;
-  }
-
-  async function persist() {
-    await writeFile(file, JSON.stringify(memories, null, 2), 'utf8');
-  }
+  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, salvage: soundEntries, empty: () => [] }), (value) => { memories = value; });
+  const load = () => kept.load();
+  const persist = () => kept.save(memories);
 
   async function list({ enabledOnly = false } = {}) {
     await load();

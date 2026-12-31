@@ -7,7 +7,7 @@
  *
  * The rules this already keeps (Tech Lead's spec LM-13): every write is the window's alone (windowOnly.js), a device only chats with a model that already runs.
  */
-import { readFile, writeFile } from 'node:fs/promises';
+import { createJsonFile, isObject } from './jsonFile.js';
 import { join } from 'node:path';
 import { GB, chooseContext, needBytes } from './localFit.js';
 
@@ -35,22 +35,21 @@ export class LocalError extends Error {
 
 export function createLocalModels({ dataDir, fake = false, list = FAKE_LIST, pc = () => FAKE_PC, clock = Date.now } = {}) {
   const file = join(dataDir, 'local-models.json');
+  const disk = createJsonFile({ file, shape: isObject, empty: () => ({}) });
   /** The saved state: set up or not, the switches, and each model's progress. Never a key or an address. */
   let state = { installed: false, backend: 'cpu', useGpu: true, idleMinutes: 10, models: {}, running: null };
-  let loaded = false;
+  let loading = null;
   let setup = null; // { step } while setting up
   let lastError = null;
   /** Fake mode only: which of the plain error states to show, so Design and QA can look at each one. Never saved. */
   let raised = {};
   const timers = new Map();
 
-  async function load() {
-    if (loaded) return;
-    loaded = true;
-    try { state = { ...state, ...JSON.parse(await readFile(file, 'utf8')) }; } catch { /* the first run has no file */ }
+  const load = () => (loading ??= disk.read().then((saved) => {
+    state = { ...state, ...saved };
     state.running = null; // nothing survives a restart: a model is loaded only by a process this run started
-  }
-  const save = () => writeFile(file, JSON.stringify({ ...state, running: null }), 'utf8');
+  }, (err) => { loading = null; throw err; }));
+  const save = () => disk.write({ ...state, running: null }, 0);
   const entry = (id) => list.find((m) => m.id === id) ?? null;
   const need = (id) => { const e = entry(id); if (!e) throw new LocalError('local.unknownModel', 'That model is not on Bunny\'s list.', 404); return e; };
 

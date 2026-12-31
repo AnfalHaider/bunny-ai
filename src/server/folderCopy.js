@@ -4,8 +4,9 @@
  * (<data>/made/<chat>/, named by the server's own <id>.json records) and the latest stored version of each artifact of the chat (text only).
  * Nothing is walked, nothing the model typed is a path or an extension. Names are made here, by ONE strict function.
  */
+import { createJsonFile, isObject } from './jsonFile.js';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative, resolve, isAbsolute } from 'node:path';
 import { isSecretPath } from './harness/limits.js';
 
@@ -206,9 +207,10 @@ export async function copyBatch({ batch, dir, root, workspace, artifacts, judge 
 /** What was copied for each chat, in Bunny's own data: { subfolder, items: { key: rel } }. */
 export function createCopyRecord({ dir }) {
   const file = (chatId) => join(dir, `${String(chatId).replace(/[^a-f0-9-]/g, '')}.json`);
+  const disk = (chatId) => createJsonFile({ file: file(chatId), shape: (v) => isObject(v) && isObject(v.items), empty: () => ({ subfolder: null, items: {} }) });
   return {
-    async get(chatId) { try { return JSON.parse(await readFile(file(chatId), 'utf8')); } catch { return { subfolder: null, items: {} }; } },
-    async set(chatId, record) { await mkdir(dir, { recursive: true }); await writeFile(file(chatId), JSON.stringify(record)); },
+    async get(chatId) { return disk(chatId).read(); },
+    async set(chatId, record) { await mkdir(dir, { recursive: true }); await disk(chatId).write(record, 0); },
     async drop(chatId) { await rm(file(chatId), { force: true }); },
   };
 }

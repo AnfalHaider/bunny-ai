@@ -5,8 +5,9 @@
  * Rules kept here: a start only after the manifest re-check (localRuntimeInstall), only from the window or the person's typed Quick ask question or a model already running (LM-13, LM-14, LM-18),
  * the list shown is what is on disk (LM-3), the program is never set up from an allow list that is not complete (SP-2).
  */
+import { createJsonFile, isObject, logOnce } from './jsonFile.js';
 import { freemem, totalmem } from 'node:os';
-import { lstat, mkdir, readFile, realpath, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rm, stat, statfs } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -45,15 +46,16 @@ export const VULKAN_RECORDED = true; // run 2026-11-26: docs/spikes/local-models
 export { smallestCard }; // the smallest separate graphics card of a --list-devices answer; an integrated chip is never counted (section 14)
 export const chooseBackend = ({ vendor = null, useGpu = true, vulkanRecorded = VULKAN_RECORDED } = {}) => (vulkanRecorded && useGpu && VULKAN_PROVEN.includes(String(vendor ?? '').toLowerCase()) ? 'vulkan' : 'cpu');
 
-export function createRealLocalModels({
+export function createRealLocalModels({ onPlacesDamaged,
   dataDir, list = loadLocalList(), pins = loadRuntimePins(), fetchImpl = fetchHop, launch = null, helper = null, runtime = null,
   rules = null, places = null, store = null, installDirs = [], home = homedir(), isProtected = () => false, projectFolders = () => [], trial = null, gpuInfo = detectGpu, gpuVendor = null, vulkanRecorded = VULKAN_RECORDED, pc = null, freeSpace = null, search = null, toolCheck = null, readCommit = readFreeCommit, readMemory = null, autoCheckDelayMs = 3000, allowIncompletePins = false, clock = Date.now,
 } = {}) {
   const file = join(dataDir, 'local-models.json');
+  const disk = createJsonFile({ file, shape: isObject, empty: () => ({}) });
   const pin = pins['llama-server'];
   const hubHosts = MODEL_HOSTS;
   let state = { installed: false, backend: 'cpu', useGpu: true, idleMinutes: 10, keepResponsive: true, modelShare: 'auto', useSsd: false };
-  let loaded = false;
+  let loaded = null;
   let setup = null; // { step, ctl }
   let lastError = null;
   let lastRemoval = null;
@@ -105,16 +107,15 @@ export function createRealLocalModels({
 
   const rulesImpl = rules ?? createFolderRules({ dataDir, installDirs, home, isProtected, projectFolders });
   const curatedTemplates = () => new Map(list.filter((e) => e.template?.sha256).map((e) => [e.template.sha256, e.name]));
-  const placesImpl = places ?? createPlaces({ dataDir, rules: rulesImpl, home, curatedTemplates, memory: async () => { const h = await hardware(); return { freeRam: h.freeRam, freeVram: h.freeVram, gpu: Boolean(h.gpu && state.useGpu) }; } });
+  const placesImpl = places ?? createPlaces({ dataDir, rules: rulesImpl, home, curatedTemplates, onDamaged: onPlacesDamaged, memory: async () => { const h = await hardware(); return { freeRam: h.freeRam, freeVram: h.freeVram, gpu: Boolean(h.gpu && state.useGpu) }; } });
   const storeImpl = store ?? createStore({ dataDir, places: placesImpl, rules: rulesImpl, freeBytes: async (dir) => { try { const sf = await statfs(dir); return Number(sf.bavail) * Number(sf.bsize); } catch { return 0; } } });
   async function refreshRoot() { try { rootNow = await storeImpl.root(); return true; } catch { rootNow = null; return false; } }
   let moving = null; // { ctl, done, total, result|error }
   const busy = () => moving !== null || [...downloads.values()].some((d) => !d.paused && !d.error) || setup !== null;
 
-  async function load() {
-    if (loaded) return;
-    loaded = true;
-    try { state = { ...state, ...JSON.parse(await readFile(file, 'utf8')) }; } catch { /* the first run has no file */ }
+  const load = () => (loaded ??= restore().catch((err) => { loaded = null; throw err; }));
+  async function restore() {
+    state = { ...state, ...(await disk.read()) };
     state.useSsd = SSD_AVAILABLE && state.useSsd === true; // a new name: an older or hand-edited "ssdStreaming" never switches it on
     delete state.ssdStreaming;
     if (!MODEL_SHARES.includes(state.modelShare)) state.modelShare = 'auto';
@@ -123,7 +124,7 @@ export function createRealLocalModels({
     runner.setIdleMinutes(state.idleMinutes);
     await runner.sweepKeys(); // a crash may have left a key file: it is useless, and goes
   }
-  const save = () => writeFile(file, JSON.stringify(state), 'utf8');
+  const save = () => disk.write(state, 0);
 
   /** Is the model on disk and what the manifest says? (LM-3: the list is what is on disk.) */
   async function onDisk(e) {
@@ -772,7 +773,8 @@ export function createRealLocalModels({
   }
 
   const ready = { value: false };
-  async function refreshReady() { ready.value = (await pickerModels()).length > 0; }
+  // a saved file that cannot be opened leaves the local models out for now: it never stops Bunny, and nothing is written over it
+  async function refreshReady() { try { ready.value = (await pickerModels()).length > 0; } catch (err) { ready.value = false; logOnce('local models', err); } }
   return {
     placesView: guard(placesView), cancelCheck: async () => { placesImpl.cancelCheck(); return placesView(); }, startMove: guard(startMove), cancelMove: async () => { moving?.ctl.abort(); return placesView(); },
     chooseDownloadFolder: guard(changingFolder(async (path) => { await storeImpl.setDownloadFolder(path, { busy: busy() }); await refreshRoot(); return placesView(); })),

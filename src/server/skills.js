@@ -9,8 +9,8 @@
  * without touching the code.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { createJsonFile, heldJson, isList, soundEntries } from './jsonFile.js';
 import { cleanFolders, inScope } from './scope.js';
 import { SKILL_NAMING_NOTE, bunnyText } from './bunnyText.js';
 
@@ -18,25 +18,11 @@ import { SKILL_NAMING_NOTE, bunnyText } from './bunnyText.js';
 const MAX_LENGTH = 120_000;
 const INLINE_LIMIT = 3000;
 
-export function createSkillStore({ file }) {
+export function createSkillStore({ file, fs, onDamaged }) {
   let skills = [];
-  let loaded = false;
-
-  async function load() {
-    if (loaded) return skills;
-    try {
-      const parsed = JSON.parse(await readFile(file, 'utf8'));
-      if (Array.isArray(parsed)) skills = parsed;
-    } catch {
-      skills = [];
-    }
-    loaded = true;
-    return skills;
-  }
-
-  async function persist() {
-    await writeFile(file, JSON.stringify(skills, null, 2), 'utf8');
-  }
+  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, salvage: soundEntries, empty: () => [] }), (value) => { skills = value; });
+  const load = () => kept.load();
+  const persist = () => kept.save(skills);
 
   async function list({ enabledOnly = false } = {}) {
     await load();
