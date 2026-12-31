@@ -6,14 +6,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as realFs from 'node:fs/promises';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 import { createGuardedFile, isList, isObject } from '../src/server/jsonFile.js';
 import { safeSettings, settingsShape } from '../src/server/recovery.js';
-import { startApp, json, post, put } from './helpers.js';
+import { createHookStore } from '../src/server/hooks.js';
+import { createWorkspace } from '../src/server/workspace.js';
+import { isOwnServer } from '../src/server/ownAddress.js';
+import { startApp, connectProvider, json, post, put } from './helpers.js';
 
 const HALF = '{"permissionRules":{"global":[{"kind":"command"';
 const RULES = { global: [{ id: 'r_deny', kind: 'command', pattern: 'del *', effect: 'deny' }, { id: 'r_allow', kind: 'command', pattern: 'npm *', effect: 'allow' }], folders: {} };
@@ -179,4 +182,91 @@ test('with damaged settings a chat set to Auto asks, and no scheduled task can b
 
   const task = await post(base, '/api/schedules', { name: 'n', prompt: 'p', every: 'day', at: '09:00' });
   if (task.status < 300) assert.equal((await post(base, `/api/schedules/${task.body.id}/run`, {})).body.code, 'settings.unreadable');
+});
+
+test('while hooks cannot be read, a run is not recorded and the file is left as it was', async (t) => {
+  const dir = await folder(t);
+  const file = join(dir, 'hooks.json');
+  await writeFile(file, '[{');
+  const hooks = createHookStore({ file });
+  assert.deepEqual(await hooks.forEvent('chat.created'), []);
+  assert.equal(await hooks.markRun('00000000-0000-0000-0000-000000000000', 'out'), null);
+  assert.equal(await text(dir, 'hooks.json'), '[{');
+});
+
+test('no hook of the good copy runs or is recorded while the file is damaged', async (t) => {
+  const dir = await folder(t);
+  const good = JSON.stringify([{ id: '11111111-1111-1111-1111-111111111111', name: 'n', event: 'chat.created', command: 'echo ran', enabled: true }]);
+  await writeFile(join(dir, 'hooks.json'), '[{');
+  await writeFile(join(dir, 'hooks.json.lastgood'), good);
+  const { base } = await startApp(t, { dataDir: dir });
+  await post(base, '/api/sessions', { title: 'a' });
+  assert.equal(await text(dir, 'hooks.json'), '[{');
+  assert.equal(await text(dir, 'hooks.json.lastgood'), good);
+});
+
+// built from pieces, so that no scanner takes this file to hold a key
+const KEY = ['sk', 'invented', '0123456789abcdef'].join('-');
+
+test('the copies hold no key from a connection, and no answer of the app repeats what a damaged file holds', async (t) => {
+  const dir = await folder(t);
+  const first = await startApp(t, { dataDir: dir });
+  await connectProvider(first.base);
+  await post(first.base, '/api/providers/openai/connect', { apiKey: KEY });
+  await put(first.base, '/api/settings', { theme: 'dark' });
+  for (const name of (await readdir(dir)).filter((n) => n.includes('.lastgood'))) assert.doesNotMatch(await text(dir, name), new RegExp(KEY), name);
+
+  await writeFile(join(dir, 'settings.json'), `{"instructions":"${KEY}"`);
+  const { base } = await startApp(t, { dataDir: dir });
+  for (const path of ['/api/store-recovery', '/api/settings', '/api/hooks', '/api/store-notices', '/api/permission-rules']) {
+    const answer = await fetch(`${base}${path}`);
+    assert.doesNotMatch(await answer.text(), new RegExp(KEY), path);
+  }
+});
+
+test("Bunny's file tools cannot read the copies, also from a folder that holds the data folder", async (t) => {
+  const root = await folder(t);
+  const data = join(root, 'data');
+  await mkdir(data);
+  for (const name of ['settings.json.lastgood', 'settings.json.unreadable-2026-01-01-000000']) await writeFile(join(data, name), KEY);
+  const ws = createWorkspace(root, { protect: [data] });
+  for (const name of ['settings.json.lastgood', 'settings.json.unreadable-2026-01-01-000000']) await assert.rejects(ws.run('read_file', { path: `data/${name}` }), undefined, name);
+});
+
+test("the band's buttons: a plain request is refused, and the browser panel may not open Bunny's own pages", async (t) => {
+  const dir = await damagedProfile(t);
+  const { base } = await startApp(t, { dataDir: dir, folderPickerOnly: true });
+  assert.equal((await post(base, '/api/store-recovery', { store: 'settings', choice: 'fresh', loseOld: true })).status, 403);
+  assert.equal(isOwnServer(`${base}/`), true); // electron/browserViews.js loads no page for which this is true
+  assert.equal(await text(dir, 'settings.json'), HALF);
+});
+
+test('computer use is not offered while any of the four files cannot be read', { skip: process.platform !== 'win32' }, async (t) => {
+  for (const damaged of [false, true]) {
+    const dir = await folder(t);
+    await writeFile(join(dir, 'settings.json'), JSON.stringify({ aiComputerUse: true, autoJudgeEnabled: false }));
+    if (damaged) await writeFile(join(dir, 'hooks.json'), '[{');
+    const offered = [];
+    let calls = 0;
+    const model = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"gpt-4o"}]}'); return; }
+        offered.push(...(JSON.parse(raw).tools ?? []).map((x) => x.function.name));
+        calls += 1;
+        const delta = calls === 1 ? { tool_calls: [{ index: 0, id: 'c1', function: { name: 'find_tools', arguments: JSON.stringify({ names: ['computer_screenshot'] }) } }] } : { content: 'done' };
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
+      });
+    });
+    await new Promise((r) => model.listen(0, '127.0.0.1', r));
+    t.after(() => new Promise((r) => model.close(r)));
+    const { base } = await startApp(t, { dataDir: dir, fake: false });
+    await post(base, '/api/providers/openai/connect', { apiKey: KEY, baseUrl: `http://127.0.0.1:${model.address().port}/v1` });
+    const { body: chat } = await post(base, '/api/sessions', { title: 'a' });
+    const res = await fetch(`${base}/api/sessions/${chat.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'look at the screen', providerId: 'openai', model: 'gpt-4o' }) });
+    await res.text();
+    assert.equal(offered.includes('computer_screenshot'), !damaged, `damaged: ${damaged}`);
+  }
 });
