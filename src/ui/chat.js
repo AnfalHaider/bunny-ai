@@ -1187,11 +1187,35 @@ async function loadProjects() {
 // ---------------------------------------------------------------------------
 // thread
 
+/**
+ * While a reply streams, its part of the page (the person's message, its steps, cards, plan and words) is the very thing the stream writes into, so a repaint of the same chat
+ * (/help, say) keeps those nodes as they are. `from` and `to` are the messages they stand for; null when there is no reply on the page.
+ */
+function livePart(host) {
+  if (!state.streaming) return null;
+  const to = state.messages.findLastIndex((m) => m.local && /^(pending|local)-a-/.test(m.id));
+  if (to < 0) return null;
+  const kids = [...host.children];
+  const at = (id) => kids.findIndex((n) => n.dataset.id === id || n.querySelector(`[data-id="${id}"]`));
+  let end = at(state.messages[to].id);
+  if (end < 0) return null;
+  const prev = state.messages[to - 1];
+  const mine = Boolean(prev?.local && prev.role === 'user');
+  const before = prev ? at(prev.id) : -1;
+  // Try again has no message of its own: its part starts after the last saved one
+  const start = mine ? before : prev ? (before < 0 ? end : before + 1) : 0;
+  if (start < 0) return null;
+  if (kids[end + 1]?.id === 'broken-line') end += 1;
+  return { from: mine ? to - 1 : to, to, nodes: kids.slice(start, end + 1) };
+}
+
 function paintMessages() {
   const host = $('messages');
+  const live = livePart(host);
   host.replaceChildren();
   // The Tasks pane follows the latest plan in this chat.
-  renderTasksPane([...state.messages].reverse().find((m) => m.tasks?.length)?.tasks ?? []);
+  const running = live?.nodes.some((n) => n.classList.contains('live-tasks')) ? state.liveTasks : null;
+  renderTasksPane(running ?? [...state.messages].reverse().find((m) => m.tasks?.length)?.tasks ?? []);
   const empty = state.messages.length === 0;
   $('empty').hidden = !empty;
   $('main')?.classList.toggle('is-empty', empty);
@@ -1215,6 +1239,10 @@ function paintMessages() {
   });
   const early = new Set(thoughtAt.values());
   state.messages.forEach((m, index) => {
+    if (live && index >= live.from && index <= live.to) {
+      if (index === live.to) { flushRun(); host.append(...live.nodes); }
+      return;
+    }
     if (thoughtAt.has(index)) {
       flushRun();
       const t = thoughtAt.get(index);
@@ -3632,13 +3660,14 @@ async function sendTurn(forced, text, done) {
 
   if (state.incognito) {
     state.messages.push({ id: `local-u-${Date.now()}`, role: 'user', content: text, local: true, attachments: files });
-    state.messages.push({ id: `local-a-${Date.now()}`, role: 'assistant', content: '', local: true });
+    const reply = { id: `local-a-${Date.now()}`, role: 'assistant', content: '', local: true };
+    state.messages.push(reply);
     paintMessages();
     const bodyEl = $('messages').lastElementChild?.querySelector('.body');
 
     // Incognito never creates a session: the transcript stays in this page and
     // the server is only asked for one completion at a time.
-    const messages = state.messages.slice(0, -1).map(({ role, content }) => ({ role, content }));
+    const messages = state.messages.slice(0, state.messages.indexOf(reply)).map(({ role, content }) => ({ role, content }));
     const ask = (pick, i = 0) => {
       $('error').textContent = '';
       if (pick && i) { document.querySelectorAll('.local-error-card').forEach((n) => n.remove()); state.tryingNote = offlineWords(pick); flashStatus(state.tryingNote, 30000); }
@@ -3660,7 +3689,7 @@ async function sendTurn(forced, text, done) {
     }
     const { assembled, meter } = answer;
 
-    state.messages.at(-1).content = assembled || '(no reply)';
+    reply.content = assembled || '(no reply)';
     paintMessages();
     renderContext(meter ?? ephemeralMeter());
     return;

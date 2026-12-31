@@ -334,12 +334,12 @@ const heldReply = (page) => page.addInitScript(() => {
 });
 
 for (const [event, data] of [['permission', { id: 'p1', title: 'Run a command', detail: 'dir' }], ['question', { id: 'q1', question: 'Which one?', options: ['a', 'b'] }], ['capability', { id: 'c1', capability: 'code_mode', title: 'Work in a folder', detail: '' }]]) {
-  test(`a ${event} card that comes after /help cannot be shown: the notice stays until Stop`, async ({ page, request }) => {
+  test(`a ${event} card that comes after /clear cannot be shown: the notice stays until Stop`, async ({ page, request }) => {
     await heldReply(page);
     await ready(page, request, {});
     await send(page, 'do something');
     await expect(page.locator('#stop')).toBeVisible();
-    await send(page, '/help');
+    await send(page, '/clear');
     await page.evaluate(([e, d]) => window.push(e, d), [event, data]);
     await expect(page.locator('#error')).toContainText('Bunny is asking something');
     await expect(page.locator('.live-permission')).toHaveCount(0);
@@ -351,3 +351,22 @@ for (const [event, data] of [['permission', { id: 'p1', title: 'Run a command', 
     expect(await page.evaluate(() => window.sends)).toBe(1);
   });
 }
+
+test('/help during a reply: the reply keeps arriving and a card that follows can be answered', async ({ page, request }) => {
+  await heldReply(page);
+  await ready(page, request, {});
+  await send(page, 'do something');
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.evaluate(() => window.push('delta', { text: 'Before the list. ' }));
+  await expect(page.locator('#messages')).toContainText('Before the list.');
+  await send(page, '/help');
+  await expect(page.locator('#messages')).toContainText('Commands');
+  await page.evaluate(() => window.push('delta', { text: 'After the list.' }));
+  await expect(page.locator('#messages')).toContainText('Before the list. After the list.');
+  await expect(page.locator('#messages .msg.user')).toHaveCount(1);
+  await page.evaluate(() => window.push('permission', { id: 'p1', title: 'Run a command', detail: 'dir' }));
+  await expect(page.locator('.live-permission')).toBeVisible();
+  await expect(page.locator('#error')).not.toContainText('Bunny is asking something');
+  await send(page, '/help'); // a second repaint, with the card up
+  await expect(page.locator('.live-permission')).toHaveCount(1);
+});
