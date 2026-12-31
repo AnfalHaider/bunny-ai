@@ -3486,7 +3486,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       //   chat      conversation only, no tools
       //   code      works inside the chosen folder with file and command tools, plus connectors
       const chosenMode = session.permissionMode ?? (req.bunnyRemote || req.bunnyDevice ? 'ask' : settings.defaultPermissionMode) ?? 'ask'; // F12-6: from a device a missing mode is Ask, never the default
-      const storedMode = recovery.unreadable('settings') && chosenMode !== 'plan' ? 'ask' : chosenMode;
+      const storedMode = recovery.mode(chosenMode);
       const folder = await effectiveRoot(session);
       // A whole drive (one that holds none of the refused folders): this PC only, and every change and command asks, whatever the mode, a kind or a rule says
       let wholeDrive = Boolean(folder?.ok && !folder.copy && wholeDriveFolder(folder.folder)); // read again when Code mode is granted mid-reply

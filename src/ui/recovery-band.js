@@ -14,14 +14,17 @@ const when = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', 
 /** What the band says for these rows. `say(key)` gives the words. */
 export function bandWords(rows, say) {
   const many = rows.length > 1;
+  // the settings sentences already say Auto is off; otherwise it is said once
+  const auto = rows.some((r) => r.store === 'settings') ? '' : say('recovery.autoAsks');
+  const alone = (text) => (many || !auto ? text : `${text} ${auto}`);
   const about = (r) => {
     if (r.store === 'settings') {
       const rest = r.held ? say('recovery.held') : r.copyFrom ? say('recovery.good').replace('{date}', when(r.copyFrom)) : say('recovery.none');
       return { first: r.held ? `${say('recovery.inUse')} ${say('recovery.firstHeld')}` : say('recovery.first'), rest };
     }
     // a held file has nothing to choose, so its sentence does not ask for a choice
-    if (r.held) return { first: `${say('recovery.inUse')} ${say(`recovery.heldBody.${r.store}`)}`, rest: say('recovery.heldShort') };
-    return { first: say(`recovery.body.${r.store}`), rest: many ? '' : say('recovery.kept') };
+    if (r.held) return { first: alone(`${say('recovery.inUse')} ${say(`recovery.heldBody.${r.store}`)}`), rest: say('recovery.heldShort') };
+    return { first: alone(say(`recovery.body.${r.store}`)), rest: many ? '' : say('recovery.kept') };
   };
   const acts = (r) => {
     if (r.held) return [];
@@ -30,7 +33,7 @@ export function bandWords(rows, say) {
     return r.copyFrom ? [restore, fresh] : [fresh];
   };
   const title = many ? say('recovery.title.many').replace('{n}', String(rows.length)) : say(`recovery.${rows[0]?.held ? 'heldTitle' : 'title'}.${rows[0]?.store}`);
-  return { title, under: many ? say('recovery.manyKept') : '', rows: rows.map((r) => ({ store: r.store, label: many ? say(`recovery.label.${r.store}`) : '', ...about(r), acts: acts(r) })) };
+  return { title, under: many ? [say('recovery.manyKept'), auto].filter(Boolean).join(' ') : '', rows: rows.map((r) => ({ store: r.store, label: many ? say(`recovery.label.${r.store}`) : '', ...about(r), acts: acts(r) })) };
 }
 
 const make = (tag, className, textContent) => Object.assign(document.createElement(tag), { className, ...(textContent ? { textContent } : {}) });

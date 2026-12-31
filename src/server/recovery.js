@@ -96,8 +96,11 @@ export function createRecovery({ dataDir, now = Date.now }) {
     return value;
   }
 
+  /** The mode a reply runs in: with settings unreadable everything but Plan asks; with another of the files, Auto (and Smart) asks. */
+  const mode = (chosen) => (chosen !== 'plan' && (bad.has('settings') || (bad.size > 0 && (chosen === 'auto' || chosen === 'smart'))) ? 'ask' : chosen);
+
   return {
-    read, unreadable, refuse, report, choose,
+    read, unreadable, refuse, report, choose, mode,
     any: () => bad.size > 0,
     held: () => [...bad].filter(([, v]) => v.state === 'held').map(([store]) => store),
     lastGood: (store) => disks[store].lastGood(),
