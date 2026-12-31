@@ -26,7 +26,7 @@ for (const lock of [true, false]) {
       await expect(page.locator('#folder-chip')).toBeVisible();
       await expect(page.locator('#picker-button')).toBeVisible(); // MB11/MB12: job and effort are in the model popup now
       if (lock) await expect(page.locator('.composer .window-only-note').first()).toBeVisible();
-      await page.waitForTimeout(300);
+      await expect(page.locator('#branch-chip')).toBeVisible(); // only once the chat has loaded and set Code mode
       const m = await page.evaluate(() => {
         const kids = [...document.querySelectorAll('.composer-under > *, .composer .ctx-chip, .composer #mode-button, .composer .window-only-note')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && !e.classList.contains('menu'); });
         const cut = kids.map((e) => ({ id: e.id || e.className, right: e.getBoundingClientRect().right, left: e.getBoundingClientRect().left }));
