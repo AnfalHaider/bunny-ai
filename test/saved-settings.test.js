@@ -12,9 +12,10 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 import { createGuardedFile, isList, isObject } from '../src/server/jsonFile.js';
-import { safeSettings, settingsShape } from '../src/server/recovery.js';
+import { createRecovery, safeSettings, settingsShape } from '../src/server/recovery.js';
 import { createHookStore } from '../src/server/hooks.js';
 import { createWorkspace } from '../src/server/workspace.js';
+import { loadable } from '../electron/browserViews.js';
 import { isOwnServer } from '../src/server/ownAddress.js';
 import { startApp, connectProvider, json, post, put } from './helpers.js';
 
@@ -287,4 +288,58 @@ test('a setting of the wrong type is refused and not saved', async (t) => {
   assert.equal(answer.status, 400);
   assert.equal(answer.body.code, 'settings.badValue');
   assert.doesNotMatch(await readFile(join(dataDir, 'settings.json'), 'utf8'), /memoryEnabled/);
+});
+
+test('with connections or your own providers unreadable, nothing is connected, sent, removed or signed out', async (t) => {
+  for (const name of ['connections.json', 'custom-providers.json']) {
+    const dir = await folder(t);
+    await writeFile(join(dir, name), '[{');
+    let asked = 0;
+    const theirs = createServer((req, res) => { asked += 1; res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[]}'); });
+    await new Promise((r) => theirs.listen(0, '127.0.0.1', r));
+    t.after(() => new Promise((r) => theirs.close(r)));
+    const { base } = await startApp(t, { dataDir: dir, probe: null, discover: null });
+    const before = (await json(base, '/api/providers')).body;
+    const add = await post(base, '/api/providers/custom', { name: 'Invented', baseUrl: `http://127.0.0.1:${theirs.address().port}/v1`, apiKey: KEY });
+    assert.equal(add.status, 409, name);
+    assert.equal((await fetch(`${base}/api/providers/custom-invented`, { method: 'DELETE' })).status, 409, name);
+    assert.equal(asked, 0, name);
+    assert.deepEqual((await json(base, '/api/providers')).body.map((p) => [p.id, p.status]), before.map((p) => [p.id, p.status]), name);
+    if (name === 'connections.json') assert.equal((await post(base, '/api/providers/openai/disconnect', {})).status, 409);
+  }
+});
+
+test('a held file is not tried again at once', async (t) => {
+  const dir = await folder(t);
+  await mkdir(join(dir, 'hooks.json')); // a folder where the file should be: it cannot be opened
+  let clock = 1000;
+  const recovery = createRecovery({ dataDir: dir, now: () => clock });
+  assert.equal((await recovery.read('hooks')).state, 'held');
+  await rm(join(dir, 'hooks.json'), { recursive: true });
+  await writeFile(join(dir, 'hooks.json'), '[]');
+  assert.equal((await recovery.read('hooks')).state, 'held');
+  clock += 60_000;
+  assert.equal((await recovery.read('hooks')).state, 'ok');
+});
+
+test("the browser pane does not load Bunny's own page", async (t) => {
+  const { base } = await startApp(t);
+  const { port } = new URL(base);
+  for (const url of [base, `${base}/src/ui/index.html`, `http://localhost:${port}/`, `http://[::1]:${port}/`]) assert.equal(loadable(url, port), false, url);
+});
+
+test('without a good copy, Bunny does not pick an online model by itself', async (t) => {
+  const dir = await damagedProfile(t, { good: false });
+  const { base } = await startApp(t, { dataDir: dir });
+  const model = await connectProvider(base);
+  const { body: chat } = await post(base, '/api/sessions', { title: 'a' });
+  const send = (extra) => fetch(`${base}/api/sessions/${chat.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'hi', providerId: 'anthropic', model, ...extra }) });
+  for (const extra of [{ auto: true }, { standIn: true }, { fellBackFrom: 'another' }]) {
+    const res = await send(extra);
+    assert.equal(res.status, 400, JSON.stringify(extra));
+    assert.equal((await res.json()).code, 'model.choose');
+  }
+  const picked = await send({});
+  assert.equal(picked.status, 200);
+  await picked.text();
 });
