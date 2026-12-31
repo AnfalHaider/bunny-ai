@@ -331,6 +331,7 @@ export function createRealLocalModels({ onPlacesDamaged,
     return download(`found-${foundKey(seen)}`, opts);
   }
   // ---- the tool check at first use (spec section 16): runs in the model program, in the background, in a folder Bunny makes and deletes; the tools and the cases are localToolCheck.js
+  const unsaved = new Set(); // own id: the end of its check could not be saved, so the row must not go on saying it is checking
   const checks = new Map(); // own id -> { ctl }
   const CAP_MS = LOCAL_WAIT_SECONDS * 1000;
   // ---- the tool check works on two kinds of file: one found by searching (its record lives in the person's own places) and a listed model with no recorded result of ours
@@ -394,6 +395,7 @@ export function createRealLocalModels({ onPlacesDamaged,
       if (seconds > SLOW_FIRST_ANSWER_S) { mine.tooSlow = Math.max(1, Math.round(seconds / 60)); ctl.abort(); }
     };
     checks.set(id, mine);
+    unsaved.delete(id);
     const endCall = runner.begin(); // the idle stop waits while the check runs
     const stopOnOuter = () => ctl.abort();
     signal?.addEventListener('abort', stopOnOuter, { once: true });
@@ -432,7 +434,7 @@ export function createRealLocalModels({ onPlacesDamaged,
       } catch {
         const cancelled = ctl.signal.aborted;
         checks.delete(id);
-        await tg.setCheck({ state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, budget, ...(mine.userCancelled ? { userCancelled: true } : {}), ...(mine.tooSlow ? { tooSlow: true } : {}), note: mine.tooSlow ? slowWords(mine.tooSlow) : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : cancelled ? 'The check was cancelled.' : 'The check could not run.' }).catch(() => {});
+        await tg.setCheck({ state: 'unfinished', done: out?.done ?? 0, total: 31, key: keyOf, resume: out?.state ?? keep, budget, ...(mine.userCancelled ? { userCancelled: true } : {}), ...(mine.tooSlow ? { tooSlow: true } : {}), note: mine.tooSlow ? slowWords(mine.tooSlow) : mine.preempted ? 'Paused for your chat. It carries on afterwards.' : cancelled ? 'The check was cancelled.' : 'The check could not run.' }).catch((err) => { unsaved.add(id); logOnce('local tool check', err); });
       } finally { endCall(); checks.delete(id); signal?.removeEventListener('abort', stopOnOuter); await refreshReady().catch(() => {}); if (mine.preempted || mine.requeue) queueAutoCheck(id); }
     })();
     return { started: true };
@@ -757,7 +759,7 @@ export function createRealLocalModels({ onPlacesDamaged,
     return {
       download: { custom: Boolean(c), where: c ? c.real : null, root: ok ? rootNow : null, cloud: Boolean(c?.cloud), available: ok, message: ok ? null : "The download folder isn't available. Plug in the drive or choose another folder.", defaultRoot, freeBytes: free },
       downloads: Object.fromEntries(Object.entries(placesImpl.state().downloads).map(([id, r]) => [id, { where: r.real }])),
-      folders: await placesImpl.folders(), own: await placesImpl.ownList(), busy: busy(), checking: placesImpl.checkState(),
+      folders: await placesImpl.folders(), own: (await placesImpl.ownList()).map((o) => (unsaved.has(o.id) && o.check?.state === 'running' ? { ...o, check: { ...o.check, state: 'unfinished' } } : o)), busy: busy(), checking: placesImpl.checkState(),
       move: moving ? { done: moving.done, total: moving.total } : null, lastMove, removal: lastRemoval,
     };
   }

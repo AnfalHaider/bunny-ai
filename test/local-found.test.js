@@ -530,3 +530,18 @@ test('once set-up shows as done, it is done: nothing still counts as busy while 
   assert.equal(seen.installed, true);
   assert.equal(seen.setup, null);
 });
+
+test('a check that cannot save anything, its result included, ends quietly: nothing goes uncaught and the row is not left checking', async (t) => {
+  const { lm, places } = await service(t, { search: fakeSearch([result()]) });
+  const key = (await lm.searchModels('x')).results[0].key;
+  await lm.downloadFound(key, { confirmed: true });
+  const own = await until(async () => (await lm.placesView()).own[0]);
+  let ran = false;
+  const lost = failing(places, (check) => !(check.state === 'running' && check.done === 0)); // the start is saved, then the drive is full
+  await lm.startToolCheck(own.id, { makeTools: () => ({}), runToolCheck: async () => { ran = true; return PASS; } });
+  await until(async () => ran && lost.length >= 2);
+  await new Promise((r) => setTimeout(r, 200));
+  const after = (await lm.placesView()).own[0];
+  assert.notEqual(after.check?.state, 'running');
+  assert.notEqual(after.toolsOn, true); // a pass that was not saved gives no tools
+});
