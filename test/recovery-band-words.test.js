@@ -35,3 +35,8 @@ test('every band says what Auto does: once under the title for several files, ne
   assert.equal(withSettings.under, 'recovery.manyKept');
   assert.doesNotMatch(withSettings.rows.map((r) => r.first).join(' '), /auto/);
 });
+
+test('several files: the settings row is its one sentence', () => {
+  const band = bandWords([{ store: 'settings', copyFrom: '2026-12-30T18:40:00.000Z' }, { store: 'hooks', copyFrom: null }], say);
+  assert.deepEqual([band.rows[0].first, band.rows[0].rest], ['recovery.first', '']);
+});
