@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { createGuardedFile, isList, isObject } from '../src/server/jsonFile.js';
 import { createRecovery, safeSettings, settingsShape } from '../src/server/recovery.js';
 import { createHookStore } from '../src/server/hooks.js';
+import { createLocalModels } from '../src/server/localModels.js';
 import { createWorkspace } from '../src/server/workspace.js';
 import { loadable } from '../electron/browserViews.js';
 import { isOwnServer } from '../src/server/ownAddress.js';
@@ -357,8 +358,9 @@ test('while any of the four waits, Auto asks; the other modes change only for se
   }
 });
 
-// (with the connection list unreadable no online provider is connected, so there is no such chat to run: the test above covers that file)
-for (const name of ['settings.json', 'hooks.json', 'custom-providers.json']) {
+// With the connection list unreadable no online provider is connected, so that chat runs on Bunny's own model on this PC (stand-ins for both).
+for (const name of ['settings.json', 'hooks.json', 'connections.json', 'custom-providers.json']) {
+  const onThisPc = name === 'connections.json';
   test(`a chat set to Auto shows a card while ${name} cannot be read`, async (t) => {
     const dir = await folder(t);
     const work = await folder(t);
@@ -378,15 +380,25 @@ for (const name of ['settings.json', 'hooks.json', 'custom-providers.json']) {
     });
     await new Promise((r) => model.listen(0, '127.0.0.1', r));
     t.after(() => new Promise((r) => model.close(r)));
-    const first = await startApp(t, { dataDir: dir, fake: false, secretStore });
-    await post(first.base, '/api/providers/openai/connect', { apiKey: KEY, baseUrl: `http://127.0.0.1:${model.address().port}/v1` });
+    const url = `http://127.0.0.1:${model.address().port}/v1`;
+    let local = {};
+    if (onThisPc) {
+      await writeFile(join(dir, 'local-models.json'), JSON.stringify({ installed: true, models: { 'qwen3-4b': { state: 'ready' } } }));
+      const had = process.env.BUNNY_FAKE_LOCAL_URL;
+      process.env.BUNNY_FAKE_LOCAL_URL = url;
+      t.after(() => { if (had === undefined) delete process.env.BUNNY_FAKE_LOCAL_URL; else process.env.BUNNY_FAKE_LOCAL_URL = had; });
+      local = { localModels: createLocalModels({ dataDir: dir, fake: true }) };
+    } else {
+      const first = await startApp(t, { dataDir: dir, fake: false, secretStore });
+      await post(first.base, '/api/providers/openai/connect', { apiKey: KEY, baseUrl: url });
+    }
     await writeFile(join(dir, name), '[{');
-    const { base } = await startApp(t, { dataDir: dir, fake: false, secretStore });
+    const { base } = await startApp(t, { dataDir: dir, fake: false, secretStore, ...local });
     const { body: chat } = await post(base, '/api/sessions', { title: 'a' });
     for (const [key, value] of [['permissionMode', 'auto'], ['folder', work]]) {
       await fetch(`${base}/api/sessions/${chat.id}/setting/${key}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }) });
     }
-    const res = await fetch(`${base}/api/sessions/${chat.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'write', providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) });
+    const res = await fetch(`${base}/api/sessions/${chat.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'write', providerId: onThisPc ? 'bunny-local' : 'openai', model: onThisPc ? 'qwen3-4b' : 'gpt-4o', workMode: 'code' }) });
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let seen = '';
