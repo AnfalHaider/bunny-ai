@@ -37,8 +37,9 @@ export function safeName(name) {
  */
 export function normaliseAttachments(list) {
   if (!Array.isArray(list)) return [];
+  if (list.length > MAX_FILES) throw Object.assign(new Error(`A message holds ${MAX_FILES} files. Remove some and send it again.`), { code: 'attachment.tooMany' });
   const out = [];
-  for (const item of list.slice(0, MAX_FILES)) {
+  for (const item of list) {
     if (!item || typeof item.data !== 'string' || !item.data) continue;
 
     const name = safeName(item.name);

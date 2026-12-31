@@ -3569,6 +3569,8 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
   if (!forced && state.openQuestion && text && !text.startsWith('/')) { input.value = ''; state.openQuestion.answer(text); return; }
   if (!text && !state.pendingFiles.length) return;
   const command = text.startsWith('/') && COMMANDS.some((c) => c.name === text.split(/\s/)[0]); // commands still work during a reply
+  // more files than a message holds (counting those already waiting in line) is said here, and nothing leaves the box
+  if (!forced && !command && (replyBusy() ? waitLine.held()?.files.length ?? 0 : 0) + state.pendingFiles.length > MAX_FILES) { $('error').textContent = say('send.tooManyFiles', { n: MAX_FILES }); return; }
   if (replyBusy() && !command) { // it waits in line, and is sent when this reply ends
     if (forced) return;
     waitLine.add(text, state.pendingFiles);
@@ -4015,7 +4017,9 @@ const MAX_FILES = 8; // as the server takes them (attachments.js): more than thi
 
 /** Read the chosen files into memory, ready to be sent. */
 async function addFiles(fileList) {
-  for (const file of Array.from(fileList).slice(0, 8)) {
+  const left = []; // past the eighth: named, never dropped in silence
+  for (const file of Array.from(fileList)) {
+    if (state.pendingFiles.length >= MAX_FILES) { left.push(file.name); continue; }
     const isImage = file.type.startsWith('image/');
     const isDocument = !isImage && DOCUMENT_EXT.test(file.name);
     if (isDocument && file.size > MAX_DOCUMENT_MB * 1024 * 1024) {
@@ -4030,6 +4034,7 @@ async function addFiles(fileList) {
     });
   }
   renderPendingFiles();
+  if (left.length) $('error').textContent = say('send.filesLeftOut', { n: MAX_FILES, names: left.join(', ') });
 }
 
 /** Files pasted or dropped on the message box: checked, then attached by the same route as the + button's. */

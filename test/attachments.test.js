@@ -50,8 +50,8 @@ test('an oversized file is refused with a code', () => {
 
 test('too many files are refused rather than silently trimmed', () => {
   const many = Array.from({ length: 12 }, (_, i) => ({ name: `f${i}.txt`, mime: 'text/plain', data: 'x' }));
-  const files = normaliseAttachments(many);
-  assert.ok(files.length <= 8);
+  assert.throws(() => normaliseAttachments(many), { code: 'attachment.tooMany' });
+  assert.equal(normaliseAttachments(many.slice(0, 8)).length, 8);
 });
 
 test('a text attachment is folded into the prompt with its name', () => {

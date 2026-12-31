@@ -370,3 +370,19 @@ test('/help during a reply: the reply keeps arriving and a card that follows can
   await send(page, '/help'); // a second repaint, with the card up
   await expect(page.locator('.live-permission')).toHaveCount(1);
 });
+
+test('a second waiting message that would take the line past 8 files stays in the box, and it is said', async ({ page, request }) => {
+  await heldReply(page);
+  await ready(page, request, {});
+  const files = (from, count) => Array.from({ length: count }, (_, i) => ({ name: `note-${from + i}.txt`, mimeType: 'text/plain', buffer: Buffer.from('x') }));
+  await send(page, 'do something');
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.locator('#file-input').setInputFiles(files(1, 5));
+  await send(page, 'first in line');
+  await page.locator('#file-input').setInputFiles(files(6, 4));
+  await send(page, 'second in line');
+  await expect(page.locator('#error')).toContainText('Only the first 8 files');
+  await expect(page.locator('#input')).toHaveValue('second in line');
+  await expect(page.locator('#pending-files')).toContainText('note-9.txt');
+  await expect(page.locator('#wait-line')).not.toContainText('second in line');
+});
