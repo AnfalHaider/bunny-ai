@@ -3865,13 +3865,14 @@ async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text
   $('messages').append(line);
   let session = null;
   let missed = 0;
+  let stopped = 0; // looks since Stop
   for (let wait = 500; state.sessionId === sentTo; wait = Math.min(wait + 500, 5000)) {
     // asked plainly, not through getJSON: in a browser that would cover the page and load it again, and what was typed would be gone
     session = await fetch(`/api/sessions/${sentTo}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (session && !session.answering) break;
     missed = session ? 0 : missed + 1;
     if (session || missed > 2) { line.textContent = say(session ? 'send.lostRunning' : 'send.unreachable'); line.scrollIntoView({ block: 'end' }); }
-    if (!session && stop.signal.aborted) break;
+    if (stop.signal.aborted && (!session || ++stopped > 3)) break; // Stop was pressed: a reply that will not end (a long tool) does not keep the person here
     await new Promise((resolve) => { state.wakeSettle = resolve; const timer = setTimeout(resolve, wait); stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); }); // Stop does not wait for the next look
   }
   line.remove();
