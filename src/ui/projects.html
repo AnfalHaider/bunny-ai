@@ -61,6 +61,20 @@
   .prj-dlg .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   @media (max-width: 700px) { .place-head button, .prj-bar button, .prj-dlg button, .prj-form-host button, .prj-files button { min-height: 44px; }
     .prj-dlg .prj-folder button, .prj-form-host .pm-folder-row button { min-height: 44px; } }
+  /* the field labels and a save bar of their own are the phone's; on a PC the form is as it was */
+  .prj-form-host .pm-label { display: none; }
+  .prj-form-host .pm-savebar { display: contents; }
+  html.phone .prj-form-host .pm-label { display: block; font-weight: 600; }
+  html.phone .prj-form-host .actions { display: contents; }
+  html.phone .prj-form-host .pm-savebar { display: flex; gap: var(--sp-4); position: sticky; bottom: 0; z-index: 2; padding: var(--sp-4) 0; background: var(--bg); }
+  html.phone .prj-form-host .pm-savebar.is-clean { display: none; }
+  html.phone .prj-form-host .pm-savebar button { min-height: 48px; padding-inline: var(--sp-12); }
+  html.phone:not(.embedded) .prj-form-host .pm-savebar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); } /* above the phone bar */
+  html.phone .prj-form-host .project-form :is(input, textarea, button) { scroll-margin-bottom: 140px; } /* a field brought into view stops above the bar */
+  html.phone .prj-form-host .danger-text { align-self: flex-start; margin-left: 0; }
+  /* one top row on a phone: "All projects" takes the place of "Back to chat", Settings at the right edge */
+  html.phone .page-links #all-projects { min-height: 44px; padding: 0 var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-md); background: none; color: var(--accent); font-size: var(--fs-base); font-weight: 400; margin-right: auto; }
+  html.phone #project-detail .prj-bar:not(:has(button:not([hidden]))) { display: none; }
 </style>
 </head>
 <body>
@@ -169,14 +183,27 @@
     if (removed.length) $('projects-said').textContent = removed.map((p) => p.folderRemoved).join(' ');
   }
 
+  // On a phone the way back from an open project stands in the top row, where "Back to chat" is on the list.
+  // Only a page opened by its own address has that row; inside the app the button stays where it was.
+  function placeBack() {
+    const links = document.querySelector('main.page > .page-links:first-child');
+    const top = Boolean(links) && Boolean(openId) && document.documentElement.classList.contains('phone');
+    const back = $('all-projects');
+    if (top) links.prepend(back);
+    else if (back.parentElement !== document.querySelector('#project-detail .prj-bar')) document.querySelector('#project-detail .prj-bar').prepend(back);
+    if (links) links.querySelector('a[href="./index.html"]').style.display = top ? 'none' : 'inline-flex'; // inline-flex: what embed.js gave it
+  }
+  document.addEventListener('bunny:phone', () => { placeBack(); if (!openId) paint(); });
+
   function paint() {
     const current = projects.find((p) => p.id === openId) ?? null;
     openId = current?.id ?? null;
+    placeBack();
     $('project-places').hidden = Boolean(current);
     $('project-detail').hidden = !current;
     const host = $('project-list');
     host.replaceChildren();
-    if (!projects.length) host.append(element('p', { className: 'hint', textContent: 'No projects yet.' }));
+    if (!projects.length) host.append(element('p', { className: 'hint', textContent: document.documentElement.classList.contains('phone') ? PLACES_STRINGS.en['places.prj.noneYet'] : 'No projects yet.' }));
     for (const p of projects) {
       const n = chatsOf(p.id);
       host.append(tightRow(document, {

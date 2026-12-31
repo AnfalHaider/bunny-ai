@@ -10,7 +10,21 @@
 import { installFocusTrap } from './focus-trap.js';
 import { bindPlaceBar } from './place-bar.js';
 
+/**
+ * Marks the page "phone" when the app's window is narrow. A page in a frame asks the window around it, so a narrow frame on a PC keeps the PC layout.
+ * `bunny:phone` is sent when the mark changes.
+ */
+function markPhone() {
+  let outer = window;
+  try { if (window.parent.location.origin === location.origin) outer = window.parent; } catch { /* a frame of another origin: this window answers */ }
+  const narrow = outer.matchMedia?.('(max-width: 760px)');
+  const mark = () => { document.documentElement.classList.toggle('phone', Boolean(narrow?.matches)); document.dispatchEvent(new Event('bunny:phone')); };
+  narrow?.addEventListener?.('change', mark);
+  mark();
+}
+
 export function applyEmbed() {
+  markPhone();
   const params = new URLSearchParams(location.search);
   if (params.get('embed') !== '1') {
     // a page opened by its own address on a phone: the way back is at the top, and a button's size

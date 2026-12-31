@@ -21,6 +21,9 @@
   html.embedded main.page { max-width: calc(940px + 2 * var(--sp-12)); margin-inline: auto; }
   /* beside the sidebar there is no window title over this page, so it shows its own */
   @media (min-width: 500px) { html.embedded main.page > h1, html.embedded main.page > h1 + .sub { display: block; } }
+  /* "Start a chat" under an empty list is the phone's; a PC has the sidebar's New chat */
+  #art-start { display: none; }
+  html.phone #art-start:not([hidden]) { display: inline-flex; align-items: center; min-height: 48px; padding-inline: var(--sp-8); text-decoration: none; }
 </style>
 </head>
 <body>
@@ -39,6 +42,7 @@
   <p class="art-count" id="art-count"></p>
   <div id="art-list"></div>
   <p class="hint" id="art-said" role="status"></p>
+  <a class="btn btn-primary" id="art-start" href="./index.html" data-i18n="places.art.start" hidden>Start a chat</a>
   <span class="err" id="art-error" role="alert"></span>
   <div class="art-bar" id="art-bar" role="region" aria-label="Selected artifacts" hidden></div>
   <div class="art-toasts" id="art-toasts" role="status"></div>
@@ -220,6 +224,7 @@
     const starred = shown.filter((a) => a.starred).length;
     $('art-count').textContent = here.length ? `${shown.length} artifact${shown.length === 1 ? '' : 's'} · ${starred} starred` : '';
     $('art-said').textContent = !here.length ? 'Nothing saved yet. Ask Bunny for a page, chart or document, or use “Save as artifact” on a reply.' : !shown.length ? 'Nothing matches that search.' : '';
+    $('art-start').hidden = here.length > 0;
     const bar = $('art-bar');
     bar.hidden = !selecting;
     if (!selecting) return bar.replaceChildren();
