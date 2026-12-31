@@ -9,6 +9,8 @@ const row = (providerId, providerName, id, displayName, freeKind) => ({ provider
 const MODELS = [row('nvidia', 'NVIDIA', 'nemotron-3-ultra-550b-a55b', 'NVIDIA: Nemotron 3 Ultra 550B A55B (free)', 'free'), row('quill', 'Quill', 'otter', 'Otter 3 Coder', null)];
 const SIZES = [[360, 640], [390, 844], [412, 915], [720, 800], [360, 360], [390, 330], [720, 420]]; // the last three: the keyboard is open
 
+test.afterAll(async ({ request }) => { await request.put('/api/settings', { data: { callName: '' } }); }); // the long name does not stay for later files
+
 test.beforeEach(async ({ request }) => {
   await resetProfile(request);
   // The longest greeting under a long name: the greeting is not left to chance (it was the one on every run that went over at 390x330)

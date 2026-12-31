@@ -9,6 +9,8 @@ test.afterEach(async () => { await model?.close().catch(() => {}); model = null;
 // account menu stay on the screen in landscape, F7 the chat keeps room in landscape, F8 touch targets are at least 32 px (28 when the screen is short).
 const MODELS = [{ providerId: 'quill', providerName: 'Quill', id: 'otter', displayName: 'Otter 3 Coder', freeKind: null, free: false, contextLength: 128000 }];
 
+test.afterAll(async ({ request }) => { await request.put('/api/settings', { data: { callName: '' } }); }); // the long name does not stay for later files
+
 test.beforeEach(async ({ request }) => {
   await resetProfile(request);
   await request.put('/api/settings', { data: { modelFilter: 'all', callName: 'Bartholomew-Alexander' } });

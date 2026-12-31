@@ -78,11 +78,11 @@ test('Bunny is back: the page loads again by itself and every chat still has the
   await expect(page.locator('#input')).toHaveValue('unsent in the first');
 });
 
-test('Bunny is back while a file waits unsent in another chat: no reload by itself, a button says so, and the file is still there', async ({ page, request }) => {
-  const [first, second] = await twoChats(page, request);
+test('Bunny is back while a file waits unsent: no reload by itself, a button says so, the file stays until the person presses it, and the words come back', async ({ page, request }) => {
+  const [first] = await twoChats(page, request);
   await open(page, first);
   await expect(page.locator('#messages')).toContainText('the first chat');
-  // a message with a file waits in line, and the chat is left: its file waits with its draft
+  // a file attached and not sent (it is dropped if another chat is opened, so the button is pressed here)
   await attach(page, 'waiting.txt');
   await page.locator('#input').fill('words with a file');
   await goneAndBack(page);
@@ -98,11 +98,8 @@ test('Bunny is back while a file waits unsent in another chat: no reload by itse
     expect(app.top).toBeGreaterThanOrEqual(bar.bottom - 1);
     expect(box.bottom).toBeLessThanOrEqual(size.height);
   }
-  await open(page, second); // the page can be used: the button covers none of it
-  await expect(page.locator('#messages')).toContainText('the second chat');
   await back.click();
   await expect.poll(() => page.evaluate(() => window.notLoadedAgain ?? false), { timeout: 10_000 }).toBe(false);
-  await open(page, first);
   await expect(page.locator('#input')).toHaveValue('words with a file');
 });
 

@@ -33,6 +33,9 @@ const freeBottom = (page) => page.evaluate(() => {
   return shown ? bar.getBoundingClientRect().top : window.innerHeight;
 });
 
+// the long name does not stay for later files: with it, a long greeting can leave a model list no room (offline-local failed on that, 2026-12-31)
+test.afterAll(async ({ request }) => { await request.put('/api/settings', { data: { displayName: '' } }); });
+
 test.beforeEach(async ({ page, request }) => {
   await resetProfile(request);
   await request.put('/api/settings', { data: { displayName: LONG_NAME, modelFilter: 'all' } });
