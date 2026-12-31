@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { failureDetail } from '../scripts/gate-report.mjs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { failureDetail, keepOutput, keepSafely } from '../scripts/gate-report.mjs';
 
 test('a plain failure shows the exit status and no signal', () => {
   const d = failureDetail({ status: 1, signal: null }, []);
@@ -37,4 +40,49 @@ test('a HUNG line keeps the 20 lines after it (the list of tests still running r
   const d = failureDetail({ status: 1 }, out);
   assert.ok(d.includes('line 20'));
   assert.ok(!d.includes('line 21'));
+});
+
+test('the whole output of a failed step is kept in a file of its own, every line', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bunny-gate-kept-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = Array.from({ length: 500 }, (_, i) => `line ${i + 1}`);
+  const file = keepOutput('unit tests', out, join(dir, 'run'));
+  assert.equal(file, join(dir, 'run', 'unit-tests.txt'));
+  assert.equal(readFileSync(file, 'utf8'), `${out.join('\n')}\n`);
+});
+
+const scratch = (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bunny-gate-kept-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+
+test('only the newest ten kept folders stay; anything else in there is left alone', (t) => {
+  const root = scratch(t);
+  mkdirSync(join(root, 'my-notes'));
+  for (let day = 1; day <= 13; day++) keepSafely(root, (dir) => keepOutput('unit tests', ['x'], dir), { now: new Date(Date.UTC(2026, 0, day)) });
+  const names = readdirSync(root).sort();
+  assert.equal(names.length, 11);
+  assert.ok(names.includes('my-notes'));
+  assert.equal(names[0], '2026-01-04T00-00-00-000Z');
+  assert.equal(names[9], '2026-01-13T00-00-00-000Z');
+});
+
+test('a disk that refuses the write gives a note and never throws, so the failed step stays as it was judged', (t) => {
+  const root = join(scratch(t), 'a-file');
+  writeFileSync(root, 'not a folder');
+  const kept = keepSafely(root, (dir) => keepOutput('unit tests', ['x'], dir));
+  assert.equal(kept.result, null);
+  assert.match(kept.note, /^not kept: [A-Z]+$/);
+});
+
+test('nothing to keep is not a failure to keep', (t) => {
+  assert.deepEqual(keepSafely(join(scratch(t), 'none'), () => []), { result: [], note: null });
+});
+
+test('kept output is ignored by git and is not packed into the app', () => {
+  const at = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.ok(at('.gitignore').split(/\r?\n/).includes('gate-failures/'));
+  const packed = JSON.parse(at('package.json')).build.files.filter((p) => !p.startsWith('!'));
+  assert.deepEqual(packed.filter((p) => p.startsWith('*') || p.startsWith('gate-failures')), []);
 });

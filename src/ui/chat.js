@@ -1792,7 +1792,8 @@ function renderActions(m, stored) {
     });
   }
 
-  if (state.messages.some((x, i) => i > state.messages.findIndex((y) => y.id === m.id) && x.checkpoint?.files && !x.checkpoint.restored)) {
+  const at = state.messages.findIndex((y) => y.id === m.id); // once: inside the search below it made a 1,000-message chat take 17 s to open
+  if (state.messages.some((x, i) => i > at && x.checkpoint?.files && !x.checkpoint.restored)) {
     act(say('rewind.here'), 'rewind', async () => confirmRewind(rewindCtx(), { to: m.id }, `before the reply after this message`));
   }
 
