@@ -18,7 +18,8 @@ export function bandWords(rows, say) {
       const rest = r.held ? say('recovery.held') : r.copyFrom ? say('recovery.good').replace('{date}', when(r.copyFrom)) : say('recovery.none');
       return { first: say(r.held ? 'recovery.firstHeld' : 'recovery.first'), rest };
     }
-    return { first: say(`recovery.body.${r.store}`), rest: say(r.held ? 'recovery.held' : 'recovery.kept') };
+    // a held file has nothing to choose, so its sentence does not ask for a choice
+    return { first: say(r.held && r.store !== 'connections' ? `recovery.heldBody.${r.store}` : `recovery.body.${r.store}`), rest: say(r.held ? 'recovery.held' : 'recovery.kept') };
   };
   const acts = (r) => {
     if (r.held) return [];
@@ -41,7 +42,7 @@ async function choose(store, choice, say) {
     await sendJSON('/api/store-recovery', 'POST', { store, choice });
   } catch (err) {
     if (err.code !== 'recovery.noCopy') throw err;
-    const { ok } = await askConfirm({ title: say('recovery.noCopyTitle'), lines: [say('recovery.noCopyLine')], stay: say('recovery.keep'), stayPrimary: true, action: say('recovery.goOn') });
+    const { ok } = await askConfirm({ title: say('recovery.noCopyTitle'), lines: [say(store === 'settings' ? 'recovery.noCopyLine.settings' : 'recovery.noCopyLine')], stay: say('recovery.keep'), stayPrimary: true, action: say('recovery.goOn') });
     if (!ok) return false;
     await sendJSON('/api/store-recovery', 'POST', { store, choice, loseOld: true });
   }
