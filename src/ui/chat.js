@@ -3280,7 +3280,7 @@ function startNewChat({ incognito = false } = {}) {
   keepRefusedFiles(state.sessionId);
   state.wakeSettle?.(); // a wait for a broken send sees at once that its chat was left
   state.sessionId = null;
-  if (state.incognito && !incognito) $('input').value = ''; // nothing typed in a private chat goes into an ordinary one
+  if (state.incognito && !incognito) { $('input').value = ''; state.pendingFiles = []; renderPendingFiles(); } // nothing typed or attached in a private chat goes into an ordinary one
   if (state.drafts?.has('new')) { $('input').value = state.drafts.get('new'); state.drafts.delete('new'); }
   state.greeting = null; // a fresh chat gets a fresh greeting
   state.greetingSeed = 1 + Math.floor(Math.random() * 2147483645);

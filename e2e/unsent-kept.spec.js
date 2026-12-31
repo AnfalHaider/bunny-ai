@@ -257,3 +257,46 @@ test('the load-again bar covers no button, a message with a file can be sent und
   await expect(page.locator('#bunny-not-running')).toHaveCount(0);
   expect(await page.evaluate(() => window.notLoadedAgain)).toBe(true); // it went without loading the page again
 });
+
+// The Chief: the same for a private chat's files, out by "New chat" in Search everything.
+test('a private chat’s words and files do not follow into a new ordinary chat', async ({ page, request }) => {
+  await ready(page, request, {});
+  await page.locator('#incognito').click();
+  await attach(page, 'private.txt');
+  await page.locator('#input').fill('private words');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('New chat');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#pending-files')).not.toContainText('private.txt');
+});
+
+// Design: the bar is a calm card like the band; on a phone its button is full width and 44 px high, the note under it from the left.
+test('the load-again bar looks like a notice, on a phone and on a PC', async ({ page, request }) => {
+  await ready(page, request, {});
+  await attach(page, 'waiting.txt');
+  await goneAndBack(page);
+  const button = page.getByRole('button', { name: 'Bunny is back. Load the page again' });
+  await expect(button).toBeVisible({ timeout: 10_000 });
+  const look = () => page.evaluate(() => {
+    const bar = document.querySelector('#bunny-not-running'); const b = bar.querySelector('button').getBoundingClientRect(); const note = bar.querySelector('span');
+    const probe = document.body.appendChild(document.createElement('i')); probe.style.background = 'var(--accent-soft)';
+    const s = getComputedStyle(bar);
+    const out = { ground: s.backgroundColor, soft: getComputedStyle(probe).backgroundColor, top: s.borderTopWidth, bottom: s.borderBottomWidth, radius: s.borderTopLeftRadius,
+      height: b.height, width: b.width, room: bar.clientWidth, noteUnder: note.getBoundingClientRect().top >= b.bottom, noteLeft: Math.round(note.getBoundingClientRect().left - b.left), align: getComputedStyle(note).textAlign };
+    probe.remove(); return out;
+  });
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const phone = await look();
+    expect(phone.ground).toBe(phone.soft);
+    expect([phone.top, phone.bottom, phone.radius]).toEqual(['0px', '1px', '0px']);
+    expect(phone.height).toBeGreaterThanOrEqual(44);
+    expect(phone.width).toBeGreaterThanOrEqual(phone.room - 40);
+    expect([phone.noteUnder, phone.noteLeft]).toEqual([true, 0]);
+    expect(['left', 'start']).toContain(phone.align);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect((await look()).height).toBeGreaterThanOrEqual(44);
+  }
+});

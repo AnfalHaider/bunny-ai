@@ -2306,6 +2306,9 @@ body:has(> .recovery:not([hidden])) > .app { flex: 1; min-height: 0; height: aut
 /* Bunny is back, with files waiting: the button's bar takes its own room the same way */
 body:has(> #bunny-not-running[data-back]) { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 body:has(> #bunny-not-running[data-back]) > .app { flex: 1; min-height: 0; height: auto; }
+#bunny-not-running[data-back] { flex: none; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: center; padding: 10px 16px; background: var(--accent-soft); color: var(--text); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+#bunny-not-running[data-back] .btn { min-height: 44px; }
+@media (max-width: 760px) { #bunny-not-running[data-back] { flex-direction: column; flex-wrap: nowrap; align-items: stretch; text-align: left; } #bunny-not-running[data-back] .btn { justify-content: center; } }
 .recovery-mark { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--warn); color: #2a1206; display: grid; place-items: center; font-weight: 800; }
 .recovery-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .recovery h2 { margin: 0; font-size: 15.5px; font-weight: 700; color: var(--warn-text); }

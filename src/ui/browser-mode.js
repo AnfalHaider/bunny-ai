@@ -56,7 +56,7 @@ function offerReload(doc, wrap, reload) {
   note.textContent = 'Loading it drops the files you haven’t sent.';
   wrap.dataset.back = '1';
   wrap.setAttribute('role', 'status');
-  wrap.style.cssText = 'flex:none;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;background:var(--bg,#ffffff);color:var(--text,#1f2023);border:1px solid var(--line,#d9d9de);border-radius:12px;padding:8px 12px;font:14px/1.4 system-ui,sans-serif';
+  wrap.style.cssText = ''; // a notice in the page from here on: its look is in the app's styles
   wrap.replaceChildren(button, note);
   doc.body.prepend?.(wrap); // its own room at the top: nothing of the page is under it
   // nothing left that a reload would drop: the bar has nothing to say (the page fetches a restarted Bunny's new token by itself, see token.js)
