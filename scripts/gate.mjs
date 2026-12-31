@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditStep, exceptionsSource } from './audit-exceptions.mjs';
-import { failureDetail, judgeReport, keepFailures } from './gate-report.mjs';
+import { failureDetail, judgeReport, keepFailures, keepOutput, keepSafely } from './gate-report.mjs';
 import { FAIL_MARKS } from './gate-marks.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,6 +42,9 @@ function step(name, cmd, args, { tail = 6, ok = (r) => r.status === 0, failures 
     const marks = out.filter((l) => FAIL_MARKS.test(l));
     console.log(`   -- what failed (${marks.length} marked lines${marks.length > 120 ? ', the first 120' : ''}) --`);
     console.log(marks.slice(0, 120).map((l) => `   ${l.slice(0, 300)}`).join('\n'));
+    // the whole output, beside the end-to-end error files (gate-failures/ is not tracked and no run empties it)
+    const saved = keepSafely(join(root, 'gate-failures'), (dir) => keepOutput(name, out, dir));
+    console.log(`   ${saved.note ?? `kept: ${saved.result}`}`);
   }
 }
 
@@ -109,8 +112,9 @@ if (!quick) {
       try { rmSync(e2eJson, { force: true }); } catch { /* a temp file */ }
       const verdict = judgeReport(report);
       // kept outside test-results, which the next run empties
-      const kept = keepFailures(verdict.failures, join(root, 'gate-failures', new Date().toISOString().replace(/[:.]/g, '-')));
-      const lines = kept.length ? [...verdict.lines, `kept: ${kept.length} error file(s) in ${dirname(kept[0])}`] : verdict.lines;
+      const saved = keepSafely(join(root, 'gate-failures'), (dir) => keepFailures(verdict.failures, dir));
+      const kept = saved.result ?? [];
+      const lines = saved.note ? [...verdict.lines, saved.note] : kept.length ? [...verdict.lines, `kept: ${kept.length} error file(s) in ${dirname(kept[0])}`] : verdict.lines;
       return { lines, why: verdict.why, fail: !verdict.pass }; // the step passes only when the exit status is 0 AND the report is clean
     },
   });
