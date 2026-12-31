@@ -91,6 +91,13 @@ test('Bunny is back while a file waits unsent in another chat: no reload by itse
   await page.waitForTimeout(4000);
   expect(await page.evaluate(() => window.notLoadedAgain)).toBe(true);
   await expect(page.locator('#pending-files')).toContainText('waiting.txt');
+  // the bar has its own room: the page starts under it, on a PC and on a phone, and the message box stays in view
+  for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(size);
+    const [bar, app, box] = await page.evaluate(() => ['#bunny-not-running', '.app', '#input'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }));
+    expect(app.top).toBeGreaterThanOrEqual(bar.bottom - 1);
+    expect(box.bottom).toBeLessThanOrEqual(size.height);
+  }
   await open(page, second); // the page can be used: the button covers none of it
   await expect(page.locator('#messages')).toContainText('the second chat');
   await back.click();

@@ -52,8 +52,9 @@ function offerReload(doc, wrap, reload) {
   note.textContent = 'Loading it drops the files you haven’t sent.';
   wrap.dataset.back = '1';
   wrap.setAttribute('role', 'status');
-  wrap.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:2147483000;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;background:var(--bg,#ffffff);color:var(--text,#1f2023);border:1px solid var(--line,#d9d9de);border-radius:12px;padding:8px 12px;font:14px/1.4 system-ui,sans-serif';
+  wrap.style.cssText = 'flex:none;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;background:var(--bg,#ffffff);color:var(--text,#1f2023);border:1px solid var(--line,#d9d9de);border-radius:12px;padding:8px 12px;font:14px/1.4 system-ui,sans-serif';
   wrap.replaceChildren(button, note);
+  doc.body.prepend?.(wrap); // its own room at the top: nothing of the page is under it
 }
 
 /** The "Bunny is not running" page, built from text only. Returns the element (also appended to the document). */
