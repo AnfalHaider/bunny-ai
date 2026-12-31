@@ -305,7 +305,8 @@ test('with connections or your own providers unreadable, nothing is connected, s
     assert.equal((await fetch(`${base}/api/providers/custom-invented`, { method: 'DELETE' })).status, 409, name);
     assert.equal(asked, 0, name);
     assert.deepEqual((await json(base, '/api/providers')).body.map((p) => [p.id, p.status]), before.map((p) => [p.id, p.status]), name);
-    if (name === 'connections.json') assert.equal((await post(base, '/api/providers/openai/disconnect', {})).status, 409);
+    assert.equal((await post(base, '/api/providers/openai/connect', { apiKey: KEY })).status, 409, name);
+    assert.equal((await post(base, '/api/providers/openai/disconnect', {})).status, 409, name);
   }
 });
 
