@@ -386,3 +386,24 @@ test('a second waiting message that would take the line past 8 files stays in th
   await expect(page.locator('#pending-files')).toContainText('note-9.txt');
   await expect(page.locator('#wait-line')).not.toContainText('second in line');
 });
+
+test('/help during Try again: the reply keeps arriving', async ({ page, request }) => {
+  await ready(page, request, {});
+  await send(page, 'a question');
+  await expect(page.locator('#messages')).toContainText('The whole answer.');
+  await page.evaluate(() => { // from here on the reply is written by the test
+    const real = window.fetch;
+    window.fetch = async (url, options = {}) => {
+      if (options.method !== 'POST' || !/\/messages$/.test(String(url))) return real(url, options);
+      const text = new TextEncoder();
+      return new Response(new ReadableStream({ start(body) { window.push = (event, data) => body.enqueue(text.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    };
+  });
+  await page.locator('#messages .msg.assistant').getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.evaluate(() => window.push('delta', { text: 'Second try. ' }));
+  await expect(page.locator('#messages')).toContainText('Second try.');
+  await send(page, '/help');
+  await page.evaluate(() => window.push('delta', { text: 'More of it.' }));
+  await expect(page.locator('#messages')).toContainText('Second try. More of it.');
+});

@@ -1192,19 +1192,19 @@ async function loadProjects() {
  * (/help, say) keeps those nodes as they are. `from` and `to` are the messages they stand for; null when there is no reply on the page.
  */
 function livePart(host) {
-  if (!state.streaming) return null;
-  const to = state.messages.findLastIndex((m) => m.local && /^(pending|local)-a-/.test(m.id));
-  if (to < 0) return null;
+  // only in the chat the reply belongs to (/new and /clear leave it behind)
+  const reply = state.streaming && state.liveReply?.chat === state.sessionId ? state.liveReply.node : null;
   const kids = [...host.children];
-  const at = (id) => kids.findIndex((n) => n.dataset.id === id || n.querySelector(`[data-id="${id}"]`));
-  let end = at(state.messages[to].id);
-  if (end < 0) return null;
+  let end = kids.indexOf(reply);
+  const to = end < 0 ? -1 : state.messages.findIndex((m) => m.id === reply.dataset.id);
+  if (to < 0) return null;
+  // its steps, cards and plan stand just above it, back to the last message drawn from the chat (Try again has no message of its own)
+  const message = '.msg[data-id]:not([data-id=""])';
+  let start = end;
+  while (start > 0 && !kids[start - 1].matches(message) && !kids[start - 1].querySelector(message)) start -= 1;
   const prev = state.messages[to - 1];
-  const mine = Boolean(prev?.local && prev.role === 'user');
-  const before = prev ? at(prev.id) : -1;
-  // Try again has no message of its own: its part starts after the last saved one
-  const start = mine ? before : prev ? (before < 0 ? end : before + 1) : 0;
-  if (start < 0) return null;
+  const mine = Boolean(prev?.local && prev.role === 'user' && kids[start - 1]?.dataset.id === prev.id);
+  if (mine) start -= 1;
   if (kids[end + 1]?.id === 'broken-line') end += 1;
   return { from: mine ? to - 1 : to, to, nodes: kids.slice(start, end + 1) };
 }
@@ -2007,6 +2007,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
   const showError = (text) => { errorInfo = { ...(errorInfo ?? {}), message: text }; if (!quietError) $('error').textContent = text; };
   const controller = new AbortController();
   state.streaming = controller;
+  state.liveReply = { node: bodyEl.closest('.msg'), chat: state.sessionId }; // what a repaint must keep
   setStreaming(true);
 
   let assembled = '';
