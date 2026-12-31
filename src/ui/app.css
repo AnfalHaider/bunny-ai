@@ -1408,8 +1408,8 @@ main.page h2 + .group, main.page p.sub + .group { margin-top: var(--sp-6); }
   height: 36px; padding: 0 13px; border-radius: var(--r-md);
   background: var(--ink); color: var(--on-ink); font-size: var(--fs-md); font-weight: var(--fw-semibold);
 }
-.page a:not(.btn-primary) { color: var(--accent); } /* a primary button that is a link keeps a button's own words */
-.page a:not(.btn-primary):hover { text-decoration: underline; text-underline-offset: 3px; }
+.page a:where(:not(.btn-primary)) { color: var(--accent); } /* a primary button that is a link keeps a button's own words */
+.page a:where(:not(.btn-primary)):hover { text-decoration: underline; text-underline-offset: 3px; }
 .page > p:last-child, .page > .note:last-child { margin-top: var(--sp-16); font-size: var(--fs-xs); color: var(--text-faint); }
 .page > p.note:has(+ .page-links:last-child) { margin-top: var(--sp-6); }
 
