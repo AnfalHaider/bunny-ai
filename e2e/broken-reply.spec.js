@@ -464,3 +464,18 @@ test('/help during Try again after a reply that ran steps: the steps are not dou
   await expect(page.locator('#messages .msg.user')).toHaveCount(people);
   await expect(page.locator('#messages')).toContainText('Second try.');
 });
+
+for (const [code, message] of [['model.choose', 'Choose another model.'], ['model.notSelected', 'Choose a provider and model first'], ['provider.notConnected', 'That provider is not connected']]) {
+  test(`refused with ${code} before anything is saved: the words and the file come back, and no other model is asked`, async ({ page, request }) => {
+    await ready(page, request, {});
+    let posts = 0;
+    await page.route('**/messages', (route) => { posts += 1; return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code, message }) }); });
+    await page.locator('#file-input').setInputFiles({ name: 'kept.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+    await send(page, 'read this');
+    await expect(page.locator('#error')).toContainText(message);
+    await expect(page.locator('#input')).toHaveValue('read this');
+    await expect(page.locator('#pending-files')).toContainText('kept.txt');
+    await page.waitForTimeout(1000);
+    expect(posts).toBe(1);
+  });
+}

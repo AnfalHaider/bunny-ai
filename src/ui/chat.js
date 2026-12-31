@@ -2919,6 +2919,9 @@ function noteOnce(kind, text) {
   flashStatus(text, 9000);
 }
 
+/** Refusals the server makes before it saves anything: no other model is asked (the message would not be in that send), and the words and files go back into the box. */
+const refusedUnsaved = (code) => Boolean(code) && (code.startsWith('attachment.') || ['chat.busy', 'model.choose', 'model.notSelected', 'provider.notConnected'].includes(code));
+
 async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = null, offlineLocal = null, firstIsRetry = false, firstMood = 'waiting' }) {
   // W6-19: a picture job on a model chosen by hand that cannot see is said out loud, once, before it starts
   const eyes = noEyesWarning({ job, modelAuto: Boolean(state.modelAuto), modelName: state.selected?.model, canSee: state.selected ? canSee(state.selected.providerId, state.selected.model) : true });
@@ -3015,7 +3018,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
     // Any failure of the model itself (busy, refused, empty, cut off mid-work, unreachable)
     // goes to the next model. What was already done is saved, so the next one carries on from there.
     // offline, any failure moves on: a model that cannot start (no memory, file gone) says nothing about the next one
-    const errored = Boolean(result.errorCode) && !result.broken && !result.errorCode.startsWith('attachment.') && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other'));
+    const errored = Boolean(result.errorCode) && !result.broken && !refusedUnsaved(result.errorCode) && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other'));
     if (!errored || result.aborted) break;
     // W6-5: what the server just learned is applied here at once, so Auto does not offer a dead model or a cooling provider again.
     if (result.errorInfo?.unavailable) { const dead = state.models.find((m) => m.providerId === pick.providerId && m.id === pick.id); if (dead) dead.unavailable = result.errorInfo.message ?? 'not available for this account'; }
@@ -3757,7 +3760,7 @@ async function sendTurn(forced, text, done) {
   let { result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal });
   let resent = false; // sent again for a turn the server may already hold
   // the network dropped under this reply: the same pick as before a send, on the turn the server already has
-  if (!result.aborted && !result.broken && result.errorCode && !result.errorCode.startsWith('attachment.') && !ranStep && !offlineLocal && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
+  if (!result.aborted && !result.broken && result.errorCode && !refusedUnsaved(result.errorCode) && !ranStep && !offlineLocal && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
     const local = await offlineModels();
     if (local.length) {
       $('error').textContent = '';
@@ -3778,8 +3781,8 @@ async function sendTurn(forced, text, done) {
     return;
   }
   done(); // the reply is over: what follows may take a moment and must not turn a next message away
-  // Refused because this chat is still answering (another window, a phone, or a reply just stopped), or because of a file: nothing was saved, so what was sent goes back into its chat's box.
-  if (result.errorCode === 'chat.busy' || result.errorCode?.startsWith('attachment.')) {
+  // Refused because this chat is still answering (another window, a phone, or a reply just stopped), or because of a file or the model: nothing was saved, so what was sent goes back into its chat's box.
+  if (refusedUnsaved(result.errorCode)) {
     const why = result.errorInfo.message;
     // a refused SECOND try: the first one reached the server, which may have kept the message and be answering it now. Then nothing goes back, or it would be sent twice.
     if ((resent || attempt > 1) && holds(await getJSON(`/api/sessions/${sentTo}`).catch(() => null))) {
