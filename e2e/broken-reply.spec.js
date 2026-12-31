@@ -308,8 +308,12 @@ for (const command of ['/new', '/clear']) test(`${command} while Bunny cannot be
 
 test('Try again that never reaches Bunny says the connection was lost', async ({ page, request }) => {
   await ready(page, request, {});
+  // the reply is read back from Bunny once it is over: waited for, or that read lands on the stand-in answer below and takes the reply (and its Retry) off the page (the gate, 2026-12-31)
+  const readBack = page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/sessions\/[a-f0-9-]{36}$/.test(r.url()));
   await send(page, 'a question');
   await expect(page.locator('#messages')).toContainText('The whole answer.');
+  await readBack;
+  await expect(page.locator('#stop')).toBeHidden();
   await page.route('**/messages', (route) => route.abort());
   await page.route(/\/api\/sessions\/[a-f0-9-]{36}$/, async (route) => { const res = await route.fetch(); const body = await res.json(); body.messages = body.messages.filter((m) => m.role === 'user'); await route.fulfill({ response: res, json: body }); }); // as Bunny holds it once the old reply is dropped
   await page.locator('#messages .msg.assistant').getByRole('button', { name: 'Retry' }).click();

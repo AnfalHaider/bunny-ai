@@ -31,7 +31,8 @@ for (const [label, size] of [['desktop', { width: 1280, height: 800 }], ['phone'
         expect(await chip.evaluate((el) => !!el.closest('.composer-row'))).toBe(true);
         expect(await chip.evaluate((el) => !!el.closest('.composer-under'))).toBe(false);
         const [c, s] = await Promise.all([chip.boundingBox(), page.locator('#send').boundingBox()]);
-        expect(c.x + c.width).toBeLessThanOrEqual(s.x + 1);
+        if (label === 'phone') expect(c.y + c.height).toBeLessThanOrEqual(s.y + 1); // 0.1.28: the model has a row of its own, above Send
+        else expect(c.x + c.width).toBeLessThanOrEqual(s.x + 1);
         expect(c.y).toBeLessThan(s.y + s.height);
         expect(await chip.getAttribute('aria-label')).toContain('Model:');
         expect(await chip.getAttribute('title')).toBeTruthy();
