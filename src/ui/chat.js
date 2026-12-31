@@ -2997,7 +2997,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
     // Any failure of the model itself (busy, refused, empty, cut off mid-work, unreachable)
     // goes to the next model. What was already done is saved, so the next one carries on from there.
     // offline, any failure moves on: a model that cannot start (no memory, file gone) says nothing about the next one
-    const errored = Boolean(result.errorCode) && !result.broken && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other'));
+    const errored = Boolean(result.errorCode) && !result.broken && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && !result.errorCode.startsWith('attachment.') && result.errorInfo?.scope !== 'other'));
     if (!errored || result.aborted) break;
     // W6-5: what the server just learned is applied here at once, so Auto does not offer a dead model or a cooling provider again.
     if (result.errorInfo?.unavailable) { const dead = state.models.find((m) => m.providerId === pick.providerId && m.id === pick.id); if (dead) dead.unavailable = result.errorInfo.message ?? 'not available for this account'; }
@@ -3759,8 +3759,8 @@ async function sendTurn(forced, text, done) {
     return;
   }
   done(); // the reply is over: what follows may take a moment and must not turn a next message away
-  // Refused because this chat is still answering (another window, a phone, or a reply just stopped): nothing was saved, so what was sent goes back into its chat's box.
-  if (result.errorCode === 'chat.busy') {
+  // Refused because this chat is still answering (another window, a phone, or a reply just stopped), or because of a file: nothing was saved, so what was sent goes back into its chat's box.
+  if (result.errorCode === 'chat.busy' || result.errorCode?.startsWith('attachment.')) {
     const why = result.errorInfo.message;
     // a refused SECOND try: the first one reached the server, which may have kept the message and be answering it now. Then nothing goes back, or it would be sent twice.
     if ((resent || attempt > 1) && holds(await getJSON(`/api/sessions/${sentTo}`).catch(() => null))) {

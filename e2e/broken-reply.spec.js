@@ -407,3 +407,15 @@ test('/help during Try again: the reply keeps arriving', async ({ page, request 
   await page.evaluate(() => window.push('delta', { text: 'More of it.' }));
   await expect(page.locator('#messages')).toContainText('Second try. More of it.');
 });
+
+test('a file Bunny refuses: the words and the file come back, and nothing is sent again', async ({ page, request }) => {
+  await ready(page, request, {});
+  let posts = 0;
+  await page.route('**/messages', (route) => { posts += 1; return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'attachment.tooLarge', message: 'big.txt is too large.' }) }); });
+  await page.locator('#file-input').setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+  await send(page, 'read this');
+  await expect(page.locator('#error')).toContainText('big.txt is too large.');
+  await expect(page.locator('#input')).toHaveValue('read this');
+  await expect(page.locator('#pending-files')).toContainText('big.txt');
+  expect(posts).toBe(1);
+});
