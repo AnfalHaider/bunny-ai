@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditStep, exceptionsSource } from './audit-exceptions.mjs';
-import { failureDetail, judgeReport, keepFailures } from './gate-report.mjs';
+import { failureDetail, judgeReport, keepFailures, keepOutput } from './gate-report.mjs';
 import { FAIL_MARKS } from './gate-marks.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,6 +42,8 @@ function step(name, cmd, args, { tail = 6, ok = (r) => r.status === 0, failures 
     const marks = out.filter((l) => FAIL_MARKS.test(l));
     console.log(`   -- what failed (${marks.length} marked lines${marks.length > 120 ? ', the first 120' : ''}) --`);
     console.log(marks.slice(0, 120).map((l) => `   ${l.slice(0, 300)}`).join('\n'));
+    // the whole output, beside the end-to-end error files (gate-failures/ is not tracked and no run empties it)
+    console.log(`   kept: ${keepOutput(name, out, join(root, 'gate-failures', new Date().toISOString().replace(/[:.]/g, '-')))}`);
   }
 }
 

@@ -16,6 +16,14 @@ export function failureDetail(r, out = []) {
   return lines;
 }
 
+/** Writes everything a failed step printed into `dir/<step>.txt` (the gate itself shows only the last and the marked lines); returns the file. */
+export function keepOutput(name, out, dir) {
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${name.replace(/[^A-Za-z0-9._-]+/g, '-')}.txt`);
+  writeFileSync(file, `${out.join('\n')}\n`);
+  return file;
+}
+
 /** The first non-empty line of a message, without colour codes. */
 const firstLine = (m) => String(m ?? '').replace(new RegExp(`${String.fromCharCode(27)}\[[0-9;]*m`, 'g'), '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '(no message)';
 

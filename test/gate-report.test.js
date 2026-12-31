@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { failureDetail } from '../scripts/gate-report.mjs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { failureDetail, keepOutput } from '../scripts/gate-report.mjs';
 
 test('a plain failure shows the exit status and no signal', () => {
   const d = failureDetail({ status: 1, signal: null }, []);
@@ -37,4 +40,13 @@ test('a HUNG line keeps the 20 lines after it (the list of tests still running r
   const d = failureDetail({ status: 1 }, out);
   assert.ok(d.includes('line 20'));
   assert.ok(!d.includes('line 21'));
+});
+
+test('the whole output of a failed step is kept in a file of its own, every line', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bunny-gate-kept-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = Array.from({ length: 500 }, (_, i) => `line ${i + 1}`);
+  const file = keepOutput('unit tests', out, join(dir, 'run'));
+  assert.equal(file, join(dir, 'run', 'unit-tests.txt'));
+  assert.equal(readFileSync(file, 'utf8'), `${out.join('\n')}\n`);
 });
