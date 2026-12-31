@@ -93,7 +93,11 @@ for (const [name, entry] of entries) {
       try { await scene(page, api, entry);
       await settle(page);
       expect(await page.evaluate(() => ({ bunny: document.documentElement.dataset.bunny, woke: Boolean(window.bunnyWoke), live: Boolean(document.querySelector('.is-live')) })), 'the calm bunny, from start to picture').toEqual({ bunny: 'calm', woke: false, live: false });
-      // PIC-OFFSET: a page or panel scrolled to a fraction of a pixel (a scene scrolls an element into view) draws its text on half-pixel lines, so a picture could differ from run to run by that.
+      // In a chat she comes up 300 ms after a finished reply (src/ui/bunny.js), so whether she is in a picture would depend on the PC's speed. A picture she belongs in ("bunny": true in
+      // pictures.json) waits until she is up; every other one hides her. The bunny on the empty start page is not touched.
+      if (entry.bunny) await page.locator('.peek-anchor.in-chat:not(.is-away)').waitFor({ state: 'attached' });
+      else await page.addStyleTag({ content: '.peek-anchor.in-chat { display: none !important; }' });
+      // PIC-OFFSET:a page or panel scrolled to a fraction of a pixel (a scene scrolls an element into view) draws its text on half-pixel lines, so a picture could differ from run to run by that.
       // Every scroll position is made a whole number of pixels before the picture is taken.
       await page.evaluate(() => {
         window.scrollTo(Math.round(window.scrollX), Math.round(window.scrollY));

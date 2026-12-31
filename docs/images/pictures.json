@@ -9,6 +9,7 @@
     "scale": 1,
     "capture": "viewport",
     "alt": "Bunny made a carrot-themed to-do app and opened it beside the chat",
+    "bunny": true,
     "usedBy": [
       "README.md"
     ]
