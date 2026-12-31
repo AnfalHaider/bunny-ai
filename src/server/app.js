@@ -3740,7 +3740,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
           ? 'No workspace folder is chosen yet. Call request_capability with code_mode so the person can pick one.'
           : '';
       const artifactsOn = settings.artifactsEnabled !== false;
-      const aiComputerOn = settings.aiComputerUse === true && process.platform === 'win32';
+      const aiComputerOn = settings.aiComputerUse === true && process.platform === 'win32' && !recovery.any(); // not while a file waits for the person: it could press the buttons
       const buildOn = settings.customToolsEnabled === true && process.platform === 'win32';
       // Models do not know the date; without it "next new year" lands in the past.
       const now = new Date();
@@ -4309,6 +4309,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
         if (capability === 'code_mode' && workspace) return `Code mode is already on in ${workspace.root}.`;
         if (capability === 'leave_plan_mode' && permissionMode !== 'plan') return 'This chat is not in Plan mode.';
         if (capability === 'leave_plan_mode' && !workspace) return 'No folder is chosen, so there is nothing to run commands in yet. Call request_capability with code_mode instead.';
+        if (capability === 'computer_use' && recovery.any()) return 'Computer use waits until the person chooses about the file Bunny could not read.';
         if (capability === 'computer_use' && computerOn) return 'You can already control this computer.';
         if (capability === 'custom_tools' && buildEnabled) return 'You can already build tools with create_tool.';
         if ((capability === 'computer_use' || capability === 'custom_tools') && process.platform !== 'win32') return 'That needs Bunny AI on Windows.';
