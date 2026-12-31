@@ -266,6 +266,7 @@ function renderComposerHeader() {
     const modelAbilities = ab ? ab.abilities : [];
     indicator.textContent = state.selected.model + (modelAbilities.length ? ` · ${modelAbilities.join(', ')}` : '');
   }
+  state.workPanes?.folderChanged?.(); // the Changes panel's empty words follow the chat's folder
 }
 
 // ---------------------------------------------------------------------------
@@ -1187,11 +1188,35 @@ async function loadProjects() {
 // ---------------------------------------------------------------------------
 // thread
 
+/**
+ * While a reply streams, its part of the page (the person's message, its steps, cards, plan and words) is the very thing the stream writes into, so a repaint of the same chat
+ * (/help, say) keeps those nodes as they are. `from` and `to` are the messages they stand for; null when there is no reply on the page.
+ */
+function livePart(host) {
+  // only in the chat the reply belongs to (/new and /clear leave it behind)
+  const reply = state.streaming && state.liveReply?.chat === state.sessionId ? state.liveReply.node : null;
+  const kids = [...host.children];
+  let end = kids.indexOf(reply);
+  const to = end < 0 ? -1 : state.messages.findIndex((m) => m.id === reply.dataset.id);
+  if (to < 0) return null;
+  // its steps, cards and plan stand just above it, back to the last message drawn from the chat (Try again has no message of its own)
+  const message = '.msg[data-id]:not([data-id=""])';
+  let start = end;
+  while (start > 0 && !kids[start - 1].matches(message) && !kids[start - 1].querySelector(message)) start -= 1;
+  const prev = state.messages[to - 1];
+  const mine = Boolean(prev?.local && prev.role === 'user' && kids[start - 1]?.dataset.id === prev.id);
+  if (mine) start -= 1;
+  if (kids[end + 1]?.id === 'broken-line') end += 1;
+  return { from: mine ? to - 1 : to, to, nodes: kids.slice(start, end + 1) };
+}
+
 function paintMessages() {
   const host = $('messages');
+  const live = livePart(host);
   host.replaceChildren();
   // The Tasks pane follows the latest plan in this chat.
-  renderTasksPane([...state.messages].reverse().find((m) => m.tasks?.length)?.tasks ?? []);
+  const running = live?.nodes.some((n) => n.classList.contains('live-tasks')) ? state.liveTasks : null;
+  renderTasksPane(running ?? [...state.messages].reverse().find((m) => m.tasks?.length)?.tasks ?? []);
   const empty = state.messages.length === 0;
   $('empty').hidden = !empty;
   $('main')?.classList.toggle('is-empty', empty);
@@ -1215,6 +1240,10 @@ function paintMessages() {
   });
   const early = new Set(thoughtAt.values());
   state.messages.forEach((m, index) => {
+    if (live && index >= live.from && index <= live.to) {
+      if (index === live.to) { flushRun(); host.append(...live.nodes); }
+      return;
+    }
     if (thoughtAt.has(index)) {
       flushRun();
       const t = thoughtAt.get(index);
@@ -1228,6 +1257,7 @@ function paintMessages() {
   });
   flushRun();
   paintQueued(host);
+  paintNotSaved();
   if (state.messages.length) host.lastElementChild?.scrollIntoView({ block: 'end' });
 }
 
@@ -1979,6 +2009,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
   const showError = (text) => { errorInfo = { ...(errorInfo ?? {}), message: text }; if (!quietError) $('error').textContent = text; };
   const controller = new AbortController();
   state.streaming = controller;
+  state.liveReply = { node: bodyEl.closest('.msg'), chat: state.sessionId }; // what a repaint must keep
   setStreaming(true);
 
   let assembled = '';
@@ -2080,7 +2111,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     onPermission: (info) => { heard(); settleThinking(); working.set('asking'); showLivePermission(bodyEl, info); },
     onBrowser: (info) => { heard(); runBrowserAction(info); },
     onCapability: (info) => { heard(); settleThinking(); working.set('asking'); showLiveCapability(bodyEl, info); },
-    onNotice: (info) => showLiveNotice(bodyEl, info),
+    onNotice: (info) => (info.kind === 'chat.notSaved' ? keepNotSaved(info) : showLiveNotice(bodyEl, info)),
     onTasks: (info) => showLiveTasks(bodyEl, info.tasks ?? []),
     onThinking: (info) => { heard(); working.alive(); working.addThinking(info.text ?? ''); },
     onQuestion: (info) => { heard(); settleThinking(); flushNote(); working.set('asking'); showLiveQuestion(bodyEl, info); },
@@ -2694,6 +2725,23 @@ function showLocalError(bodyEl, info) {
   foot.before(card);
 }
 
+/** Bunny could not save part of this chat: a line under the last reply, kept through repaints until the next message is sent. */
+function keepNotSaved(info) {
+  state.notSaved = { chat: state.sessionId, text: info.text };
+  paintNotSaved();
+}
+
+function paintNotSaved() {
+  $('not-saved')?.remove();
+  if (!state.notSaved || state.notSaved.chat !== state.sessionId) return;
+  const translated = say('chat.notSaved');
+  const host = $('messages');
+  const reply = [...host.children].findLast((n) => n.matches('.msg.assistant:not(.live-tool)'));
+  (reply ?? host).append(element('div', { id: 'not-saved', className: 'not-saved', role: 'status' },
+    element('b', { textContent: '!', 'aria-hidden': 'true' }),
+    element('span', { textContent: translated === 'chat.notSaved' ? state.notSaved.text : translated })));
+}
+
 /** W4-14e: a plain note in the chat from Bunny's server, with the folder picker when a folder is what is missing. */
 function showLiveNotice(bodyEl, info) {
   const msg = bodyEl.closest('.msg');
@@ -2872,6 +2920,9 @@ function noteOnce(kind, text) {
   flashStatus(text, 9000);
 }
 
+/** Refusals the server makes before it saves anything: no other model is asked (the message would not be in that send), and the words and files go back into the box. */
+const refusedUnsaved = (code) => Boolean(code) && (code.startsWith('attachment.') || ['chat.busy', 'model.choose', 'model.notSelected', 'provider.notConnected'].includes(code));
+
 async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = null, offlineLocal = null, firstIsRetry = false, firstMood = 'waiting' }) {
   // W6-19: a picture job on a model chosen by hand that cannot see is said out loud, once, before it starts
   const eyes = noEyesWarning({ job, modelAuto: Boolean(state.modelAuto), modelName: state.selected?.model, canSee: state.selected ? canSee(state.selected.providerId, state.selected.model) : true });
@@ -2968,7 +3019,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
     // Any failure of the model itself (busy, refused, empty, cut off mid-work, unreachable)
     // goes to the next model. What was already done is saved, so the next one carries on from there.
     // offline, any failure moves on: a model that cannot start (no memory, file gone) says nothing about the next one
-    const errored = Boolean(result.errorCode) && !result.broken && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other'));
+    const errored = Boolean(result.errorCode) && !result.broken && !refusedUnsaved(result.errorCode) && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other'));
     if (!errored || result.aborted) break;
     // W6-5: what the server just learned is applied here at once, so Auto does not offer a dead model or a cooling provider again.
     if (result.errorInfo?.unavailable) { const dead = state.models.find((m) => m.providerId === pick.providerId && m.id === pick.id); if (dead) dead.unavailable = result.errorInfo.message ?? 'not available for this account'; }
@@ -3541,6 +3592,8 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
   if (!forced && state.openQuestion && text && !text.startsWith('/')) { input.value = ''; state.openQuestion.answer(text); return; }
   if (!text && !state.pendingFiles.length) return;
   const command = text.startsWith('/') && COMMANDS.some((c) => c.name === text.split(/\s/)[0]); // commands still work during a reply
+  // more files than a message holds (counting those already waiting in line) is said here, and nothing leaves the box
+  if (!forced && !command && (replyBusy() ? waitLine.held()?.files.length ?? 0 : 0) + state.pendingFiles.length > MAX_FILES) { $('error').textContent = say('send.tooManyFiles', { n: MAX_FILES }); return; }
   if (replyBusy() && !command) { // it waits in line, and is sent when this reply ends
     if (forced) return;
     waitLine.add(text, state.pendingFiles);
@@ -3613,6 +3666,7 @@ async function sendTurn(forced, text, done) {
   if (!state.selected && !(state.modelAuto && state.autoPick)) { $('error').textContent = 'Choose a model first.'; return; }
 
   if (!forced) input.value = '';
+  state.notSaved = null; $('not-saved')?.remove(); // the next message is on its way
   endFirstRun(); // the first message was sent: the first-run card goes
   state.noAutoLoad = false;
   state.lastSent = text;
@@ -3632,13 +3686,14 @@ async function sendTurn(forced, text, done) {
 
   if (state.incognito) {
     state.messages.push({ id: `local-u-${Date.now()}`, role: 'user', content: text, local: true, attachments: files });
-    state.messages.push({ id: `local-a-${Date.now()}`, role: 'assistant', content: '', local: true });
+    const reply = { id: `local-a-${Date.now()}`, role: 'assistant', content: '', local: true };
+    state.messages.push(reply);
     paintMessages();
     const bodyEl = $('messages').lastElementChild?.querySelector('.body');
 
     // Incognito never creates a session: the transcript stays in this page and
     // the server is only asked for one completion at a time.
-    const messages = state.messages.slice(0, -1).map(({ role, content }) => ({ role, content }));
+    const messages = state.messages.slice(0, state.messages.indexOf(reply)).map(({ role, content }) => ({ role, content }));
     const ask = (pick, i = 0) => {
       $('error').textContent = '';
       if (pick && i) { document.querySelectorAll('.local-error-card').forEach((n) => n.remove()); state.tryingNote = offlineWords(pick); flashStatus(state.tryingNote, 30000); }
@@ -3660,7 +3715,7 @@ async function sendTurn(forced, text, done) {
     }
     const { assembled, meter } = answer;
 
-    state.messages.at(-1).content = assembled || '(no reply)';
+    reply.content = assembled || '(no reply)';
     paintMessages();
     renderContext(meter ?? ephemeralMeter());
     return;
@@ -3706,7 +3761,7 @@ async function sendTurn(forced, text, done) {
   let { result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal });
   let resent = false; // sent again for a turn the server may already hold
   // the network dropped under this reply: the same pick as before a send, on the turn the server already has
-  if (!result.aborted && !result.broken && result.errorCode && !ranStep && !offlineLocal && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
+  if (!result.aborted && !result.broken && result.errorCode && !refusedUnsaved(result.errorCode) && !ranStep && !offlineLocal && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
     const local = await offlineModels();
     if (local.length) {
       $('error').textContent = '';
@@ -3727,8 +3782,8 @@ async function sendTurn(forced, text, done) {
     return;
   }
   done(); // the reply is over: what follows may take a moment and must not turn a next message away
-  // Refused because this chat is still answering (another window, a phone, or a reply just stopped): nothing was saved, so what was sent goes back into its chat's box.
-  if (result.errorCode === 'chat.busy') {
+  // Refused because this chat is still answering (another window, a phone, or a reply just stopped), or because of a file or the model: nothing was saved, so what was sent goes back into its chat's box.
+  if (refusedUnsaved(result.errorCode)) {
     const why = result.errorInfo.message;
     // a refused SECOND try: the first one reached the server, which may have kept the message and be answering it now. Then nothing goes back, or it would be sent twice.
     if ((resent || attempt > 1) && holds(await getJSON(`/api/sessions/${sentTo}`).catch(() => null))) {
@@ -3986,7 +4041,9 @@ const MAX_FILES = 8; // as the server takes them (attachments.js): more than thi
 
 /** Read the chosen files into memory, ready to be sent. */
 async function addFiles(fileList) {
-  for (const file of Array.from(fileList).slice(0, 8)) {
+  const left = []; // past the eighth: named, never dropped in silence
+  for (const file of Array.from(fileList)) {
+    if (state.pendingFiles.length >= MAX_FILES) { left.push(file.name); continue; }
     const isImage = file.type.startsWith('image/');
     const isDocument = !isImage && DOCUMENT_EXT.test(file.name);
     if (isDocument && file.size > MAX_DOCUMENT_MB * 1024 * 1024) {
@@ -4001,6 +4058,7 @@ async function addFiles(fileList) {
     });
   }
   renderPendingFiles();
+  if (left.length) $('error').textContent = say('send.filesLeftOut', { n: MAX_FILES, names: left.join(', ') });
 }
 
 /** Files pasted or dropped on the message box: checked, then attached by the same route as the + button's. */
@@ -5472,6 +5530,7 @@ async function boot() {
     copy: async (text) => { flashStatus((await copyText(text)) ? 'Path copied' : 'Could not copy'); },
     rewindCtx,
     say,
+    folderChoice: () => (devicePicks() && !((state.sessionId ? state.session?.folder : null) ?? state.pendingFolder?.folder) ? chooseFolder : null), // the Changes panel's button: the folder chip's own picker
     canCommit: () => !isDevicePage(), // the server refuses a device too; the button is not drawn for one
   });
   $('sidebar-toggle')?.addEventListener('click', (e) => {

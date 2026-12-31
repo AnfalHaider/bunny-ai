@@ -334,12 +334,12 @@ const heldReply = (page) => page.addInitScript(() => {
 });
 
 for (const [event, data] of [['permission', { id: 'p1', title: 'Run a command', detail: 'dir' }], ['question', { id: 'q1', question: 'Which one?', options: ['a', 'b'] }], ['capability', { id: 'c1', capability: 'code_mode', title: 'Work in a folder', detail: '' }]]) {
-  test(`a ${event} card that comes after /help cannot be shown: the notice stays until Stop`, async ({ page, request }) => {
+  test(`a ${event} card that comes after /clear cannot be shown: the notice stays until Stop`, async ({ page, request }) => {
     await heldReply(page);
     await ready(page, request, {});
     await send(page, 'do something');
     await expect(page.locator('#stop')).toBeVisible();
-    await send(page, '/help');
+    await send(page, '/clear');
     await page.evaluate(([e, d]) => window.push(e, d), [event, data]);
     await expect(page.locator('#error')).toContainText('Bunny is asking something');
     await expect(page.locator('.live-permission')).toHaveCount(0);
@@ -349,5 +349,133 @@ for (const [event, data] of [['permission', { id: 'p1', title: 'Run a command', 
     await page.locator('#stop').click();
     await expect(page.locator('#error')).not.toContainText('Bunny is asking something');
     expect(await page.evaluate(() => window.sends)).toBe(1);
+  });
+}
+
+test('/help during a reply: the reply keeps arriving and a card that follows can be answered', async ({ page, request }) => {
+  await heldReply(page);
+  await ready(page, request, {});
+  await send(page, 'do something');
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.evaluate(() => window.push('delta', { text: 'Before the list. ' }));
+  await expect(page.locator('#messages')).toContainText('Before the list.');
+  await send(page, '/help');
+  await expect(page.locator('#messages')).toContainText('Commands');
+  await page.evaluate(() => window.push('delta', { text: 'After the list.' }));
+  await expect(page.locator('#messages')).toContainText('Before the list. After the list.');
+  await expect(page.locator('#messages .msg.user')).toHaveCount(1);
+  await page.evaluate(() => window.push('permission', { id: 'p1', title: 'Run a command', detail: 'dir' }));
+  await expect(page.locator('.live-permission')).toBeVisible();
+  await expect(page.locator('#error')).not.toContainText('Bunny is asking something');
+  await send(page, '/help'); // a second repaint, with the card up
+  await expect(page.locator('.live-permission')).toHaveCount(1);
+});
+
+test('a second waiting message that would take the line past 8 files stays in the box, and it is said', async ({ page, request }) => {
+  await heldReply(page);
+  await ready(page, request, {});
+  const files = (from, count) => Array.from({ length: count }, (_, i) => ({ name: `note-${from + i}.txt`, mimeType: 'text/plain', buffer: Buffer.from('x') }));
+  await send(page, 'do something');
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.locator('#file-input').setInputFiles(files(1, 5));
+  await send(page, 'first in line');
+  await page.locator('#file-input').setInputFiles(files(6, 4));
+  await send(page, 'second in line');
+  await expect(page.locator('#error')).toContainText('Only the first 8 files');
+  await expect(page.locator('#input')).toHaveValue('second in line');
+  await expect(page.locator('#pending-files')).toContainText('note-9.txt');
+  await expect(page.locator('#wait-line')).not.toContainText('second in line');
+});
+
+test('/help during Try again: the reply keeps arriving', async ({ page, request }) => {
+  await ready(page, request, {});
+  await send(page, 'a question');
+  await expect(page.locator('#messages')).toContainText('The whole answer.');
+  await page.evaluate(() => { // from here on the reply is written by the test
+    const real = window.fetch;
+    window.fetch = async (url, options = {}) => {
+      if (options.method !== 'POST' || !/\/messages$/.test(String(url))) return real(url, options);
+      const text = new TextEncoder();
+      return new Response(new ReadableStream({ start(body) { window.push = (event, data) => body.enqueue(text.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    };
+  });
+  await page.locator('#messages .msg.assistant').getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.evaluate(() => window.push('delta', { text: 'Second try. ' }));
+  await expect(page.locator('#messages')).toContainText('Second try.');
+  await send(page, '/help');
+  await page.evaluate(() => window.push('delta', { text: 'More of it.' }));
+  await expect(page.locator('#messages')).toContainText('Second try. More of it.');
+});
+
+test('a file Bunny refuses: the words and the file come back, and nothing is sent again', async ({ page, request }) => {
+  await ready(page, request, {});
+  let posts = 0;
+  await page.route('**/messages', (route) => { posts += 1; return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'attachment.tooLarge', message: 'big.txt is too large.' }) }); });
+  await page.locator('#file-input').setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+  await send(page, 'read this');
+  await expect(page.locator('#error')).toContainText('big.txt is too large.');
+  await expect(page.locator('#input')).toHaveValue('read this');
+  await expect(page.locator('#pending-files')).toContainText('big.txt');
+  expect(posts).toBe(1);
+});
+
+test('the "could not save" line stays under the reply after it ends, and goes with the next message', async ({ page, request }) => {
+  await heldReply(page);
+  await ready(page, request, {});
+  await send(page, 'do something');
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.evaluate(() => {
+    window.push('delta', { text: 'Done it.' });
+    window.push('notice', { kind: 'chat.notSaved', text: 'Bunny could not save part of this chat. Check that the disk has room.' });
+    window.push('done', {});
+  });
+  await expect(page.locator('#not-saved')).toContainText('could not save part of this chat');
+  await page.locator('#stop').click().catch(() => {}); // the test's stream stays open
+  await expect(page.locator('#stop')).toBeHidden();
+  await expect(page.locator('#not-saved')).toHaveCount(1);
+  await expect(page.locator('.capability-card')).toHaveCount(0);
+  await send(page, 'next');
+  await expect(page.locator('#not-saved')).toHaveCount(0);
+});
+
+test('/help during Try again after a reply that ran steps: the steps are not doubled', async ({ page, request }) => {
+  await readyStepping(page, request);
+  await send(page, 'make a page');
+  await expect(page.locator('#messages')).toContainText('The page is made.');
+  await expect(page.locator('#stop')).toBeHidden();
+  await page.evaluate(() => { // from here on the reply is written by the test
+    const real = window.fetch;
+    window.fetch = async (url, options = {}) => {
+      if (options.method !== 'POST' || !/\/messages$/.test(String(url))) return real(url, options);
+      const text = new TextEncoder();
+      return new Response(new ReadableStream({ start(body) { window.push = (event, data) => body.enqueue(text.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    };
+  });
+  await page.locator('#messages .msg.assistant').getByRole('button', { name: 'Retry' }).last().click();
+  await expect(page.locator('#stop')).toBeVisible();
+  await page.evaluate(() => window.push('delta', { text: 'Second try.' }));
+  await expect(page.locator('#messages')).toContainText('Second try.');
+  const groups = await page.locator('#messages .tool-group').count();
+  const people = await page.locator('#messages .msg.user').count();
+  await send(page, '/help');
+  await expect(page.locator('#messages')).toContainText('Commands');
+  await expect(page.locator('#messages .tool-group')).toHaveCount(groups);
+  await expect(page.locator('#messages .msg.user')).toHaveCount(people);
+  await expect(page.locator('#messages')).toContainText('Second try.');
+});
+
+for (const [code, message] of [['model.choose', 'Choose another model.'], ['model.notSelected', 'Choose a provider and model first'], ['provider.notConnected', 'That provider is not connected']]) {
+  test(`refused with ${code} before anything is saved: the words and the file come back, and no other model is asked`, async ({ page, request }) => {
+    await ready(page, request, {});
+    let posts = 0;
+    await page.route('**/messages', (route) => { posts += 1; return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code, message }) }); });
+    await page.locator('#file-input').setInputFiles({ name: 'kept.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+    await send(page, 'read this');
+    await expect(page.locator('#error')).toContainText(message);
+    await expect(page.locator('#input')).toHaveValue('read this');
+    await expect(page.locator('#pending-files')).toContainText('kept.txt');
+    await page.waitForTimeout(1000);
+    expect(posts).toBe(1);
   });
 }
