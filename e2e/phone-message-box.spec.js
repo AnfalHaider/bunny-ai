@@ -16,7 +16,7 @@ for (const language of ['en', 'es', 'fr', 'ar']) {
       await request.put('/api/settings', { data: { modelFilter: 'all', language } });
       await page.route('**/api/models*', (r) => r.fulfill({ json: MODELS }));
       await page.setViewportSize({ width, height: 800 });
-      await page.addInitScript(() => localStorage.setItem('bunny.modelAuto', '1'));
+      await page.addInitScript(() => { localStorage.setItem('bunny.modelAuto', '1'); localStorage.setItem('bunny.workMode', 'code'); });
       const made = await (await request.post('/api/sessions', { data: { title: 'Phone box', folder } })).json();
       await page.goto(`/?s=${made.id}`);
       await expect(page.locator('#picker-button')).toContainText('A Rather Long Model Name');
@@ -29,7 +29,9 @@ for (const language of ['en', 'es', 'fr', 'ar']) {
       expect(picker.y + picker.height).toBeLessThanOrEqual(Math.min(...row.map((b) => b.y)));
       expect(picker.height).toBeGreaterThanOrEqual(44);
       // the branch (Code mode only) has its own line under the row
-      if (branch) expect(branch.y).toBeGreaterThanOrEqual(Math.max(...row.map((b) => b.y + b.height)));
+      expect(branch.height).toBeGreaterThanOrEqual(44);
+      expect(branch.width).toBeGreaterThanOrEqual(44);
+      expect(branch.y).toBeGreaterThanOrEqual(Math.max(...row.map((b) => b.y + b.height)));
       await expect(page.locator('#folder-chip')).toHaveAccessibleName(/bunny-e2e-a-long-folder-name/);
       await expect(page.locator('#folder-chip')).toHaveAttribute('title', /bunny-e2e-a-long-folder-name/);
       const name = await page.locator('#folder-text').boundingBox();
