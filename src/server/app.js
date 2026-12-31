@@ -6168,7 +6168,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             const savedSession = await orSaid(sessions.append(id, { role: 'assistant', content: assembled, ...(pictureNote ? { pictureNote } : {}), ...(lowRoom && ranShort ? { shortAnswer: String(provider?.name ?? providerId).slice(0, 60) } : {}), ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) }));
             session = (await sessions.get(id)) ?? session;
             await judgeSummary();
-            send('done', { sessionId: id, lookups: textOnly ? quickLookups : undefined, lookupText: lookupFound ?? undefined, lookupStatus: lookupStatus ?? undefined, noAutoLoad: pcTurn.tainted || undefined, pcSources: pcTurn.files.length ? pc.sourcesOf(pcTurn) : undefined, model, messageId: savedSession?.messages.at(-1)?.id, context: sessions.context(session) });
+            send('done', { sessionId: id, lookups: textOnly ? quickLookups : undefined, lookupText: lookupFound ?? undefined, lookupStatus: lookupStatus ?? undefined, noAutoLoad: pcTurn.tainted || undefined, pcSources: pcTurn.files.length ? pc.sourcesOf(pcTurn) : undefined, model, messageId: savedSession?.messages.at(-1)?.id, unsaved: savedSession ? undefined : true, context: sessions.context(session) });
           }
           await orSaid(sessions.update(id, { providerId, model })); // the model that answered is the chat's model
           await usage.record({
