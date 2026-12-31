@@ -7,7 +7,7 @@
  *
  * The rules this already keeps (Tech Lead's spec LM-13): every write is the window's alone (windowOnly.js), a device only chats with a model that already runs.
  */
-import { createJsonFile, isObject } from './jsonFile.js';
+import { createJsonFile, isObject, logOnce } from './jsonFile.js';
 import { join } from 'node:path';
 import { GB, chooseContext, needBytes } from './localFit.js';
 
@@ -52,6 +52,7 @@ export function createLocalModels({ dataDir, fake = false, list = FAKE_LIST, pc 
     loaded = true;
   }, (err) => { loading = null; throw err; }));
   const save = () => disk.write({ ...state, running: null }, 0);
+  const saveLater = () => save().catch((err) => logOnce('local models', err)); // for a timer: nobody is waiting to hear of it
   const entry = (id) => list.find((m) => m.id === id) ?? null;
   const need = (id) => { const e = entry(id); if (!e) throw new LocalError('local.unknownModel', 'That model is not on Bunny\'s list.', 404); return e; };
 
@@ -116,7 +117,7 @@ export function createLocalModels({ dataDir, fake = false, list = FAKE_LIST, pc 
       for (const step of [1, 2, 3, 4]) { if (!setup) return; setup.step = step; await sleep(120 / SPEED * 40); }
       if (!setup) return; // cancelled: nothing is left behind
       state.installed = true; state.backend = pc().gpu ? 'vulkan' : 'cpu'; setup = null;
-      await save();
+      await saveLater();
     })();
     return status();
   }
@@ -133,7 +134,7 @@ export function createLocalModels({ dataDir, fake = false, list = FAKE_LIST, pc 
     const t = setInterval(async () => {
       mine.done = Math.min(e.size, mine.done + e.size / 5);
       if (mine.done >= e.size) { clearInterval(t); timers.delete(id); mine.state = 'ready'; }
-      await save();
+      await saveLater();
     }, 150);
     t.unref?.();
     timers.set(id, t);

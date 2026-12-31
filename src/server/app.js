@@ -431,7 +431,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
   };
   const localModels = localModelsOption ?? (localFake ? createLocalModels({ dataDir, fake: true }) : createRealLocalModels({ dataDir, toolCheck: { makeTools: checkTools, runToolCheck }, search: createLocalSearch({ fetchImpl: fetchHop, architectures: LOCAL_ARCHITECTURES }), installDirs: [process.resourcesPath, join(dirname(fileURLToPath(import.meta.url)), '..', '..')].filter(Boolean), projectFolders: () => [...chosenFolders], onPlacesDamaged: told('model folders') }));;
   // held past the retries: Bunny starts without the local models and reads the file again when they are next asked for
-  await localModels.load().then(() => localModels.refreshReady?.()).catch((err) => logOnce('local models', err));
+  try { await localModels.load(); await localModels.refreshReady?.(); } catch (err) { logOnce('local models', err); }
   const streamChat = watchKey(trackLocalCalls({ streamChat: streamChatRaw, localModels }), { keyTicket: (...a) => registry.keyTicket(...a), keyAnswered: (...a) => registry.keyAnswered(...a) }, () => { persistConnections().catch(() => {}); }); // T1, T2, T3: every model call is counted, and refuses a stopped or different local model
   /** The key for a provider's requests: Bunny local's is the running server's own, looked up per request and never stored (LM-2). */
   const providerKey = (id) => (id === 'bunny-local' ? (localModels.apiKey?.() ?? undefined) : secrets.get(`provider:${id}`));
@@ -3485,8 +3485,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       // ---- the work mode decides what the model may do ----
       //   chat      conversation only, no tools
       //   code      works inside the chosen folder with file and command tools, plus connectors
-      const chosenMode = session.permissionMode ?? (req.bunnyRemote || req.bunnyDevice ? 'ask' : settings.defaultPermissionMode) ?? 'ask'; // F12-6: from a device a missing mode is Ask, never the default
-      const storedMode = recovery.mode(chosenMode);
+      const storedMode = recovery.mode(session.permissionMode ?? (req.bunnyRemote || req.bunnyDevice ? 'ask' : settings.defaultPermissionMode) ?? 'ask'); // F12-6: from a device a missing mode is Ask, never the default
       const folder = await effectiveRoot(session);
       // A whole drive (one that holds none of the refused folders): this PC only, and every change and command asks, whatever the mode, a kind or a rule says
       let wholeDrive = Boolean(folder?.ok && !folder.copy && wholeDriveFolder(folder.folder)); // read again when Code mode is granted mid-reply

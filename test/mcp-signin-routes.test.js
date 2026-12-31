@@ -19,10 +19,16 @@ const j = { 'content-type': 'application/json' };
 async function setup(t, { folderPickerOnly = false, fake: fakeOpts = {}, upstream = false, headers = null } = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'bunny-signin-'));
   const secrets = memorySecretStore();
+  const keyedId = '11111111-2222-3333-4444-555555555555';
+  let early = null;
+  if (headers) { // a connector that came with a key of its own: Bunny reads the connectors file at start, so it is written first
+    early = await startFake({ idToken: true, ...fakeOpts }, 'http://127.0.0.1:1');
+    await writeFile(join(dataDir, 'mcp.json'), JSON.stringify([{ id: keyedId, name: 'Keyed', url: early.server.url, headers, enabled: true, status: 'unknown', tools: [], lastError: null }]));
+  }
   const app = await createApp({ dataDir, fake: !upstream, secretStore: secrets, apiToken: TOKEN, folderPickerOnly, probe: async () => ({ ok: true, keyVerified: true }), discover: async () => [] });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
-  const f = await startFake({ idToken: true, ...fakeOpts }, base);
+  const f = early ?? await startFake({ idToken: true, ...fakeOpts }, base);
   t.after(async () => {
     await f.close();
     await new Promise((r) => { app.server.close(() => r()); app.server.closeAllConnections?.(); });
@@ -39,11 +45,7 @@ async function setup(t, { folderPickerOnly = false, fake: fakeOpts = {}, upstrea
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   const call = folderPickerOnly ? asWindow : withToken;
-  if (headers) { // a connector that came with a key of its own (the store reads its file on first use, so this lands before any request)
-    const id = '11111111-2222-3333-4444-555555555555';
-    await writeFile(join(dataDir, 'mcp.json'), JSON.stringify([{ id, name: 'Keyed', url: f.server.url, headers, enabled: true, status: 'unknown', tools: [], lastError: null }]));
-    return { app, base, dataDir, secrets, f, id, withToken, asWindow, call };
-  }
+  if (headers) return { app, base, dataDir, secrets, f, id: keyedId, withToken, asWindow, call };
   const added = await call('/api/mcp', { method: 'POST', body: JSON.stringify({ name: 'Fake', url: f.server.url, enabled: true }) });
   assert.equal(added.status, 200, JSON.stringify(added.body));
   return { app, base, dataDir, secrets, f, id: added.body.id, withToken, asWindow, call };
