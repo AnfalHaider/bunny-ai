@@ -9,30 +9,27 @@
  * deliberately, one at a time.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { createGuardedFile, isList } from './jsonFile.js';
 
 export const EVENTS = ['message.sent', 'chat.created', 'reply.finished'];
 
-export function createHookStore({ file }) {
+/** `guard` reads and writes the file (recovery.js): while it cannot be read, no hook runs and nothing is changed or recorded. */
+export function createHookStore({ file, guard }) {
+  const own = guard ? null : createGuardedFile({ file, shape: isList });
+  const disk = guard ?? { read: () => own.read(), write: (rows) => own.write(rows), refuse: () => {}, unreadable: () => false };
   let hooks = [];
   let loaded = false;
 
   async function load() {
-    if (loaded) return hooks;
-    try {
-      const parsed = JSON.parse(await readFile(file, 'utf8'));
-      if (Array.isArray(parsed)) hooks = parsed;
-    } catch {
-      hooks = [];
-    }
-    loaded = true;
+    if (loaded && !disk.unreadable()) return hooks;
+    const result = await disk.read();
+    hooks = result.state === 'ok' ? result.value : [];
+    loaded = result.state === 'ok' || result.state === 'missing';
     return hooks;
   }
 
-  async function persist() {
-    await writeFile(file, JSON.stringify(hooks, null, 2), 'utf8');
-  }
+  const persist = () => disk.write(hooks).catch((err) => { loaded = false; throw err; });
 
   async function list() {
     await load();
@@ -41,6 +38,7 @@ export function createHookStore({ file }) {
 
   async function add({ name, event, command, enabled = false }) {
     await load();
+    disk.refuse();
     const cleanName = String(name ?? '').trim();
     const cleanCommand = String(command ?? '').trim();
     if (!cleanName) throw Object.assign(new Error('A hook needs a name'), { code: 'hook.nameRequired' });
@@ -65,6 +63,7 @@ export function createHookStore({ file }) {
 
   async function update(id, patch) {
     await load();
+    disk.refuse();
     const hook = hooks.find((h) => h.id === id);
     if (!hook) throw Object.assign(new Error('No such hook'), { code: 'hook.notFound' });
     if (patch.name !== undefined) hook.name = String(patch.name).trim().slice(0, 80) || hook.name;
@@ -82,6 +81,7 @@ export function createHookStore({ file }) {
 
   async function remove(id) {
     await load();
+    disk.refuse();
     const before = hooks.length;
     hooks = hooks.filter((h) => h.id !== id);
     await persist();
@@ -96,6 +96,7 @@ export function createHookStore({ file }) {
 
   async function markRun(id, output) {
     await load();
+    if (disk.unreadable()) return null;
     const hook = hooks.find((h) => h.id === id);
     if (!hook) return null;
     hook.lastRun = new Date().toISOString();

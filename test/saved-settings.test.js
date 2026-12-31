@@ -8,11 +8,12 @@ import assert from 'node:assert/strict';
 import * as realFs from 'node:fs/promises';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 import { createGuardedFile, isList, isObject } from '../src/server/jsonFile.js';
 import { safeSettings, settingsShape } from '../src/server/recovery.js';
-import { startApp, connectProvider, json, post, put } from './helpers.js';
+import { startApp, json, post, put } from './helpers.js';
 
 const HALF = '{"permissionRules":{"global":[{"kind":"command"';
 const RULES = { global: [{ id: 'r_deny', kind: 'command', pattern: 'del *', effect: 'deny' }, { id: 'r_allow', kind: 'command', pattern: 'npm *', effect: 'allow' }], folders: {} };
@@ -134,16 +135,48 @@ test('damaged hooks, connections and providers are not dropped or written over',
     const { base } = await startApp(t, { dataDir: dir });
     assert.deepEqual((await json(base, '/api/store-recovery')).body.stores.map((s) => s.store), [store], name);
     if (store === 'hooks') assert.equal((await post(base, '/api/hooks', { name: 'n', event: 'chat.created', command: 'echo 1' })).status, 409);
-    else assert.equal((await post(base, '/api/providers/anthropic/connect', { apiKey: 'sk-test-000000000000' })).status, 409, name);
+    else assert.equal((await post(base, store === 'providers' ? '/api/providers/custom' : '/api/providers/anthropic/connect', { apiKey: `sk-${'0'.repeat(20)}` })).status, 409, name);
     assert.equal(await text(dir, name), '[{');
   }
 });
 
-test('with damaged settings a chat set to Auto asks', async (t) => {
+test('with damaged settings a chat set to Auto asks, and no scheduled task can be run', async (t) => {
   const dir = await damagedProfile(t);
-  const { base } = await startApp(t, { dataDir: dir });
-  const model = await connectProvider(base);
-  const chat = (await post(base, '/api/sessions', { providerId: 'anthropic', model, permissionMode: 'auto' })).body;
-  const res = await fetch(`${base}/api/sessions/${chat.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'hi' }) });
-  assert.match(await res.text(), /event: done/);
+  const work = await folder(t);
+  let calls = 0;
+  const model = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"gpt-4o"}]}'); return; }
+      calls += 1;
+      const delta = calls === 1 ? { tool_calls: [{ index: 0, id: 'c1', function: { name: 'write_file', arguments: JSON.stringify({ path: 'one.txt', content: '1' }) } }] } : { content: 'done' };
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise((r) => model.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => model.close(r)));
+  const { base } = await startApp(t, { dataDir: dir, fake: false });
+  await post(base, '/api/providers/openai/connect', { apiKey: `sk-${'0'.repeat(20)}`, baseUrl: `http://127.0.0.1:${model.address().port}/v1` });
+  const { body: chat } = await post(base, '/api/sessions', { title: 'a' });
+  for (const [key, value] of [['permissionMode', 'auto'], ['folder', work]]) {
+    await fetch(`${base}/api/sessions/${chat.id}/setting/${key}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }) });
+  }
+  const res = await fetch(`${base}/api/sessions/${chat.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'write', providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) });
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let seen = '';
+  let asked = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    seen += decoder.decode(value, { stream: true });
+    const card = !asked && /event: permission\ndata: (.*)\n/.exec(seen);
+    if (card) { asked += 1; await post(base, `/api/sessions/${chat.id}/permission/${JSON.parse(card[1]).id}`, { allowed: false }); }
+  }
+  assert.equal(asked, 1);
+  assert.deepEqual(await readdir(work), []);
+
+  const task = await post(base, '/api/schedules', { name: 'n', prompt: 'p', every: 'day', at: '09:00' });
+  if (task.status < 300) assert.equal((await post(base, `/api/schedules/${task.body.id}/run`, {})).body.code, 'settings.unreadable');
 });

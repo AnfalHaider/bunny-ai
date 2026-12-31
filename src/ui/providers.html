@@ -520,6 +520,11 @@
 
   async function reload() {
     state.providers = await getJSON('/api/providers');
+    // a list that cannot be read is said so, never shown as empty
+    const told = await getJSON('/api/store-recovery').catch(() => null);
+    const connected = document.getElementById('connected');
+    connected.classList.toggle('cant-read', Boolean(told?.stores?.some((r) => r.store === 'connections')));
+    connected.dataset.cant = `${t('recovery.cant')}. ${t('recovery.signins')}`;
     renderBest();
     await render();
   }

@@ -217,7 +217,7 @@ export function findLanAddress(interfaces = networkInterfaces(), options = {}) {
 import { isWindowOnlyRoute } from './windowOnly.js';
 const UUID = '[a-f0-9-]{36}';
 const READ = [
-  /^\/api\/(health|version|models|providers|abilities|usage|search|projects|artifacts|profile\/photo|speech\/voices|settings|processes)$/,
+  /^\/api\/(health|version|models|providers|abilities|usage|search|projects|artifacts|profile\/photo|speech\/voices|settings|processes|store-recovery)$/,
   new RegExp(`^/api/sessions(/${UUID}(/.*)?)?$`),
   new RegExp(`^/api/artifacts/${UUID}(/raw|/picture)?$`),
   /^\/api\/remote\/me$/,

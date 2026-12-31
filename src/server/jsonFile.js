@@ -171,6 +171,100 @@ export function createJsonFile({ file, shape = () => true, salvage = null, empty
 }
 
 /**
+ * For a file that decides what Bunny may do or where it connects. A damaged one is left where it is (so it is still damaged after a restart), a copy
+ * is made once for each distinct content, and nothing writes over it except the person's choice (`replace`). A sound one is also kept as
+ * <name>.lastgood: a way back, not a protection.
+ *
+ * read() gives { state: 'ok', value } | { state: 'missing' } | { state: 'damaged', kept } | { state: 'held' } (cannot be opened: try again later).
+ */
+export function createGuardedFile({ file, shape, fs = nodeFs }) {
+  const dir = dirname(file);
+  const base = basename(file);
+  const goodFile = `${file}.lastgood`;
+  const disk = createJsonFile({ file, fs });
+  const goodDisk = createJsonFile({ file: goodFile, fs });
+  let kept = false; // the damaged content now on disk has a copy
+  let damaged = false;
+
+  const sound = (text) => {
+    try {
+      const value = JSON.parse(text);
+      return shape(value) ? { value } : null;
+    } catch { return null; }
+  };
+  const bytesOf = (path) => retried(() => fs.readFile(path), unread);
+  // failing to keep the good copy never stops anything
+  const keepGood = async (value) => {
+    const now = JSON.stringify(value, null, 2);
+    const had = await fs.readFile(goodFile, 'utf8').catch(() => null);
+    if (had !== now) await goodDisk.write(value).catch((err) => logOnce(`${base} good copy`, err));
+  };
+
+  async function copyOnce() {
+    try {
+      const bytes = Buffer.from(await bytesOf(file));
+      const names = (await fs.readdir(dir)).filter((n) => n.startsWith(`${base}.unreadable-`)).sort();
+      for (const name of names) if (Buffer.from(await bytesOf(join(dir, name))).equals(bytes)) return true;
+      let name = `${base}.unreadable-${stamp(new Date())}`;
+      for (let n = 2; names.includes(name); n += 1) name = `${name.replace(/-\d$/, '')}-${n}`;
+      const target = join(dir, name);
+      const handle = await fs.open(target, 'wx');
+      try {
+        try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
+      } catch (err) {
+        await fs.rm(target, { force: true }).catch(() => {});
+        throw err;
+      }
+      for (const n of old(await fs.readdir(dir), base)) await fs.rm(join(dir, n), { force: true }).catch(() => {});
+      return true;
+    } catch (err) {
+      logOnce(`${base} copy`, err);
+      return false;
+    }
+  }
+
+  async function read() {
+    let text;
+    try { text = await retried(() => fs.readFile(file, 'utf8'), unread); } catch (err) {
+      if (err.code === 'ENOENT') { damaged = false; return { state: 'missing' }; }
+      return { state: 'held' };
+    }
+    const good = sound(text);
+    if (good) {
+      damaged = false;
+      await keepGood(good.value);
+      return { state: 'ok', value: good.value };
+    }
+    damaged = true;
+    kept = await copyOnce();
+    return { state: 'damaged', kept };
+  }
+
+  /** The last good copy, or null: { value, at }. */
+  async function lastGood() {
+    try {
+      const good = sound(await fs.readFile(goodFile, 'utf8'));
+      return good ? { value: good.value, at: (await fs.stat(goodFile)).mtime.toISOString() } : null;
+    } catch { return null; }
+  }
+
+  async function write(value) {
+    await disk.write(value);
+    await keepGood(value);
+  }
+
+  /** The person's choice. Without a copy of the damaged file it is refused, unless they said a second time that it may be lost. */
+  async function replace(value, { loseOld = false } = {}) {
+    if (damaged && !kept && !loseOld) kept = await copyOnce();
+    if (damaged && !kept && !loseOld) throw Object.assign(new Error('The old file could not be kept.'), { code: 'recovery.noCopy' });
+    await write(value);
+    damaged = false;
+  }
+
+  return { read, lastGood, write, replace };
+}
+
+/**
  * A store that keeps its file in memory: one read, shared by everyone who asks; a read that failed is tried again by the next call; and after a
  * failed write the memory is forgotten, so nothing that was never saved is shown. `take(value)` puts what was read into the store.
  */
