@@ -1267,6 +1267,13 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
         throw err;
       }
     }
+    // before every handler that changes a provider or a connection: nothing half done, no key stored or sent
+    if (method !== 'GET' && /^\/api\/(providers|oauth)\//.test(path)) {
+      try {
+        if (/^\/api\/providers\/custom/.test(path)) recovery.refuse('providers');
+        recovery.refuse('connections');
+      } catch (err) { return sendJson(res, err.status, { code: err.code, message: err.message }); }
+    }
     if (path === '/api/providers' && method === 'GET') {
       // LM-2 / Security L2: Bunny local's runtime address is never sent to a page or a device (it is looked up per request, in the main process)
       return sendJson(res, 200, registry.list().map((p) => (p.id === 'bunny-local' ? { ...p, baseUrl: '' } : p)));
@@ -1967,12 +1974,6 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       } catch (err) {
         return sendJson(res, err.status ?? 409, { code: err.code ?? 'recovery.failed', message: err.message });
       }
-    }
-    if (method !== 'GET' && /^\/api\/(providers|oauth)\//.test(path)) {
-      try {
-        if (/^\/api\/providers\/custom/.test(path)) recovery.refuse('providers');
-        recovery.refuse('connections');
-      } catch (err) { return sendJson(res, err.status, { code: err.code, message: err.message }); }
     }
     if (path === '/api/store-notices' && method === 'GET') return sendJson(res, 200, await storeNotices.list());
     if (path === '/api/store-notices/seen' && method === 'POST') { await storeNotices.seen(); return sendJson(res, 200, { ok: true }); }
@@ -3224,6 +3225,10 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       const model = resolveModel(body.model ?? session.model ?? settings.model);
       if (!providerId || !model) {
         return sendJson(res, 400, { code: 'model.notSelected', message: 'Choose a provider and model first' });
+      }
+      // with settings unreadable and no good copy, the person's model limit is unknown: an online model is only used when they picked it
+      if ((body.auto === true || body.standIn === true || body.fellBackFrom) && !onThisPc(providerId) && recovery.unreadable('settings') && !(await recovery.lastGood('settings'))) {
+        return sendJson(res, 400, { code: 'model.choose', message: 'Choose a model for this chat. Bunny does not pick an online one while your settings cannot be read.' });
       }
 
       let provider = registry.list().find((p) => p.id === providerId);

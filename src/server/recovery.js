@@ -50,17 +50,22 @@ export function safeSettings(good) {
   return { ...from, ...ALWAYS, permissionRules: withoutAllows(from.permissionRules) };
 }
 
+const HELD_AGAIN_MS = 10_000;
 const FILES = { settings: ['settings.json', settingsShape], hooks: ['hooks.json', isList], connections: ['connections.json', isList], providers: ['custom-providers.json', isList] };
 
 /** The four guarded files of one data folder, and which of them cannot be read now. */
-export function createRecovery({ dataDir }) {
+export function createRecovery({ dataDir, now = Date.now }) {
   const disks = Object.fromEntries(Object.entries(FILES).map(([store, [file, shape]]) => [store, createGuardedFile({ file: join(dataDir, file), shape })]));
-  const bad = new Map(); // store -> { state, kept }
+  const bad = new Map(); // store -> { state, kept, at }
 
   async function read(store) {
-    const result = await disks[store].read();
+    const before = bad.get(store);
+    const wasHeld = before?.state === 'held';
+    // a held file waits before the next try, and that try is a single one: a chat is not slowed by it
+    if (wasHeld && now() - before.at < HELD_AGAIN_MS) return { state: 'held' };
+    const result = await disks[store].read({ once: wasHeld });
     if (result.state === 'ok' || result.state === 'missing') bad.delete(store);
-    else bad.set(store, { state: result.state, kept: result.kept === true });
+    else bad.set(store, { state: result.state, kept: result.kept === true, at: now() });
     return result;
   }
 

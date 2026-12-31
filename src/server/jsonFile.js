@@ -223,9 +223,9 @@ export function createGuardedFile({ file, shape, fs = nodeFs }) {
     }
   }
 
-  async function read() {
+  async function read({ once = false } = {}) {
     let text;
-    try { text = await retried(() => fs.readFile(file, 'utf8'), unread); } catch (err) {
+    try { text = await retried(() => fs.readFile(file, 'utf8'), once ? () => false : unread); } catch (err) {
       if (err.code === 'ENOENT') { damaged = false; return { state: 'missing' }; }
       return { state: 'held' };
     }
