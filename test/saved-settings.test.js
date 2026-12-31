@@ -270,3 +270,21 @@ test('computer use is not offered while any of the four files cannot be read', {
     assert.equal(offered.includes('computer_screenshot'), !damaged, `damaged: ${damaged}`);
   }
 });
+
+test('a connection of your own stays in the saved list while its definitions cannot be read', async (t) => {
+  const dir = await folder(t);
+  const mine = { id: 'custom-invented', baseUrl: 'http://127.0.0.1:9/v1', maskedKey: '', keyVerified: false, connectedAt: '2026-01-01T00:00:00.000Z' };
+  await writeFile(join(dir, 'connections.json'), JSON.stringify([mine]));
+  await writeFile(join(dir, 'custom-providers.json'), '[{');
+  const { base } = await startApp(t, { dataDir: dir });
+  await connectProvider(base);
+  for (const name of ['connections.json', 'connections.json.lastgood']) assert.match(await text(dir, name), /custom-invented/, name);
+});
+
+test('a setting of the wrong type is refused and not saved', async (t) => {
+  const { base, dataDir } = await startApp(t);
+  const answer = await put(base, '/api/settings', { memoryEnabled: 'no' });
+  assert.equal(answer.status, 400);
+  assert.equal(answer.body.code, 'settings.badValue');
+  assert.doesNotMatch(await readFile(join(dataDir, 'settings.json'), 'utf8'), /memoryEnabled/);
+});
