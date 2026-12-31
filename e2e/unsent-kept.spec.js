@@ -1,0 +1,153 @@
+// 0.1.28: what is typed or attached and not yet sent is not lost, neither when the page loads itself again after "Bunny is not running" nor when a chat with a waiting message is left.
+import { createServer } from 'node:http';
+import { test, expect } from '@playwright/test';
+import { resetProfile } from './helpers.js';
+
+let model;
+test.afterEach(async () => { await model?.close().catch(() => {}); model = null; });
+
+/** A model server that says its words after `ms`; `endMs` later the reply ends. */
+async function scripted({ ms = 0, endMs = 0 } = {}) {
+  const asked = [];
+  const open = new Set();
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', async () => {
+      if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ data: [{ id: 'bunny-code' }, { id: 'bunny-large' }, { id: 'bunny-small' }] })); }
+      asked.push(JSON.parse(raw || '{}'));
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      open.add(res);
+      await new Promise((r) => setTimeout(r, ms));
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'The whole answer.' }, finish_reason: null }] })}\n\n`);
+      await new Promise((r) => setTimeout(r, endMs));
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { asked, url: `http://127.0.0.1:${server.address().port}/v1`, close: () => new Promise((r) => { for (const res of open) res.destroy(); server.closeAllConnections?.(); server.close(r); }) };
+}
+
+async function ready(page, request, options) {
+  await resetProfile(request);
+  model = await scripted(options);
+  await request.post('/api/providers/custom', { data: { name: 'Scripted', baseUrl: model.url } });
+  await page.goto('/');
+  await expect(page.locator('#picker-button')).toContainText('Best pick');
+}
+const send = async (page, text) => { await page.locator('#input').fill(text); await page.locator('#input').press('Enter'); };
+const ended = async (page) => { await expect(page.locator('#messages')).toContainText('The whole answer.'); await expect(page.locator('#stop')).toBeHidden(); };
+const chatId = (page) => new URL(page.url()).searchParams.get('s');
+const open = (page, id) => page.locator(`a[href$="${id}"]`).first().click();
+const attach = (page, name) => page.locator('#file-input').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('one') });
+
+/** Two chats, the second one open. */
+async function twoChats(page, request) {
+  await ready(page, request, {});
+  await send(page, 'the first chat');
+  await ended(page);
+  const first = chatId(page);
+  await send(page, '/new');
+  await send(page, 'the second chat');
+  await ended(page);
+  return [first, chatId(page)];
+}
+
+/** Bunny stops answering the page, one request notices, and it is back: what the page in a browser then does by itself. */
+async function goneAndBack(page) {
+  await page.route('**/api/**', (route) => route.abort());
+  await page.evaluate(() => import('/src/ui/api.js').then((api) => api.getJSON('/api/sessions').catch(() => {})));
+  await expect(page.locator('#bunny-not-running')).toContainText('Bunny is not running');
+  await page.evaluate(() => { window.notLoadedAgain = true; });
+  await page.unroute('**/api/**');
+}
+
+test('Bunny is back: the page loads again by itself and every chat still has the words typed in it', async ({ page, request }) => {
+  const [first, second] = await twoChats(page, request);
+  await open(page, first);
+  await expect(page.locator('#messages')).toContainText('the first chat');
+  await page.locator('#input').fill('unsent in the first');
+  await open(page, second);
+  await expect(page.locator('#messages')).toContainText('the second chat');
+  await page.locator('#input').fill('unsent in the second');
+  await goneAndBack(page);
+  await expect.poll(() => page.evaluate(() => window.notLoadedAgain ?? false), { timeout: 10_000 }).toBe(false);
+  await expect(page.locator('#input')).toHaveValue('unsent in the second');
+  await open(page, first);
+  await expect(page.locator('#input')).toHaveValue('unsent in the first');
+});
+
+test('Bunny is back while a file waits unsent in another chat: no reload by itself, a button says so, and the file is still there', async ({ page, request }) => {
+  const [first, second] = await twoChats(page, request);
+  await open(page, first);
+  await expect(page.locator('#messages')).toContainText('the first chat');
+  // a message with a file waits in line, and the chat is left: its file waits with its draft
+  await attach(page, 'waiting.txt');
+  await page.locator('#input').fill('words with a file');
+  await goneAndBack(page);
+  const back = page.getByRole('button', { name: 'Bunny is back. Load the page again' });
+  await expect(back).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(4000);
+  expect(await page.evaluate(() => window.notLoadedAgain)).toBe(true);
+  await expect(page.locator('#pending-files')).toContainText('waiting.txt');
+  await open(page, second); // the page can be used: the button covers none of it
+  await expect(page.locator('#messages')).toContainText('the second chat');
+  await back.click();
+  await expect.poll(() => page.evaluate(() => window.notLoadedAgain ?? false), { timeout: 10_000 }).toBe(false);
+  await open(page, first);
+  await expect(page.locator('#input')).toHaveValue('words with a file');
+});
+
+test('a message with a file waits in line and the chat is left: words and file wait in that chat', async ({ page, request }) => {
+  await ready(page, request, { ms: 500, endMs: 4000 });
+  await send(page, 'an earlier message');
+  await ended(page); // the chat has its row in the sidebar
+  const chat = chatId(page);
+  await send(page, 'a first question');
+  await expect(page.locator('#messages .msg.assistant')).toHaveCount(2);
+  await attach(page, 'waiting.txt');
+  await send(page, 'the waiting message');
+  await expect(page.locator('#wait-line')).toContainText('Waiting in line: the waiting message');
+  await send(page, '/new');
+  await expect(page.locator('#wait-line')).toHaveCount(0);
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#pending-files')).toBeHidden();
+  // the reply that was left has to end first: until then going back asks "Stay or Leave"
+  await expect.poll(async () => (await (await request.get(`/api/sessions/${chat}`)).json()).answering ?? false, { timeout: 15_000 }).toBeFalsy();
+  await page.waitForTimeout(500);
+  await open(page, chat);
+  await expect(page.locator('#input')).toHaveValue('the waiting message');
+  await expect(page.locator('#pending-files')).toContainText('waiting.txt');
+});
+
+test('a message sent while the reply is just ending waits, then goes once', async ({ page, request }) => {
+  await ready(page, request, { endMs: 1500 });
+  await send(page, 'a first question');
+  await expect(page.locator('#messages')).toContainText('The whole answer.');
+  await send(page, 'a second question');
+  await expect(page.locator('#messages .msg.user')).toHaveCount(2);
+  await expect(page.locator('#stop')).toBeHidden();
+  await expect(page.locator('#input')).toHaveValue('');
+  expect(model.asked.length).toBe(2);
+});
+
+// Tech Lead's probe: the message with a file never arrives, the chat is left with /new, and the page's own "not running" reload comes a moment later.
+test('a send that never arrived, left with /new while Bunny cannot be reached: words and file are still there after it is back', async ({ page, request }) => {
+  await ready(page, request, { endMs: 1500 });
+  await send(page, 'an earlier message');
+  await expect(page.locator('#messages')).toContainText('The whole answer.');
+  const chat = chatId(page);
+  const gone = /\/api\/sessions\/[a-f0-9-]{36}(\/messages|\/stop)?$/;
+  await page.route(gone, (route) => route.abort());
+  await attach(page, 'kept.txt');
+  await send(page, 'never arrived'); // the reply is just ending: it waits in line, then goes and fails
+  await expect(page.locator('#broken-line')).toBeVisible({ timeout: 10_000 });
+  await send(page, '/new');
+  await page.waitForTimeout(5000);
+  await page.unroute(gone);
+  await page.waitForTimeout(1000);
+  await open(page, chat);
+  await expect(page.locator('#input')).toHaveValue('never arrived');
+  await expect(page.locator('#pending-files')).toContainText('kept.txt');
+});

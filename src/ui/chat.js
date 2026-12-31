@@ -31,7 +31,7 @@ import { initBrowserPane } from './browser-pane.js';
 import { initPaneLayout } from './pane-layout.js';
 import { initWorkPanes } from './work-panes.js';
 import { reachable } from './browser-pane.js';
-import { deviceLevel, isDevicePage } from './browser-mode.js';
+import { deviceLevel, isDevicePage, setBeforeReload } from './browser-mode.js';
 import { chooseLevel, everythingDevices, isSettingChange, statusParts } from './device-access.js';
 import { newEvents, paintChip, shownEvents } from './remote-notice.js';
 import { closePanel, openPanel } from './remote-panel.js';
@@ -3615,9 +3615,8 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
 /** Every change of chat comes through here (openSession and startNewChat): the waiting message stays with its own chat, as words in its box; a private or not yet made chat's is dropped. */
 function leaveWaitLine() {
   const was = waitLine.leave();
-  if (!was?.text || !was.chat || was.chat === 'private') return;
-  state.drafts ??= new Map();
-  state.drafts.set(was.chat, [was.text, state.drafts.get(was.chat)].filter(Boolean).join('\n'));
+  if (!was?.chat || was.chat === 'private') return;
+  keepForLater(was.chat, false, was.text, was.files); // its files with its words
 }
 
 const waitLine = createWaitLine({
@@ -3867,6 +3866,7 @@ async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text
   $('status').textContent = '';
   // the words are kept in this tab until it is known what became of them: the page may be loaded again while Bunny is away
   if (held && text && !forced) sessionStorage.setItem(UNSENT, JSON.stringify({ chat: sentTo, text, before }));
+  state.unsettledFiles = held ? files.length : 0; // they are only in memory until it is known what became of the message
   const line = element('div', { className: 'offline-line', id: 'broken-line', role: 'status' });
   $('messages').append(line);
   let session = null;
@@ -3886,10 +3886,12 @@ async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text
   if (state.sessionId !== sentTo) { // left in place (/new, /clear): what Bunny never got waits in its chat
     if (held) session = (await fetch(`/api/sessions/${sentTo}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) ?? session;
     if (held && !held(session)) keepForLater(sentTo, forced, text, files);
+    state.unsettledFiles = 0; // now with their chat (or with the message Bunny took)
     sessionStorage.removeItem(UNSENT);
     return;
   }
   sessionStorage.removeItem(UNSENT);
+  state.unsettledFiles = 0;
   if (held && !held(session)) {
     state.messages.splice(-2);
     const back = putRefusedBack(forced, text, files);
@@ -3905,6 +3907,41 @@ async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text
 }
 
 const UNSENT = 'bunny.unsent';
+
+const DRAFTS = 'bunny.drafts';
+
+/** Before the page loads itself again: what is typed and not sent, in every chat, is kept in this tab (a private chat's is not stored). False when files are waiting, or the words could not be kept. */
+function keepUnsentForReload() {
+  const all = new Map(state.drafts ?? []);
+  const add = (chat, words) => { if (chat && chat !== 'private' && words?.trim()) all.set(chat, [all.get(chat), words].filter(Boolean).join('\n')); };
+  const held = waitLine.held();
+  add(held?.chat ?? (held ? 'new' : null), held?.text);
+  if (!state.incognito) {
+    if (state.queued && state.queued.mode !== 'retry') add(state.sessionId ?? 'new', state.queued.text);
+    add(state.sessionId ?? 'new', $('input').value);
+  }
+  try {
+    if (all.size) sessionStorage.setItem(DRAFTS, JSON.stringify([...all])); else sessionStorage.removeItem(DRAFTS);
+  } catch { return false; }
+  const files = state.pendingFiles.length + [...(state.draftFiles?.values() ?? [])].reduce((n, list) => n + list.length, 0) + (held?.files.length ?? 0) + (state.queued?.files?.length ?? 0) + (state.unsettledFiles ?? 0);
+  return files === 0;
+}
+
+/** After that reload: each chat's words wait for it again, and the open one's are in the box. */
+function restoreDrafts() {
+  let kept = [];
+  try { kept = JSON.parse(sessionStorage.getItem(DRAFTS)) ?? []; } catch { /* nothing to restore */ }
+  sessionStorage.removeItem(DRAFTS);
+  if (!kept.length) return;
+  state.drafts = new Map([...(state.drafts ?? []), ...kept]);
+  const here = state.sessionId ?? 'new';
+  const words = state.drafts.get(here);
+  if (!words) return;
+  state.drafts.delete(here);
+  const input = $('input');
+  input.value = input.value.trim() && input.value !== words ? `${words}\n${input.value}` : words;
+  input.dispatchEvent(new Event('input', { bubbles: true })); // the box grows to fit and Send wakes
+}
 
 /** The page was loaded again while a broken send was still unsettled: words the chat never got go back into its box. */
 function restoreUnsent() {
@@ -3929,9 +3966,9 @@ function keepForLater(chat, forced, text, files) {
 function keepRefusedFiles(leaving) {
   const kept = state.pendingFiles.filter((f) => f.kept);
   if (!kept.length || !leaving) return;
-  (state.draftFiles ??= new Map()).set(leaving, kept);
+  (state.draftFiles ??= new Map()).set(leaving, [...(state.draftFiles?.get(leaving) ?? []), ...kept]); // beside those of a message that waited in line
   const words = $('input').value; // New chat leaves typed words in the box: here they go with their files
-  if (words.trim()) { (state.drafts ??= new Map()).set(leaving, words); $('input').value = ''; }
+  if (words.trim()) { (state.drafts ??= new Map()).set(leaving, [state.drafts?.get(leaving), words].filter(Boolean).join('\n')); $('input').value = ''; }
   state.pendingFiles = state.pendingFiles.filter((f) => !f.kept);
   renderPendingFiles();
 }
@@ -5901,6 +5938,9 @@ async function boot() {
   await loadAbilities();
   if (state.sessionId) { await openSession(state.sessionId); restoreUnsent(); }
   else { if (!state.streaming) paintMessages(); renderContext(null); } // a message sent while the page was starting keeps its live reply
+  restoreDrafts();
+  // not reloading: the chat list may have been read while Bunny was away, and the chat that holds the words has to be on it
+  setBeforeReload(() => { const reload = keepUnsentForReload(); if (!reload) loadSessions().catch(() => {}); return reload; });
   if (!state.sessionId && new URLSearchParams(location.search).has('incognito')) startNewChat({ incognito: true }); // asked for while a reply was being written
   paintFirstRun();
   renderMode();

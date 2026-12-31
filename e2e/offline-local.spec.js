@@ -16,7 +16,10 @@ test.beforeEach(async ({ request }) => {
   await request.delete('/api/local-models');
   await request.put('/api/network', { data: { offline: false } });
 });
-test.afterEach(async ({ request }) => { await request.put('/api/network', { data: { offline: false } }); });
+test.afterEach(async ({ request }) => {
+  await request.put('/api/network', { data: { offline: false } });
+  await request.delete('/api/local-models'); // or the last test's models stay, and answer in the next file
+});
 
 async function download(request, ...ids) {
   await request.post('/api/local-models/setup');

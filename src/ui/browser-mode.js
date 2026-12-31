@@ -37,11 +37,31 @@ export async function windowOnlyLocked(fetchImpl = globalThis.fetch) {
 }
 export const resetBrowserMode = () => { locked = null; level = null; };
 
+let beforeReload = null;
+/** The page's own say before it loads itself again: it keeps what is unsent, and answers false when the reload would drop what only the person can give back. */
+export const setBeforeReload = (fn) => { beforeReload = fn; };
+
+/** Bunny is back but files are waiting: the cover goes, so they can still be sent, and loading the page again is the person's choice. */
+function offerReload(doc, wrap, reload) {
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-primary';
+  button.textContent = 'Bunny is back. Load the page again';
+  button.addEventListener('click', () => { beforeReload?.(); reload(); });
+  const note = doc.createElement('span');
+  note.textContent = 'Loading it drops the files you haven’t sent.';
+  wrap.dataset.back = '1';
+  wrap.setAttribute('role', 'status');
+  wrap.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:2147483000;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;background:var(--bg,#ffffff);color:var(--text,#1f2023);border:1px solid var(--line,#d9d9de);border-radius:12px;padding:8px 12px;font:14px/1.4 system-ui,sans-serif';
+  wrap.replaceChildren(button, note);
+}
+
 /** The "Bunny is not running" page, built from text only. Returns the element (also appended to the document). */
 export function showNotRunning(doc = globalThis.document, { check = () => globalThis.fetch('/api/health').then((r) => r.ok), reload = () => globalThis.location.reload(), everyMs = 3000 } = {}) {
   if (!doc) return null;
   const existing = doc.getElementById('bunny-not-running');
-  if (existing) return existing;
+  if (existing && !existing.dataset?.back) return existing;
+  existing?.remove(); // Bunny went away again after the button was offered
   const wrap = doc.createElement('div');
   wrap.id = 'bunny-not-running';
   wrap.setAttribute('role', 'alert');
@@ -57,7 +77,7 @@ export function showNotRunning(doc = globalThis.document, { check = () => global
   box.append(h, p);
   wrap.append(box);
   doc.body.append(wrap);
-  const timer = globalThis.setInterval(async () => { try { if (await check()) { globalThis.clearInterval(timer); reload(); } } catch { /* still not running */ } }, everyMs);
+  const timer = globalThis.setInterval(async () => { try { if (await check()) { globalThis.clearInterval(timer); if (beforeReload?.() === false) offerReload(doc, wrap, reload); else reload(); } } catch { /* still not running */ } }, everyMs);
   return wrap;
 }
 
