@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createSessionStore } from '../src/server/sessions.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,7 +116,9 @@ test('once the disk takes it again, the next save keeps everything, and until th
   const renamed = await fetch(`${c.base}/api/sessions/${c.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'b' }) });
   assert.ok(!renamed.ok, 'a rename that could not be saved is not said to be saved');
   await c.open();
-  assert.match((await c.send('plan my week once more')).text, /event: done/);
+  const later = (await c.send('plan my week once more')).text;
+  assert.match(later, /event: done/);
+  assert.ok(!later.includes(LINE), 'once there is room again the line is not said');
   const onDisk = JSON.parse(await readFile(c.file, 'utf8'));
   assert.deepEqual(words(onDisk), ['plan my week', 'answer 1', 'plan my week once more', 'answer 2']);
 });
@@ -191,4 +193,74 @@ test('Retry on a chat that cannot be saved asks once more and ends as an answer'
   soundly(await c.send('', { retry: true }), /answer 2/);
   assert.equal(c.model.asked.length, 2);
   assert.deepEqual(words(await c.read()), ['plan my week', 'answer 1', 'answer 2']);
+});
+
+// A deleted chat stays deleted, whether the save that was running for it then works or fails.
+async function deletedMidSave(t, { stillFails }) {
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-gone-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = createSessionStore({ dir });
+  const { id } = await store.create({ title: 'a' });
+  const file = join(dir, `${id}.json`);
+  await chmod(file, 0o444);
+  t.after(() => chmod(file, 0o666).catch(() => {}));
+  store.keepUnsaved(() => {});
+  const saving = store.append(id, { role: 'user', content: 'late' }); // the save tries again for half a second
+  await new Promise((r) => setTimeout(r, 60));
+  await store.remove(id);
+  if (stillFails) await mkdir(file); // nothing can be renamed onto a folder
+  await saving.catch(() => {});
+  if (stillFails) await rm(file, { recursive: true, force: true });
+  await store.flush?.();
+  assert.equal(await store.get(id), null);
+  assert.deepEqual(await store.list({ includeArchived: true }), []);
+  assert.deepEqual((await readdir(dir)).filter((f) => f.endsWith('.json')), []);
+}
+test('a chat deleted while its save is running does not come back when the save then works', (t) => deletedMidSave(t, { stillFails: false }));
+test('a chat deleted while its save is running does not come back when the save then fails', (t) => deletedMidSave(t, { stillFails: true }));
+
+test('a chat deleted while its reply runs and cannot be saved does not come back', async (t) => {
+  let release;
+  let reached;
+  const waiting = new Promise((r) => { reached = r; });
+  const gate = new Promise((r) => { release = r; });
+  t.after(() => release());
+  let c;
+  c = await chat(t, async (n, res) => { await c.shut(); reached(); await gate; say(res, 'late answer'); });
+  const reply = c.send('plan my week').catch(() => ({ text: '' }));
+  await waiting;
+  assert.ok((await fetch(`${c.base}/api/sessions/${c.id}`, { method: 'DELETE' })).ok);
+  release();
+  await reply;
+  assert.equal((await fetch(`${c.base}/api/sessions/${c.id}`)).status, 404);
+  assert.ok(!(await json(c.base, '/api/sessions')).body.some((s) => s.id === c.id));
+});
+
+test('when Bunny closes, a held chat gets one more save', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-quit-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = createSessionStore({ dir });
+  const { id } = await store.create({ title: 'a' });
+  const file = join(dir, `${id}.json`);
+  await chmod(file, 0o444);
+  t.after(() => chmod(file, 0o666).catch(() => {}));
+  store.keepUnsaved(() => {});
+  await store.append(id, { role: 'user', content: 'kept' });
+  await store.flush(); // still no room: nothing is thrown, and the chat stays held
+  assert.equal((await store.get(id)).messages.length, 1);
+  await chmod(file, 0o666);
+  await store.flush();
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).messages[0].content, 'kept');
+  const main = await readFile(new URL('../electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /before-quit[\s\S]{0,700}bunnyApp\.sessions\?\.flush\?\.\(\)/);
+});
+
+test('a private chat leaves nothing on disk and nothing held', async (t) => {
+  const model = await standIn(t, (n, res) => say(res, 'private answer'));
+  const { base, dataDir } = await startApp(t, { fake: false, discover: null });
+  const made = await post(base, '/api/providers/custom', { name: 'Scripted', baseUrl: model.url });
+  const res = await fetch(`${base}/api/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ providerId: made.body.id, model: 'bunny-code', messages: [{ role: 'user', content: 'plan my week' }] }) });
+  assert.match(await res.text(), /private answer/);
+  assert.deepEqual(await readdir(join(dataDir, 'sessions')).catch(() => []), []);
+  assert.deepEqual((await json(base, '/api/sessions')).body, []);
 });

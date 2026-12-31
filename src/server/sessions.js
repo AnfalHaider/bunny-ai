@@ -79,16 +79,20 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
 
   // A reply goes on when its chat cannot be saved: the chat is held here, read from here, and written whole by the next save that works.
   const held = new Map();
+  const removed = new Set(); // deleted while this app runs: a save still on its way must not bring one back
   const keeping = new AsyncLocalStorage();
 
   /** For the rest of this request a save that fails keeps the chat in memory and calls `onFail` instead of throwing. */
   function keepUnsaved(onFail) { keeping.enterWith(onFail); }
 
   async function save(session) {
+    if (removed.has(session.id)) return;
     try {
       await write(session);
       held.delete(session.id);
+      if (removed.has(session.id)) await rm(fileFor(session.id), { force: true }); // deleted while it was being written
     } catch (err) {
+      if (removed.has(session.id)) return;
       console.warn(`chat: not saved (${err.code ?? err.message})`);
       const onFail = keeping.getStore();
       // the file's path stays in the log, never in what is shown
@@ -147,7 +151,8 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
 
   async function get(id) {
     try {
-      return normalise(JSON.parse(held.get(requireId(id)) ?? await readFile(fileFor(id), 'utf8')));
+      if (removed.has(requireId(id))) return null;
+      return normalise(JSON.parse(held.get(id) ?? await readFile(fileFor(id), 'utf8')));
     } catch {
       return null;
     }
@@ -219,6 +224,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     const needle = String(q ?? '').trim().toLowerCase();
     const sessions = [];
     for (const file of files) {
+      if (removed.has(file.slice(0, -5))) continue;
       try {
         const raw = normalise(JSON.parse(held.get(file.slice(0, -5)) ?? await readFile(join(dir, file), 'utf8')));
         if (!includeArchived && raw.archived) continue;
@@ -394,8 +400,9 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
   }
 
   async function remove(id) {
-    await rm(fileFor(requireId(id)), { force: true });
+    removed.add(requireId(id));
     held.delete(id);
+    await rm(fileFor(id), { force: true });
     await onRemoved?.(id); // its checkpoints (copies of the person's files) go with it
   }
 
@@ -637,8 +644,16 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
   async function setAllowKinds(id, next) { const session = await get(requireId(id)); if (!session) throw new Error('Session not found'); if (next && next.length) session.allowKinds = next; else delete session.allowKinds; await save(session); return session.allowKinds ?? []; }
   async function allowKindsOf(id) { return (await get(requireId(id)))?.allowKinds ?? []; }
   async function forgetAllowKind(id, index) { const session = await get(requireId(id)); if (!session) throw new Error('Session not found'); const list = [...(session.allowKinds ?? [])]; if (index === 'all') list.length = 0; else if (Number.isInteger(index) && index >= 0 && index < list.length) list.splice(index, 1); if (list.length) session.allowKinds = list; else delete session.allowKinds; await save(session); return list; }
+  /** One more try for every chat still held: Bunny is closing. What still cannot be written stays held. */
+  const writeHeld = locked(async (id) => {
+    const json = held.get(id);
+    if (json === undefined) return;
+    try { await write(JSON.parse(json)); held.delete(id); } catch (err) { console.warn(`chat: not saved (${err.code ?? err.message})`); }
+  });
+  async function flush() { await Promise.all([...held.keys()].map((id) => writeHeld(id))); }
+
   return {
-    allowKindsOf, setAllowKinds: locked(setAllowKinds), forgetAllowKind: locked(forgetAllowKind),
+    flush, allowKindsOf, setAllowKinds: locked(setAllowKinds), forgetAllowKind: locked(forgetAllowKind),
     keepUnsaved, list, get, create, remove, fork, children, exportSession, context, summary,
     append: locked(append), update: locked(update), truncateFrom: locked(truncateFrom), dropTrailingErrors: locked(dropTrailingErrors), dropAfterLastUser: locked(dropAfterLastUser), answerStep: locked(answerStep), replaceLastReply: locked(replaceLastReply),
     editMessage: locked(editMessage), compact: locked(compact), compactIfFull: locked(compactIfFull),

@@ -52,4 +52,13 @@ test('a chat that cannot be saved keeps its answer on screen, with one line unde
     await expect(page.locator('#error')).toBeEmpty();
     expect(model.asked.length).toBe(1);
   } finally { for (const f of files) await chmod(join(folder, f), 0o666).catch(() => {}); }
+  // room again: the next message takes the line away, and everything is in the chat, in order
+  await page.locator('#input').fill('And the week after');
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#messages .msg.assistant')).toHaveCount(2);
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 20_000 });
+  await page.reload();
+  await expect(page.locator('#messages .msg.assistant')).toHaveCount(2);
+  await expect(page.locator('#messages .msg.user')).toHaveCount(2);
+  await expect(page.locator('#not-saved')).toHaveCount(0);
 });
