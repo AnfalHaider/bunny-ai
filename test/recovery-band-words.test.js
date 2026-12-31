@@ -1,7 +1,9 @@
 /** The words the band chooses. `say` gives back the key, so only the choice is tested. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bandWords } from '../src/ui/recovery-band.js';
+
+globalThis.window = { matchMedia: undefined }; // the page's modules look for a window as they load
+const { bandWords } = await import('../src/ui/recovery-band.js');
 
 const say = (key) => key;
 

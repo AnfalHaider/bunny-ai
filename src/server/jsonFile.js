@@ -118,7 +118,9 @@ export function createJsonFile({ file, shape = () => true, salvage = null, empty
 
   /** The text is made now, and written after whatever was asked before it. */
   function write(value, indent = 2) {
-    const text = JSON.stringify(value, null, indent);
+    return writeText(JSON.stringify(value, null, indent));
+  }
+  function writeText(text) {
     const run = async () => {
       const temp = tempFor(file);
       try {
@@ -167,7 +169,7 @@ export function createJsonFile({ file, shape = () => true, salvage = null, empty
     }
   }
 
-  return { read, write, readSync, writeSync };
+  return { read, write, writeText, readSync, writeSync };
 }
 
 /**
@@ -194,10 +196,9 @@ export function createGuardedFile({ file, shape, fs = nodeFs }) {
   };
   const bytesOf = (path) => retried(() => fs.readFile(path), unread);
   // failing to keep the good copy never stops anything
-  const keepGood = async (value) => {
-    const now = JSON.stringify(value, null, 2);
+  const keepGood = async (now) => {
     const had = await fs.readFile(goodFile, 'utf8').catch(() => null);
-    if (had !== now) await goodDisk.write(value).catch((err) => logOnce(`${base} good copy`, err));
+    if (had !== now) await goodDisk.writeText(now).catch((err) => logOnce(`${base} good copy`, err));
   };
 
   async function copyOnce() {
@@ -232,7 +233,7 @@ export function createGuardedFile({ file, shape, fs = nodeFs }) {
     const good = sound(text);
     if (good) {
       damaged = false;
-      await keepGood(good.value);
+      await keepGood(text);
       return { state: 'ok', value: good.value };
     }
     damaged = true;
@@ -250,7 +251,7 @@ export function createGuardedFile({ file, shape, fs = nodeFs }) {
 
   async function write(value) {
     await disk.write(value);
-    await keepGood(value);
+    await keepGood(JSON.stringify(value, null, 2));
   }
 
   /** The person's choice. Without a copy of the damaged file it is refused, unless they said a second time that it may be lost. */

@@ -15,8 +15,10 @@ import { createProjectStore } from '../src/server/projects.js';
 import { createSkillStore } from '../src/server/skills.js';
 import { createScheduleStore } from '../src/server/scheduler.js';
 import { createMcpStore } from '../src/server/mcpStore.js';
-import { noticeCards } from '../src/ui/store-notices.js';
 import { t } from '../src/ui/i18n.js';
+
+globalThis.window = { matchMedia: undefined }; // the page's modules look for a window as they load
+const { noticeCards } = await import('../src/ui/store-notices.js');
 
 const sound = [{ id: 'a', name: 'alpha', text: 'alpha' }, { id: 'b', name: 'beta', text: 'beta' }];
 const MIXED = JSON.stringify([sound[0], 'not an entry', sound[1]]);

@@ -3,8 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { noticeCards } from '../src/ui/store-notices.js';
 import { LANGUAGES, t } from '../src/ui/i18n.js';
+
+globalThis.window = { matchMedia: undefined }; // the page's modules look for a window as they load
+const { noticeCards } = await import('../src/ui/store-notices.js');
 
 const say = (key) => t(key, 'en');
 const row = (what, file) => ({ what, file, setAside: `${file}.unreadable-2026-12-31-090500` });

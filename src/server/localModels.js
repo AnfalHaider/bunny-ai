@@ -39,6 +39,7 @@ export function createLocalModels({ dataDir, fake = false, list = FAKE_LIST, pc 
   /** The saved state: set up or not, the switches, and each model's progress. Never a key or an address. */
   let state = { installed: false, backend: 'cpu', useGpu: true, idleMinutes: 10, models: {}, running: null };
   let loading = null;
+  let loaded = false; // the saved state has been read
   let setup = null; // { step } while setting up
   let lastError = null;
   /** Fake mode only: which of the plain error states to show, so Design and QA can look at each one. Never saved. */
@@ -48,6 +49,7 @@ export function createLocalModels({ dataDir, fake = false, list = FAKE_LIST, pc 
   const load = () => (loading ??= disk.read().then((saved) => {
     state = { ...state, ...saved };
     state.running = null; // nothing survives a restart: a model is loaded only by a process this run started
+    loaded = true;
   }, (err) => { loading = null; throw err; }));
   const save = () => disk.write({ ...state, running: null }, 0);
   const entry = (id) => list.find((m) => m.id === id) ?? null;

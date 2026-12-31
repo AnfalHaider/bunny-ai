@@ -2170,6 +2170,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       const schedule = await schedules.get(runMatch[1]);
       if (!schedule) return sendJson(res, 404, { code: 'schedule.notFound', message: 'No such schedule' });
       const refuse = (code, message) => sendJson(res, 409, { code, message });
+      if (recovery.unreadable('settings')) return refuse('settings.unreadable', 'Choose what to do about your settings first.');
       if (!(schedule.providerId ?? settings.providerId) || !(schedule.model ?? settings.model)) return refuse('schedule.noModel', 'No model is set for this task.');
       const judged = schedule.folder ? await checkFolder(schedule.folder) : null;
       if (judged?.refused) { await schedules.pause(schedule.id, REFUSED_FOLDER); return refuse('schedule.folderRefused', REFUSED_FOLDER); }
@@ -2177,7 +2178,6 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       if (schedule.folder && !(await stat(schedule.folder).then((x) => x.isDirectory(), () => false))) return refuse('schedule.folderGone', 'The folder this task works in is gone.');
       // nothing may be awaited between this check and runOne adding the id, or two presses make two runs
       if (schedulesInFlight.has(schedule.id)) return refuse('schedule.running', 'This task is already running.');
-      if (recovery.unreadable('settings')) return refuse('settings.unreadable', 'Choose what to do about your settings first.');
       runOne({ ...schedule }, [], { manual: true }).catch(() => {});
       return sendJson(res, 202, { ok: true });
     }

@@ -38,7 +38,7 @@ export function keyHeaderProblem(name, { allowed = [] } = {}) {
 const cleanHeaderNames = (list) => [...new Set((Array.isArray(list) ? list : []).map((h) => String(h ?? '')).filter((h) => HEADER_NAME.test(h) && !NEVER_HEADERS.test(h)))].slice(0, 5);
 const originOf = (url) => { try { return new URL(String(url)).origin; } catch { return null; } };
 
-export function createMcpStore({ file, onDamaged, secrets = null, lookupImpl }) {
+export function createMcpStore({ file, fs, onDamaged, secrets = null, lookupImpl }) {
   let servers = [];
 
   /** A copy for the outside: the settings' values are never in it, only their names. */
@@ -49,7 +49,7 @@ export function createMcpStore({ file, onDamaged, secrets = null, lookupImpl }) 
     return s.type === 'local' ? { ...shown, envNames: s.envNames ?? Object.keys(env ?? {}) } : { ...shown, hasKey: keySet === true };
   };
 
-  const kept = heldJson(createJsonFile({ file, onDamaged, shape: isList, salvage: soundEntries, empty: () => [] }), async (value) => { servers = value; await migrate(); });
+  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, salvage: soundEntries, empty: () => [] }), async (value) => { servers = value; await migrate(); });
   const persist = () => kept.save(servers);
 
   /** Remove one stored setting; a store that has none of it is not an error. */
