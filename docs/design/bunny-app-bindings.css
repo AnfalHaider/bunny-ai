@@ -1176,6 +1176,7 @@ details.thinking[open] summary::before { transform: rotate(90deg); }
 .pane-section .kv { display: flex; gap: var(--sp-5); padding: var(--sp-2) 0; font-size: var(--fs-sm); }
 .pane-section .kv .k { flex: none; width: 92px; color: var(--text-dim); }
 .pane-section .kv .v { min-width: 0; overflow-wrap: anywhere; }
+.diff-empty .btn { margin-top: var(--sp-8); }
 .changes-head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-6); font-size: var(--fs-sm); }
 .changes-head .badge, .change-row .badge { padding: 0 var(--sp-3); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); }
 .ok { color: var(--ok); } .bad { color: var(--bad); }
