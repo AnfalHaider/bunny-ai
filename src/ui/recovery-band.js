@@ -41,14 +41,14 @@ const make = (tag, className, textContent) => Object.assign(document.createEleme
 
 async function choose(store, choice, say) {
   if (choice === 'fresh') {
-    const { ok } = await askConfirm({ title: say('recovery.freshAsk'), lines: [say(`recovery.freshLine.${store}`), say(store === 'connections' ? 'recovery.freshKept.connections' : 'recovery.freshKept')], action: say('recovery.fresh') });
+    const { ok } = await askConfirm({ title: say('recovery.freshAsk'), lines: [say(`recovery.freshLine.${store}`), say(store === 'connections' ? 'recovery.freshKept.connections' : 'recovery.freshKept')], action: say('recovery.fresh'), stack: true });
     if (!ok) return false;
   }
   try {
     await sendJSON('/api/store-recovery', 'POST', { store, choice });
   } catch (err) {
     if (err.code !== 'recovery.noCopy') throw err;
-    const { ok } = await askConfirm({ title: say('recovery.noCopyTitle'), lines: [say('recovery.noCopyLine')], stay: say('recovery.keep'), stayPrimary: true, action: say('recovery.goOn') });
+    const { ok } = await askConfirm({ title: say('recovery.noCopyTitle'), lines: [say('recovery.noCopyLine')], stay: say('recovery.keep'), stayPrimary: true, action: say('recovery.goOn'), stack: true });
     if (!ok) return false;
     await sendJSON('/api/store-recovery', 'POST', { store, choice, loseOld: true });
   }
@@ -74,7 +74,8 @@ function draw(host, told, say) {
   if (band.under) words.append(make('p', '', band.under));
   for (const row of band.rows) {
     const line = make('div', 'recovery-row');
-    const text = make('p', '', `${row.label ? `${row.label}: ` : ''}${row.first} `);
+    if (row.label) line.append(make('h3', '', row.label)); // with several files each has its name above its sentence
+    const text = make('p', 'recovery-text', `${row.first} `);
     // on a phone the rest waits behind "More"; the buttons never hide
     const rest = make('span', 'recovery-rest', row.rest);
     const more = make('button', 'recovery-more', say('recovery.more'));
@@ -84,7 +85,7 @@ function draw(host, told, say) {
     line.append(text);
     const acts = make('div', 'recovery-acts');
     for (const act of row.acts) {
-      const button = make('button', `btn ${act.primary ? 'btn-primary' : 'btn-ghost'}`, act.label);
+      const button = make('button', `btn ${act.primary ? 'btn-primary' : 'btn-outline'}`, act.label);
       button.type = 'button';
       button.onclick = async () => {
         button.disabled = true;

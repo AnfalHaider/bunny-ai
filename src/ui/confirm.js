@@ -43,10 +43,11 @@ function shell(doc, { title, body, buttons, done }) {
  * @param {{label: string, dim?: string}} [o.tick]   a tick box (off by default)
  * @param {string} o.action           the name of the button ("Delete chat"), never OK
  * @param {boolean} [o.danger=true]   red when it destroys; the dark primary when it adds or undoes
+ * @param {boolean} [o.stack=false]   on a phone the two buttons are full width, one above the other, the safe one on top
  * @param {Document} [o.doc]
  * @returns {Promise<{ ok: boolean, ticked: boolean }>}
  */
-export function askConfirm({ title, lines = [], dim = '', code = '', tick = null, action, danger = true, stay = null, stayPrimary = false, doc = document }) {
+export function askConfirm({ title, lines = [], dim = '', code = '', tick = null, action, danger = true, stay = null, stayPrimary = false, stack = false, doc = document }) {
   return new Promise((resolve) => {
     const box = tick ? h(doc, 'input', { type: 'checkbox', class: 'confirm-tick' }) : null;
     const body = [
@@ -55,12 +56,13 @@ export function askConfirm({ title, lines = [], dim = '', code = '', tick = null
       tick ? h(doc, 'label', { class: 'confirm-tick-row' }, box, h(doc, 'span', {}, tick.label, tick.dim ? h(doc, 'span', { class: 'confirm-dim', text: tick.dim }) : null)) : null,
       dim ? h(doc, 'p', { class: 'confirm-dim', text: dim }) : null,
     ];
-    const cancel = h(doc, 'button', { type: 'button', class: `btn ${stayPrimary ? 'btn-primary' : 'btn-ghost'} confirm-cancel`, text: stay ?? ux('confirm.cancel') });
+    const cancel = h(doc, 'button', { type: 'button', class: `btn ${stayPrimary ? 'btn-primary' : stack ? 'btn-outline' : 'btn-ghost'} confirm-cancel`, text: stay ?? ux('confirm.cancel') });
     const go = h(doc, 'button', { type: 'button', class: `btn ${danger ? 'btn-danger confirm-danger' : 'btn-primary'} confirm-go`, text: action });
     const done = (ok) => { const ticked = Boolean(box?.checked); backdrop.remove(); resolve({ ok, ticked: ok && ticked }); };
     cancel.addEventListener('click', () => done(false));
     go.addEventListener('click', () => done(true));
     const backdrop = shell(doc, { title, body: body.filter(Boolean), buttons: [cancel, go], done });
+    if (stack) backdrop.querySelector('.confirm-modal').classList.add('stacked');
     cancel.focus(); // the safe answer has the focus
   });
 }

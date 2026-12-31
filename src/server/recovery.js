@@ -78,7 +78,8 @@ export function createRecovery({ dataDir, now = Date.now }) {
   /** For the band: each file that cannot be read, with the date of its good copy and whether the damaged one has a copy. A held file has no choice to make. */
   async function report() {
     const rows = [];
-    for (const [store, { state, kept }] of bad) rows.push({ store, held: state === 'held', kept, copyFrom: state === 'held' ? null : (await disks[store].lastGood())?.at ?? null });
+    const order = Object.keys(disks); // settings first, whichever file was read first
+    for (const [store, { state, kept }] of [...bad].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))) rows.push({ store, held: state === 'held', kept, copyFrom: state === 'held' ? null : (await disks[store].lastGood())?.at ?? null });
     return rows;
   }
 
