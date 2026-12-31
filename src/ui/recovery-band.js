@@ -19,7 +19,8 @@ export function bandWords(rows, say) {
   const alone = (text) => (many || !auto ? text : `${text} ${auto}`);
   const about = (r) => {
     if (r.store === 'settings') {
-      const rest = r.held ? say('recovery.held') : r.copyFrom ? say('recovery.good').replace('{date}', when(r.copyFrom)) : say('recovery.none');
+      // among several files the row is its one sentence
+      const rest = r.held ? say('recovery.held') : many ? '' : r.copyFrom ? say('recovery.good').replace('{date}', when(r.copyFrom)) : say('recovery.none');
       return { first: r.held ? `${say('recovery.inUse')} ${say('recovery.firstHeld')}` : say('recovery.first'), rest };
     }
     // a held file has nothing to choose, so its sentence does not ask for a choice
@@ -47,7 +48,7 @@ async function choose(store, choice, say) {
     await sendJSON('/api/store-recovery', 'POST', { store, choice });
   } catch (err) {
     if (err.code !== 'recovery.noCopy') throw err;
-    const { ok } = await askConfirm({ title: say('recovery.noCopyTitle'), lines: [say(store === 'settings' ? 'recovery.noCopyLine.settings' : 'recovery.noCopyLine')], stay: say('recovery.keep'), stayPrimary: true, action: say('recovery.goOn') });
+    const { ok } = await askConfirm({ title: say('recovery.noCopyTitle'), lines: [say('recovery.noCopyLine')], stay: say('recovery.keep'), stayPrimary: true, action: say('recovery.goOn') });
     if (!ok) return false;
     await sendJSON('/api/store-recovery', 'POST', { store, choice, loseOld: true });
   }

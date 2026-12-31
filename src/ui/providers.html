@@ -524,7 +524,8 @@
     const told = await getJSON('/api/store-recovery').catch(() => null);
     const connected = document.getElementById('connected');
     connected.classList.toggle('cant-read', Boolean(told?.stores?.some((r) => r.store === 'connections')));
-    connected.dataset.cant = `${t('recovery.cant')}. ${t('recovery.signins')}`;
+    connected.dataset.cant = `${t('recovery.cant')}.`;
+    connected.dataset.safe = t('recovery.signins');
     renderBest();
     await render();
   }

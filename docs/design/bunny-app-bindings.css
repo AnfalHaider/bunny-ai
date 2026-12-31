@@ -2316,7 +2316,9 @@ body:has(> .recovery:not([hidden])) > .app { flex: 1; min-height: 0; height: aut
 .recovery.plain .recovery-mark { background: var(--surface); color: var(--accent); border: 1px solid var(--line-strong); }
 .recovery.plain h2 { color: var(--text); }
 #connected.cant-read > * { display: none; }
-#connected.cant-read::before { content: attr(data-cant); display: block; padding: var(--sp-5); color: var(--warn-text); }
+#connected.cant-read { padding: var(--sp-5); }
+#connected.cant-read::before { content: attr(data-cant) " "; font-weight: 700; }
+#connected.cant-read::after { content: attr(data-safe); }
 @media (max-width: 600px) {
   .recovery-row > p:first-child { flex-basis: 100%; }
   .recovery-acts { flex-basis: 100%; flex-direction: column; }
