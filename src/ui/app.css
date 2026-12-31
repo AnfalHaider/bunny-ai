@@ -3277,10 +3277,12 @@ body:has(> .recovery:not([hidden])) > .app { flex: 1; min-height: 0; height: aut
 .recovery-mark { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--warn); color: #2a1206; display: grid; place-items: center; font-weight: 800; }
 .recovery-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .recovery h2 { margin: 0; font-size: 15.5px; font-weight: 700; color: var(--warn-text); }
-.recovery p { margin: 0; font-size: 14px; }
+.recovery p { margin: 0; font-size: 14px; line-height: 20px; }
+.recovery h3 { flex-basis: 100%; margin: 4px 0 0; padding-top: 10px; border-top: 1px solid var(--line-strong); font-size: 14.5px; font-weight: 700; color: var(--text); }
 .recovery-row { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.recovery-row > p:first-child { flex: 1 1 24rem; }
+.recovery-row > .recovery-text { flex: 1 1 24rem; }
 .recovery-acts { display: flex; gap: 8px; flex: none; }
+.recovery-acts .btn-outline { background: var(--surface); border-color: var(--line-strong); }
 .recovery-more { display: none; }
 .recovery-failed { flex-basis: 100%; color: var(--bad-text); }
 .recovery.plain { background: var(--accent-soft); border-bottom-color: var(--line-strong); }
@@ -3291,11 +3293,13 @@ body:has(> .recovery:not([hidden])) > .app { flex: 1; min-height: 0; height: aut
 #connected.cant-read::before { content: attr(data-cant) " "; font-weight: 700; }
 #connected.cant-read::after { content: attr(data-safe); }
 @media (max-width: 600px) {
-  .recovery-row > p:first-child { flex-basis: 100%; }
+  .recovery-row > .recovery-text { flex-basis: 100%; }
   .recovery-acts { flex-basis: 100%; flex-direction: column; }
   .recovery-acts .btn { min-height: 44px; width: 100%; }
   .recovery:not(.open) .recovery-rest { display: none; }
-  .recovery:not(.open) .recovery-more { display: inline-block; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; }
+  .recovery:not(.open) .recovery-more { display: inline-block; padding: 12px 4px; margin: -12px 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; } /* a thumb-sized target that does not push the lines apart */
+  .confirm-modal.stacked .modal-foot { flex-direction: column; align-items: stretch; }
+  .confirm-modal.stacked .modal-foot .spacer { display: none; }
 }
 
 /* "could not save part of this chat", under the last reply */
