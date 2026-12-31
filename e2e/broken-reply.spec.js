@@ -286,7 +286,7 @@ test('leaving the chat while the last reply is being read back: the waiting mess
   await expect(page.locator('#input')).toHaveValue('still waiting');
 });
 
-test('/new while Bunny cannot be reached: words and files that never arrived wait in their chat', async ({ page, request }) => {
+for (const command of ['/new', '/clear']) test(`${command} while Bunny cannot be reached: words and files that never arrived wait in their chat`, async ({ page, request }) => {
   await ready(page, request, {});
   await send(page, 'an earlier message');
   await expect(page.locator('#messages')).toContainText('The whole answer.');
@@ -296,7 +296,7 @@ test('/new while Bunny cannot be reached: words and files that never arrived wai
   await page.locator('#file-input').setInputFiles({ name: 'kept.txt', mimeType: 'text/plain', buffer: Buffer.from('one') });
   await send(page, 'never arrived');
   await expect(page.locator('#broken-line')).toContainText('Bunny can’t be reached');
-  await send(page, '/new');
+  await send(page, command);
   await expect(page.locator('#stop')).toBeHidden({ timeout: 2000 });
   await expect(page.locator('#input')).toHaveValue('');
   await expect(page.locator('#pending-files')).toBeHidden();
@@ -315,3 +315,39 @@ test('Try again that never reaches Bunny says the connection was lost', async ({
   await page.locator('#messages .msg.assistant').getByRole('button', { name: 'Retry' }).click();
   await expect(page.locator('#error')).not.toHaveText('');
 });
+
+/** A send whose reply is written by the test: window.push(event, data) adds to it, and it stays open until Stop. */
+const heldReply = (page) => page.addInitScript(() => {
+  const real = window.fetch;
+  window.sends = 0;
+  window.fetch = async (url, options = {}) => {
+    if (options.method !== 'POST' || !/\/messages$/.test(String(url))) return real(url, options);
+    window.sends += 1;
+    const text = new TextEncoder();
+    return new Response(new ReadableStream({
+      start(body) {
+        window.push = (event, data) => body.enqueue(text.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        options.signal?.addEventListener('abort', () => body.error(new DOMException('aborted', 'AbortError')));
+      },
+    }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+});
+
+for (const [event, data] of [['permission', { id: 'p1', title: 'Run a command', detail: 'dir' }], ['question', { id: 'q1', question: 'Which one?', options: ['a', 'b'] }], ['capability', { id: 'c1', capability: 'code_mode', title: 'Work in a folder', detail: '' }]]) {
+  test(`a ${event} card that comes after /help cannot be shown: the notice stays until Stop`, async ({ page, request }) => {
+    await heldReply(page);
+    await ready(page, request, {});
+    await send(page, 'do something');
+    await expect(page.locator('#stop')).toBeVisible();
+    await send(page, '/help');
+    await page.evaluate(([e, d]) => window.push(e, d), [event, data]);
+    await expect(page.locator('#error')).toContainText('Bunny is asking something');
+    await expect(page.locator('.live-permission')).toHaveCount(0);
+    await send(page, 'typed while it waits'); // it waits in line; the notice is still wanted
+    await page.waitForTimeout(10_000);
+    await expect(page.locator('#error')).toContainText('Bunny is asking something');
+    await page.locator('#stop').click();
+    await expect(page.locator('#error')).not.toContainText('Bunny is asking something');
+    expect(await page.evaluate(() => window.sends)).toBe(1);
+  });
+}

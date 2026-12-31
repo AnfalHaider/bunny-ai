@@ -2088,7 +2088,9 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     onNewChat: (info) => { state.pendingNewChat = info; },
     onHandlerError: (err, event) => { // one notice and one log line for a reply; a card that did not show is being waited on, so the way out is named
       if (!partLost && !cardLost) console.error(err);
-      if (['permission', 'question', 'capability'].includes(event)) { if (!cardLost) { cardLost = true; sayToast(say('send.cardNotShown')); } } else if (!partLost) { partLost = true; sayToast(say('send.partNotShown')); }
+      if (['permission', 'question', 'capability'].includes(event)) {
+        if (!cardLost) { cardLost = true; state.cardNote = say('send.cardNotShown'); $('error').textContent = state.cardNote; } // it stays: Bunny waits for that answer without a limit
+      } else if (!partLost) { partLost = true; sayToast(say('send.partNotShown')); }
     },
   };
   function flushNote() {
@@ -2129,6 +2131,8 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     state.openQuestion = null;
     setStreaming(false);
     bodyEl.classList.remove('is-streaming');
+    if (cardLost && $('error').textContent === state.cardNote) $('error').textContent = '';
+    if (cardLost) state.cardNote = null;
   }
 
   state.replyFailed = Boolean(aborted || errorInfo || errorCode); // a waiting message is not sent after that
@@ -2218,9 +2222,15 @@ function showLiveTool(bodyEl, info) {
  * The model asks the person something: click a choice (or tick several), or type an
  * answer. The reply waits, then carries on with the answer.
  */
-function showLiveQuestion(bodyEl, info) {
+/** The reply's bubble, for a card Bunny waits on: throws when a repaint took it off the page, so that is said (a card put there would never be seen). */
+function liveBubble(bodyEl) {
   const msg = bodyEl.closest('.msg');
-  if (!msg) return;
+  if (!msg?.parentNode) throw new Error('A card could not be shown: the reply is off the page.');
+  return msg;
+}
+
+function showLiveQuestion(bodyEl, info) {
+  const msg = liveBubble(bodyEl);
   const card = element('form', { className: 'permission-prompt live-permission question-card', 'aria-label': 'Bunny has a question' });
   card.append(
     element('p', { className: 'capability-eyebrow', textContent: 'Bunny has a question' }),
@@ -2700,8 +2710,7 @@ function showLiveNotice(bodyEl, info) {
 }
 
 function showLiveCapability(bodyEl, info) {
-  const msg = bodyEl.closest('.msg');
-  if (!msg) return;
+  const msg = liveBubble(bodyEl);
   if (info.capability === 'code_mode' || info.capability === 'copy_files') {
     const sid = state.sessionId; // the card belongs to the chat it appeared in
     const card = buildFolderCard(info, {
@@ -2778,8 +2787,7 @@ async function runBrowserAction(info) {
 
 /** An edit or command waiting for the person's OK. */
 function showLivePermission(bodyEl, info) {
-  const msg = bodyEl.closest('.msg');
-  if (!msg) return;
+  const msg = liveBubble(bodyEl);
   const card = element('div', { className: 'permission-prompt live-permission' });
   card.append(element('h4', { textContent: info.choices ? info.title : `Allow: ${String(info.title).replace(/[?\s]+$/, '')}?` }));
   if (info.detail) card.append(element('pre', { className: 'code' }, element('code', { textContent: info.detail })));
@@ -3528,7 +3536,7 @@ async function send(forcedText = null) { // forcedText (a string): send exactly 
   const forced = typeof forcedText === 'string';
   const input = $('input');
   const text = forced ? forcedText.trim() : input.value.trim();
-  $('error').textContent = '';
+  $('error').textContent = state.cardNote ?? ''; // the notice of a card that could not be shown outlasts what is typed
   // W4-12: while the reply waits on a question card, what is typed in the message box is the answer
   if (!forced && state.openQuestion && text && !text.startsWith('/')) { input.value = ''; state.openQuestion.answer(text); return; }
   if (!text && !state.pendingFiles.length) return;
