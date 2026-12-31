@@ -44,6 +44,13 @@
   @media (max-width: 700px) { .sch-tabs button, .sch-dlg .actions button, .place-head button { min-height: 44px; } }
   .sch-open { justify-self: start; align-self: flex-start; }
   @media (max-width: 700px) { .sch-open { min-height: 44px; } }
+  /* a schedule on a phone: Run now, the switch with On or Off, and the menu on a line of their own, each a finger high */
+  html.phone #schedule-list .tr-row.tr-nobox { grid-template-columns: 28px minmax(0, 1fr); }
+  html.phone #schedule-list .tr-right { grid-column: 2; justify-content: flex-start; gap: var(--sp-5); }
+  html.phone #schedule-list .sch-run { flex: 1; justify-content: center; min-height: 44px; }
+  html.phone #schedule-list .tr-right .switch { min-height: 44px; gap: var(--sp-3); }
+  html.phone #schedule-list .tr-right .switch > span { display: inline; min-width: 2em; font-weight: 700; }
+  html.phone #schedule-list .tr-mn { width: 44px; height: 44px; border: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -159,7 +166,7 @@
     };
     box.addEventListener('change', () => change('PATCH', { enabled: box.checked }));
     const state = document.createElement('span');
-    state.textContent = isOn ? 'on' : 'off';
+    state.textContent = PLACES_STRINGS.en[isOn ? 'places.sch.on' : 'places.sch.off']; // seen on a phone's schedule rows; hidden elsewhere
     toggle.append(box, state);
     return tightRow(document, { name, chips: [], dim: detail ?? '', extra, status: action, toggleNode: toggle, boxSpace: false, items: [{ label: 'Delete', danger: true, run: () => change('DELETE') }] });
   }
