@@ -60,7 +60,7 @@ import { WEBAPP_PUBLIC_PATHS, isWebappPath, webappResponse } from './webapp.js';
 import { suggestMemories } from './suggestions.js';
 import { suggestionLines } from './suggestLines.js';
 import { createMemoryStore } from './memory.js';
-import { createRecovery, safeSettings } from './recovery.js';
+import { createRecovery, safeSettings, settingsShape } from './recovery.js';
 import { createJsonFile, createStoreNotices, isObject, logOnce } from './jsonFile.js';
 import { createMcpStore } from './mcpStore.js';
 import { COMPUTER_TOOLS, DEVICE_LINE, addKind, browserKind, browserMatches, commandKind, commandMatches, computerKind, connectorKind, connectorMatches, editKind, editMatches, reasonLine, saveRuleFor } from './allowKinds.js';
@@ -761,14 +761,17 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
   // every write of the settings goes through here, and none is made while the file cannot be read
   const writeSettings = async (next) => {
     recovery.refuse('settings');
+    if (!settingsShape(next)) throw Object.assign(new Error('One of those settings has the wrong kind of value. Not saved.'), { code: 'settings.badValue', status: 400 });
     settings = next;
     await recovery.write('settings', next);
   };
+  // once your own providers are readable again, their saved connections are taken up too (only theirs: a built-in may have changed since)
+  const takeUpOwn = async () => registry.hydrate((await readList('connections')).filter((row) => String(row.id).startsWith('custom-')));
   // a file that was only held is read again when next asked for
   const readHeld = async () => {
     for (const store of recovery.held()) {
-      if (store === 'settings') settings = await readSettings();
-      else if (store === 'providers') addCustom(await readList(store));
+      if (store === 'settings') { settings = await readSettings(); pc.setPersonal(settings.pcSearchExcluded); }
+      else if (store === 'providers') { addCustom(await readList(store)); if (!recovery.unreadable('providers')) await takeUpOwn(); }
       else if (store === 'connections') registry.hydrate(await readList(store));
     }
   };
@@ -797,7 +800,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
   }
 
   async function persistConnections() {
-    if (recovery.unreadable('connections')) return;
+    if (recovery.unreadable('connections') || recovery.unreadable('providers')) return; // their rows would be dropped
     const rows = registry
       .list()
       .filter((p) => p.status === 'connected')
@@ -1958,7 +1961,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       try {
         const value = await recovery.choose(store, choice, { empty: store === 'settings' ? freshSettings() : [], loseOld: body.loseOld === true });
         if (store === 'settings') { settings = value.language && value.language !== 'en' ? { ...value, language: 'en' } : value; pc.setPersonal(settings.pcSearchExcluded); }
-        if (store === 'providers') addCustom(value);
+        if (store === 'providers') { addCustom(value); await takeUpOwn(); await persistConnections().catch(() => {}); }
         if (store === 'connections') registry.hydrate(value);
         return sendJson(res, 200, { ok: true });
       } catch (err) {
@@ -6360,7 +6363,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
   const server = createServer((req, res) => {
     route(req, res).finally(() => (req.draftOf ? drafts.done(req.draftOf) : undefined)).catch((err) => {
       if (!res.headersSent) {
-        const status = err?.status === 409 ? 409 : err?.code === 'request.tooLarge' ? 413 : err?.code === 'request.busy' ? 429 : err instanceof ConnectError ? 400 : 500;
+        const status = err?.status === 409 || err?.status === 400 ? err.status : err?.code === 'request.tooLarge' ? 413 : err?.code === 'request.busy' ? 429 : err instanceof ConnectError ? 400 : 500;
         sendJson(res, status, { code: err?.code ?? 'server.error', message: err.message });
         return;
       }
