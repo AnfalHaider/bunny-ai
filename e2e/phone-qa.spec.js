@@ -67,6 +67,7 @@ for (const [w, h] of [[640, 360], [740, 360], [844, 390]]) {
     model = await heldProvider([{ final: 'Hi. Here is a short answer.' }]); // a real exchange: the room that matters is the thread's once a reply is in
     await request.post('/api/providers/custom', { data: { name: 'Landscape model', baseUrl: model.url } });
     await page.goto('/');
+    await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
     await expect(page.locator('#send')).toBeVisible();
     await page.locator('#input').fill('hello');
     await page.locator('#send').click();

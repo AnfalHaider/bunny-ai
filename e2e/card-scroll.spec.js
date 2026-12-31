@@ -84,6 +84,7 @@ for (const [width, height] of SIZES) {
       await request.post('/api/folder/check', { data: { folder: dir } });
       const made = await (await request.post('/api/sessions', { data: { title: 'permission', folder: dir, workMode: 'code', permissionMode: 'ask' } })).json();
       await page.goto(`/?s=${made.id}`);
+      await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
       await page.locator('#input').fill('run it');
       await page.locator('#send').click();
       // a permission card stands in the chat, which scrolls: no height limit, no inner scroll, the command stands above its buttons

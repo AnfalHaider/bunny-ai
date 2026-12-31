@@ -29,6 +29,7 @@ test('connector_sign_in: the card, the Sign in step, the stand-in sign-in comple
     { final: 'Signed in and pinged.' },
   ]);
   await page.goto('/');
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await ask(page, 'read my documents from Fake docs');
   const card = page.locator('.capability-card', { hasText: 'Sign in to Fake docs' });
   await expect(card).toBeVisible({ timeout: 15_000 });
@@ -57,6 +58,7 @@ test('sign_in: the card says Sign in to GitHub, and Allow opens Settings › Pro
   await resetProfile(request);
   await connectModel(request, [{ tool: ['request_capability', { capability: 'sign_in', service: 'github', reason: 'list your open issues' }] }]);
   await page.goto('/');
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await ask(page, 'list my open GitHub issues');
   const card = page.locator('.capability-card', { hasText: 'Sign in to GitHub' });
   await expect(card).toBeVisible({ timeout: 15_000 });

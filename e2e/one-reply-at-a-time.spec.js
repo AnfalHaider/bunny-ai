@@ -196,6 +196,7 @@ test("Design's steps on a phone: the waiting message is sent once and the box is
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') note(`console ${m.text()}`); });
 
   await page.goto('/');
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await page.locator('#input').click();
   await page.keyboard.type('make me a carrot page');
   await page.keyboard.press('Enter');

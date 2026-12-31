@@ -45,6 +45,7 @@ for (const [width, height] of SIZES) {
     test('opening a chat with a long reply and the trust card: the last line is clear of the card; closing the card leaves no gap', async ({ page, request }) => {
       const id = await chatWithLongReply(page, request);
       await page.goto(`/?s=${id}`);
+      await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
       await page.locator('#input').fill('write a lot');
       await page.locator('#send').click();
       await expect(page.locator('#messages .msg.assistant')).toBeVisible({ timeout: 30_000 });
@@ -76,11 +77,13 @@ for (const [width, height] of SIZES) {
     test('a question (ask card) after a long reply, with the trust card up too: the question and the last line of the reply are never under the box area', async ({ page, request }) => {
       const id = await chatWithLongReply(page, request, { steps: Array(3).fill({ tool: ['ask_user', { question: 'Which colour?', choices: [{ label: 'Blue' }, { label: 'Green' }] }] }) });
       await page.goto(`/?s=${id}`);
+      await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
       await page.locator('#input').fill('write a lot');
       await page.locator('#send').click();
       await expect(page.locator('#messages .msg.assistant')).toBeVisible({ timeout: 30_000 });
       await settle(page);
       await page.goto(`/?s=${id}`);
+      await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
       await expect(page.locator('#fr-trust-card')).toBeVisible({ timeout: 20_000 });
       await page.locator('#input').fill('now ask me');
       await page.locator('#send').click();

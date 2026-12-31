@@ -57,6 +57,7 @@ for (const width of [360, 1400]) {
     const made = await (await request.post('/api/sessions', { data: { title: 'a folder chat', folder: dir, permissionMode: 'accept' } })).json();
     await page.setViewportSize({ width, height: width === 360 ? 780 : 900 });
     await page.goto(`/?s=${made.id}`);
+    await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
     await page.locator('#input').fill('write a note');
     await page.locator('#send').click();
     await expect(page.locator('.undo-bar > button')).toHaveCount(3, { timeout: 30_000 });
@@ -83,6 +84,7 @@ test('360: a waiting question: Stop with an empty box, Send with text, and Stop 
   const made = await (await request.post('/api/sessions', { data: { title: 'a question' } })).json();
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto(`/?s=${made.id}`);
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
   await page.locator('#input').fill('paint it');
   await page.locator('#send').click();
   await expect(page.locator('.question-card')).toBeVisible({ timeout: 30_000 });
@@ -109,6 +111,7 @@ for (const width of [360, 1400]) {
     const made = await (await request.post('/api/sessions', { data: { title: 'asking', folder: dir, permissionMode: 'ask' } })).json();
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/?s=${made.id}`);
+    await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through: a send before it finds no model
     await page.locator('#input').fill('write a note');
     await page.locator('#send').click();
     const card = page.locator('.live-permission');

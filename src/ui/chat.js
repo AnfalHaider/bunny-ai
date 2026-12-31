@@ -3853,7 +3853,12 @@ async function sendTurn(forced, text, done) {
  */
 async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text = '', files = [], held = null, before = 0 }) {
   const stop = new AbortController();
-  stop.signal.addEventListener('abort', () => { sendJSON(`/api/sessions/${sentTo}/stop`, 'POST', {}).catch(() => {}); });
+  let stoppedAt = 0;
+  stop.signal.addEventListener('abort', () => {
+    stoppedAt = Date.now();
+    const shown = $('broken-line'); if (shown) shown.textContent = say('send.stopping'); // Stop shows at once
+    sendJSON(`/api/sessions/${sentTo}/stop`, 'POST', {}).catch(() => {});
+  });
   state.streaming = stop; // the reply counts as running: what is typed waits in line, and Stop is there
   setStreaming(true);
   done();
@@ -3865,15 +3870,14 @@ async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text
   $('messages').append(line);
   let session = null;
   let missed = 0;
-  let stopped = 0; // looks since Stop
   for (let wait = 500; state.sessionId === sentTo; wait = Math.min(wait + 500, 5000)) {
     // asked plainly, not through getJSON: in a browser that would cover the page and load it again, and what was typed would be gone
     session = await fetch(`/api/sessions/${sentTo}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (session && !session.answering) break;
     missed = session ? 0 : missed + 1;
-    if (session || missed > 2) { line.textContent = say(session ? 'send.lostRunning' : 'send.unreachable'); line.scrollIntoView({ block: 'end' }); }
-    if (stop.signal.aborted && (!session || ++stopped > 3)) break; // Stop was pressed: a reply that will not end (a long tool) does not keep the person here
-    await new Promise((resolve) => { state.wakeSettle = resolve; const timer = setTimeout(resolve, stop.signal.aborted ? 300 : wait); stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); }); // Stop does not wait for the next look
+    if (!stoppedAt && (session || missed > 2)) { line.textContent = say(session ? 'send.lostRunning' : 'send.unreachable'); line.scrollIntoView({ block: 'end' }); }
+    if (stoppedAt && (!session || Date.now() - stoppedAt > 5000)) break; // Stop was pressed: a reply that will not end (a long tool) does not keep the person here
+    await new Promise((resolve) => { state.wakeSettle = resolve; const timer = setTimeout(resolve, stoppedAt ? 250 : wait); stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); }); // Stop does not wait for the next look, and after it the looks are short
   }
   line.remove();
   state.streaming = null;

@@ -481,3 +481,26 @@ for (const [code, message] of [['model.choose', 'Choose another model.'], ['mode
     expect(posts).toBe(1);
   });
 }
+
+test('Stop on a broken connection shows at once and settles soon after the reply has ended', async ({ page, request }) => {
+  await ready(page, request, { hold: true });
+  await page.evaluate(() => { window.breakNext = 'keep'; });
+  await send(page, 'a question');
+  await expect(page.locator('#broken-line')).toContainText('still answering');
+  await page.waitForTimeout(6000); // the looks are seconds apart by now
+  await page.locator('#stop').click();
+  await expect(page.locator('#broken-line')).toHaveCount(0, { timeout: 2000 });
+  await expect(page.locator('#messages')).toContainText('The whole answer.');
+});
+
+test('Stop on a broken connection, with a reply that will not end, says it is stopping and lets the person go', async ({ page, request }) => {
+  await ready(page, request, { hold: true });
+  await page.route(/\/api\/sessions\/[a-f0-9-]{36}\/stop$/, (route) => route.fulfill({ json: { stopped: true } })); // the reply goes on
+  await page.evaluate(() => { window.breakNext = 'keep'; });
+  await send(page, 'a question');
+  await expect(page.locator('#broken-line')).toContainText('still answering');
+  await page.locator('#stop').click();
+  await expect(page.locator('#broken-line')).toContainText('Stopping', { timeout: 500 });
+  await expect(page.locator('#broken-line')).toHaveCount(0, { timeout: 9000 });
+  await expect(page.locator('#stop')).toBeHidden();
+});

@@ -93,6 +93,7 @@ export const AGENT_STRINGS = {
     'send.partNotShown': 'Part of this reply could not be shown. Open the chat again to see it.',
     'send.cardNotShown': 'Bunny is asking something that could not be shown. Press Stop, then send your message again.',
     'send.lostRunning': 'The connection broke. Bunny is still answering; the reply shows here when it ends.',
+    'send.stopping': 'Stopping…',
     'send.unreachable': 'Bunny can’t be reached. Waiting for it to answer.',
     'send.lost': 'The connection to Bunny broke.',
     'send.lostUnknown': 'Bunny can’t be reached, so it is not known whether your message arrived.',
