@@ -13,6 +13,7 @@ import { workRecord } from './workRecord.js'; // RT4 (item 5)
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const ID_PATTERN = /^[a-f0-9-]{36}$/;
 const TITLE_MAX = 120;
@@ -76,7 +77,28 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     return id;
   }
 
+  // A reply goes on when its chat cannot be saved: the chat is held here, read from here, and written whole by the next save that works.
+  const held = new Map();
+  const keeping = new AsyncLocalStorage();
+
+  /** For the rest of this request a save that fails keeps the chat in memory and calls `onFail` instead of throwing. */
+  function keepUnsaved(onFail) { keeping.enterWith(onFail); }
+
   async function save(session) {
+    try {
+      await write(session);
+      held.delete(session.id);
+    } catch (err) {
+      console.warn(`chat: not saved (${err.code ?? err.message})`);
+      const onFail = keeping.getStore();
+      // the file's path stays in the log, never in what is shown
+      if (!onFail) throw Object.assign(new Error('Bunny could not save part of this chat. Check that the disk has room.'), { code: 'chat.notSaved', status: 507 });
+      held.set(session.id, JSON.stringify(session));
+      onFail();
+    }
+  }
+
+  async function write(session) {
     await ensureDir();
     const target = fileFor(session.id);
     // A temp name of its own: two saves must never share one half-written file.
@@ -125,7 +147,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
 
   async function get(id) {
     try {
-      return normalise(JSON.parse(await readFile(fileFor(requireId(id)), 'utf8')));
+      return normalise(JSON.parse(held.get(requireId(id)) ?? await readFile(fileFor(id), 'utf8')));
     } catch {
       return null;
     }
@@ -193,12 +215,12 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
    */
   async function list({ includeArchived = false, q = '', projectId = null } = {}) {
     await ensureDir();
-    const files = (await readdir(dir)).filter((f) => f.endsWith('.json') && !f.endsWith('.tmp'));
+    const files = [...new Set([...(await readdir(dir)).filter((f) => f.endsWith('.json') && !f.endsWith('.tmp')), ...[...held.keys()].map((id) => `${id}.json`)])];
     const needle = String(q ?? '').trim().toLowerCase();
     const sessions = [];
     for (const file of files) {
       try {
-        const raw = normalise(JSON.parse(await readFile(join(dir, file), 'utf8')));
+        const raw = normalise(JSON.parse(held.get(file.slice(0, -5)) ?? await readFile(join(dir, file), 'utf8')));
         if (!includeArchived && raw.archived) continue;
         if (projectId && raw.projectId !== projectId) continue;
         if (needle) {
@@ -372,6 +394,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
 
   async function remove(id) {
     await rm(fileFor(requireId(id)), { force: true });
+    held.delete(id);
     await onRemoved?.(id); // its checkpoints (copies of the person's files) go with it
   }
 
@@ -615,7 +638,7 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
   async function forgetAllowKind(id, index) { const session = await get(requireId(id)); if (!session) throw new Error('Session not found'); const list = [...(session.allowKinds ?? [])]; if (index === 'all') list.length = 0; else if (Number.isInteger(index) && index >= 0 && index < list.length) list.splice(index, 1); if (list.length) session.allowKinds = list; else delete session.allowKinds; await save(session); return list; }
   return {
     allowKindsOf, setAllowKinds: locked(setAllowKinds), forgetAllowKind: locked(forgetAllowKind),
-    list, get, create, remove, fork, children, exportSession, context, summary,
+    keepUnsaved, list, get, create, remove, fork, children, exportSession, context, summary,
     append: locked(append), update: locked(update), truncateFrom: locked(truncateFrom), dropTrailingErrors: locked(dropTrailingErrors), dropAfterLastUser: locked(dropAfterLastUser), answerStep: locked(answerStep), replaceLastReply: locked(replaceLastReply),
     editMessage: locked(editMessage), compact: locked(compact), compactIfFull: locked(compactIfFull),
     markCheckpointRestored: locked(markCheckpointRestored), setSuggestionState: locked(setSuggestionState), setWorktree: locked(setWorktree),

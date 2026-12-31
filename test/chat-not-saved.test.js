@@ -1,0 +1,121 @@
+/**
+ * A chat that cannot be saved, at each place a reply saves. A failed save is never a failed model: one send, one model asked, no error on screen, one line that says so.
+ * The chat file is really made read-only. Best pick is on and there are three models, so a reply that ends in an error would be sent again.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startApp, post, json } from './helpers.js';
+
+const LINE = 'Bunny could not save part of this chat. Check that the disk has room.';
+const sse = (delta, finish = null) => `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`;
+
+/** A stand-in with three models. `turn(n, res)` writes the n-th answer to a real message (probes and titles get a plain word). */
+async function standIn(t, turn) {
+  const asked = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', async () => {
+      if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"bunny-code"},{"id":"bunny-large"},{"id":"bunny-small"}]}'); return; }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      if (!raw.includes('plan my week')) { res.end(`${sse({ content: 'ok' }, 'stop')}data: [DONE]\n\n`); return; }
+      asked.push(JSON.parse(raw));
+      await turn(asked.length, res);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return { asked, url: `http://127.0.0.1:${server.address().port}/v1` };
+}
+const say = (res, text) => res.end(`${sse({ content: text }, 'stop')}data: [DONE]\n\n`);
+
+async function chat(t, turn) {
+  const model = await standIn(t, turn);
+  const { base, dataDir } = await startApp(t, { fake: false, discover: null });
+  const made = await post(base, '/api/providers/custom', { name: 'Scripted', baseUrl: model.url });
+  const session = (await post(base, '/api/sessions', { title: 'a' })).body;
+  const file = join(dataDir, 'sessions', `${session.id}.json`);
+  t.after(() => chmod(file, 0o666).catch(() => {}));
+  const set = (key, value) => fetch(`${base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }) });
+  const send = async (content, more = {}) => {
+    const res = await fetch(`${base}/api/sessions/${session.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content, providerId: made.body.id, model: 'bunny-code', auto: true, ...more }) });
+    return { status: res.status, text: await res.text() };
+  };
+  const read = async () => (await json(base, `/api/sessions/${session.id}`)).body;
+  return { model, base, id: session.id, file, set, send, read, shut: () => chmod(file, 0o444), open: () => chmod(file, 0o666) };
+}
+
+/** What must be true of a reply whose chat could not be saved. */
+function soundly({ status, text }, answer) {
+  assert.equal(status, 200, text);
+  assert.match(text, /event: done/, text);
+  assert.doesNotMatch(text, /event: error|EPERM|EACCES|sessions[\\/]|AppData/, text);
+  assert.equal(text.split(LINE).length - 1, 1, text);
+  assert.match(text, answer, text);
+}
+const words = (s) => s.messages.filter((m) => m.kind === 'text').map((m) => m.content);
+
+test("the person's message cannot be stored: the reply goes on, the model reads the message, and the chat still shows it", async (t) => {
+  const c = await chat(t, (n, res) => say(res, `answer ${n}`));
+  assert.match((await c.send('plan my week')).text, /event: done/);
+  await c.shut();
+  soundly(await c.send('and plan my week again'), /answer 2/);
+  assert.equal(c.model.asked.length, 2);
+  assert.match(JSON.stringify(c.model.asked[1].messages), /and plan my week again/);
+  assert.deepEqual(words(await c.read()), ['plan my week', 'answer 1', 'and plan my week again', 'answer 2']);
+});
+
+test('the save fails before the first words', async (t) => {
+  let c;
+  c = await chat(t, async (n, res) => { await c.shut(); say(res, 'the whole answer'); });
+  soundly(await c.send('plan my week'), /the whole answer/);
+  assert.equal(c.model.asked.length, 1);
+  assert.deepEqual(words(await c.read()), ['plan my week', 'the whole answer']);
+});
+
+test('the save fails while a step runs: the step is done once and the reply ends', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'bunny-steps-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await writeFile(join(folder, 'notes.txt'), 'hello');
+  let c;
+  c = await chat(t, async (n, res) => {
+    if (n > 1) return say(res, 'your week is planned');
+    await c.shut();
+    res.end(`${sse({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'read_file', arguments: '{"path":"notes.txt"}' } }] }, 'tool_calls')}data: [DONE]\n\n`);
+    return undefined;
+  });
+  await c.set('folder', folder);
+  const reply = await c.send('plan my week', { workMode: 'code' });
+  soundly(reply, /your week is planned/);
+  assert.equal(c.model.asked.length, 2); // the step, then the answer: nothing was sent again
+  assert.ok((await c.read()).messages.some((m) => m.kind === 'tool_call'), 'the step is in the chat');
+});
+
+test('the save fails at the end, after the answer has arrived', async (t) => {
+  let c;
+  c = await chat(t, async (n, res) => {
+    res.write(sse({ content: 'the first half ' }));
+    await new Promise((r) => setTimeout(r, 200));
+    await c.shut();
+    say(res, 'and the second');
+  });
+  soundly(await c.send('plan my week'), /and the second/);
+  assert.equal(c.model.asked.length, 1);
+  assert.deepEqual(words(await c.read()), ['plan my week', 'the first half and the second']);
+});
+
+test('once the disk takes it again, the next save keeps everything, and until then no other change is called saved', async (t) => {
+  let c;
+  c = await chat(t, async (n, res) => { if (n === 1) await c.shut(); say(res, `answer ${n}`); });
+  soundly(await c.send('plan my week'), /answer 1/);
+  const renamed = await fetch(`${c.base}/api/sessions/${c.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'b' }) });
+  assert.ok(!renamed.ok, 'a rename that could not be saved is not said to be saved');
+  await c.open();
+  assert.match((await c.send('plan my week once more')).text, /event: done/);
+  const onDisk = JSON.parse(await (await import('node:fs/promises')).readFile(c.file, 'utf8'));
+  assert.deepEqual(words(onDisk), ['plan my week', 'answer 1', 'plan my week once more', 'answer 2']);
+});

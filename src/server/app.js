@@ -3200,6 +3200,9 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       res.once('close', () => { if (answering.get(id) === res) answering.delete(id); });
       let session = await sessions.get(id);
       if (!session) return sendJson(res, 404, { code: 'session.notFound', message: 'No such session' });
+      // From here a save that fails is not a failed reply: it goes on, and says so once (as soon as the stream is open).
+      const unsavedChat = { failed: false, say: null };
+      sessions.keepUnsaved(() => { unsavedChat.failed = true; unsavedChat.say?.(); });
       // ENGINES-OUT: a chat still recorded as on Claude Code or Codex (not moved at start) moves now, BEFORE the person's message is added, so the divider line and the hand-over come first
       session = await moveEngineChat(sessions, session).catch(() => session);
 
@@ -3268,13 +3271,13 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       // is stored for it, so a larger model reads the whole chat again, and nothing of the chat goes to another model to be summarised.
       const windowTokens = await modelContextLimit(providerId, model); const windowReal = await modelContextReal(providerId, model);
       const shortHistory = providerId === 'bunny-local' || Boolean(windowTokens && contextCharsFor(windowTokens) <= SMALL_WINDOW_CHARS);
-      await sessions.update(id, { contextLimit: windowTokens, contextReal: windowReal }).catch((err) => console.warn(`chat: not saved (${err.code ?? err.message})`));
+      await sessions.update(id, { contextLimit: windowTokens, contextReal: windowReal });
       const compacted = shortHistory ? null : await sessions.compactIfFull(id, 0.8, { summarize: modelSummarizer(providerId, model) }).catch(() => null);
 
       // QUICK-ASK (v0.1.14.1): the bar's own retry (lookupFirst, from the main process only) asks the same question again: it is already in the chat, so it is not stored twice, and the first reply it replaces is taken off
       const lookupRetry = body.textOnly === true && body.lookupFirst === true && adminOk(req) && !req.bunnyRemote && !req.bunnyDevice;
       if (lookupRetry) await sessions.dropAfterLastUser(id);
-      else if (!retry) await sessions.append(id, { role: 'user', content, attachments, origin: (body.scheduledTask || req.bunnyRemote || req.bunnyDevice) ? (body.scheduledTask ? 'schedule' : 'device') : 'person' }).catch((err) => { console.warn(`chat: not saved (${err.code ?? err.message})`); throw Object.assign(new Error('Bunny could not save part of this chat. Check that the disk has room.'), { code: 'chat.notSaved', status: 507 }); }); // RT4: only a turn sent from this window is typed by the person (a schedule, a paired device, a relay from another chat or a helper task is not)
+      else if (!retry) await sessions.append(id, { role: 'user', content, attachments, origin: (body.scheduledTask || req.bunnyRemote || req.bunnyDevice) ? (body.scheduledTask ? 'schedule' : 'device') : 'person' }); // RT4: only a turn sent from this window is typed by the person (a schedule, a paired device, a relay from another chat or a helper task is not)
       const hookReports = []; // E10: slow or failed hooks are shown as a step of this reply, not only in the hook's own record
       await runHooks('message.sent', { sessionId: id, content }, { report: (r) => hookReports.push(r) });
       // Two modes: chat (no tools) and code (tools in the folder). Retired modes count as code.
@@ -3383,10 +3386,11 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       };
       // A part of this chat that could not be saved is logged and said once; the reply carries on.
       let saveSaid = false;
-      const orSaid = (write) => write.catch((err) => {
-        console.warn(`chat: not saved (${err.code ?? err.message})`);
+      unsavedChat.say = () => {
         if (!saveSaid) { saveSaid = true; send('notice', { kind: 'chat.notSaved', text: 'Bunny could not save part of this chat. Check that the disk has room.' }); }
-      });
+      };
+      if (unsavedChat.failed) unsavedChat.say(); // the person's message, before there was a stream to say it on
+      const orSaid = (write) => write.catch((err) => { console.warn(`chat: not saved (${err.code ?? err.message})`); unsavedChat.say(); });
       if (localStarting) send('notice', body.textOnly === true ? { text: QUICK_ASK_STARTING, localStarting: true } : { text: `Starting ${localStarting}… (first message after a start takes longer)` }); // LM-9: the Starting line
       // A helper's own steps are kept in its own chat; the main chat keeps its own.
       // What the model said since its last step ("Checking the server log.") is kept with the
@@ -6128,7 +6132,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             // when nothing had arrived yet.
             reply = withFirstAnswer(reply);
             if (reply.trim()) {
-              await orSaid(sessions.append(id, { role: 'assistant', content: reply, kind: 'partial', ...undoInfo() }));
+              await sessions.append(id, { role: 'assistant', content: reply, kind: 'partial', ...undoInfo() });
             } else await endedSilent();
           } else {
             // The model worked and then stopped without a word: the person is told where things stand.
@@ -6165,24 +6169,24 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
             { const refs = workspace ? pageRefs(workspace.root, writtenPaths, workspace.mayQuote, workspace.mayName) : []; if (refs.length) assembled += `${assembled ? '\n\n' : ''}Bunny's check: ${refs.join(' ')}`; } // still missing at the end: said in the reply, so it is kept
             if (workspace && !isOff('stale-line')) { const old = stillStale({ root: workspace.root, memo: harnessCtx.state?.b?.stale, written: writtenPaths, reply: assembled }); if (old) assembled += `${assembled ? '\n\n' : ''}${old}`; } // a note during the reply named them; said again only if nothing came of it
             { const hardLeft = [...(harnessCtx.state?.limitHardLeft ?? [])].slice(0, 12); const left = [...(harnessCtx.state?.limitLeftAlone ?? [])].filter((f) => !hardLeft.includes(f)).slice(0, 12); const note = leftAloneNote(writeRule?.quote, left, hardLeft); if (note) assembled += `${assembled ? '\n\n' : ''}${note}`; } // L6: written by Bunny's own code at the end of the reply and kept in the chat (a notice vanishes when the reply ends), so a blocked file is never silent; names and quote shown as code
-            const savedSession = await orSaid(sessions.append(id, { role: 'assistant', content: assembled, ...(pictureNote ? { pictureNote } : {}), ...(lowRoom && ranShort ? { shortAnswer: String(provider?.name ?? providerId).slice(0, 60) } : {}), ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) }));
-            session = (await sessions.get(id)) ?? session;
+            const savedSession = await sessions.append(id, { role: 'assistant', content: assembled, ...(pictureNote ? { pictureNote } : {}), ...(lowRoom && ranShort ? { shortAnswer: String(provider?.name ?? providerId).slice(0, 60) } : {}), ...(pcTurn.tainted ? { noAutoLoad: true } : {}), ...(pcTurn.files.length ? { pcSources: pc.sourcesOf(pcTurn) } : {}), attachments: spoken, ...answeredBy, ...undoInfo(), ...(currentTasks.length ? { tasks: currentTasks } : {}), ...(thinking.trim() ? { thinking, ...(thinkingMs > 0 ? { thinkingMs } : {}) } : {}) });
+            session = await sessions.get(id);
             await judgeSummary();
-            send('done', { sessionId: id, lookups: textOnly ? quickLookups : undefined, lookupText: lookupFound ?? undefined, lookupStatus: lookupStatus ?? undefined, noAutoLoad: pcTurn.tainted || undefined, pcSources: pcTurn.files.length ? pc.sourcesOf(pcTurn) : undefined, model, messageId: savedSession?.messages.at(-1)?.id, unsaved: savedSession ? undefined : true, context: sessions.context(session) });
+            send('done', { sessionId: id, lookups: textOnly ? quickLookups : undefined, lookupText: lookupFound ?? undefined, lookupStatus: lookupStatus ?? undefined, noAutoLoad: pcTurn.tainted || undefined, pcSources: pcTurn.files.length ? pc.sourcesOf(pcTurn) : undefined, model, messageId: savedSession.messages.at(-1)?.id, context: sessions.context(session) });
           }
           await orSaid(sessions.update(id, { providerId, model })); // the model that answered is the chat's model
           await usage.record({
             providerId,
             model,
             messages: [{ role: 'user', content }, { role: 'assistant', content: assembled }],
-          }).catch((err) => logOnce('usage', err)); // the answer is given: a count that cannot be saved is not a failed reply
+          }).catch((err) => console.warn(`usage: not saved (${err.code ?? err.message})`)); // the answer is given: a count that cannot be saved is not a failed reply
           break;
         } catch (err) {
           if (endCk && !endCk.released && endCk.held && !clientGone) { endCk.released = true; send('delta', { text: endCk.held }); } // v0.1.23 C: the reply stopped or failed while words were held back: they are shown (and kept: they are in `assembled`)
           if (clientGone) {
             const reply = withFirstAnswer(stripToolMarkup(stepsTaken.length ? sinceStep : assembled));
             if (reply.trim()) {
-              await orSaid(sessions.append(id, { role: 'assistant', content: reply, kind: 'partial', ...undoInfo() }));
+              await sessions.append(id, { role: 'assistant', content: reply, kind: 'partial', ...undoInfo() });
             } else await endedSilent();
             break;
           }
