@@ -2092,7 +2092,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
       renderContext(info.after);
     },
     onWorking: (info) => flashStatus(`Still working · step ${info.step}`),
-    onDone: (info) => { gotDone = true; meter = info?.context ?? null; if (info?.unsaved && state.notSaved) state.notSaved.keepScreen = true; },
+    onDone: (info) => { gotDone = true; meter = info?.context ?? null; },
     onError: (err) => {
       if (['local.memory', 'local.missing', 'local.changed'].includes(err.code)) { errorCode = err.code; errorInfo = { scope: 'other', message: '' }; showLocalError(bodyEl, err); return; } // a card with its buttons, never a red line
       errorCode = err.code ?? 'chat.failed'; errorInfo = { serverErrors: err.serverErrors, scope: err.scope, reason: err.reason, unavailable: err.modelUnavailable, coolingUntil: err.coolingUntil, coolingScope: err.coolingScope, message: err.message }; showError(err.message ?? 'The request failed.'); },
@@ -2920,7 +2920,7 @@ function noteOnce(kind, text) {
 }
 
 /** Refusals the server makes before it saves anything: no other model is asked (the message would not be in that send), and the words and files go back into the box. */
-const refusedUnsaved = (code) => Boolean(code) && (code.startsWith('attachment.') || ['chat.busy', 'chat.notSaved', 'model.choose', 'model.notSelected', 'provider.notConnected'].includes(code));
+const refusedUnsaved = (code) => Boolean(code) && (code.startsWith('attachment.') || ['chat.busy', 'model.choose', 'model.notSelected', 'provider.notConnected'].includes(code));
 
 async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = null, offlineLocal = null, firstIsRetry = false, firstMood = 'waiting' }) {
   // W6-19: a picture job on a model chosen by hand that cannot see is said out loud, once, before it starts
@@ -3833,9 +3833,7 @@ async function sendTurn(forced, text, done) {
 
   if (meter) renderContext(meter);
   const read = () => refreshSession({ expectAssistant: aborted });
-  // an answer that could not be saved is only on the screen: reading the saved chat back would take it away
-  const onScreenOnly = state.notSaved?.keepScreen && state.notSaved.chat === sentTo;
-  if (!onScreenOnly) { if (result.errorCode || aborted) await read(); else await readBack(read); } // only after a whole reply does a message wait: after Stop or a failure the next send goes at once
+  if (result.errorCode || aborted) await read(); else await readBack(read); // only after a whole reply does a message wait: after Stop or a failure the next send goes at once
   // One line, not two: the server kept a note of the last failure, so the live line is shown only if it did not.
   if (!state.streaming) { // the next reply's own lines are not wiped by this one's end
     $('error').textContent = finalFailure && state.messages.at(-1)?.kind !== 'error' ? finalFailure : '';
