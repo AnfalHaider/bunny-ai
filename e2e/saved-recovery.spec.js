@@ -78,6 +78,10 @@ test('on a phone the band and its question look as drawn', async ({ page }) => {
     const band = page.locator('#recovery-band');
     const fresh = band.getByRole('button', { name: 'Start fresh' });
     await expect(fresh).toHaveClass(/btn-outline/);
+    // one file: the buttons run the band's whole width, from its left edge (as drawn)
+    const wide = await fresh.boundingBox();
+    expect(wide.x).toBeLessThanOrEqual(17);
+    expect(wide.width).toBeGreaterThanOrEqual(390 - 34);
     // the tall "More" does not push the lines of the sentence apart: they are as far apart as the line height says
     const text = band.locator('.recovery-text');
     const [height, line] = await text.evaluate((el) => [el.getBoundingClientRect().height, parseFloat(getComputedStyle(el).lineHeight)]);
@@ -97,11 +101,15 @@ test('on a phone the band and its question look as drawn', async ({ page }) => {
 test('two files: settings come first, and each name stands on its own line', async ({ page }) => {
   const b = await bunny({ 'settings.json': HALF, 'connections.json': '[{' });
   try {
+    await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(b.url);
     const band = page.locator('#recovery-band');
     await expect(band.locator('h3')).toHaveText(['Your settings', 'Your connections']);
     const name = await band.locator('h3').first().boundingBox();
     const words = await band.locator('.recovery-text').first().boundingBox();
     expect(words.y).toBeGreaterThanOrEqual(name.y + name.height);
+    // with several files the buttons stay under the words, clear of the mark
+    expect((await band.locator('.recovery-acts .btn').first().boundingBox()).x).toBeGreaterThanOrEqual(name.x - 1);
+    expect(name.x).toBeGreaterThan(50);
   } finally { await b.stop(); }
 });

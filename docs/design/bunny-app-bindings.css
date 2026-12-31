@@ -2325,6 +2325,7 @@ body:has(> .recovery:not([hidden])) > .app { flex: 1; min-height: 0; height: aut
   .recovery-row > .recovery-text { flex-basis: 100%; }
   .recovery-acts { flex-basis: 100%; flex-direction: column; }
   .recovery-acts .btn { min-height: 44px; width: 100%; }
+  .recovery-row:only-of-type > .recovery-acts { margin-left: -42px; flex-basis: calc(100% + 42px); } /* one file: from the band's left edge, past the mark (28 px) and its gap (14 px) */
   .recovery:not(.open) .recovery-rest { display: none; }
   .recovery:not(.open) .recovery-more { display: inline-block; padding: 12px 4px; margin: -12px 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; } /* a thumb-sized target that does not push the lines apart */
   .confirm-modal.stacked .modal-foot { flex-direction: column; align-items: stretch; }
