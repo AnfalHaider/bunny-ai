@@ -3876,7 +3876,7 @@ async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text
     if (session && !session.answering) break;
     missed = session ? 0 : missed + 1;
     if (!stoppedAt && (session || missed > 2)) { line.textContent = say(session ? 'send.lostRunning' : 'send.unreachable'); line.scrollIntoView({ block: 'end' }); }
-    if (stoppedAt && (!session || Date.now() - stoppedAt > 5000)) break; // Stop was pressed: a reply that will not end (a long tool) does not keep the person here
+    if (stoppedAt && (!session || Date.now() - stoppedAt > 5000)) break; // 5 s after Stop the page lets go (a long tool): a part saved later shows when the chat is opened again
     await new Promise((resolve) => { state.wakeSettle = resolve; const timer = setTimeout(resolve, stoppedAt ? 250 : wait); stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); }); // Stop does not wait for the next look, and after it the looks are short
   }
   line.remove();
