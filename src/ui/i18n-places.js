@@ -68,6 +68,7 @@ export const PLACES_STRINGS = {
     'places.art.start': 'Start a chat',
     'places.sch.on': 'On',
     'places.sch.off': 'Off',
+    'pane.diffEmptyNoFolder': 'No changes yet. Choose a folder, and what Bunny changes there shows up here.',
     'places.sch.title': "Schedules",
     'places.sch.sub': "Work Bunny does on its own. Each run is saved as a chat.",
     'places.sch.when': "When something happens",
@@ -160,6 +161,7 @@ export const PLACES_STRINGS = {
     'places.art.start': 'Empezar un chat',
     'places.sch.on': 'Activado',
     'places.sch.off': 'Desactivado',
+    'pane.diffEmptyNoFolder': 'Todavía no hay cambios. Elige una carpeta y lo que Bunny cambie allí aparecerá aquí.',
   },
   fr: {
     'places.prj.projectName': 'Nom du projet',
@@ -167,6 +169,7 @@ export const PLACES_STRINGS = {
     'places.art.start': 'Commencer une discussion',
     'places.sch.on': 'Activé',
     'places.sch.off': 'Désactivé',
+    'pane.diffEmptyNoFolder': 'Aucune modification pour le moment. Choisissez un dossier : ce que Bunny y change s’affichera ici.',
   },
   ar: {
     'places.prj.projectName': 'اسم المشروع',
@@ -174,6 +177,7 @@ export const PLACES_STRINGS = {
     'places.art.start': 'ابدأ محادثة',
     'places.sch.on': 'مُفعَّل',
     'places.sch.off': 'مُعطَّل',
+    'pane.diffEmptyNoFolder': 'لا توجد تغييرات بعد. اختر مجلدًا وسيظهر هنا ما يغيّره Bunny فيه.',
   },
 };
 

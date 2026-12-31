@@ -292,7 +292,7 @@ Plugins, skills and downloads from other apps are shown in my words: a `SKILL.md
 - **Schedules at fixed times:** every day, weekdays or one weekday, and every schedule has **Run now** (in Bunny's window).
 - **Usage:** **Settings → Usage and data** shows the last seven days as a chart.
 - **Settings** is ten sections, with a search.
-- **In the Windows app:** **Ctrl+N** starts a chat, **Ctrl+J** opens the **Workbench** and **Ctrl+B** hides the sidebar.
+- **In the Windows app:** **Ctrl+N** starts a chat, **Ctrl+J** opens the **Workbench** and **Ctrl+B** hides the sidebar. While a chat has no folder, the Workbench's empty **Changes** tab has a **Choose a folder** button, the same picker as the folder button under the message box.
 - **Projects** (in the sidebar): a folder and standing instructions that several chats share. You can also choose **Files Bunny always reads**: up to 10 text files, 32 KB each and 64 KB in all, sent to the model’s provider with every message in that project. A phone set to **Chats** only does not get them. Files in OneDrive, Dropbox or Google Drive folders inside your user folder are refused; a cloud drive with its own drive letter is not recognised, so do not add files from one.
 - **Connectors (MCP), skills and plugins** for even more of me, including local connectors that run as a program on your PC (you confirm the exact command). They are on the **Tools** page, in the sidebar.
 - **Gmail, Calendar and Drive** when you allow them at Google sign-in: I search and read mail, write drafts (sending always asks), see and add events, and read Docs and Sheets.

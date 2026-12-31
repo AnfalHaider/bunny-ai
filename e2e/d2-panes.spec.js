@@ -120,10 +120,17 @@ test('W2-3: a multi_edit of three changes is one checkpoint with one file row, a
   expect(readFileSync(join(dir, 'src', 'greet.js'), 'utf8')).toBe('export const greet = (n) => `hi ${n}`;\n');
 });
 
-test('Changes: empty chat says "No changes yet."', async ({ page }) => {
+test('Changes: an empty chat with no folder says so and offers the folder picker; with a folder it says only "No changes yet."', async ({ page }) => {
   await open(page);
   await bench(page, 'diff');
-  await expect(page.locator('#diff-content .diff-empty')).toHaveText('No changes yet.');
+  const empty = page.locator('#diff-content .diff-empty');
+  await expect(empty.locator('p')).toHaveText('No changes yet. Choose a folder, and what Bunny changes there shows up here.');
+  await empty.getByRole('button', { name: 'Choose a folder' }).click();
+  await expect(page.getByRole('dialog').filter({ hasText: 'Choose a folder to work in' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await useFolder(page, project());
+  await expect(empty).toHaveText('No changes yet.');
+  await expect(empty.getByRole('button')).toHaveCount(0);
 });
 
 test('Files: the tree lists the folder, a file opens with line numbers, and a file Bunny changed is tinted with its lines marked', async ({ page }) => {

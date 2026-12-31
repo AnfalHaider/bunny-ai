@@ -33,7 +33,7 @@ export function ago(iso, now = Date.now()) {
   return `${Math.floor(secs / 86_400)}d ago`;
 }
 
-export function initWorkPanes({ getSessionId, getPendingFolder = () => null, onChanged = () => {}, copy, rewindCtx = null, say = (k) => k, canCommit = () => true }) {
+export function initWorkPanes({ getSessionId, getPendingFolder = () => null, onChanged = () => {}, copy, rewindCtx = null, say = (k) => k, canCommit = () => true, folderChoice = () => null }) {
   let changes = { checkpoints: [], totals: { files: 0, added: 0, removed: 0 }, folder: null, git: false };
   let openFilePath = null;
   const expanded = new Set(); // folders open in the tree
@@ -71,15 +71,22 @@ export function initWorkPanes({ getSessionId, getPendingFolder = () => null, onC
     if (ctx) confirmRewind(ctx, { before: undoAllPoint(ctx.messages()) ?? fallback }, 'before the first change', { all: true });
   }
 
+  const nothingChanged = () => !changes.totals.files && !changes.checkpoints.some((c) => c.files.length);
+
+  /** The empty panel. `folderChoice` gives the folder chip's own picker when this chat has no folder and this device may choose one, else null. */
+  function emptyChanges() {
+    const choose = folderChoice();
+    if (!choose) return el('div', { className: 'pane-empty diff-empty' }, el('span', { textContent: 'No changes yet.' }));
+    return el('div', { className: 'pane-empty diff-empty' }, el('p', { textContent: say('pane.diffEmptyNoFolder') }),
+      el('button', { className: 'btn btn-primary diff-folder', type: 'button', textContent: say('cap.folder'), onclick: async () => { await choose(); await refreshChanges(); } }));
+  }
+
   function paintChanges() {
     const host = $('diff-content');
     if (!host) return;
     host.replaceChildren();
     const total = changes.totals.files;
-    if (!total && !changes.checkpoints.some((c) => c.files.length)) {
-      host.append(el('div', { className: 'pane-empty diff-empty' }, el('span', { textContent: 'No changes yet.' })));
-      return;
-    }
+    if (nothingChanged()) { host.append(emptyChanges()); return; }
     // WB4: the counts, then Rewind, Undo all (back to before the first change that is still in place, through the same preview and confirm as each checkpoint) and Commit
     const first = changes.checkpoints.findIndex((c) => c.kind !== 'rewind' && !c.restored && c.files.length);
     host.append(el('div', { className: 'changes-head' },
@@ -236,5 +243,10 @@ export function initWorkPanes({ getSessionId, getPendingFolder = () => null, onC
   $('pane-diff-refresh')?.addEventListener('click', () => refreshChanges());
   for (const view of ['diff', 'file']) document.querySelectorAll(`[data-view="${view}"]`).forEach((b) => b.addEventListener('click', () => refresh()));
 
-  return { refresh, openFile, reset() { openFilePath = null; expanded.clear(); cache.clear(); changes = { checkpoints: [], totals: { files: 0, added: 0, removed: 0 }, folder: null, git: false }; paintChanges(); paintFiles(); } };
+  // the chat's folder came or went: only the empty panel says anything about it, and it is redrawn only when its button should change
+  function folderChanged() {
+    if (nothingChanged() && Boolean(folderChoice()) !== Boolean($('diff-content')?.querySelector('.diff-folder'))) paintChanges();
+  }
+
+  return { refresh, openFile, folderChanged, reset() { openFilePath = null; expanded.clear(); cache.clear(); changes = { checkpoints: [], totals: { files: 0, added: 0, removed: 0 }, folder: null, git: false }; paintChanges(); paintFiles(); } };
 }
