@@ -289,6 +289,7 @@ for (const command of ['/new', '/clear']) test(`${command} while Bunny cannot be
   await ready(page, request, {});
   await send(page, 'an earlier message');
   await expect(page.locator('#messages')).toContainText('The whole answer.');
+  await expect(page.locator('#stop')).toBeHidden(); // the reply has ended: sent before that, the next message would wait in line
   const chat = new URL(page.url()).searchParams.get('s');
   const gone = /\/api\/sessions\/[a-f0-9-]{36}(\/messages|\/stop)?$/;
   await page.route(gone, (route) => route.abort());
