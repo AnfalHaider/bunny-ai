@@ -3,7 +3,8 @@
  * name and folder). Never file text, never the question (at most a 40-character label, and none in a private chat). Kept like the device action log: the last 500
  * entries or 30 days, read from the file before anything is written to it, so a restart never writes over what is saved.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
+import { createJsonFile, isList } from './jsonFile.js';
 import { dirname } from 'node:path';
 
 export const ACTIVITY_MAX_ENTRIES = 500;
@@ -23,11 +24,12 @@ export function createPcActivity({ file = null, now = () => Date.now() } = {}) {
   const load = () => {
     loading ??= (async () => {
       if (!file) return;
-      try { const saved = JSON.parse(await readFile(file, 'utf8')); if (Array.isArray(saved)) entries = saved.concat(entries); } catch { /* none yet */ }
+      entries = (await disk.read()).concat(entries);
       prune();
-    })();
+    })().catch((err) => { loading = null; throw err; }); // held: read again later, and nothing written over it meanwhile
     return loading;
   };
+  const disk = file ? createJsonFile({ file, shape: isList, empty: () => [] }) : null;
   if (file) load().catch(() => {});
 
   const text = (v, n) => String(v ?? '').replace(/[\r\n]+/g, ' ').slice(0, n);
@@ -52,10 +54,10 @@ export function createPcActivity({ file = null, now = () => Date.now() } = {}) {
         await load();
         prune();
         await mkdir(dirname(file), { recursive: true });
-        await writeFile(file, JSON.stringify(entries));
+        await disk.write(entries, 0);
       } while (again);
     })().catch(() => {}).finally(() => { writing = null; });
   }
 
-  return { log, async list() { await load(); prune(); return [...entries].reverse(); }, async flush() { while (writing) await writing; } };
+  return { log, async list() { await load().catch(() => {}); prune(); return [...entries].reverse(); }, async flush() { while (writing) await writing; } };
 }

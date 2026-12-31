@@ -10,7 +10,7 @@
  * (name, email, picture), with the openid, email and profile scopes.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { createJsonFile, isObject } from './jsonFile.js';
 import { ghCliToken, githubClient } from './github.js';
 import { GOOGLE_WORKSPACE_SCOPES } from './google.js';
 
@@ -20,15 +20,12 @@ const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 const GOOGLE_USER = 'https://openidconnect.googleapis.com/v1/userinfo';
 
-export function createAccounts({ file, secrets, getSettings, fetchImpl = globalThis.fetch, cliToken = ghCliToken }) {
+export function createAccounts({ file, onDamaged, secrets, getSettings, fetchImpl = globalThis.fetch, cliToken = ghCliToken }) {
   const googleFlows = new Map(); // state -> { verifier, redirectUri, at }
 
-  async function read() {
-    try { return JSON.parse(await readFile(file, 'utf8')); } catch { return {}; }
-  }
-  async function write(data) {
-    await writeFile(file, JSON.stringify(data, null, 2));
-  }
+  const disk = createJsonFile({ file, onDamaged, shape: isObject, empty: () => ({}) });
+  const read = () => disk.read();
+  const write = (data) => disk.write(data);
 
   /** What the window may know: profiles and which ways in are ready, never a token. */
   async function status() {

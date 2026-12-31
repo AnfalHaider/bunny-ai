@@ -10,6 +10,7 @@
  * The script receives its arguments as a JSON object in $env:BUNNY_ARGS and
  * as $params (already parsed). Whatever it prints is the tool's answer.
  */
+import { createJsonFile } from './jsonFile.js';
 import { execFile } from 'node:child_process';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -55,7 +56,7 @@ export function createCustomTools({ dir }) {
     const clean = check(tool);
     await mkdir(dir, { recursive: true });
     const saved = { ...clean, created: new Date().toISOString() };
-    await writeFile(join(dir, `${clean.name}.json`), JSON.stringify(saved, null, 2));
+    await createJsonFile({ file: join(dir, `${clean.name}.json`) }).write(saved);
     return saved;
   }
 

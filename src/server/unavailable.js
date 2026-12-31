@@ -7,29 +7,15 @@
  * picker honest instead of offering a model that will only fail.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { createJsonFile, heldJson, isObject } from './jsonFile.js';
 
 const MAX_PER_PROVIDER = 400;
 
-export function createUnavailableStore({ file }) {
+export function createUnavailableStore({ file, fs }) {
   let byProvider = {};
-  let loaded = false;
-
-  async function load() {
-    if (loaded) return byProvider;
-    try {
-      const parsed = JSON.parse(await readFile(file, 'utf8'));
-      if (parsed && typeof parsed === 'object') byProvider = parsed;
-    } catch {
-      byProvider = {};
-    }
-    loaded = true;
-    return byProvider;
-  }
-
-  async function persist() {
-    await writeFile(file, JSON.stringify(byProvider, null, 2), 'utf8');
-  }
+  const kept = heldJson(createJsonFile({ file, fs, shape: isObject, empty: () => ({}) }), (value) => { byProvider = value; });
+  const load = () => kept.load();
+  const persist = () => kept.save(byProvider);
 
   /** Remember that a model cannot be served. */
   async function mark(providerId, model, reason) {

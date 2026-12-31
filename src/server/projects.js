@@ -7,8 +7,8 @@
  * the person kept: never written without their yes, see app.js), and two switches (use the memory, share recent work between chats).
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { createJsonFile, heldJson, isList } from './jsonFile.js';
 import { looksSecret } from './secretLike.js';
 import { SENSITIVE } from './agentTools.js';
 
@@ -19,25 +19,11 @@ export const MAX_SUGGESTED_TEXT = 400; // PC-6a: what a model's suggestion may b
 
 const refused = (message, code) => Object.assign(new Error(message), { code });
 
-export function createProjectStore({ file }) {
+export function createProjectStore({ file, fs, onDamaged }) {
   let projects = [];
-  let loaded = false;
-
-  async function load() {
-    if (loaded) return projects;
-    try {
-      const parsed = JSON.parse(await readFile(file, 'utf8'));
-      if (Array.isArray(parsed)) projects = parsed;
-    } catch {
-      projects = [];
-    }
-    loaded = true;
-    return projects;
-  }
-
-  async function persist() {
-    await writeFile(file, JSON.stringify(projects, null, 2), 'utf8');
-  }
+  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, empty: () => [] }), (value) => { projects = value; });
+  const load = () => kept.load();
+  const persist = () => kept.save(projects);
 
   async function list() {
     await load();

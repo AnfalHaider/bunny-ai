@@ -6,7 +6,7 @@
  * (the route checks for that), so a configuration cannot start a program by accident.
  */
 
-import { readFile, writeFile, rename, rm } from 'node:fs/promises';
+import { createJsonFile, heldJson, isList } from './jsonFile.js';
 import { checkPublicAddress } from './publicFetch.js';
 import { trustSnapshot } from './mcp.js';
 import { randomUUID } from 'node:crypto';
@@ -38,9 +38,8 @@ export function keyHeaderProblem(name, { allowed = [] } = {}) {
 const cleanHeaderNames = (list) => [...new Set((Array.isArray(list) ? list : []).map((h) => String(h ?? '')).filter((h) => HEADER_NAME.test(h) && !NEVER_HEADERS.test(h)))].slice(0, 5);
 const originOf = (url) => { try { return new URL(String(url)).origin; } catch { return null; } };
 
-export function createMcpStore({ file, secrets = null, lookupImpl }) {
+export function createMcpStore({ file, onDamaged, secrets = null, lookupImpl }) {
   let servers = [];
-  let loaded = false;
 
   /** A copy for the outside: the settings' values are never in it, only their names. */
   const view = (s) => {
@@ -50,17 +49,8 @@ export function createMcpStore({ file, secrets = null, lookupImpl }) {
     return s.type === 'local' ? { ...shown, envNames: s.envNames ?? Object.keys(env ?? {}) } : { ...shown, hasKey: keySet === true };
   };
 
-  // Atomic: a temp file, then a rename, so a crash never leaves half a file; a failed write leaves no temp behind.
-  async function persist() {
-    const temp = `${file}.${process.pid}.tmp`;
-    try {
-      await writeFile(temp, JSON.stringify(servers, null, 2), 'utf8');
-      await rename(temp, file);
-    } catch (err) {
-      await rm(temp, { force: true }).catch(() => {});
-      throw err;
-    }
-  }
+  const kept = heldJson(createJsonFile({ file, onDamaged, shape: isList, empty: () => [] }), async (value) => { servers = value; await migrate(); });
+  const persist = () => kept.save(servers);
 
   /** Remove one stored setting; a store that has none of it is not an error. */
   const dropSecret = async (id, name) => { try { await secrets.delete(secretKey(id, name)); } catch { /* already gone */ } };
@@ -87,18 +77,7 @@ export function createMcpStore({ file, secrets = null, lookupImpl }) {
     if (changed) await persist().catch(() => {});
   }
 
-  async function load() {
-    if (loaded) return servers;
-    loaded = true;
-    try {
-      const parsed = JSON.parse(await readFile(file, 'utf8'));
-      if (Array.isArray(parsed)) servers = parsed;
-    } catch {
-      servers = [];
-    }
-    await migrate();
-    return servers;
-  }
+  const load = () => kept.load();
 
   async function list() {
     await load();

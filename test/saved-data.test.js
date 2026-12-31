@@ -5,7 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import * as realFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -134,13 +134,17 @@ test('a reply whose chat cannot be saved says so once and still answers', async 
   const model = await connectProvider(base);
   const chat = (await post(base, '/api/sessions', { providerId: 'anthropic', model })).body;
   const file = join(dataDir, 'sessions', `${chat.id}.json`);
-  await chmod(file, 0o444); // Windows refuses to replace a read-only file, so every save of this chat fails
   t.after(() => chmod(file, 0o666).catch(() => {}));
   const res = await fetch(`${base}/api/sessions/${chat.id}/messages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ content: 'hi', retry: true }),
+    body: JSON.stringify({ content: 'give me a long answer' }), // streamed slowly, so the file can be shut while it runs
   });
-  const text = await res.text();
+  let text = '';
+  let shut = false;
+  for await (const part of res.body) {
+    text += Buffer.from(part).toString('utf8');
+    if (!shut && text.includes('event: delta')) { shut = true; await chmod(file, 0o444); } // Windows refuses to replace a read-only file
+  }
   assert.equal(text.split('Bunny could not save part of this chat. Check that the disk has room.').length - 1, 1, text);
 });
