@@ -91,6 +91,18 @@ test('phone: a schedule has Run now, a switch that says On or Off, and its menu,
   await expect(row.locator('label.switch span')).toHaveText('Off');
 });
 
+test('phone: Start a chat on empty Artifacts shows its words on the button, light and dark', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/src/ui/artifacts.html');
+    const link = page.locator('#art-start');
+    await expect(link).toBeVisible();
+    const paint = await link.evaluate((n) => ({ words: getComputedStyle(n).color, behind: getComputedStyle(n).backgroundColor }));
+    expect(paint.words, colorScheme).not.toBe(paint.behind);
+  }
+});
+
 test('phone: empty Artifacts offers Start a chat, and empty Projects says where to make one', async ({ page, request }) => {
   await resetProfile(request);
   await page.setViewportSize(PHONE);
