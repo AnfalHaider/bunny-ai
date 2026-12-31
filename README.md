@@ -25,7 +25,7 @@
   <img src="docs/images/artifact.png" alt="Bunny made a carrot-themed to-do app and opened it beside the chat" width="900" />
 </p>
 
-> **A note on what's shipped.** This describes v0.1.26, the current build.
+> **A note on what's shipped.** This describes v0.1.27, the current build.
 
 ---
 
@@ -345,6 +345,10 @@ flowchart TD
 **Only you get to change the important settings.** In the desktop app, my permission mode, rules, connectors, schedules, sign-ins, providers, update settings and similar switches change only from my own window, so no other program on your PC can quietly change what I'm allowed to do. Desktop control and tool-building stay off until you switch them on, in Settings or from the card I show when I need them.
 
 ---
+
+## New in v0.1.27
+
+A small update with one repair. A message you send while I'm still answering now gets its whole reply on the page, and a fault on the page or a broken connection to me never sends your message a second time. A message that never arrived goes back into the box.
 
 ## New in v0.1.26
 
