@@ -11,7 +11,7 @@
 import * as nodeFs from 'node:fs/promises';
 import * as nodeSync from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
 const TRIES = 8;
 const KEEP = 5;
@@ -299,4 +299,15 @@ export function createStoreNotices({ file }) {
     async list() { await load(); return [...rows]; },
     async seen() { await load(); rows = []; await save(); },
   };
+}
+
+/**
+ * A save of Bunny's own that failed, in words that may be shown and sent to a model: the system's text holds the path, and the path the account name.
+ * Only for files under `ownDir`: an error about the person's own files stays as it is.
+ */
+export function plainSaveError(err, ownDir) {
+  const inside = (path) => typeof path === 'string' && resolve(path).toLowerCase().startsWith(`${resolve(ownDir)}${sep}`.toLowerCase());
+  if (!err?.syscall || err.code === 'ENOENT' || !(inside(err.path) || inside(err.dest))) return err;
+  console.warn(`not saved: ${err.message}`);
+  return Object.assign(new Error('This could not be saved. Check that the disk has room.'), { code: 'bunny.notSaved' });
 }

@@ -61,7 +61,7 @@ import { suggestMemories } from './suggestions.js';
 import { suggestionLines } from './suggestLines.js';
 import { createMemoryStore } from './memory.js';
 import { createRecovery, safeSettings, settingsShape } from './recovery.js';
-import { createJsonFile, createStoreNotices, isObject, logOnce } from './jsonFile.js';
+import { createJsonFile, createStoreNotices, isObject, logOnce, plainSaveError } from './jsonFile.js';
 import { createMcpStore } from './mcpStore.js';
 import { COMPUTER_TOOLS, DEVICE_LINE, addKind, browserKind, browserMatches, commandKind, commandMatches, computerKind, connectorKind, connectorMatches, editKind, editMatches, reasonLine, saveRuleFor } from './allowKinds.js';
 import { redactDeep, redactError } from './redactKey.js';
@@ -5108,7 +5108,7 @@ ${message.slice(0, 600)}${message.length > 600 ? '…' : ''}`,
           }
         } catch (err) {
           status = 'failed';
-          result = toolErrorText(err.message);
+          result = toolErrorText(plainSaveError(err, dataDir).message);
         }
         result = clip(String(result), 30_000);
         if (status === 'done' && !agentScope.getStore() && (['write_file', 'edit_file', 'multi_edit', 'append_file', 'make_qr'].includes(name) || OFFICE_TOOLS.includes(name))) { savedAFile = true; editSeq = ++stepNo; writtenPaths.push(String(parsed?.path ?? 'file.docx')); } // RT3: something is saved in the folder
@@ -5657,7 +5657,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
               result = NEEDS_SIGN_IN;
               signIn = { needsSignIn: true, serverId: entry.server.id };
             }
-          } else result = toolErrorText(err.message);
+          } else result = toolErrorText(plainSaveError(err, dataDir).message);
         }
         // W6-21: a tool result is no longer cut at 8,000 characters. Up to 50,000 go to the model whole; past that the
         // middle is left out, and the whole of it is saved in .bunny/notes (below) so it can be read in parts.
@@ -5688,7 +5688,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         const running = callScope.getStore();
         try { return await hopJudge.run(makeHop(), () => runToolBody(call)); } // PG-1: the website rules at every hop of every fetch this call makes
         catch (err) {
-          if (!running.refused) throw err;
+          if (!running.refused) throw plainSaveError(err, dataDir);
           await logStep({ role: 'assistant', kind: 'tool_call', tool: running.line, status: 'denied', content: '', result: NO_NOTE }); send('tool', { tool: running.line, status: 'denied', result: NO_NOTE });
           return NO_NOTE;
         } finally {
