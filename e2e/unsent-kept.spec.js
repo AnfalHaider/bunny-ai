@@ -158,3 +158,102 @@ test('a send that never arrived, left with /new while Bunny cannot be reached: w
   await expect(page.locator('#input')).toHaveValue('never arrived');
   await expect(page.locator('#pending-files')).toContainText('kept.txt');
 });
+
+// Tech Lead: words are stored only when the page really loads. What was sent after the button was offered does not come back at a later reload.
+test('words sent after the load-again button was offered do not come back at a later reload', async ({ page, request }) => {
+  const [first, second] = await twoChats(page, request);
+  await open(page, first);
+  await expect(page.locator('#messages')).toContainText('the first chat');
+  await attach(page, 'waiting.txt');
+  await page.locator('#input').fill('words sent afterwards');
+  await goneAndBack(page);
+  await expect(page.getByRole('button', { name: 'Bunny is back. Load the page again' })).toBeVisible({ timeout: 10_000 });
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#messages .msg.user')).toHaveCount(2);
+  await expect(page.locator('#stop')).toBeHidden();
+  expect(await page.evaluate(() => sessionStorage.getItem('bunny.drafts'))).toBe(null);
+  await page.reload();
+  await expect(page.locator('#messages .msg.user')).toHaveCount(2);
+  await page.waitForTimeout(1000);
+  await expect(page.locator('#input')).toHaveValue('');
+});
+
+// Security: a private chat leaves nothing, in memory for another chat or in the tab's store.
+test('words left unsent in a private chat reach no other chat and are never stored', async ({ page, request }) => {
+  await ready(page, request, {});
+  await send(page, 'an ordinary chat');
+  await ended(page);
+  const chat = chatId(page);
+  await page.evaluate(() => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function kept(k, v) { window.name += `${k}=${v};`; return real.call(this, k, v); };
+  });
+  const incognito = () => page.locator('#incognito').click();
+  // out by opening a chat
+  await incognito();
+  await page.locator('#input').fill('private one');
+  await open(page, chat);
+  await expect(page.locator('#messages')).toContainText('an ordinary chat');
+  await expect(page.locator('#input')).toHaveValue('');
+  await page.locator('#new-chat').click();
+  await expect(page.locator('#input')).toHaveValue('');
+  // out by the Back button, which starts an ordinary chat
+  await open(page, chat);
+  await incognito();
+  await page.locator('#input').fill('private two');
+  await page.goBack();
+  await expect.poll(() => page.locator('#input').inputValue()).not.toContain('private');
+  // and while still in it, when the page loads itself again
+  await incognito();
+  await page.locator('#input').fill('private three');
+  await goneAndBack(page);
+  await expect.poll(() => page.evaluate(() => window.notLoadedAgain ?? false), { timeout: 10_000 }).toBe(false);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.name)).not.toContain('private');
+  await expect(page.locator('#input')).toHaveValue('');
+});
+
+test('Leave, while a reply is being written: the words typed and not sent are kept', async ({ page, request }) => {
+  await ready(page, request, { endMs: 4000 });
+  await send(page, 'the first chat');
+  await ended(page);
+  const first = chatId(page);
+  await send(page, '/new');
+  await send(page, 'the second chat');
+  await expect(page.locator('#messages')).toContainText('The whole answer.');
+  const second = chatId(page);
+  await page.locator('#input').fill('typed before leaving');
+  await open(page, first);
+  await page.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(page.locator('#messages')).toContainText('the first chat');
+  await open(page, second);
+  await expect(page.locator('#input')).toHaveValue('typed before leaving');
+});
+
+// The Chief: the bar covers nothing, the page works under it, and it goes once no file is waiting.
+test('the load-again bar covers no button, a message with a file can be sent under it, and then the bar is gone', async ({ page, request }) => {
+  await ready(page, request, {});
+  await send(page, 'an ordinary chat');
+  await ended(page);
+  await attach(page, 'waiting.txt');
+  await page.locator('#input').fill('send me');
+  await goneAndBack(page);
+  await expect(page.getByRole('button', { name: 'Bunny is back. Load the page again' })).toBeVisible({ timeout: 10_000 });
+  for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(size);
+    await page.waitForTimeout(400);
+    const covered = await page.evaluate(() => [...document.querySelectorAll('.app button, .app a, #input')].filter((el) => {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') return false;
+      const x = r.left + r.width / 2; const y = r.top + r.height / 2;
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
+      return Boolean(document.elementFromPoint(x, y)?.closest('#bunny-not-running'));
+    }).map((el) => el.id || el.textContent.trim().slice(0, 30)));
+    expect(covered, `under the bar at ${size.width}`).toEqual([]);
+    await page.locator('#send, #input').first().click({ trial: true });
+  }
+  await page.locator('#input').press('Enter');
+  await expect(page.locator('#messages .msg.user')).toHaveCount(2);
+  await expect(page.locator('#bunny-not-running')).toHaveCount(0);
+  expect(await page.evaluate(() => window.notLoadedAgain)).toBe(true); // it went without loading the page again
+});

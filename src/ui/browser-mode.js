@@ -38,8 +38,12 @@ export async function windowOnlyLocked(fetchImpl = globalThis.fetch) {
 export const resetBrowserMode = () => { locked = null; level = null; };
 
 let beforeReload = null;
-/** The page's own say before it loads itself again: it keeps what is unsent, and answers false when the reload would drop what only the person can give back. */
-export const setBeforeReload = (fn) => { beforeReload = fn; };
+let waiting = null;
+/**
+ * The page's own say before it loads itself again: it keeps what is unsent, and answers false when the reload would drop what only the person can give back
+ * (`fn(true)`: the person chose to load it all the same). `stillWaiting` says whether there is still anything of that kind.
+ */
+export const setBeforeReload = (fn, stillWaiting) => { beforeReload = fn; waiting = stillWaiting; };
 
 /** Bunny is back but files are waiting: the cover goes, so they can still be sent, and loading the page again is the person's choice. */
 function offerReload(doc, wrap, reload) {
@@ -47,7 +51,7 @@ function offerReload(doc, wrap, reload) {
   button.type = 'button';
   button.className = 'btn btn-primary';
   button.textContent = 'Bunny is back. Load the page again';
-  button.addEventListener('click', () => { beforeReload?.(); reload(); });
+  button.addEventListener('click', () => { beforeReload?.(true); reload(); });
   const note = doc.createElement('span');
   note.textContent = 'Loading it drops the files you haven’t sent.';
   wrap.dataset.back = '1';
@@ -55,6 +59,8 @@ function offerReload(doc, wrap, reload) {
   wrap.style.cssText = 'flex:none;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;background:var(--bg,#ffffff);color:var(--text,#1f2023);border:1px solid var(--line,#d9d9de);border-radius:12px;padding:8px 12px;font:14px/1.4 system-ui,sans-serif';
   wrap.replaceChildren(button, note);
   doc.body.prepend?.(wrap); // its own room at the top: nothing of the page is under it
+  // nothing left that a reload would drop: the bar has nothing to say (the page fetches a restarted Bunny's new token by itself, see token.js)
+  const watch = waiting && globalThis.setInterval(() => { if (!waiting()) { globalThis.clearInterval(watch); wrap.remove(); } }, 500);
 }
 
 /** The "Bunny is not running" page, built from text only. Returns the element (also appended to the document). */

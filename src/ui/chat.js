@@ -3152,7 +3152,7 @@ async function openChatInPlace(id, { push = true } = {}) {
   const mine = ++switchToken;
   const leaving = state.sessionId;
   const typed = $('input').value;
-  if (typed.trim()) (state.drafts ??= new Map()).set(leaving ?? 'new', typed);
+  if (typed.trim() && !state.incognito) (state.drafts ??= new Map()).set(leaving ?? 'new', typed); // a private chat leaves nothing
   $('input').value = '';
   $('error').textContent = '';
   state.pendingFolder = null; state.pendingMode = null; state.pendingEffort = null; // what was being set up for an unsent new chat does not follow
@@ -3176,7 +3176,9 @@ async function openChatInPlace(id, { push = true } = {}) {
 /** A reply being written stops when its chat is left: that is asked first. True to go (also when nothing is being written). */
 async function mayLeaveReply() {
   if (!state.streaming) return true;
-  return (await askConfirm({ title: 'The reply is still being written.', lines: ['If you leave now, it stops.', ...(waitLine.held() ? ['The message waiting in line is not sent.'] : [])], stay: 'Stay', action: 'Leave', danger: false })).ok;
+  const go = (await askConfirm({ title: 'The reply is still being written.', lines: ['If you leave now, it stops.', ...(waitLine.held() ? ['The message waiting in line is not sent.'] : [])], stay: 'Stay', action: 'Leave', danger: false })).ok;
+  if (go) keepUnsentForReload(true); // Leave replaces the page: the words typed and not sent come back; files are dropped, as before
+  return go;
 }
 
 /** New chat asked for by the person. While a reply is coming in they are asked, and Leave replaces the page, as the other ways out do. */
@@ -3278,6 +3280,7 @@ function startNewChat({ incognito = false } = {}) {
   keepRefusedFiles(state.sessionId);
   state.wakeSettle?.(); // a wait for a broken send sees at once that its chat was left
   state.sessionId = null;
+  if (state.incognito && !incognito) $('input').value = ''; // nothing typed in a private chat goes into an ordinary one
   if (state.drafts?.has('new')) { $('input').value = state.drafts.get('new'); state.drafts.delete('new'); }
   state.greeting = null; // a fresh chat gets a fresh greeting
   state.greetingSeed = 1 + Math.floor(Math.random() * 2147483645);
@@ -3514,7 +3517,7 @@ function queueTurn(entry) {
 function cancelQueued({ silent = false, keepDraft = false } = {}) {
   if (!state.queued) return;
   // Leaving the chat: the waiting text goes back to that chat's composer as a draft, never lost.
-  if (keepDraft && state.queued.mode !== 'retry' && state.queued.text) (state.drafts ??= new Map()).set(state.sessionId ?? 'new', state.queued.text);
+  if (keepDraft && !state.incognito && state.queued.mode !== 'retry' && state.queued.text) (state.drafts ??= new Map()).set(state.sessionId ?? 'new', state.queued.text);
   state.queued = null;
   clearTimeout(state.networkTimer);
   setOfflineChip(false);
@@ -3910,8 +3913,16 @@ const UNSENT = 'bunny.unsent';
 
 const DRAFTS = 'bunny.drafts';
 
+/** Files not sent yet, anywhere: a reload would drop them. */
+function filesWaiting() {
+  const held = waitLine.held();
+  return state.pendingFiles.length + [...(state.draftFiles?.values() ?? [])].reduce((n, list) => n + list.length, 0) + (held?.files.length ?? 0) + (state.queued?.files?.length ?? 0) + (state.unsettledFiles ?? 0);
+}
+
 /** Before the page loads itself again: what is typed and not sent, in every chat, is kept in this tab (a private chat's is not stored). False when files are waiting, or the words could not be kept. */
-function keepUnsentForReload() {
+function keepUnsentForReload(dropFiles = false) {
+  // stored only when the page is really about to load: a copy left behind would bring words back after they were sent
+  if (!dropFiles && filesWaiting()) { try { sessionStorage.removeItem(DRAFTS); } catch { /* nothing was stored */ } return false; }
   const all = new Map(state.drafts ?? []);
   const add = (chat, words) => { if (chat && chat !== 'private' && words?.trim()) all.set(chat, [all.get(chat), words].filter(Boolean).join('\n')); };
   const held = waitLine.held();
@@ -3923,8 +3934,7 @@ function keepUnsentForReload() {
   try {
     if (all.size) sessionStorage.setItem(DRAFTS, JSON.stringify([...all])); else sessionStorage.removeItem(DRAFTS);
   } catch { return false; }
-  const files = state.pendingFiles.length + [...(state.draftFiles?.values() ?? [])].reduce((n, list) => n + list.length, 0) + (held?.files.length ?? 0) + (state.queued?.files?.length ?? 0) + (state.unsettledFiles ?? 0);
-  return files === 0;
+  return true;
 }
 
 /** After that reload: each chat's words wait for it again, and the open one's are in the box. */
@@ -5940,7 +5950,7 @@ async function boot() {
   else { if (!state.streaming) paintMessages(); renderContext(null); } // a message sent while the page was starting keeps its live reply
   restoreDrafts();
   // not reloading: the chat list may have been read while Bunny was away, and the chat that holds the words has to be on it
-  setBeforeReload(() => { const reload = keepUnsentForReload(); if (!reload) loadSessions().catch(() => {}); return reload; });
+  setBeforeReload((dropFiles) => { const reload = keepUnsentForReload(dropFiles); if (!reload) loadSessions().catch(() => {}); return reload; }, filesWaiting);
   if (!state.sessionId && new URLSearchParams(location.search).has('incognito')) startNewChat({ incognito: true }); // asked for while a reply was being written
   paintFirstRun();
   renderMode();
