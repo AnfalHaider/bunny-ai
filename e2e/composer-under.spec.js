@@ -101,13 +101,16 @@ for (const w of [390, 360, 320]) {
       await page.goto('/');
       await expect(page.locator('#picker-button .label')).toBeVisible();
       const m = await page.evaluate(() => {
-        const r = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return { left: b.left, right: b.right, width: b.width }; };
+        const r = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width }; };
         return { chip: r('picker-button'), send: r('send'), attach: r('attach'), voice: r('voice') };
       });
-      expect(m.chip.right).toBeLessThanOrEqual(m.send.left - 4);
+      // owner-b3 (approved): on an upright phone the model has its own row above Send, the mic and +
+      expect(m.chip.bottom).toBeLessThanOrEqual(m.send.top - 4);
+      expect(m.chip.right).toBeLessThanOrEqual(w);
+      expect(m.chip.left).toBeGreaterThanOrEqual(0);
       expect(m.send.width).toBeGreaterThanOrEqual(35);
       expect(m.attach.width).toBeGreaterThanOrEqual(30);
-      expect(m.chip.left).toBeGreaterThanOrEqual(m.voice.right);
+      expect(m.chip.bottom).toBeLessThanOrEqual(m.voice.top - 4);
     });
   }
 }
