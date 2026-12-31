@@ -76,6 +76,8 @@ test.describe('a folder change while a reply runs', () => {
     await page.locator('#input').fill('please keep going');
     await page.locator('#send').click();
     await expect(page.locator('#stop')).toBeVisible({ timeout: 15_000 });
+    // the model's first words too: Stop shows before them, and a model closed that early is rightly tried again, so the reply is still running
+    await expect(page.locator('#messages')).toContainText(steps[0].say);
     return { made, other };
   }
   const dialog = (page) => page.locator('.confirm-modal');
