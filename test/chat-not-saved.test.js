@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createSessionStore } from '../src/server/sessions.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp, post, json } from './helpers.js';
@@ -116,6 +117,78 @@ test('once the disk takes it again, the next save keeps everything, and until th
   assert.ok(!renamed.ok, 'a rename that could not be saved is not said to be saved');
   await c.open();
   assert.match((await c.send('plan my week once more')).text, /event: done/);
-  const onDisk = JSON.parse(await (await import('node:fs/promises')).readFile(c.file, 'utf8'));
+  const onDisk = JSON.parse(await readFile(c.file, 'utf8'));
   assert.deepEqual(words(onDisk), ['plan my week', 'answer 1', 'plan my week once more', 'answer 2']);
+});
+
+// Steps: an action that ran must never run again because its record could not be saved.
+const call = (res, name, args, id) => res.end(`${sse({ tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }] }, 'tool_calls')}data: [DONE]\n\n`);
+const windows = process.platform === 'win32';
+
+/** A Code chat on Auto in an invented folder. The model writes one line, then runs a command that writes one line, then answers. `at` shuts the chat before that turn. */
+async function stepping(t, at, { hold = false } = {}) {
+  const folder = await mkdtemp(join(tmpdir(), 'bunny-once-'));
+  await writeFile(join(folder, 'wrote.txt'), '');
+  let letGo;
+  const held = new Promise((r) => { letGo = r; });
+  let waiting;
+  const reached = new Promise((r) => { waiting = r; });
+  t.after(async () => { letGo(); await rm(folder, { recursive: true, force: true }).catch(() => {}); });
+  let c;
+  c = await chat(t, async (n, res) => {
+    if (n === at) await c.shut();
+    if (n === 1) return call(res, 'append_file', { path: 'wrote.txt', text: 'once' }, 'w1');
+    if (n === 2) return call(res, 'run_command', { command: 'Add-Content -Path ran.txt -Value once' }, 'r1');
+    if (hold) { waiting(); await held; }
+    return say(res, 'your week is planned');
+  });
+  for (const [key, value] of [['folder', folder], ['workMode', 'code'], ['permissionMode', 'auto']]) await c.set(key, value);
+  const times = async (name) => (await readFile(join(folder, name), 'utf8').catch(() => '')).split('once').length - 1;
+  const onceEach = async () => assert.deepEqual([await times('wrote.txt'), await times('ran.txt')], [1, 1], JSON.stringify((await c.read()).messages.filter((m) => m.kind === 'tool_call').map((m) => [m.tool, m.status, m.result])));
+  return { ...c, reached, onceEach };
+}
+
+for (const [at, when] of [[1, 'before the steps'], [2, 'between two steps'], [3, 'after the steps']]) {
+  test(`the save fails ${when}: each action runs exactly once and one model is asked`, { skip: !windows && 'PowerShell only' }, async (t) => {
+    const c = await stepping(t, at);
+    soundly(await c.send('plan my week', { workMode: 'code' }), /your week is planned/);
+    await c.onceEach();
+    assert.equal(c.model.asked.length, 3);
+    assert.deepEqual([...new Set(c.model.asked.map((a) => a.model))], ['bunny-code']);
+    const saved = (await c.read()).messages;
+    assert.equal(saved.filter((m) => m.kind === 'tool_call').length, 2);
+    assert.equal(saved.at(-1).content, 'your week is planned');
+  });
+}
+
+test('Stop still ends a reply whose chat cannot be saved, and nothing runs again', { skip: !windows && 'PowerShell only' }, async (t) => {
+  const c = await stepping(t, 1, { hold: true });
+  const reply = c.send('plan my week', { workMode: 'code' });
+  await c.reached;
+  assert.equal((await post(c.base, `/api/sessions/${c.id}/stop`, {})).body.stopped > 0, true);
+  const { status, text } = await reply;
+  assert.equal(status, 200, text);
+  assert.doesNotMatch(text, /event: error|EPERM|EACCES|AppData/, text);
+  assert.equal(text.split(LINE).length - 1, 1, text);
+  await c.onceEach();
+  assert.equal(c.model.asked.length, 3);
+  assert.equal((await c.read()).messages.filter((m) => m.kind === 'tool_call').length, 2);
+});
+
+test("an undo record that cannot be closed does not fail the save of the reply that made it", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'bunny-undo-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = createSessionStore({ dir, onCheckpointed: async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); } });
+  const { id } = await store.create({ title: 'a' });
+  await store.append(id, { role: 'assistant', content: 'done', checkpoint: { id: '11111111-1111-4111-8111-111111111111' } });
+  assert.equal((await store.get(id)).messages.at(-1).content, 'done');
+});
+
+test('Retry on a chat that cannot be saved asks once more and ends as an answer', async (t) => {
+  const c = await chat(t, (n, res) => say(res, `answer ${n}`));
+  await c.send('plan my week');
+  await c.shut();
+  soundly(await c.send('', { retry: true }), /answer 2/);
+  assert.equal(c.model.asked.length, 2);
+  assert.deepEqual(words(await c.read()), ['plan my week', 'answer 1', 'answer 2']);
 });

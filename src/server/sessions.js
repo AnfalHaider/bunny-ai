@@ -340,7 +340,8 @@ export function createSessionStore({ dir, contextLimit = 200_000, onCheckpointed
     }
     await save(session);
     // REWIND: the reply that holds a checkpoint is saved, so the checkpoint can record which message it belongs to and what its files look like now
-    if (entry.checkpoint) await onCheckpointed?.(session.id, entry.checkpoint.id, entry.id);
+    // An undo record that cannot be closed is not a failed save of the reply: it is said like any other unsaved part.
+    if (entry.checkpoint) await Promise.resolve(onCheckpointed?.(session.id, entry.checkpoint.id, entry.id)).catch((err) => { console.warn(`chat: undo record not saved (${err.code ?? err.message})`); keeping.getStore()?.(); });
     return session;
   }
 
