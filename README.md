@@ -348,9 +348,22 @@ flowchart TD
 
 ---
 
+## New in v0.1.28
+
+Repairs, and clearer words when something goes wrong.
+
+- **A refused file no longer costs you the message.** If a file is too large or can't be read, your words and the file go back into the message box, and no other model answers without it. More than 8 files on one message is said before sending.
+- **Long chats open quickly.** On our test PC, a chat with 1,000 short messages took 17 seconds to open, and again after each message you sent. It now takes about half a second.
+- **After a broken connection, the page shows what was already written**, and Stop reacts at once.
+- **Typing a command such as /help while I answer** no longer removes the reply or a waiting question. If I can't show a question or permission card, the notice stays until the reply ends or you press Stop.
+- **I tell you when one of my own files is damaged or can't be read,** instead of quietly starting with an empty one. A damaged file is kept. For your settings, hooks, connections and own providers I keep a last good copy: restore it, or start fresh.
+- **If part of a chat can't be saved, the chat says so.**
+- **On a phone,** the model has its own row in the message box with larger buttons below it, projects and schedules are easier to use, and empty pages say what to do next.
+- **The Changes panel offers "Choose a folder"** when a chat has none.
+
 ## New in v0.1.27
 
-A small update with one repair. A message you send while I'm still answering now gets its whole reply on the page, and a fault on the page or a broken connection to me never sends your message a second time. A message that never arrived goes back into the box.
+A small update with one repair. A message you send while I'm still answering now gets its whole reply on the page, and a fault on the page or a broken connection to me no longer sends your message a second time by itself. A message that never arrived goes back into the box.
 
 ## New in v0.1.26
 
