@@ -1,5 +1,5 @@
 // GATE-WHY: why a gate step failed. Its own file so a test can import it (gate.mjs runs every check when imported).
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The lines that say why a step failed: how it ended, any spawn error, and the HUNG:/EXIT: lines a step printed (with the 20 lines after each). */
@@ -22,6 +22,25 @@ export function keepOutput(name, out, dir) {
   const file = join(dir, `${name.replace(/[^A-Za-z0-9._-]+/g, '-')}.txt`);
   writeFileSync(file, `${out.join('\n')}\n`);
   return file;
+}
+
+const STAMP = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/;
+
+/**
+ * Runs `write(folder)` with a new time-named folder under `root`, then removes all but the newest `keep` such folders. It never throws: keeping is a convenience,
+ * and neither the gate's result nor the rest of its report may depend on the disk taking it.
+ */
+export function keepSafely(root, write, { keep = 10, now = new Date() } = {}) {
+  try {
+    const result = write(join(root, now.toISOString().replace(/[:.]/g, '-')));
+    if (existsSync(root)) {
+      const old = readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && STAMP.test(e.name)).map((e) => e.name).sort().slice(0, -keep);
+      for (const name of old) rmSync(join(root, name), { recursive: true, force: true });
+    }
+    return { result, note: null };
+  } catch (err) {
+    return { result: null, note: `not kept: ${err.code ?? err.name}` }; // the code only: a message holds paths
+  }
 }
 
 /** The first non-empty line of a message, without colour codes. */

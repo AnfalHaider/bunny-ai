@@ -1,8 +1,28 @@
-// The GitHub and Google tools that no other test names. Stand-ins for both APIs: nothing leaves the test.
-import { test } from 'node:test';
+// The GitHub and Google tools that no other test names. Stand-ins for both APIs, no account of this PC, and nothing leaves the test.
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { githubClient, runGithubTool, GITHUB_TOOL_RISK } from '../src/server/github.js';
 import { runGoogleTool, GOOGLE_TOOL_RISK } from '../src/server/google.js';
+
+// no sign-in of this PC can be picked up: an empty folder for the GitHub CLI, and no token from the environment
+const ghDir = mkdtempSync(join(tmpdir(), 'bunny-gh-'));
+process.env.GH_CONFIG_DIR = ghDir;
+delete process.env.GH_TOKEN;
+delete process.env.GITHUB_TOKEN;
+after(() => rmSync(ghDir, { recursive: true, force: true }));
+
+// whatever goes past a stand-in (the real fetch, or any connection) is refused and noted; the last test fails on a note
+const left = [];
+globalThis.fetch = async (url) => { left.push(String(url)); throw new Error('this test reaches no real service'); };
+net.Socket.prototype.connect = function connect() {
+  left.push('a connection');
+  process.nextTick(() => this.destroy(new Error('this test makes no connection')));
+  return this;
+};
 
 /** Answers with `reply(url, init)` (undefined: not found) and records what was asked. */
 function fake(reply) {
@@ -96,4 +116,17 @@ test('calendar_create_event posts the event and says where it is', async () => {
   assert.equal(said, 'Added "Tasting" on 2026-11-20T15:00:00Z: https://calendar.example/e1');
   assert.equal(g.calls[0].method, 'POST');
   assert.deepEqual(g.calls[0].body, { summary: 'Tasting', description: '', start: { dateTime: '2026-11-20T15:00:00Z' }, end: { dateTime: '2026-11-20T16:00:00Z' }, attendees: [{ email: 'a@example.com' }] });
+});
+
+test('drive_search looks in names and text, keeps the bin out, and lists each file', async () => {
+  const g = fake((url) => (url.includes('carrot') ? { files: [{ id: 'f1', name: 'Plan', mimeType: 'application/vnd.google-apps.document', modifiedTime: '2026-11-20T10:00:00Z' }] } : { files: [] }));
+  const opts = { token: 't0', fetchImpl: g.fetchImpl };
+  assert.equal(await runGoogleTool('drive_search', { query: "carrot's" }, opts), '[f1] Plan (Google document) · 2026-11-20');
+  assert.equal(new URL(g.calls[0].url).searchParams.get('q'), "(name contains 'carrot\\'s' or fullText contains 'carrot\\'s') and trashed = false");
+  assert.equal(await runGoogleTool('drive_search', { query: 'none' }, opts), 'No files found.');
+  assert.equal(GOOGLE_TOOL_RISK.drive_search, 'read');
+});
+
+test('nothing in this file tried to leave this PC', () => {
+  assert.deepEqual(left, []);
 });
