@@ -5,6 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { chmod, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import * as realFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -147,4 +148,66 @@ test('a reply whose chat cannot be saved says so once and still answers', async 
     if (!shut && text.includes('event: delta')) { shut = true; await chmod(file, 0o444); } // Windows refuses to replace a read-only file
   }
   assert.equal(text.split('Bunny could not save part of this chat. Check that the disk has room.').length - 1, 1, text);
+  assert.match(text, /event: done/);
+  assert.doesNotMatch(text, /event: error/);
+});
+
+// The chat file can be shut at any moment: before the message is saved, or while the model is still silent.
+async function quietModel(t) {
+  let release;
+  let heard;
+  const gate = new Promise((r) => { release = r; });
+  const asked = new Promise((r) => { heard = r; });
+  const turns = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', async () => {
+      if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"bunny-code"}]}'); return; }
+      const mine = raw.includes('plan my week');
+      if (mine) { turns.push(raw); heard(); await gate; }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'The whole answer.' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { release(); server.closeAllConnections(); server.close(); });
+  return { url: `http://127.0.0.1:${server.address().port}/v1`, asked, release, turns };
+}
+
+async function quietChat(t) {
+  const model = await quietModel(t);
+  const { base, dataDir } = await startApp(t, { fake: false, discover: null });
+  const made = await post(base, '/api/providers/custom', { name: 'Scripted', baseUrl: model.url });
+  const chat = (await post(base, '/api/sessions', { title: 'a' })).body;
+  const file = join(dataDir, 'sessions', `${chat.id}.json`);
+  t.after(() => chmod(file, 0o666).catch(() => {}));
+  const send = () => fetch(`${base}/api/sessions/${chat.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'plan my week', providerId: made.body.id, model: 'bunny-code', auto: true }) });
+  return { model, file, send };
+}
+
+test('a chat that cannot be saved before the first words still gets its answer, and the model is asked once', async (t) => {
+  const { model, file, send } = await quietChat(t);
+  const answer = send(); // nothing comes back until the model speaks
+  await model.asked;
+  await chmod(file, 0o444);
+  model.release();
+  const text = await (await answer).text();
+  assert.match(text, /The whole answer\./);
+  assert.match(text, /event: done/);
+  assert.doesNotMatch(text, /event: error|EPERM/);
+  assert.equal(text.split('could not save part of this chat').length - 1, 1, text);
+  assert.equal(model.turns.length, 1);
+});
+
+test('a message that cannot be saved is refused in plain words before any model is asked', async (t) => {
+  const { model, file, send } = await quietChat(t);
+  model.release();
+  await chmod(file, 0o444);
+  const res = await send();
+  const body = await res.json();
+  assert.equal(body.code, 'chat.notSaved', JSON.stringify(body));
+  assert.equal(body.message, 'Bunny could not save part of this chat. Check that the disk has room.');
+  assert.ok(res.status >= 400);
+  assert.equal(model.turns.length, 0);
 });

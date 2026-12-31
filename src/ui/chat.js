@@ -2920,7 +2920,7 @@ function noteOnce(kind, text) {
 }
 
 /** Refusals the server makes before it saves anything: no other model is asked (the message would not be in that send), and the words and files go back into the box. */
-const refusedUnsaved = (code) => Boolean(code) && (code.startsWith('attachment.') || ['chat.busy', 'model.choose', 'model.notSelected', 'provider.notConnected'].includes(code));
+const refusedUnsaved = (code) => Boolean(code) && (code.startsWith('attachment.') || ['chat.busy', 'chat.notSaved', 'model.choose', 'model.notSelected', 'provider.notConnected'].includes(code));
 
 async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = null, offlineLocal = null, firstIsRetry = false, firstMood = 'waiting' }) {
   // W6-19: a picture job on a model chosen by hand that cannot see is said out loud, once, before it starts
