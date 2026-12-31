@@ -125,6 +125,8 @@ test('Changes: an empty chat with no folder says so and offers the folder picker
   await bench(page, 'diff');
   const empty = page.locator('#diff-content .diff-empty');
   await expect(empty.locator('p')).toHaveText('No changes yet. Choose a folder, and what Bunny changes there shows up here.');
+  const gap = await empty.evaluate((box) => box.querySelector('button').getBoundingClientRect().top - box.querySelector('p').getBoundingClientRect().bottom);
+  expect(Math.round(gap)).toBe(12);
   await empty.getByRole('button', { name: 'Choose a folder' }).click();
   await expect(page.getByRole('dialog').filter({ hasText: 'Choose a folder to work in' })).toBeVisible();
   await page.keyboard.press('Escape');
