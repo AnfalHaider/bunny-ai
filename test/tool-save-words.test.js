@@ -5,6 +5,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pcWorld } from './support/pc-world.mjs';
+import { hideInToolErrors, toolErrorText } from '../src/server/chat.js';
 import { post } from './helpers.js';
 
 const SENTENCE = 'This could not be saved. Check that the disk has room.';
@@ -63,4 +64,23 @@ test("an error about the person's own file in the chosen folder stays as it is: 
   const answer = w.toolAnswers()[0] ?? '';
   assert.match(answer, /EPERM|EACCES/, answer);
   assert.doesNotMatch(answer, new RegExp(SENTENCE.replaceAll('.', '\\.')), answer);
+});
+
+test("Bunny's own data folder is never written out in a tool's error, in any of its spellings", async (t) => {
+  const w = await pcWorld(t, { files: {}, settings: {} });
+  const own = w.dirs.data;
+  const forms = [own, own.toUpperCase(), own.replaceAll('\\', '/'), JSON.stringify(own).slice(1, -1)];
+  for (const form of forms) {
+    const said = toolErrorText(`could not rename '${form}\\artifacts\\a.json' now`);
+    assert.match(said, /could not rename 'Bunny's data folder/, said);
+    assert.ok(!said.toLowerCase().includes(form.toLowerCase()), said);
+  }
+  // beside it, and below the home folder, paths stay: the model needs them
+  for (const other of [`${own}-copy\\notes.txt`, join(own, '..', 'project', 'a.js'), 'C:\\Users\\someone\\project\\a.js']) assert.ok(toolErrorText(`no such file ${other}`).includes(other), other);
+});
+
+test('the short 8.3 spelling of the data folder is hidden too', () => {
+  hideInToolErrors('C:\\Users\\someone long\\AppData\\Local\\BunnyAI-data');
+  const said = toolErrorText("open 'C:\\Users\\SOMEON~1\\AppData\\Local\\BUNNYA~1\\x.json'");
+  assert.match(said, /open 'Bunny's data folder\\x\.json'/, said);
 });

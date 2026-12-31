@@ -1093,9 +1093,28 @@ export function declinedText(what) {
   return `The person declined ${w}. Don't do it, and don't do the same thing another way; carry on with the rest of the job without it, or ask the person.`;
 }
 
+// Bunny's own data folder holds the account name in its path: no tool error writes it out, however it is spelled. Nothing else is replaced (projects lie below the home folder).
+const ownFolders = new Map(); // folder as given -> what finds it in a message
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** One name of the path, or its short 8.3 spelling (SOMEON~1) where Windows would give it one. */
+const eitherSpelling = (name) => {
+  const [, stem, ext = ''] = /^(.*?)(?:\.([^.]*))?$/.exec(name);
+  if (stem.length <= 8 && ext.length <= 3 && !name.includes(' ')) return literal(name);
+  const short = stem.replace(/[ .]/g, '').slice(0, 6);
+  return `(?:${literal(name)}|${literal(short)}~\\d+${ext ? literal(`.${ext.slice(0, 3)}`) : ''})`;
+};
+export function hideInToolErrors(dir) {
+  const names = String(dir ?? '').split(/[\\/]+/).filter(Boolean);
+  if (names.length < 2) return; // never a whole drive
+  // either slash, also doubled as in JSON; a folder beside it whose name only starts the same is left alone
+  ownFolders.set(dir, new RegExp(`${names.map(eitherSpelling).join('(?:\\\\|/)+')}(?![\\w-])`, 'gi'));
+}
+
 /** RT4 (item 4): a failed tool comes back as "ERROR: ..." with one next step for the kinds of failure that have one. */
 export function toolErrorText(message) {
-  const m = String(message ?? '').replace(/\s+/g, ' ').trim() || 'The tool failed.';
+  let said = String(message ?? '');
+  for (const own of ownFolders.values()) said = said.replace(own, "Bunny's data folder");
+  const m = said.replace(/\s+/g, ' ').trim() || 'The tool failed.';
   let hint = 'Read the message, change something, and try a different approach.';
   if (/\bold_text was not found in\b/i.test(m)) hint = 'Read the file again, then copy the exact lines you want to change (an earlier edit may already have changed them).';
   else if (/not found|no such file|ENOENT|does not exist|cannot find|could not find/i.test(m)) hint = 'List the folder to see the real name, then try again with it.';

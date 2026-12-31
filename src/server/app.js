@@ -142,7 +142,7 @@ import { replyCaps as capsFor } from './caps.js';
 import { buildHistory, CONTINUE_NOTE } from './history.js';
 import { readScreenLines } from './ocr.js';
 import { screenIdsOf, removeScreens, pruneScreens } from './screensCleanup.js'; // LT-3: the pictures of the screen go with the chat, and after 30 days
-import { declinedText, toolErrorText } from './chat.js'; // RT4 (items 4, 10)
+import { declinedText, hideInToolErrors, toolErrorText } from './chat.js'; // RT4 (items 4, 10)
 import { workRecord } from './workRecord.js'; // RT4 (item 5)
 import { namedOutputs, missingOutputs } from './namedOutputs.js';
 import { pageRefs } from './pageRefs.js';
@@ -329,6 +329,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
   // what the network is called (Windows: its name and Private/Public); a test that names its own local address is not asked of Windows
   const networkProfile = networkProfileOverride ?? (lanAddressOverride ? async () => null : networkProfileOf);
   await mkdir(dataDir, { recursive: true });
+  hideInToolErrors(dataDir); // a tool's error never writes this folder (it holds the account name)
 
   // S-1: only Bunny's own pages may use the local API. The token is made here, lives in memory,
   // and is handed to the pages the server itself serves.
