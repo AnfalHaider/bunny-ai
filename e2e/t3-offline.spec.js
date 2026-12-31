@@ -155,14 +155,27 @@ test('T3-10 (real offline): the browser really cut off, the probe cannot be reac
   await expect(page.locator('#queued-msg')).toHaveCount(0, { timeout: 15_000 });
 });
 
-test('a failed request asks /api/network even when the browser still says it is online', async ({ page, request }) => {
+// A send that fails on the way to Bunny's own server is never sent again by itself, the internet gone or not: nothing waits to go later, and the words come back.
+test('a send that never reached Bunny is not queued to go later: the words come back to the box', async ({ page, request }) => {
   await ready(page);
   await request.put('/api/network', { data: { offline: true } }); // the network is gone, the window has not noticed
   await page.route(/\/api\/sessions\/[^/]+\/messages$/, (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
   await page.locator('#input').fill('sent as the line dropped');
   await page.locator('#send').click();
+  await expect(page.locator('#error')).toContainText('Not sent');
+  await expect(page.locator('#input')).toHaveValue('sent as the line dropped');
+  await expect(page.locator('#queued-msg')).toHaveCount(0);
+});
+
+test('the server reports that the network is gone under a send: the message waits to be tried again, on a narrow screen too', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await ready(page);
+  await request.put('/api/network', { data: { offline: true } });
+  await page.route(/\/api\/sessions\/[^/]+\/messages$/, (route) => route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'event: error\ndata: {"code":"chat.failed","message":"fetch failed","reason":"unreachable"}\n\n' }));
+  await page.locator('#input').fill('the server could not get out');
+  await page.locator('#send').click();
   await expect(page.locator('.offline-line')).toHaveText('You are offline. I will send this when the network is back.');
-  await expect(page.locator('#error')).toHaveText('');
+  await expect(page.locator('#input')).toHaveValue('');
 });
 
 test('a model on this PC picked by hand: its failure is its own, never "you are offline", and no other model is asked', async ({ page, request }) => {

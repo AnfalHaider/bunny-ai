@@ -238,6 +238,8 @@ const largeBodyBusy = new Set();
 const localRetries = new Map(); // chat id -> ids of local connectors already retried in it (E8)
 const replying = new Set(); // chats with a reply running (a rewind waits for it)
 const answering = new Map(); // chat id -> the response answering it: one reply per chat
+// A response that has ended or lost its reader no longer holds the chat.
+const stillAnswering = (id) => { const res = answering.get(id); return Boolean(res && !res.writableEnded && !res.destroyed); };
 
 function readBody(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
@@ -2919,7 +2921,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       // Opening a finished chat is reading it: it is no longer "ready".
       if (['ready', 'failed'].includes(replyStatus.get(sessionMatch[1])) && url.searchParams.get('seen') === '1') replyStatus.delete(sessionMatch[1]);
       return session
-        ? sendJson(res, 200, { ...session, context: sessions.context(session) })
+        ? sendJson(res, 200, { ...session, context: sessions.context(session), answering: stillAnswering(session.id) || undefined })
         : sendJson(res, 404, { code: 'session.notFound', message: 'No such session' });
     }
     if (sessionMatch && method === 'PATCH') {

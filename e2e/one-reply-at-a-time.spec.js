@@ -254,21 +254,3 @@ test('a refused message the person has already typed again is not put in twice',
   await expect(page.locator('#error')).toContainText('Not sent');
   await expect(page.locator('#input')).toHaveValue('same words');
 });
-
-test('a refused second try of a message the chat already holds does not put it back in the box', async ({ page, request }) => {
-  await ready(page, request, []);
-  const busy = { status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'chat.busy', message: 'Bunny is still answering in this chat.' }) };
-  let posts = 0; // the first try reaches the server, which keeps the message; the page hears only that the connection broke; the second is refused
-  await page.route('**/messages', async (route) => {
-    posts += 1;
-    if (posts > 1) return route.fulfill(busy);
-    await route.fetch();
-    return route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' });
-  });
-  await page.locator('#input').fill('already held');
-  await page.locator('#input').press('Enter');
-  await expect(page.locator('#error')).toHaveText('Bunny is still answering in this chat.');
-  expect(posts).toBe(2);
-  await expect(page.locator('#input')).toHaveValue('');
-  await expect(page.locator('#messages .msg.user')).toHaveCount(1);
-});

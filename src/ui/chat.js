@@ -1989,6 +1989,10 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
   let aborted = false;
   let errorCode = null;
   let gotDone = false;
+  let broken = false; // the line to Bunny itself broke: nothing is known about what the server has
+  let partLost = false;
+  let cardLost = false;
+  state.streamSeq = (state.streamSeq ?? 0) + 1; // a read-back that began before this reply must not paint over it
   let ranStep = false; // a step ran in this reply: no model on this PC may take the turn over and do it again
   // The reply is drawn as Markdown while it streams, a few times a second, so long
   // code arrives already folded instead of as a wall of text.
@@ -2082,6 +2086,10 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     onQuestion: (info) => { heard(); settleThinking(); flushNote(); working.set('asking'); showLiveQuestion(bodyEl, info); },
     onWaiting: (info) => notifyWaiting(info), // W6-25
     onNewChat: (info) => { state.pendingNewChat = info; },
+    onHandlerError: (err, event) => { // one notice and one log line for a reply; a card that did not show is being waited on, so the way out is named
+      if (!partLost && !cardLost) console.error(err);
+      if (['permission', 'question', 'capability'].includes(event)) { if (!cardLost) { cardLost = true; sayToast(say('send.cardNotShown')); } } else if (!partLost) { partLost = true; sayToast(say('send.partNotShown')); }
+    },
   };
   function flushNote() {
     const note = stripToolMarkup(segment);
@@ -2101,7 +2109,8 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
   } catch (err) {
     if (err.name === 'AbortError') {
       aborted = true;
-    } else {
+    } else if (!gotDone && !errorCode) { // after the end, or after the server said what went wrong, a break changes nothing
+      broken = true;
       errorCode = 'network';
       showError(err.message);
     }
@@ -2109,6 +2118,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
     // The connection ended with neither an answer nor an error: say so, so it is not just silence
     // (and Auto can try the next model).
     if (!gotDone && !errorCode && !aborted && !controller.signal.aborted) {
+      broken = true;
       errorCode = 'chat.noReply';
       showError('The reply stopped without finishing. Send "continue" to pick up where it stopped.');
     }
@@ -2122,7 +2132,7 @@ async function streamInto(bodyEl, { path, payload, mood = 'waiting', quietError 
   }
 
   state.replyFailed = Boolean(aborted || errorInfo || errorCode); // a waiting message is not sent after that
-  return { assembled, meter, aborted, errorCode, errorInfo, ranStep };
+  return { assembled, meter, aborted, errorCode, errorInfo, ranStep, broken };
 }
 
 /** Tool calls some models write out as text: they are run, so the markup is not shown. */
@@ -2159,7 +2169,7 @@ function foldSteps(msg) {
 /** A tool step, shown above the reply while it streams ("↳ Read src/app.js"). */
 function showLiveTool(bodyEl, info) {
   const msg = bodyEl.closest('.msg');
-  if (!msg) return;
+  if (!msg?.parentNode) return; // the reply's bubble was taken off the page by a repaint
   // A question shows as its own card (showLiveQuestion), not as a step line too.
   if (/(^| › )Asked: /.test(info.tool ?? '')) return;
   const lines = [...msg.parentNode.querySelectorAll('.live-tool')];
@@ -2362,7 +2372,8 @@ function showLiveTasks(bodyEl, tasks) {
   state.liveTasks = tasks; // kept for a chat that arrives while this reply runs
   const msg = bodyEl.closest('.msg');
   if (!msg) return;
-  let live = msg.parentNode.querySelector('.live-tasks');
+  let live = msg.parentNode?.querySelector('.live-tasks');
+  if (!msg.parentNode) return;
   if (!live) {
     live = element('div', { className: 'msg assistant live-tasks' });
     msg.before(live);
@@ -2949,7 +2960,7 @@ async function streamWithFallback({ bodyEl, text, files = [], job, skillCall = n
     // Any failure of the model itself (busy, refused, empty, cut off mid-work, unreachable)
     // goes to the next model. What was already done is saved, so the next one carries on from there.
     // offline, any failure moves on: a model that cannot start (no memory, file gone) says nothing about the next one
-    const errored = Boolean(result.errorCode) && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other'));
+    const errored = Boolean(result.errorCode) && !result.broken && (Boolean(offlineLocal) || (!notTheModel.has(result.errorCode) && result.errorInfo?.scope !== 'other'));
     if (!errored || result.aborted) break;
     // W6-5: what the server just learned is applied here at once, so Auto does not offer a dead model or a cooling provider again.
     if (result.errorInfo?.unavailable) { const dead = state.models.find((m) => m.providerId === pick.providerId && m.id === pick.id); if (dead) dead.unavailable = result.errorInfo.message ?? 'not available for this account'; }
@@ -3006,9 +3017,10 @@ async function streamReply({ retry = true } = {}) {
   const job = state.lastJob ?? jobFor(text, []);
   const { result, pick } = await streamWithFallback({ bodyEl, text, files: [], job, firstIsRetry: true, firstMood: 'retry' });
   const { assembled, meter } = result;
+  if (result.broken && !result.aborted) { await settleBrokenReply({ sentTo: state.sessionId }); return assembled; } // the turn is already saved: only waited for
   if (!result.errorCode && !result.aborted && pick && state.modelAuto) rememberAnswered(pick);
   if (meter) renderContext(meter);
-  await refreshSession();
+  if (result.errorCode || result.aborted) await refreshSession(); else await readBack(() => refreshSession());
   await loadSessions();
   return assembled;
 }
@@ -3047,9 +3059,12 @@ async function refreshSession({ expectAssistant = false } = {}) {
   // in a chat that already has replies, any would stop the wait before the stopped reply is saved (Q2-19).
   const assistants = (list) => list.filter((m) => m.role === 'assistant' && m.kind !== 'tool_call').length; // a tool step is not the reply (Q2-31)
   const known = assistants(state.session?.messages ?? []);
+  const seq = state.streamSeq;
+  const chat = state.sessionId;
+  const overtaken = () => Boolean(state.streaming) || state.streamSeq !== seq || state.sessionId !== chat; // a newer reply is on the page (its own end repaints), or another chat is
   for (let attempt = 0; attempt < 12; attempt += 1) {
-    const session = await getJSON(`/api/sessions/${state.sessionId}`);
-    if (replyBusy()) return; // the next message (one that waited in line) is being answered by now: a repaint would take its live reply off the page, and its end repaints anyway
+    const session = await getJSON(`/api/sessions/${chat}`);
+    if (overtaken()) return;
     state.session = session;
     renderRail(); // the Overview follows the reply
     state.messages = session.messages;
@@ -3057,6 +3072,7 @@ async function refreshSession({ expectAssistant = false } = {}) {
     if (!expectAssistant || hasReply) break;
     await new Promise((r) => setTimeout(r, 200));
   }
+  if (overtaken()) return;
   paintMessages();
   renderContext(state.session.context);
   if (state.sidePaneOpen) state.workPanes?.refresh();
@@ -3082,6 +3098,7 @@ async function openChatInPlace(id, { push = true } = {}) {
   $('error').textContent = '';
   state.pendingFolder = null; state.pendingMode = null; state.pendingEffort = null; // what was being set up for an unsent new chat does not follow
   document.querySelectorAll('.folder-confirm').forEach((n) => n.remove()); // a pick made in another chat is not carried over
+  keepRefusedFiles(leaving);
   if (state.pendingFiles?.length) { state.pendingFiles = []; renderPendingFiles(); }
   if (push && id !== leaving) history.pushState(null, '', `./index.html?s=${id}`);
   try {
@@ -3199,6 +3216,7 @@ function startNewChat({ incognito = false } = {}) {
   cancelQueued({ silent: true, keepDraft: true });
   clearPromptSuggestions(); // the last chat's suggested questions are about THAT chat
   leaveWaitLine();
+  keepRefusedFiles(state.sessionId);
   state.sessionId = null;
   if (state.drafts?.has('new')) { $('input').value = state.drafts.get('new'); state.drafts.delete('new'); }
   state.greeting = null; // a fresh chat gets a fresh greeting
@@ -3496,7 +3514,13 @@ function askAboutPcFile(row) {
 
 // ONE REPLY AT A TIME: set by send() before its first await and dropped once the reply has an outcome, so neither a second Enter nor one between two attempts starts another reply
 let answering = null; // the turn that holds it
-const replyBusy = () => Boolean(answering || state.streaming);
+const replyBusy = () => Boolean(answering || state.streaming || state.readingBack);
+
+/** A whole reply is read back before a waiting message goes, so it keeps its words and steps on the page; after 4 s the message goes anyway. */
+async function readBack(read) {
+  state.readingBack = true;
+  try { await Promise.race([read(), new Promise((resolve) => setTimeout(resolve, 4000))]); } finally { state.readingBack = false; setTimeout(() => waitLine.ended(), 0); }
+}
 
 async function send(forcedText = null) { // forcedText (a string): send exactly that, leaving the message box and its draft and files alone (the Continue button of a short answer)
   document.querySelectorAll('.local-error-card').forEach((n) => n.remove()); // a local model's error card goes when the next message is sent
@@ -3561,7 +3585,7 @@ async function firstAnswer(picks, ask) {
   let out = null;
   for (let i = 0; i < picks.length; i += 1) {
     out = await ask(picks[i], i);
-    if (!out.errorCode || out.aborted || out.assembled) break;
+    if (!out.errorCode || out.aborted || out.assembled || out.broken) break;
   }
   return out;
 }
@@ -3621,7 +3645,7 @@ async function sendTurn(forced, text, done) {
     };
     let answer = offlineLocal ? await firstAnswer(offlineLocal, ask) : await ask(null);
     // the network dropped under this send, before any words: the models on this PC are asked, as before a send
-    if (!offlineLocal && answer.errorCode && !answer.aborted && !answer.assembled && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
+    if (!offlineLocal && answer.errorCode && !answer.broken && !answer.aborted && !answer.assembled && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
       const local = await offlineModels();
       if (local.length) { setOfflineChip(true); state.tryingNote = offlineWords(local[0]); flashStatus(state.tryingNote, 30000); answer = await firstAnswer(local, ask); }
     }
@@ -3659,6 +3683,9 @@ async function sendTurn(forced, text, done) {
   }
 
   const sentTo = state.sessionId;
+  const before = state.messages.filter((m) => m.role === 'user').length; // the person's messages before this one
+  // whether the chat Bunny holds has this message: one more of the person's messages than before, and it is this one (the same words sent earlier do not count)
+  const holds = (session) => { const mine = (session?.messages ?? []).filter((m) => m.role === 'user'); return mine.length > before && mine.at(-1).content === text; };
   state.messages.push({ id: `pending-u-${Date.now()}`, role: 'user', content: text, local: true, attachments: files });
   state.messages.push({ id: `pending-a-${Date.now()}`, role: 'assistant', content: '', local: true });
   paintMessages();
@@ -3670,7 +3697,7 @@ async function sendTurn(forced, text, done) {
   let { result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal });
   let resent = false; // sent again for a turn the server may already hold
   // the network dropped under this reply: the same pick as before a send, on the turn the server already has
-  if (!result.aborted && result.errorCode && !ranStep && !offlineLocal && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
+  if (!result.aborted && !result.broken && result.errorCode && !ranStep && !offlineLocal && !isDevicePage() && askAfterFailure() && await networkDown({ failed: true })) {
     const local = await offlineModels();
     if (local.length) {
       $('error').textContent = '';
@@ -3681,22 +3708,28 @@ async function sendTurn(forced, text, done) {
   }
   // Right after Stop the new send can get there before the old reply has closed: it waits a moment and goes again.
   const stopped = state.stoppedAt ?? 0; // Stop pressed again during the wait ends it
-  for (let n = 0; n < 8 && result.errorCode === 'chat.busy' && state.sessionId === sentTo && Date.now() - stopped < 3000 && (state.stoppedAt ?? 0) === stopped; n += 1) {
+  for (let n = 0; n < 8 && result.errorCode === 'chat.busy' && attempt === 1 && !resent && state.sessionId === sentTo && Date.now() - stopped < 3000 && (state.stoppedAt ?? 0) === stopped; n += 1) {
     await new Promise((resolve) => setTimeout(resolve, 250));
     ({ result, pick, failures, attempt, ranStep } = await streamWithFallback({ bodyEl, text, files, job, skillCall, offlineLocal }));
+  }
+  // The line to Bunny broke: the message is not sent again, to any model. The chat says what became of it.
+  if (result.broken && !result.aborted) {
+    await settleBrokenReply({ sentTo, done, forced, text, files, held: holds, before });
+    return;
   }
   done(); // the reply is over: what follows may take a moment and must not turn a next message away
   // Refused because this chat is still answering (another window, a phone, or a reply just stopped): nothing was saved, so what was sent goes back into its chat's box.
   if (result.errorCode === 'chat.busy') {
     const why = result.errorInfo.message;
     // a refused SECOND try: the first one reached the server, which may have kept the message and be answering it now. Then nothing goes back, or it would be sent twice.
-    if ((resent || attempt > 1) && (await getJSON(`/api/sessions/${sentTo}`).catch(() => null))?.messages?.findLast((m) => m.role === 'user')?.content === text) {
+    if ((resent || attempt > 1) && holds(await getJSON(`/api/sessions/${sentTo}`).catch(() => null))) {
       if (state.sessionId === sentTo) await refreshSession().catch(() => {});
       $('error').textContent = why;
       return;
     }
     if (state.sessionId !== sentTo || state.incognito) { // the person is in another chat by now: its box and messages are not touched
       if (!forced && text) (state.drafts ??= new Map()).set(sentTo, [text, state.drafts.get(sentTo)].filter(Boolean).join('\n'));
+      for (const f of files) f.kept = true;
       if (files.length) (state.draftFiles ??= new Map()).set(sentTo, [...files, ...(state.draftFiles.get(sentTo) ?? [])]);
       $('error').textContent = say('send.refusedElsewhere', { why });
       return;
@@ -3704,7 +3737,7 @@ async function sendTurn(forced, text, done) {
     state.messages.splice(-2);
     const back = putRefusedBack(forced, text, files);
     await refreshSession().catch(() => {});
-    if (!replyBusy()) paintMessages();
+    if (!state.streaming) paintMessages();
     $('error').textContent = say(back ? 'send.refused' : 'send.refusedOnly', { why }) + (state.pendingFiles.length > MAX_FILES ? ` ${say('send.tooManyFiles', { n: MAX_FILES })}` : '');
     return;
   }
@@ -3733,16 +3766,89 @@ async function sendTurn(forced, text, done) {
     : (result.errorCode && !aborted ? (result.errorInfo?.message ?? 'The request failed.') : '');
 
   if (meter) renderContext(meter);
-  await refreshSession({ expectAssistant: aborted });
+  const read = () => refreshSession({ expectAssistant: aborted });
+  if (result.errorCode || aborted) await read(); else await readBack(read); // only after a whole reply does a message wait: after Stop or a failure the next send goes at once
   // One line, not two: the server kept a note of the last failure, so the live line is shown only if it did not.
-  $('error').textContent = finalFailure && state.messages.at(-1)?.kind !== 'error' ? finalFailure : '';
-  $('status').textContent = '';
+  if (!state.streaming) { // the next reply's own lines are not wiped by this one's end
+    $('error').textContent = finalFailure && state.messages.at(-1)?.kind !== 'error' ? finalFailure : '';
+    $('status').textContent = '';
+  }
   await loadSessions();
   notifyReply();
   const moved = state.pendingNewChat;
   state.pendingNewChat = null;
   if (moved?.message) { await openNewChatWith(moved); return; }
   suggestNextPrompts().catch(() => {});
+}
+
+/**
+ * The line to Bunny's own server broke under a reply. Nothing is sent: the chat is read until Bunny answers, and waited for while the reply still runs (Stop ends it there).
+ * Then the chat is shown as Bunny has it; a message it never got goes back into the box. `held` says whether a saved message is the one just sent (none for Try again).
+ */
+async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text = '', files = [], held = null, before = 0 }) {
+  const stop = new AbortController();
+  stop.signal.addEventListener('abort', () => { sendJSON(`/api/sessions/${sentTo}/stop`, 'POST', {}).catch(() => {}); });
+  state.streaming = stop; // the reply counts as running: what is typed waits in line, and Stop is there
+  setStreaming(true);
+  done();
+  $('error').textContent = '';
+  $('status').textContent = '';
+  // the words are kept in this tab until it is known what became of them: the page may be loaded again while Bunny is away
+  if (held && text && !forced) sessionStorage.setItem(UNSENT, JSON.stringify({ chat: sentTo, text, before }));
+  const line = element('div', { className: 'offline-line', id: 'broken-line', role: 'status' });
+  $('messages').append(line);
+  let session = null;
+  let missed = 0;
+  for (let wait = 500; state.sessionId === sentTo; wait = Math.min(wait + 500, 5000)) {
+    // asked plainly, not through getJSON: in a browser that would cover the page and load it again, and what was typed would be gone
+    session = await fetch(`/api/sessions/${sentTo}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (session && !session.answering) break;
+    missed = session ? 0 : missed + 1;
+    if (session || missed > 2) { line.textContent = say(session ? 'send.lostRunning' : 'send.unreachable'); line.scrollIntoView({ block: 'end' }); }
+    if (!session && stop.signal.aborted) break;
+    await new Promise((resolve) => { const timer = setTimeout(resolve, wait); stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); }); // Stop does not wait for the next look
+  }
+  line.remove();
+  sessionStorage.removeItem(UNSENT);
+  state.streaming = null;
+  setStreaming(false);
+  if (state.sessionId !== sentTo) return;
+  if (held && !held(session)) {
+    state.messages.splice(-2);
+    const back = putRefusedBack(forced, text, files);
+    if (session) await refreshSession().catch(() => {});
+    paintMessages();
+    $('error').textContent = say(back ? 'send.refused' : 'send.refusedOnly', { why: say(session ? 'send.lost' : 'send.lostUnknown') });
+    return;
+  }
+  await refreshSession().catch(() => {});
+  await loadSessions();
+  notifyReply();
+}
+
+const UNSENT = 'bunny.unsent';
+
+/** The page was loaded again while a broken send was still unsettled: words the chat never got go back into its box. */
+function restoreUnsent() {
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(UNSENT)); } catch { /* nothing to restore */ }
+  if (!kept || kept.chat !== state.sessionId) return;
+  sessionStorage.removeItem(UNSENT);
+  const mine = state.messages.filter((m) => m.role === 'user');
+  if (mine.length > kept.before && mine.at(-1).content === kept.text) return;
+  const back = putRefusedBack(false, kept.text, []);
+  $('error').textContent = say(back ? 'send.refused' : 'send.refusedOnly', { why: say('send.lost') });
+}
+
+/** Files of a refused message stay with their chat: on leaving it they wait there, and are not carried to another. */
+function keepRefusedFiles(leaving) {
+  const kept = state.pendingFiles.filter((f) => f.kept);
+  if (!kept.length || !leaving) return;
+  (state.draftFiles ??= new Map()).set(leaving, kept);
+  const words = $('input').value; // New chat leaves typed words in the box: here they go with their files
+  if (words.trim()) { (state.drafts ??= new Map()).set(leaving, words); $('input').value = ''; }
+  state.pendingFiles = state.pendingFiles.filter((f) => !f.kept);
+  renderPendingFiles();
 }
 
 /** A refused send goes back beside what is in the box, oldest first: the refused words, then any that waited in line behind them, then the draft. Nothing twice. Says whether the words are there. */
@@ -3753,6 +3859,7 @@ function putRefusedBack(forced, text, files) {
   const there = now === text || now.startsWith(`${text}\n`);
   // words a button sent (Continue, Do this again) were never typed: they do not go on top of a draft
   if (!there && (!now || (!forced && text))) input.value = now ? `${text}\n${input.value}` : text;
+  for (const f of files) f.kept = true; // they stay with this chat, as its words do
   const missing = files.filter((f) => !state.pendingFiles.some((g) => g.name === f.name && g.data === f.data));
   if (missing.length) { state.pendingFiles = [...missing, ...state.pendingFiles]; renderPendingFiles(); }
   syncSendStop();
@@ -5697,7 +5804,7 @@ async function boot() {
   await loadSessions();
   await loadMcpServers();
   await loadAbilities();
-  if (state.sessionId) await openSession(state.sessionId);
+  if (state.sessionId) { await openSession(state.sessionId); restoreUnsent(); }
   else { if (!state.streaming) paintMessages(); renderContext(null); } // a message sent while the page was starting keeps its live reply
   if (!state.sessionId && new URLSearchParams(location.search).has('incognito')) startNewChat({ incognito: true }); // asked for while a reply was being written
   paintFirstRun();

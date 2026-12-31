@@ -132,21 +132,27 @@ export async function streamAt(path, body, handlers = {}) {
       } catch {
         continue;
       }
-      if (event === 'delta') onDelta?.(parsed.text ?? '');
-      else if (event === 'done') onDone?.(parsed);
-      else if (event === 'error') onError?.(parsed);
-      else if (event === 'compacted') onCompacted?.(parsed);
-      else if (event === 'working') handlers.onWorking?.(parsed);
-      else if (event === 'tool') handlers.onTool?.(parsed);
-      else if (event === 'permission') handlers.onPermission?.(parsed);
-      else if (event === 'browser') handlers.onBrowser?.(parsed);
-      else if (event === 'capability') handlers.onCapability?.(parsed);
-      else if (event === 'notice') handlers.onNotice?.(parsed);
-      else if (event === 'tasks') handlers.onTasks?.(parsed);
-      else if (event === 'thinking') handlers.onThinking?.(parsed);
-      else if (event === 'question') handlers.onQuestion?.(parsed);
-      else if (event === 'waiting') handlers.onWaiting?.(parsed);
-      else if (event === 'newChat') handlers.onNewChat?.(parsed);
+      // A fault in the page's own drawing of one part is not a broken connection: it is noted, and the reading goes on.
+      try {
+        if (event === 'delta') onDelta?.(parsed.text ?? '');
+        else if (event === 'done') onDone?.(parsed);
+        else if (event === 'error') onError?.(parsed);
+        else if (event === 'compacted') onCompacted?.(parsed);
+        else if (event === 'working') handlers.onWorking?.(parsed);
+        else if (event === 'tool') handlers.onTool?.(parsed);
+        else if (event === 'permission') handlers.onPermission?.(parsed);
+        else if (event === 'browser') handlers.onBrowser?.(parsed);
+        else if (event === 'capability') handlers.onCapability?.(parsed);
+        else if (event === 'notice') handlers.onNotice?.(parsed);
+        else if (event === 'tasks') handlers.onTasks?.(parsed);
+        else if (event === 'thinking') handlers.onThinking?.(parsed);
+        else if (event === 'question') handlers.onQuestion?.(parsed);
+        else if (event === 'waiting') handlers.onWaiting?.(parsed);
+        else if (event === 'newChat') handlers.onNewChat?.(parsed);
+      } catch (err) {
+        if (handlers.onHandlerError) handlers.onHandlerError(err, event);
+        else console.error(err);
+      }
     }
   }
 }
