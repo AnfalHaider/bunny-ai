@@ -29,6 +29,7 @@ for (const language of ['en', 'es', 'fr', 'ar']) {
       expect(Math.max(...row.map(middle)) - Math.min(...row.map(middle))).toBeLessThanOrEqual(1);
       expect(picker.y + picker.height).toBeLessThanOrEqual(Math.min(...row.map((b) => b.y)));
       expect(picker.height).toBeGreaterThanOrEqual(44);
+      expect(Number(await page.locator('#picker-button .label').evaluate((el) => getComputedStyle(el).fontWeight)), '"Best pick" is bold, as drawn').toBeGreaterThanOrEqual(700);
       // the branch (Code mode only) has its own line under the row
       expect(branch.height).toBeGreaterThanOrEqual(44);
       expect(branch.width).toBeGreaterThanOrEqual(44);

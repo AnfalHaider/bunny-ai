@@ -1408,8 +1408,8 @@ main.page h2 + .group, main.page p.sub + .group { margin-top: var(--sp-6); }
   height: 36px; padding: 0 13px; border-radius: var(--r-md);
   background: var(--ink); color: var(--on-ink); font-size: var(--fs-md); font-weight: var(--fw-semibold);
 }
-.page a { color: var(--accent); }
-.page a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.page a:not(.btn-primary) { color: var(--accent); } /* a primary button that is a link keeps a button's own words */
+.page a:not(.btn-primary):hover { text-decoration: underline; text-underline-offset: 3px; }
 .page > p:last-child, .page > .note:last-child { margin-top: var(--sp-16); font-size: var(--fs-xs); color: var(--text-faint); }
 .page > p.note:has(+ .page-links:last-child) { margin-top: var(--sp-6); }
 
@@ -3307,6 +3307,7 @@ body:has(> .recovery:not([hidden])) > .app { flex: 1; min-height: 0; height: aut
   .composer-row .offline-chip { order: -2; }
   .composer-row::after { content: ''; order: -1; flex: 0 0 100%; height: 0; margin-top: calc(-1 * var(--sp-3)); } /* ends the model's row */
   .composer .composer-row .picker-trigger { width: 100%; max-width: none; height: 44px; }
+  .composer .composer-row .picker-trigger.is-auto .label { font-weight: 700; } /* "Best pick" is bold, as drawn */
   .composer-row .row-chips { display: contents; } /* its chips stand in the row themselves */
   .composer-row .row-chips #branch-chip { order: 1; max-width: 100%; } /* Code mode only: the branch has a line of its own under the row */
   .composer-row .send-btn, .composer-row .stop-btn { order: 0; }

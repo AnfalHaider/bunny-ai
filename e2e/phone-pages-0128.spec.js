@@ -50,6 +50,7 @@ test('phone: Save and Cancel show only after a change, above the bar, and cover 
   const barTop = await page.locator('#phone-places').evaluate((el) => el.getBoundingClientRect().top);
   const held = await box(save);
   expect(held.height).toBeGreaterThanOrEqual(44);
+  await expect(form.locator('.pm-savebar'), 'the save bar has its top line').toHaveCSS('border-top-width', '1px');
   expect(held.y + held.height, 'above the phone bar').toBeLessThanOrEqual(barTop + 1);
   await words.fill('Answer in short sentences.');
   await expect(save, 'back to what was saved').toBeHidden();
