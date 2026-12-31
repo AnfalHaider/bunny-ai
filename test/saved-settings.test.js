@@ -344,3 +344,61 @@ test('without a good copy, Bunny does not pick an online model by itself', async
   assert.equal(picked.status, 200);
   await picked.text();
 });
+
+test('while any of the four waits, Auto asks; the other modes change only for settings', async (t) => {
+  for (const [name, store] of [['settings.json', 'settings'], ['hooks.json', 'hooks'], ['connections.json', 'connections'], ['custom-providers.json', 'providers']]) {
+    const dir = await folder(t);
+    const recovery = createRecovery({ dataDir: dir });
+    assert.equal(recovery.mode('auto'), 'auto', name);
+    await writeFile(join(dir, name), '[{');
+    await recovery.read(store);
+    assert.deepEqual(['auto', 'smart', 'plan', 'ask'].map(recovery.mode), ['ask', 'ask', 'plan', 'ask'], name);
+    assert.equal(recovery.mode('accept'), store === 'settings' ? 'ask' : 'accept', name);
+  }
+});
+
+// (with the connection list unreadable no online provider is connected, so there is no such chat to run: the test above covers that file)
+for (const name of ['settings.json', 'hooks.json', 'custom-providers.json']) {
+  test(`a chat set to Auto shows a card while ${name} cannot be read`, async (t) => {
+    const dir = await folder(t);
+    const work = await folder(t);
+    await writeFile(join(dir, 'settings.json'), JSON.stringify({ autoJudgeEnabled: false }));
+    const keys = new Map();
+    const secretStore = { get: async (k) => keys.get(k) ?? null, set: async (k, v) => { keys.set(k, v); }, delete: async (k) => { keys.delete(k); } };
+    let calls = 0;
+    const model = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"gpt-4o"}]}'); return; }
+        calls += 1;
+        const delta = calls === 1 ? { tool_calls: [{ index: 0, id: 'c1', function: { name: 'write_file', arguments: JSON.stringify({ path: 'one.txt', content: '1' }) } }] } : { content: 'done' };
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
+      });
+    });
+    await new Promise((r) => model.listen(0, '127.0.0.1', r));
+    t.after(() => new Promise((r) => model.close(r)));
+    const first = await startApp(t, { dataDir: dir, fake: false, secretStore });
+    await post(first.base, '/api/providers/openai/connect', { apiKey: KEY, baseUrl: `http://127.0.0.1:${model.address().port}/v1` });
+    await writeFile(join(dir, name), '[{');
+    const { base } = await startApp(t, { dataDir: dir, fake: false, secretStore });
+    const { body: chat } = await post(base, '/api/sessions', { title: 'a' });
+    for (const [key, value] of [['permissionMode', 'auto'], ['folder', work]]) {
+      await fetch(`${base}/api/sessions/${chat.id}/setting/${key}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }) });
+    }
+    const res = await fetch(`${base}/api/sessions/${chat.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'write', providerId: 'openai', model: 'gpt-4o', workMode: 'code' }) });
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let seen = '';
+    let asked = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      seen += decoder.decode(value, { stream: true });
+      const card = !asked && /event: permission\ndata: (.*)\n/.exec(seen);
+      if (card) { asked += 1; await post(base, `/api/sessions/${chat.id}/permission/${JSON.parse(card[1]).id}`, { allowed: false }); }
+    }
+    assert.equal(asked, 1);
+    assert.deepEqual(await readdir(work), []);
+  });
+}

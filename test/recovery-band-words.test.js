@@ -18,7 +18,20 @@ test('a held file says it could not be opened, and offers no choice', () => {
 test('several files: the old files are mentioned once, under the title', () => {
   const band = bandWords([{ store: 'hooks', copyFrom: null }, { store: 'providers', copyFrom: null }], say);
   assert.equal(band.title, 'recovery.title.many');
-  assert.equal(band.under, 'recovery.manyKept');
+  assert.match(band.under, /^recovery\.manyKept/);
   assert.deepEqual(band.rows.map((r) => r.rest), ['', '']);
   assert.equal(bandWords([{ store: 'hooks', copyFrom: null }], say).under, '');
+});
+
+test('every band says what Auto does: once under the title for several files, never twice with settings', () => {
+  for (const store of ['hooks', 'connections', 'providers']) {
+    assert.match(bandWords([{ store, copyFrom: null }], say).rows[0].first, / recovery\.autoAsks$/);
+    assert.match(bandWords([{ store, held: true, copyFrom: null }], say).rows[0].first, / recovery\.autoAsks$/);
+  }
+  const two = bandWords([{ store: 'hooks', copyFrom: null }, { store: 'providers', copyFrom: null }], say);
+  assert.equal(two.under, 'recovery.manyKept recovery.autoAsks');
+  assert.doesNotMatch(two.rows.map((r) => r.first).join(' '), /autoAsks/);
+  const withSettings = bandWords([{ store: 'settings', copyFrom: null }, { store: 'hooks', copyFrom: null }], say);
+  assert.equal(withSettings.under, 'recovery.manyKept');
+  assert.doesNotMatch(withSettings.rows.map((r) => r.first).join(' '), /autoAsks/);
 });
