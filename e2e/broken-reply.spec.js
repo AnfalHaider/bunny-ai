@@ -285,3 +285,33 @@ test('leaving the chat while the last reply is being read back: the waiting mess
   await page.locator(`a[href$="${here}"]`).first().click();
   await expect(page.locator('#input')).toHaveValue('still waiting');
 });
+
+test('/new while Bunny cannot be reached: words and files that never arrived wait in their chat', async ({ page, request }) => {
+  await ready(page, request, {});
+  await send(page, 'an earlier message');
+  await expect(page.locator('#messages')).toContainText('The whole answer.');
+  const chat = new URL(page.url()).searchParams.get('s');
+  const gone = /\/api\/sessions\/[a-f0-9-]{36}(\/messages|\/stop)?$/;
+  await page.route(gone, (route) => route.abort());
+  await page.locator('#file-input').setInputFiles({ name: 'kept.txt', mimeType: 'text/plain', buffer: Buffer.from('one') });
+  await send(page, 'never arrived');
+  await expect(page.locator('#broken-line')).toContainText('Bunny can’t be reached');
+  await send(page, '/new');
+  await expect(page.locator('#stop')).toBeHidden({ timeout: 2000 });
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#pending-files')).toBeHidden();
+  await page.unroute(gone);
+  await page.locator(`a[href$="${chat}"]`).first().click();
+  await expect(page.locator('#input')).toHaveValue('never arrived');
+  await expect(page.locator('#pending-files')).toContainText('kept.txt');
+});
+
+test('Try again that never reaches Bunny says the connection was lost', async ({ page, request }) => {
+  await ready(page, request, {});
+  await send(page, 'a question');
+  await expect(page.locator('#messages')).toContainText('The whole answer.');
+  await page.route('**/messages', (route) => route.abort());
+  await page.route(/\/api\/sessions\/[a-f0-9-]{36}$/, async (route) => { const res = await route.fetch(); const body = await res.json(); body.messages = body.messages.filter((m) => m.role === 'user'); await route.fulfill({ response: res, json: body }); }); // as Bunny holds it once the old reply is dropped
+  await page.locator('#messages .msg.assistant').getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('#error')).not.toHaveText('');
+});

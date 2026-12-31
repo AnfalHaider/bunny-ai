@@ -3217,6 +3217,7 @@ function startNewChat({ incognito = false } = {}) {
   clearPromptSuggestions(); // the last chat's suggested questions are about THAT chat
   leaveWaitLine();
   keepRefusedFiles(state.sessionId);
+  state.wakeSettle?.(); // a wait for a broken send sees at once that its chat was left
   state.sessionId = null;
   if (state.drafts?.has('new')) { $('input').value = state.drafts.get('new'); state.drafts.delete('new'); }
   state.greeting = null; // a fresh chat gets a fresh greeting
@@ -3728,9 +3729,7 @@ async function sendTurn(forced, text, done) {
       return;
     }
     if (state.sessionId !== sentTo || state.incognito) { // the person is in another chat by now: its box and messages are not touched
-      if (!forced && text) (state.drafts ??= new Map()).set(sentTo, [text, state.drafts.get(sentTo)].filter(Boolean).join('\n'));
-      for (const f of files) f.kept = true;
-      if (files.length) (state.draftFiles ??= new Map()).set(sentTo, [...files, ...(state.draftFiles.get(sentTo) ?? [])]);
+      keepForLater(sentTo, forced, text, files);
       $('error').textContent = say('send.refusedElsewhere', { why });
       return;
     }
@@ -3806,13 +3805,18 @@ async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text
     missed = session ? 0 : missed + 1;
     if (session || missed > 2) { line.textContent = say(session ? 'send.lostRunning' : 'send.unreachable'); line.scrollIntoView({ block: 'end' }); }
     if (!session && stop.signal.aborted) break;
-    await new Promise((resolve) => { const timer = setTimeout(resolve, wait); stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); }); // Stop does not wait for the next look
+    await new Promise((resolve) => { state.wakeSettle = resolve; const timer = setTimeout(resolve, wait); stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); }); // Stop does not wait for the next look
   }
   line.remove();
-  sessionStorage.removeItem(UNSENT);
   state.streaming = null;
   setStreaming(false);
-  if (state.sessionId !== sentTo) return;
+  if (state.sessionId !== sentTo) { // left in place (/new, /clear): what Bunny never got waits in its chat
+    if (held) session = (await fetch(`/api/sessions/${sentTo}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) ?? session;
+    if (held && !held(session)) keepForLater(sentTo, forced, text, files);
+    sessionStorage.removeItem(UNSENT);
+    return;
+  }
+  sessionStorage.removeItem(UNSENT);
   if (held && !held(session)) {
     state.messages.splice(-2);
     const back = putRefusedBack(forced, text, files);
@@ -3822,6 +3826,7 @@ async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text
     return;
   }
   await refreshSession().catch(() => {});
+  if (!held && (!session || session.messages.at(-1)?.role === 'user')) $('error').textContent = say(session ? 'send.lost' : 'send.lostUnknown'); // Try again that never arrived: the old reply is gone, so say why nothing took its place
   await loadSessions();
   notifyReply();
 }
@@ -3838,6 +3843,13 @@ function restoreUnsent() {
   if (mine.length > kept.before && mine.at(-1).content === kept.text) return;
   const back = putRefusedBack(false, kept.text, []);
   $('error').textContent = say(back ? 'send.refused' : 'send.refusedOnly', { why: say('send.lost') });
+}
+
+/** A message Bunny did not take, its chat already left: words and files wait there. Words a button sent are not typed text and are not kept. */
+function keepForLater(chat, forced, text, files) {
+  if (!forced && text) (state.drafts ??= new Map()).set(chat, [text, state.drafts.get(chat)].filter(Boolean).join('\n'));
+  for (const f of files) f.kept = true;
+  if (files.length) (state.draftFiles ??= new Map()).set(chat, [...files, ...(state.draftFiles.get(chat) ?? [])]);
 }
 
 /** Files of a refused message stay with their chat: on leaving it they wait there, and are not carried to another. */
