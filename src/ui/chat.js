@@ -3873,7 +3873,7 @@ async function settleBrokenReply({ sentTo, done = () => {}, forced = false, text
     missed = session ? 0 : missed + 1;
     if (session || missed > 2) { line.textContent = say(session ? 'send.lostRunning' : 'send.unreachable'); line.scrollIntoView({ block: 'end' }); }
     if (stop.signal.aborted && (!session || ++stopped > 3)) break; // Stop was pressed: a reply that will not end (a long tool) does not keep the person here
-    await new Promise((resolve) => { state.wakeSettle = resolve; const timer = setTimeout(resolve, wait); stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); }); // Stop does not wait for the next look
+    await new Promise((resolve) => { state.wakeSettle = resolve; const timer = setTimeout(resolve, stop.signal.aborted ? 300 : wait); stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); }); // Stop does not wait for the next look
   }
   line.remove();
   state.streaming = null;
