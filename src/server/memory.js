@@ -11,14 +11,14 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { createJsonFile, heldJson, isList } from './jsonFile.js';
+import { createJsonFile, heldJson, isList, soundEntries } from './jsonFile.js';
 
 const MAX_ENTRIES = 200;
 const MAX_LENGTH = 400;
 
 export function createMemoryStore({ file, fs, onDamaged }) {
   let memories = [];
-  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, empty: () => [] }), (value) => { memories = value; });
+  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, salvage: soundEntries, empty: () => [] }), (value) => { memories = value; });
   const load = () => kept.load();
   const persist = () => kept.save(memories);
 

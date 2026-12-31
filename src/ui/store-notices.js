@@ -13,18 +13,25 @@ const FOLD_FROM = 3;
 /** What the cards say for these rows: one each, or one that lists them all from the third on. `say(key)` gives the words. */
 export function noticeCards(rows, say) {
   const known = rows.filter((r) => KEYS[r.what]);
-  if (known.length >= FOLD_FROM) {
-    return [{
-      title: say('kept.many.title').replace('{n}', String(known.length)),
+  // a list that only lost some entries keeps its own card: "started with an empty list" would not be true of it
+  const parts = known.filter((r) => r.left).map((r) => ({
+    title: say(`kept.part.title.${KEYS[r.what]}`),
+    body: say(`kept.part.body.${KEYS[r.what]}`).replace('{left}', String(r.left)).replace('{of}', String(r.of)),
+    file: r.setAside,
+  }));
+  const whole = known.filter((r) => !r.left);
+  if (whole.length >= FOLD_FROM) {
+    return [...parts, {
+      title: say('kept.many.title').replace('{n}', String(whole.length)),
       body: say('kept.many.body'),
-      list: known.map((r) => ({ label: say(`kept.label.${KEYS[r.what]}`), file: r.setAside })),
+      list: whole.map((r) => ({ label: say(`kept.label.${KEYS[r.what]}`), file: r.setAside })),
     }];
   }
-  return known.map((r) => ({
+  return [...parts, ...whole.map((r) => ({
     title: say(`kept.title.${KEYS[r.what]}`),
     body: say(r.what === 'usage' || r.what === 'account' ? `kept.body.${r.what}` : 'kept.body'),
     file: r.setAside,
-  }));
+  }))];
 }
 
 const make = (tag, className, textContent) => Object.assign(document.createElement(tag), { className, ...(textContent ? { textContent } : {}) });

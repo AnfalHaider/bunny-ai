@@ -50,7 +50,7 @@ const dataDir = process.env.BUNNY_DATA_DIR
 // ---- desktop preferences (only the shell reads these) ----
 const prefsFile = join(app.getPath('userData'), 'desktop-prefs.json');
 let prefs = { theme: 'system', launchAtLogin: false, closeToTray: false, quickAskEnabled: false, quickAskShortcut: DEFAULT_SHORTCUT, keepAddress: false, fixedPort: null };
-const prefsDisk = createJsonFile({ file: prefsFile, shape: isObject, empty: () => ({}) });
+const prefsDisk = createJsonFile({ file: prefsFile, shape: isObject, empty: () => ({}), onDamaged: ({ setAside }) => console.warn(`desktop settings: not readable, kept as ${setAside}`) });
 // While the file cannot be opened, Bunny runs on what it has and writes nothing over it.
 let prefsRead = false;
 function readPrefs() {

@@ -13,7 +13,7 @@
  */
 import { randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
-import { createJsonFile, isList, isObject, logOnce } from './jsonFile.js';
+import { createJsonFile, isList, isObject, logOnce, soundEntries } from './jsonFile.js';
 import { dirname } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { execFile } from 'node:child_process';
@@ -357,7 +357,7 @@ export function createRemoteAccess({ file = null, logFile = null, now = () => Da
     })().catch((err) => { loading = null; throw err; });
     return loading;
   }
-  const logDisk = logFile ? createJsonFile({ file: logFile, shape: isList, empty: () => [] }) : null;
+  const logDisk = logFile ? createJsonFile({ file: logFile, shape: isList, salvage: soundEntries, empty: () => [] }) : null;
   if (logFile) loadActions().catch(() => {}); // read the saved log at once; every write waits for it
   let saving = Promise.resolve();
   function logAction(device, entry) {

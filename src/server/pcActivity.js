@@ -4,7 +4,7 @@
  * entries or 30 days, read from the file before anything is written to it, so a restart never writes over what is saved.
  */
 import { mkdir } from 'node:fs/promises';
-import { createJsonFile, isList } from './jsonFile.js';
+import { createJsonFile, isList, soundEntries } from './jsonFile.js';
 import { dirname } from 'node:path';
 
 export const ACTIVITY_MAX_ENTRIES = 500;
@@ -29,7 +29,7 @@ export function createPcActivity({ file = null, now = () => Date.now() } = {}) {
     })().catch((err) => { loading = null; throw err; }); // held: read again later, and nothing written over it meanwhile
     return loading;
   };
-  const disk = file ? createJsonFile({ file, shape: isList, empty: () => [] }) : null;
+  const disk = file ? createJsonFile({ file, shape: isList, salvage: soundEntries, empty: () => [] }) : null;
   if (file) load().catch(() => {});
 
   const text = (v, n) => String(v ?? '').replace(/[\r\n]+/g, ' ').slice(0, n);

@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { createJsonFile, heldJson, isList } from './jsonFile.js';
+import { createJsonFile, heldJson, isList, soundEntries } from './jsonFile.js';
 import { cleanWhen, decide, latestSlot } from './scheduleTimes.js';
 
 const MIN_INTERVAL_MINUTES = 1;
@@ -20,7 +20,7 @@ const everyOf = (when) => (when.type === 'weekly' ? 10_080 : 1440);
 
 export function createScheduleStore({ file, fs, onDamaged, now: clock = () => Date.now() }) {
   let schedules = [];
-  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, empty: () => [] }), (value) => { schedules = value; });
+  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, salvage: soundEntries, empty: () => [] }), (value) => { schedules = value; });
   const load = () => kept.load();
   const persist = () => kept.save(schedules);
 

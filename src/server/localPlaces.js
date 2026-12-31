@@ -40,7 +40,14 @@ export function createPlaces({
   const listings = new Map(); // entry id -> { real, folderId } from the last listing: the only way a page names a file in a folder
 
   const shape = (v) => isObject(v) && ['modelFolders', 'own'].every((k) => v[k] === undefined || isList(v[k]));
-  const kept = heldJson(createJsonFile({ file, onDamaged, shape, empty: () => ({}) }), async (value) => {
+  const salvage = (v) => {
+    if (!isObject(v) || !['modelFolders', 'own'].every((k) => v[k] === undefined || Array.isArray(v[k]))) return null;
+    const value = { ...v };
+    let left = 0; let of = 0;
+    for (const k of ['modelFolders', 'own']) if (v[k]) { value[k] = v[k].filter(isObject); of += v[k].length; left += v[k].length - value[k].length; }
+    return left ? { value, left, of } : null;
+  };
+  const kept = heldJson(createJsonFile({ file, onDamaged, shape, salvage, empty: () => ({}) }), async (value) => {
     st = { ...fresh(), ...value };
     // a figure stored by an earlier version may be too low: worked out again from a file that is still there, and only ever raised
     let raised = false;

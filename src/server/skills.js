@@ -10,7 +10,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { createJsonFile, heldJson, isList } from './jsonFile.js';
+import { createJsonFile, heldJson, isList, soundEntries } from './jsonFile.js';
 import { cleanFolders, inScope } from './scope.js';
 import { SKILL_NAMING_NOTE, bunnyText } from './bunnyText.js';
 
@@ -20,7 +20,7 @@ const INLINE_LIMIT = 3000;
 
 export function createSkillStore({ file, fs, onDamaged }) {
   let skills = [];
-  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, empty: () => [] }), (value) => { skills = value; });
+  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, salvage: soundEntries, empty: () => [] }), (value) => { skills = value; });
   const load = () => kept.load();
   const persist = () => kept.save(skills);
 

@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { createJsonFile, heldJson, isList } from './jsonFile.js';
+import { createJsonFile, heldJson, isList, soundEntries } from './jsonFile.js';
 import { looksSecret } from './secretLike.js';
 import { SENSITIVE } from './agentTools.js';
 
@@ -21,7 +21,7 @@ const refused = (message, code) => Object.assign(new Error(message), { code });
 
 export function createProjectStore({ file, fs, onDamaged }) {
   let projects = [];
-  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, empty: () => [] }), (value) => { projects = value; });
+  const kept = heldJson(createJsonFile({ file, fs, onDamaged, shape: isList, salvage: soundEntries, empty: () => [] }), (value) => { projects = value; });
   const load = () => kept.load();
   const persist = () => kept.save(projects);
 

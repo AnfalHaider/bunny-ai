@@ -3,6 +3,7 @@
  *
  *   no file            a first start: the empty value
  *   damaged            (nothing in it, not JSON, or the wrong shape) kept as <name>.unreadable-<time>, then the empty value
+ *   some bad entries   (lists that grant nothing, with `salvage`) copied to that name first, then the sound entries go on
  *   cannot be opened   tried again for about half a second, then the error: nothing is renamed or written
  *
  * A write goes to a temp file, is flushed to disk and renamed over the old one, so the file is always the old one or the new one.
@@ -21,6 +22,12 @@ const queues = new Map(); // file -> the last write asked for
 
 export const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const isList = (v) => Array.isArray(v) && v.every(isObject);
+/** For a list that grants nothing: the entries that are sound, and how many of how many were not. Null when there is nothing to carry on with. */
+export function soundEntries(v) {
+  if (!Array.isArray(v)) return null;
+  const value = v.filter(isObject);
+  return value.length ? { value, left: v.length - value.length, of: v.length } : null;
+}
 
 const two = (n) => String(n).padStart(2, '0');
 const stamp = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
@@ -49,9 +56,10 @@ const held = (err) => HELD.includes(err.code);
 const old = (names, base) => names.filter((n) => n.startsWith(`${base}.unreadable-`)).sort().slice(0, -KEEP);
 
 /**
- * @param {{ file: string, shape?: (value: any) => boolean, empty?: () => any, onDamaged?: (info: { file: string, setAside: string, at: string }) => any, fs?: typeof nodeFs }} options
+ * @param {{ file: string, shape?: (value: any) => boolean, salvage?: (value: any) => ({ value: any, left: number, of: number } | null), empty?: () => any,
+ *   onDamaged?: (info: { file: string, setAside: string, at: string, left?: number, of?: number }) => any, fs?: typeof nodeFs }} options
  */
-export function createJsonFile({ file, shape = () => true, empty = () => null, onDamaged = () => {}, fs = nodeFs }) {
+export function createJsonFile({ file, shape = () => true, salvage = null, empty = () => null, onDamaged = () => {}, fs = nodeFs }) {
   const dir = dirname(file);
   const base = basename(file);
 
@@ -68,6 +76,21 @@ export function createJsonFile({ file, shape = () => true, empty = () => null, o
     return { file: base, setAside: name, at: at.toISOString() };
   };
 
+  /** The copy is written, flushed and compared before anything may save over the file; it never replaces an earlier copy. */
+  async function keepCopy(name) {
+    const target = join(dir, name);
+    const bytes = await retried(() => fs.readFile(file), unread);
+    const handle = await fs.open(target, 'wx');
+    try {
+      try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
+      if (!Buffer.from(bytes).equals(Buffer.from(await retried(() => fs.readFile(target), unread)))) throw Object.assign(new Error('The copy does not match'), { code: 'copy.mismatch' });
+    } catch (err) {
+      await fs.rm(target, { force: true }).catch(() => {});
+      throw err;
+    }
+  }
+  const prune = async () => { for (const name of old(await fs.readdir(dir).catch(() => []), base)) await fs.rm(join(dir, name), { force: true }).catch(() => {}); };
+
   async function read() {
     let text;
     try { text = await retried(() => fs.readFile(file, 'utf8'), unread); } catch (err) {
@@ -77,10 +100,19 @@ export function createJsonFile({ file, shape = () => true, empty = () => null, o
     const good = parsed(text);
     if (good) return good.value;
     const info = asideName(await fs.readdir(dir).catch(() => []));
+    let part = null;
+    try { part = salvage?.(JSON.parse(text)) ?? null; } catch { /* not JSON: the whole file is damaged */ }
+    if (part && shape(part.value)) {
+      await keepCopy(info.setAside); // throws: nothing is written
+      await Promise.resolve(onDamaged({ ...info, left: part.left, of: part.of })).catch(() => {});
+      await write(part.value).catch((err) => logOnce(base, err)); // otherwise the next read finds it again and copies again
+      await prune();
+      return part.value;
+    }
     await Promise.resolve(onDamaged(info)).catch(() => {}); // told first: a stop between the two must not lose the word
     // if it cannot be moved, this throws: nothing may be written over it
     await retried(() => fs.rename(file, join(dir, info.setAside)), held).catch((err) => { if (err.code !== 'ENOENT') throw err; });
-    for (const name of old(await fs.readdir(dir).catch(() => []), base)) await fs.rm(join(dir, name), { force: true }).catch(() => {});
+    await prune();
     return empty();
   }
 

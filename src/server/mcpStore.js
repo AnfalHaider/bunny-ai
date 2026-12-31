@@ -6,7 +6,7 @@
  * (the route checks for that), so a configuration cannot start a program by accident.
  */
 
-import { createJsonFile, heldJson, isList } from './jsonFile.js';
+import { createJsonFile, heldJson, isList, soundEntries } from './jsonFile.js';
 import { checkPublicAddress } from './publicFetch.js';
 import { trustSnapshot } from './mcp.js';
 import { randomUUID } from 'node:crypto';
@@ -49,7 +49,7 @@ export function createMcpStore({ file, onDamaged, secrets = null, lookupImpl }) 
     return s.type === 'local' ? { ...shown, envNames: s.envNames ?? Object.keys(env ?? {}) } : { ...shown, hasKey: keySet === true };
   };
 
-  const kept = heldJson(createJsonFile({ file, onDamaged, shape: isList, empty: () => [] }), async (value) => { servers = value; await migrate(); });
+  const kept = heldJson(createJsonFile({ file, onDamaged, shape: isList, salvage: soundEntries, empty: () => [] }), async (value) => { servers = value; await migrate(); });
   const persist = () => kept.save(servers);
 
   /** Remove one stored setting; a store that has none of it is not an error. */
