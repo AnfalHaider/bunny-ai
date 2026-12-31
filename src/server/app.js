@@ -5856,7 +5856,7 @@ with settings: ${Object.keys(parsed.env).join(', ')}` : ''}` : '';
         if (req.bunnyRemote || req.bunnyDevice || settings.pcSearchNoticeShown === true) return;
         const cloud = (() => { try { return !/^(localhost|127\.|\[?::1)/.test(new URL(provider.baseUrl).hostname); } catch { return true; } })();
         send('notice', { text: `Search this PC is on, for finding files only. File names and folders it finds go to the model${cloud ? ` (to ${String(provider?.name ?? providerId ?? 'the provider').replace(/[^\w .-]/g, ' ').slice(0, 40)}, a cloud model)` : ''}. Turn it off in Settings › Capabilities.` });
-        await saveSettings({ pcSearchNoticeShown: true });
+        await saveSettings({ pcSearchNoticeShown: true }).catch((err) => console.warn(`settings: not saved (${err.code ?? err.message})`)); // the notice may show again; the search still runs
       };
       // F3: a local model that Bunny marks chat only (the screen says so: its context is under 16384, or an own file whose tools box is not ticked) is sent no tools
       const chatOnly = providerId === 'bunny-local' && (await registry.models(providerId).catch(() => []))?.find((m) => m.id === model)?.toolsOk !== true; // closed: an unknown model or a failed look-up gets no tools

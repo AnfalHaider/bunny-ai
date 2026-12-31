@@ -10,6 +10,7 @@ import { createSessionStore } from '../src/server/sessions.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp, post, json } from './helpers.js';
+import { pcWorld } from './support/pc-world.mjs';
 
 const LINE = 'Bunny could not save part of this chat. Check that the disk has room.';
 const sse = (delta, finish = null) => `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`;
@@ -263,4 +264,32 @@ test('a private chat leaves nothing on disk and nothing held', async (t) => {
   assert.match(await res.text(), /private answer/);
   assert.deepEqual(await readdir(join(dataDir, 'sessions')).catch(() => []), []);
   assert.deepEqual((await json(base, '/api/sessions')).body, []);
+});
+
+test('words already written when Stop is pressed stay in the chat, also when it cannot be saved', async (t) => {
+  let reached;
+  const waiting = new Promise((r) => { reached = r; });
+  let c;
+  c = await chat(t, async (n, res) => { res.write(sse({ content: 'the first half ' })); await new Promise((r) => setTimeout(r, 300)); await c.shut(); reached(); }); // never finishes by itself
+  const reply = c.send('plan my week');
+  await waiting;
+  await post(c.base, `/api/sessions/${c.id}/stop`, {});
+  const { text } = await reply;
+  assert.doesNotMatch(text, /event: error|EPERM|EACCES|AppData/, text);
+  assert.equal(text.split(LINE).length - 1, 1, text);
+  const last = (await c.read()).messages.at(-1);
+  assert.deepEqual([last.role, last.content.trim()], ['assistant', 'the first half']);
+});
+
+test('the first PC search notice cannot be remembered: the search still runs, and no error reaches the model or the screen', async (t) => {
+  const w = await pcWorld(t, { files: { 'Documents/tax return 2025.txt': 'Income was 104,250 dollars.' }, settings: { pcSearchEnabled: true }, calls: [['search_pc', { terms: ['tax'] }]] });
+  const file = join(w.dirs.data, 'settings.json');
+  await chmod(file, 0o444);
+  t.after(() => chmod(file, 0o666).catch(() => {}));
+  const { events } = await w.say('find my tax return');
+  const shown = JSON.stringify(events);
+  assert.ok(events.some((e) => e.event === 'done'), shown);
+  assert.ok(!events.some((e) => e.event === 'error'), shown);
+  assert.doesNotMatch(shown + w.toolAnswers().join('\n'), /EPERM|EACCES|settings\.json|not permitted/);
+  assert.match(w.toolAnswers().join('\n'), /tax return 2025/);
 });
