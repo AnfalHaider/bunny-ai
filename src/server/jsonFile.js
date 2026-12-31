@@ -188,7 +188,7 @@ const said = new Set();
 export function logOnce(kind, err) {
   if (said.has(kind)) return;
   said.add(kind);
-  console.warn(`${kind}: not saved (${err?.code ?? 'error'})`);
+  console.warn(`${kind}: its file could not be read or written (${err?.code ?? 'error'})`);
 }
 
 /** What the person has not yet been told about files that were set aside. Kept on disk until closed, and in memory if that cannot be written. */

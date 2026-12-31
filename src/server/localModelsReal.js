@@ -5,7 +5,7 @@
  * Rules kept here: a start only after the manifest re-check (localRuntimeInstall), only from the window or the person's typed Quick ask question or a model already running (LM-13, LM-14, LM-18),
  * the list shown is what is on disk (LM-3), the program is never set up from an allow list that is not complete (SP-2).
  */
-import { createJsonFile, isObject } from './jsonFile.js';
+import { createJsonFile, isObject, logOnce } from './jsonFile.js';
 import { freemem, totalmem } from 'node:os';
 import { lstat, mkdir, readFile, realpath, rm, stat, statfs } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -773,7 +773,8 @@ export function createRealLocalModels({ onPlacesDamaged,
   }
 
   const ready = { value: false };
-  async function refreshReady() { ready.value = (await pickerModels()).length > 0; }
+  // a saved file that cannot be opened leaves the local models out for now: it never stops Bunny, and nothing is written over it
+  async function refreshReady() { try { ready.value = (await pickerModels()).length > 0; } catch (err) { ready.value = false; logOnce('local models', err); } }
   return {
     placesView: guard(placesView), cancelCheck: async () => { placesImpl.cancelCheck(); return placesView(); }, startMove: guard(startMove), cancelMove: async () => { moving?.ctl.abort(); return placesView(); },
     chooseDownloadFolder: guard(changingFolder(async (path) => { await storeImpl.setDownloadFolder(path, { busy: busy() }); await refreshRoot(); return placesView(); })),

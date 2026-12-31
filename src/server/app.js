@@ -60,7 +60,7 @@ import { WEBAPP_PUBLIC_PATHS, isWebappPath, webappResponse } from './webapp.js';
 import { suggestMemories } from './suggestions.js';
 import { suggestionLines } from './suggestLines.js';
 import { createMemoryStore } from './memory.js';
-import { createJsonFile, createStoreNotices, isObject } from './jsonFile.js';
+import { createJsonFile, createStoreNotices, isObject, logOnce } from './jsonFile.js';
 import { createMcpStore } from './mcpStore.js';
 import { COMPUTER_TOOLS, DEVICE_LINE, addKind, browserKind, browserMatches, commandKind, commandMatches, computerKind, connectorKind, connectorMatches, editKind, editMatches, reasonLine, saveRuleFor } from './allowKinds.js';
 import { redactDeep, redactError } from './redactKey.js';
@@ -433,8 +433,8 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
     };
   };
   const localModels = localModelsOption ?? (localFake ? createLocalModels({ dataDir, fake: true }) : createRealLocalModels({ dataDir, toolCheck: { makeTools: checkTools, runToolCheck }, search: createLocalSearch({ fetchImpl: fetchHop, architectures: LOCAL_ARCHITECTURES }), installDirs: [process.resourcesPath, join(dirname(fileURLToPath(import.meta.url)), '..', '..')].filter(Boolean), projectFolders: () => [...chosenFolders], onPlacesDamaged: told('model folders') }));;
-  await localModels.load();
-  await localModels.refreshReady?.();
+  // held past the retries: Bunny starts without the local models and reads the file again when they are next asked for
+  await localModels.load().then(() => localModels.refreshReady?.()).catch((err) => logOnce('local models', err));
   const streamChat = watchKey(trackLocalCalls({ streamChat: streamChatRaw, localModels }), { keyTicket: (...a) => registry.keyTicket(...a), keyAnswered: (...a) => registry.keyAnswered(...a) }, () => { persistConnections().catch(() => {}); }); // T1, T2, T3: every model call is counted, and refuses a stopped or different local model
   /** The key for a provider's requests: Bunny local's is the running server's own, looked up per request and never stored (LM-2). */
   const providerKey = (id) => (id === 'bunny-local' ? (localModels.apiKey?.() ?? undefined) : secrets.get(`provider:${id}`));
@@ -3275,9 +3275,9 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       const scopeFolder = scopeCheck?.ok ? scopeCheck.folder : null;
       let skillText = null;
       if (settings.skillsEnabled !== false) {
-        if (!lean) skillText = await skills.context({ folder: scopeFolder });
+        if (!lean) skillText = await skills.context({ folder: scopeFolder }).catch((err) => { logOnce('skills', err); return null; });
         else {
-          const rows = (await skills.list({ enabledOnly: true })).filter((k) => inScope(k.folders, scopeFolder));
+          const rows = (await skills.list({ enabledOnly: true }).catch((err) => { logOnce('skills', err); return []; })).filter((k) => inScope(k.folders, scopeFolder));
           if (rows.length) {
             skillText = skillLines(rows, budget.skillChars);
             shortened.push('skills to one line each');
@@ -3289,7 +3289,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       if (skillText) history.unshift({ role: 'system', content: skillText });
       // S-4: the person called a skill by name (/name in the message box): the model is told to load it first
       if (settings.skillsEnabled !== false && typeof body.useSkill === 'string' && body.useSkill) {
-        const called = await skills.find(body.useSkill.slice(0, 80));
+        const called = await skills.find(body.useSkill.slice(0, 80)).catch(() => null);
         if (called && called.enabled !== false && inScope(called.folders, scopeFolder)) { calledSkill = called; history.unshift({ role: 'system', content: `The person asked for the skill "${called.name}": call read_skill with that name first, then follow it for this request.` }); }
       }
 
@@ -3750,7 +3750,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       }
 
       // Tools from the MCP servers the person has switched on, in Chat and in Code (M-2: the person wants Bunny to use them; Plan mode hides the ones that may write).
-      const inReach = settings.connectorsEnabled === false ? [] : (await mcp.list()).filter((s) => s.enabled && inScope(s.folders, scopeFolder));
+      const inReach = settings.connectorsEnabled === false ? [] : (await mcp.list().catch((err) => { logOnce('connectors', err); return []; })).filter((s) => s.enabled && inScope(s.folders, scopeFolder));
       // PG1-e: a connector whose host the person's website rules deny is not started, listed or offered at all (its calls are stopped too, in pgGate)
       const blockedServers = inReach.filter((s) => s.type !== 'local' && s.url && checkDomain(activeRules(), s.url)?.effect === 'deny');
       const servers = inReach.filter((s) => !blockedServers.includes(s));
@@ -3882,7 +3882,7 @@ export async function createApp({ speechFetch = null, confiner: confinerOption =
       }
       // AGENT-FLOW F2: which abilities are on and off right now, and how to get each (fixed wording from the real state; no tool, no grant). Not for the quick bar or a scheduled run: nobody can answer there.
       if (!textOnly && !scheduledTask && !lean) {
-        const asleep = settings.connectorsEnabled === false ? [] : (await mcp.list()).filter((c) => inScope(c.folders, scopeFolder) && (!c.enabled || c.status === 'error' || c.status === 'needsSignIn'))
+        const asleep = settings.connectorsEnabled === false ? [] : (await mcp.list().catch(() => [])).filter((c) => inScope(c.folders, scopeFolder) && (!c.enabled || c.status === 'error' || c.status === 'needsSignIn'))
           .map((c) => ({ name: c.name, state: !c.enabled ? 'off' : c.status === 'needsSignIn' ? 'needsSignIn' : 'failed' }));
         // after the app's own main system text (which stays first), not in front of it
         const mainAt = history.findIndex((m) => m.role === 'system' && String(m.content).includes('You are Bunny AI'));
