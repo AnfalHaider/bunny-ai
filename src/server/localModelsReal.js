@@ -227,7 +227,7 @@ export function createRealLocalModels({ onPlacesDamaged,
         const t = await tryProgram(join(dir, pin.entry), backend);
         if (!(t === true || t?.ok)) throw new RuntimeError('runtime.trial', "The program didn't start on this PC.");
         const vram = smallestCard(t?.devices ?? [])?.totalBytes ?? 0; // the smallest card: the program may spread a model over every card, and the smallest is the one that runs out first
-        state = { ...state, installed: true, backend, gpu: found?.name ? { vendor: found.vendor, name: found.name, vram: vram || null } : null }; await save();
+        state = { ...state, installed: true, backend, gpu: found?.name ? { vendor: found.vendor, name: found.name, vram: vram || null } : null }; setup = null; await save(); // done in the same moment it shows as done: the write takes a while
         freeVramAt = 0; freeVramNow = null;
       } catch (err) {
         lastError = ctl.signal.aborted ? null : (err.message ?? 'The set-up did not finish.');
@@ -409,7 +409,7 @@ export function createRealLocalModels({ onPlacesDamaged,
         if (!ep) throw new LocalError('local.notRunning', 'The model did not start.', 409);
         out = await runToolCheck({
           endpoint: { url: ep.baseUrl, key: ep.apiKey }, makeTools, tmpRoot, state: keep, signal: ctl.signal, capMs: CAP_MS, onTimings, fetchImpl: localFetch,
-          onProgress: (p) => { const done = typeof p === 'number' ? p : p?.done; if (Number.isFinite(done)) void tg.setCheck({ state: 'running', done, total: 31, key: keyOf, resume: keep, budget }); },
+          onProgress: (p) => { const done = typeof p === 'number' ? p : p?.done; if (Number.isFinite(done)) void tg.setCheck({ state: 'running', done, total: 31, key: keyOf, resume: keep, budget }).catch((err) => logOnce('local tool check', err)); },
         });
         checks.delete(id); // the slot is free before the result can be seen
         const spent = Math.max(0, clock() - began);
@@ -473,7 +473,7 @@ export function createRealLocalModels({ onPlacesDamaged,
   // after a restart or a runtime change nothing is checked at app start: a check still owed starts when the person next uses that model, once a run
   const askedAtUse = new Set();
   function checkAtUse(id) { if (!id || askedAtUse.has(id)) return; askedAtUse.add(id); queueAutoCheck(id); }
-  function armAuto() { if (autoTimer || !autoQueue.size) return; autoTimer = setTimeout(() => { autoTimer = null; void tickAuto(); }, autoCheckDelayMs); autoTimer.unref?.(); }
+  function armAuto() { if (autoTimer || !autoQueue.size) return; autoTimer = setTimeout(() => { autoTimer = null; tickAuto().catch((err) => logOnce('local tool check', err)); }, autoCheckDelayMs); autoTimer.unref?.(); }
   async function tickAuto() {
     if (closing) return;
     try {
