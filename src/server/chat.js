@@ -1106,8 +1106,8 @@ const eitherSpelling = (name) => {
 export function hideInToolErrors(dir) {
   const names = String(dir ?? '').split(/[\\/]+/).filter(Boolean);
   if (names.length < 2) return; // never a whole drive
-  // either slash, also doubled as in JSON; a folder beside it whose name only starts the same is left alone
-  ownFolders.set(dir, new RegExp(`${names.map(eitherSpelling).join('(?:\\\\|/)+')}(?![\\w-])`, 'gi'));
+  // either slash, also doubled as in JSON; a folder beside it whose name only starts the same is left alone, and so is worktrees below it (a chat's copy of a project is the person's)
+  ownFolders.set(dir, new RegExp(`${names.map(eitherSpelling).join('(?:\\\\|/)+')}(?![\\w-])(?!(?:\\\\|/)+(?:worktrees|worktr~\\d+)(?![\\w-]|\\.\\w))`, 'gi'));
 }
 
 /** RT4 (item 4): a failed tool comes back as "ERROR: ..." with one next step for the kinds of failure that have one. */

@@ -303,10 +303,12 @@ export function createStoreNotices({ file }) {
 
 /**
  * A save of Bunny's own that failed, in words that may be shown and sent to a model: the system's text holds the path, and the path the account name.
- * Only for files under `ownDir`: an error about the person's own files stays as it is.
+ * Only for files under `ownDir`: an error about the person's own files stays as it is. A chat's own copy of a project (ownDir/worktrees) is the person's.
  */
 export function plainSaveError(err, ownDir) {
-  const inside = (path) => typeof path === 'string' && resolve(path).toLowerCase().startsWith(`${resolve(ownDir)}${sep}`.toLowerCase());
+  const low = (path) => resolve(path).toLowerCase();
+  const under = (path, dir) => `${low(path)}${sep}`.startsWith(`${low(dir)}${sep}`); // the folder itself or anything below it
+  const inside = (path) => typeof path === 'string' && under(path, ownDir) && !under(path, join(ownDir, 'worktrees'));
   if (!err?.syscall || err.code === 'ENOENT' || !(inside(err.path) || inside(err.dest))) return err;
   console.warn(`not saved: ${err.message}`);
   return Object.assign(new Error('This could not be saved. Check that the disk has room.'), { code: 'bunny.notSaved' });

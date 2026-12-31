@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { plainSaveError } from '../src/server/jsonFile.js';
 import { pcWorld } from './support/pc-world.mjs';
 import { hideInToolErrors, toolErrorText } from '../src/server/chat.js';
 import { post } from './helpers.js';
@@ -83,4 +85,45 @@ test('the short 8.3 spelling of the data folder is hidden too', () => {
   hideInToolErrors('C:\\Users\\someone long\\AppData\\Local\\BunnyAI-data');
   const said = toolErrorText("open 'C:\\Users\\SOMEON~1\\AppData\\Local\\BUNNYA~1\\x.json'");
   assert.match(said, /open 'Bunny's data folder\\x\.json'/, said);
+});
+
+// A chat's own copy of a project lies under Bunny's data folder, and it is the person's project: the real reason and a path the model can use.
+test("a write that fails in a chat's own copy of a project keeps its reason and its path", async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), 'bunny-repo-'));
+  t.after(() => rm(repo, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {}));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', ...args], { cwd: repo, windowsHide: true });
+  git('init', '-q', '-b', 'main');
+  await writeFile(join(repo, 'mine.txt'), 'old\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'first');
+  const w = await pcWorld(t, { files: {}, settings: {}, calls: [['append_file', { path: 'mine.txt', text: 'new' }]] });
+  const json = { 'content-type': 'application/json' };
+  assert.equal((await post(w.base, '/api/folder/check', { folder: repo })).status, 200);
+  const { body: session } = await post(w.base, '/api/sessions', { title: 'own copy', folder: repo });
+  const set = (key, value) => fetch(`${w.base}/api/sessions/${session.id}/setting/${key}`, { method: 'PATCH', headers: json, body: JSON.stringify({ value }) });
+  await set('workMode', 'code');
+  await set('permissionMode', 'auto');
+  const made = await post(w.base, `/api/sessions/${session.id}/worktree`, {});
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const copy = (await (await fetch(`${w.base}/api/sessions/${session.id}`)).json()).worktree.path;
+  t.after(() => chmod(join(copy, 'mine.txt'), 0o666).catch(() => {}));
+  await chmod(join(copy, 'mine.txt'), 0o444);
+  await w.say('do it', { sessionId: session.id, extra: { workMode: 'code' } });
+  const answer = w.toolAnswers()[0] ?? '';
+  assert.match(answer, /EPERM|EACCES/, answer);
+  assert.ok(answer.toLowerCase().includes(copy.toLowerCase()), answer);
+  assert.doesNotMatch(answer, /Bunny's data folder|This could not be saved/, answer);
+});
+
+test('only the folder of the copies is left as it is, not a name that merely starts like it', async (t) => {
+  const own = (await pcWorld(t, { files: {}, settings: {} })).dirs.data;
+  const failed = (path) => Object.assign(new Error(`EPERM: operation not permitted, open '${path}'`), { code: 'EPERM', syscall: 'open', path });
+  for (const path of [join(own, 'worktrees', 'repo', 'chat', 'a.js'), join(own, 'worktrees')]) {
+    assert.equal(plainSaveError(failed(path), own).code, 'EPERM', path);
+    assert.ok(toolErrorText(failed(path).message).includes(path), path);
+  }
+  for (const path of [join(own, 'worktrees.json'), join(own, 'worktrees-old', 'a.json'), join(own, 'schedules.json'), join(own, 'made', 'x', 'a.docx')]) {
+    assert.equal(plainSaveError(failed(path), own).code, 'bunny.notSaved', path);
+    assert.match(toolErrorText(failed(path).message), /open 'Bunny's data folder/, path);
+  }
 });
