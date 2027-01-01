@@ -2,13 +2,13 @@ Gate output for v0.1.28, sixth run, 2027-01-01, 10:04:56 to 10:40:50 AM (clean c
 c5b1729153276d754d0fc8faaea301866104c57e
 
 Five runs before it failed. The app code is the same in all six (last commit that changes it: 296bb61b); only tests and documents changed in between.
-1. 79f14089, 2026-12-31, 1:25 to 2:01 PM: 12 of 13. Three page tests. Two expected the old phone layout or looked too early; repaired in 76369928.
+1. 79f14089, 2026-12-31, 1:25 to 2:01 PM: 12 of 13. Three page tests: two expected the old phone layout, one acted too early; repaired in 76369928.
 2. 03ddb600, 2027-01-01, 12:23 to 1:56 AM: 11 of 13. Both unit groups stopped after four silent minutes; three page tests. One was a fixed wait in a test, repaired in 7f29c1d5; two look like slowness of the PC, not proven.
-3. 7f29c1d5, 5:49 to 7:19 AM: 11 of 13. The guard and kit unit group stopped after four silent minutes; four page tests. Most likely slowness of the PC: all of them pass in runs 4 to 6 except where named below.
-4. 7f29c1d5, 7:50 to 8:28 AM: 12 of 13. Page tests all passed. One unit test file never ended: a clean-up fault in a test support file, repaired in 010fd1d3.
-5. 010fd1d3, 8:52 to 9:27 AM: 12 of 13. Unit tests all passed. One page test pressed Enter before the page had read the picked file; repaired in c5b17291.
+3. 7f29c1d5, 5:49 to 7:19 AM: 11 of 13. The guard and kit unit group stopped after four silent minutes; four page tests. The stopped group and all four page tests pass in runs 4 to 6. Most likely slowness of the PC, not proven.
+4. 7f29c1d5, 7:50 to 8:28 AM: 12 of 13. Page tests all passed. One unit test failed and its file never ended: most likely a clean-up fault in a test support file, shown with forced timing; repaired in 010fd1d3.
+5. 010fd1d3, 8:52 to 9:27 AM: 12 of 13. Unit tests all passed. One page test failed: most likely it pressed Enter before the page had read the picked file, shown with forced timing; repaired in c5b17291.
 No time limit was changed and no test was skipped to get the pass.
-In runs 4 to 6 the speed of starting programs was sampled: almost none was held. Measured at other times that morning, about half of all program starts were held for around 500 ms; what holds them is not known.
+In runs 4 to 6 the speed of starting programs was sampled: almost none was held. Measured at other times that morning, about half of the sampled program starts (60 and 45 percent) were held for around 500 ms; what holds them is not known.
 
 gate @ c5b17291
 
