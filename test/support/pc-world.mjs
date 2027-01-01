@@ -1,7 +1,8 @@
 // SEARCH-PC tests: an invented computer in a temp folder (a profile, documents, folders Bunny must never read), a fake Windows Search index over it, a model
 // stand-in that plays a script of tool calls and records every request, and a reader of the reply's events. No real index, no real home, no network.
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, parse } from 'node:path';
 import { startApp, post } from '../helpers.js';
@@ -11,7 +12,6 @@ const json = { 'content-type': 'application/json' };
 
 export async function pcWorld(t, { files = {}, settings = { pcSearchEnabled: true }, calls = [], permissionMode = 'auto', startOptions = {} } = {}) {
   const T = realpathSync(mkdtempSync(join(tmpdir(), 'bunny-pcw-')));
-  t.after(() => rmSync(T, { recursive: true, force: true }));
   const home = join(T, 'Users', 'me');
   const dirs = { home, local: join(home, 'AppData', 'Local'), roaming: join(home, 'AppData', 'Roaming'), data: join(home, 'AppData', 'Local', 'BunnyAI') };
   for (const d of [dirs.local, dirs.roaming, dirs.data, join(T, 'ProgramData'), join(T, 'Windows'), join(T, 'Program Files'), join(T, 'Program Files (x86)'), join(T, 'Users', 'sam')]) mkdirSync(d, { recursive: true });
@@ -58,6 +58,13 @@ export async function pcWorld(t, { files = {}, settings = { pcSearchEnabled: tru
 
   const started = await startApp(t, { fake: false, dataDir: dirs.data, pcOptions, ...startOptions });
   const { base, app } = started;
+  // Registered after both servers' own clean-up: hooks run in this order and one that throws stops the rest, so a folder still held (confine.js rebuilds its helper and nobody waits) must not come first.
+  // Our own loop, not rm's maxRetries (those repeat at every folder level, so the wait grows with depth): 40 s, then the error fails the test.
+  t.after(async () => {
+    for (const end = Date.now() + 40_000; ;) {
+      try { return await rm(T, { recursive: true, force: true }); } catch (err) { if (Date.now() > end) throw err; await new Promise((r) => setTimeout(r, 200)); }
+    }
+  });
   await post(base, '/api/providers/openai/connect', { apiKey: 'sk-test-000000000000', baseUrl: `http://127.0.0.1:${upstream.address().port}/v1` });
   await fetch(`${base}/api/settings`, { method: 'PUT', headers: json, body: JSON.stringify(settings) });
 
