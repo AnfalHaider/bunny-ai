@@ -652,6 +652,7 @@ for (const [how, offlineFirst, code] of [['offline', true, 'attachment.tooLarge'
     if (offlineFirst) await goOffline(page, request);
     else await request.put('/api/network', { data: { offline: true } });
     await page.locator('#file-input').setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+    await expect(page.locator('#pending-files')).toContainText('big.txt'); // the page reads the file after the pick returns
     await say(page, 'read this');
     await expect(page.locator('#error')).toContainText('big.txt is too large.');
     await expect(page.locator('#input')).toHaveValue('read this');

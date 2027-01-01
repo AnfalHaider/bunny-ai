@@ -162,7 +162,7 @@ test('the first folder and Choose another folder both ask for the path and send 
   await asDevice(page, 'everything');
   await page.goto('/src/ui/index.html');
   await expect(page.locator('#folder-chip')).toBeVisible();
-  await page.waitForTimeout(1500); // the page has finished starting
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the page's start is through
   const dialog = page.getByRole('dialog', { name: 'Choose a folder' });
   const use = async (folder) => {
     const checked = page.waitForRequest((r) => r.url().includes('/api/folder/check'));
@@ -188,7 +188,7 @@ test('a Chats phone has no folder chip', async ({ page }) => {
   await asDevice(page, 'chats');
   await page.goto('/src/ui/index.html');
   await expect(page.locator('#input')).toBeVisible();
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the start is what may show the chip: looked at after it
   await expect(page.locator('#folder-chip')).toBeHidden();
 });
 });

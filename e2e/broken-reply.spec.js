@@ -227,6 +227,7 @@ test('the files of a refused message stay with their chat when it is left and op
   await expect(page.locator('#messages')).toContainText('The whole answer.');
   await page.route('**/messages', (route) => route.fulfill(busy));
   await page.locator('#file-input').setInputFiles({ name: 'kept.txt', mimeType: 'text/plain', buffer: Buffer.from('one') });
+  await expect(page.locator('#pending-files')).toContainText('kept.txt'); // the page reads the file after the pick returns
   await send(page, 'with a file');
   await expect(page.locator('#pending-files')).toContainText('kept.txt');
   const chat = new URL(page.url()).searchParams.get('s');
@@ -294,6 +295,7 @@ for (const command of ['/new', '/clear']) test(`${command} while Bunny cannot be
   const gone = /\/api\/sessions\/[a-f0-9-]{36}(\/messages|\/stop)?$/;
   await page.route(gone, (route) => route.abort());
   await page.locator('#file-input').setInputFiles({ name: 'kept.txt', mimeType: 'text/plain', buffer: Buffer.from('one') });
+  await expect(page.locator('#pending-files')).toContainText('kept.txt'); // the page reads the file after the pick returns
   await send(page, 'never arrived');
   await expect(page.locator('#broken-line')).toContainText('Bunny can’t be reached');
   await send(page, command);
@@ -420,6 +422,7 @@ test('a file Bunny refuses: the words and the file come back, and nothing is sen
   let posts = 0;
   await page.route('**/messages', (route) => { posts += 1; return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'attachment.tooLarge', message: 'big.txt is too large.' }) }); });
   await page.locator('#file-input').setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+  await expect(page.locator('#pending-files')).toContainText('big.txt'); // the page reads the file after the pick returns
   await send(page, 'read this');
   await expect(page.locator('#error')).toContainText('big.txt is too large.');
   await expect(page.locator('#input')).toHaveValue('read this');
@@ -478,6 +481,7 @@ for (const [code, message] of [['model.choose', 'Choose another model.'], ['mode
     let posts = 0;
     await page.route('**/messages', (route) => { posts += 1; return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code, message }) }); });
     await page.locator('#file-input').setInputFiles({ name: 'kept.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+    await expect(page.locator('#pending-files')).toContainText('kept.txt'); // the page reads the file after the pick returns
     await send(page, 'read this');
     await expect(page.locator('#error')).toContainText(message);
     await expect(page.locator('#input')).toHaveValue('read this');

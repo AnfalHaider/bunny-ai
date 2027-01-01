@@ -69,6 +69,7 @@ for (const size of SIZES) {
       await page.goto('/');
       if (size.width <= 760) await page.locator('#sidebar-toggle').click();
       await expect(page.locator('#new-chat')).toBeVisible();
+      await expect(page.locator('#sessions .session-row')).toHaveCount(24); // the list is in before it is scrolled
       await page.waitForTimeout(500);
       for (const top of [0, 300, 100000]) {
         await page.evaluate((t) => { document.querySelector('.sidebar').scrollTop = t; }, top);
@@ -164,6 +165,7 @@ test('360: a remembered open Workbench does not cover a new page; opening it, th
   await page.setViewportSize({ width: 360, height: 780 });
   await page.reload();
   await expect(page.locator('#input')).toBeVisible();
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // a pane the start would open is open by now
   await page.waitForTimeout(400);
   expect(await rectOf(page, '#pane.is-open'), 'the Workbench is closed on a phone page load').toBe(null);
   const taps = await page.evaluate(() => { const b = document.getElementById('input').getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return t === document.getElementById('input'); });
@@ -207,6 +209,7 @@ test('640x360: a chat far down a long list can be reached and tapped in the draw
   await page.setViewportSize({ width: 640, height: 360 });
   await page.goto('/');
   await page.locator('#sidebar-toggle').click();
+  await expect(page.locator('#sessions .session-row')).toHaveCount(30); // the list is in before it is looked at
   await page.waitForTimeout(500);
   const last = page.locator('#sessions .session-row').last();
   await last.scrollIntoViewIfNeeded();
@@ -227,6 +230,7 @@ for (const scheme of ['light', 'dark']) {
     await page.setViewportSize({ width: 360, height: 780 });
     await page.goto('/');
     await page.locator('#sidebar-toggle').click();
+    await expect(page.locator('#sessions .session-row')).toHaveCount(30); // the list is in before it is measured
     await page.waitForTimeout(600);
     const fade = () => page.evaluate(() => { const st = getComputedStyle(document.querySelector('.sidebar-foot'), '::before'); return { on: document.querySelector('.sidebar').dataset.scrolls === '1', h: st.height, pe: st.pointerEvents, content: st.content }; });
     const start = await fade();

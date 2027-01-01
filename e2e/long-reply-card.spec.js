@@ -49,6 +49,7 @@ for (const [width, height] of SIZES) {
       await page.locator('#input').fill('write a lot');
       await page.locator('#send').click();
       await expect(page.locator('#messages .msg.assistant')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#stop')).toBeHidden({ timeout: 30_000 }); // the reply has ended before the chat is opened again
       await settle(page);
       await page.goto(`/?s=${id}`); // opened again from the list: the card shows with the chat
       await expect(page.locator('#fr-trust-card')).toBeVisible({ timeout: 20_000 });

@@ -26,7 +26,7 @@ async function load(page, w, h) {
   });
   await page.goto('/');
   await expect(page.locator('#send')).toBeVisible();
-  await page.waitForTimeout(250);
+  await page.waitForFunction(() => document.documentElement.dataset.started === '1'); // the models and the chat list are in
 }
 const box = (page, sel) => page.locator(sel).evaluate((e) => { const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; });
 

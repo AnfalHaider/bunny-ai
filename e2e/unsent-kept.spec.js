@@ -40,7 +40,11 @@ const send = async (page, text) => { await page.locator('#input').fill(text); aw
 const ended = async (page) => { await expect(page.locator('#messages')).toContainText('The whole answer.'); await expect(page.locator('#stop')).toBeHidden(); };
 const chatId = (page) => new URL(page.url()).searchParams.get('s');
 const open = (page, id) => page.locator(`a[href$="${id}"]`).first().click();
-const attach = (page, name) => page.locator('#file-input').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('one') });
+// the page reads a picked file after the pick returns: Enter before its chip shows sends the message without it
+const attach = async (page, name) => {
+  await page.locator('#file-input').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('one') });
+  await expect(page.locator('#pending-files')).toContainText(name);
+};
 
 /** Two chats, the second one open. */
 async function twoChats(page, request) {

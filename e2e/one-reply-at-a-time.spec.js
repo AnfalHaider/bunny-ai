@@ -128,11 +128,13 @@ test('a refused message comes back to the box beside what was typed while it was
     await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'chat.busy', message: 'Bunny is still answering in this chat.' }) });
   });
   await page.locator('#file-input').setInputFiles({ name: 'sent.txt', mimeType: 'text/plain', buffer: Buffer.from('one') });
+  await expect(page.locator('#pending-files')).toContainText('sent.txt'); // the page reads the file after the pick returns
   await page.locator('#input').fill('refused words');
   await page.locator('#input').press('Enter');
   await expect.poll(() => posted).toBe(true);
   await page.locator('#input').fill('typed meanwhile');
   await page.locator('#file-input').setInputFiles({ name: 'later.txt', mimeType: 'text/plain', buffer: Buffer.from('two') });
+  await expect(page.locator('#pending-files')).toContainText('later.txt'); // the page reads the file after the pick returns
   release();
   await expect(page.locator('#input')).toHaveValue('refused words\ntyped meanwhile');
   await expect(page.locator('#pending-files')).toContainText('sent.txt');
